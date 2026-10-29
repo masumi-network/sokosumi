@@ -21,8 +21,8 @@ describe("JS CI caches", () => {
         savers.push(file);
       }
     }
-    // apple.yml saves Mint, Swift packages and Xcode's compilation cache
-    // from main pushes.
+    // apple.yml's Warm Apple caches job saves Mint, Swift packages and
+    // Xcode's compilation cache from main (schedule / workflow_dispatch).
     assert.deepEqual(savers.sort(), ["apple.yml", "next-build-cache.yml"]);
 
     const warm = await readRepoFile(
@@ -60,6 +60,114 @@ describe("JS CI caches", () => {
       assert.match(
         text,
         /DATABASE_URL: "postgresql:\/\/user:password@localhost:5432\/sokosumi"/,
+      );
+    }
+  });
+});
+
+function jobBlock(yaml, jobId) {
+  const match = yaml.match(
+    new RegExp(`(?:^|\\n)  ${jobId}:\\n([\\s\\S]*?)(?=\\n  [a-zA-Z]|$)`),
+  );
+  assert.ok(match, `missing job ${jobId}`);
+  return match[0];
+}
+
+describe("Apple CI triggers", () => {
+  it("keeps required check names and stops test/lint on push to main", async () => {
+    const yaml = await readRepoFile(".github", "workflows", "apple.yml");
+    const test = jobBlock(yaml, "test");
+    const lint = jobBlock(yaml, "lint");
+    const warm = jobBlock(yaml, "warm");
+    const publish = jobBlock(yaml, "publish");
+
+    assert.match(test, /name: Xcode test/);
+    assert.match(lint, /name: Swift lint and format/);
+    assert.match(warm, /name: Warm Apple caches/);
+    assert.match(publish, /name: Publish macOS DMG/);
+
+    assert.match(
+      test,
+      /if: github\.event_name == 'pull_request' && needs\.changes\.outputs\.apple == 'true'/,
+    );
+    assert.match(
+      lint,
+      /if: github\.event_name == 'pull_request' && needs\.changes\.outputs\.apple == 'true'/,
+    );
+    assert.doesNotMatch(test, /github\.event_name == 'push'/);
+    assert.doesNotMatch(lint, /github\.event_name == 'push'/);
+
+    assert.match(
+      warm,
+      /if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/,
+    );
+    assert.match(yaml, /cron: "17 3 \* \* \*"/);
+
+    assert.doesNotMatch(publish, /needs:/);
+    // A tag push carries the release commit's message, so the tag test must
+    // come before the release-commit skip or Stable would be skipped too.
+    assert.match(
+      publish,
+      /if: >-\s+github\.event_name == 'workflow_dispatch' \|\|\s+startsWith\(github\.ref, 'refs\/tags\/macos-v'\) \|\|\s+\(github\.event_name == 'push' &&\s+!startsWith\(github\.event\.head_commit\.message, 'chore\(main\): release macos'\)\)/,
+    );
+
+    const spmKey =
+      /\${{ runner\.os }}-spm-\${{ hashFiles\('apps\/apple\/Sokosumi\.xcworkspace\/xcshareddata\/swiftpm\/Package\.resolved'\) }}/;
+    const mintKey =
+      /\${{ runner\.os }}-mint-\${{ hashFiles\('apps\/apple\/Mintfile'\) }}/;
+    const casKey = /\${{ runner\.os }}-xcode-cas-\${{ github\.run_id }}/;
+    for (const key of [spmKey, casKey]) {
+      assert.match(test, key);
+      assert.match(warm, key);
+    }
+    assert.match(lint, mintKey);
+    assert.match(warm, mintKey);
+
+    assert.match(warm, /uses: actions\/cache\/restore@v6/);
+    assert.match(warm, /uses: actions\/cache\/save@v6/);
+    assert.doesNotMatch(warm, /uses: actions\/cache@v6\n/);
+    assert.match(
+      warm,
+      /if: \${{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' && steps\.spm-cache\.outputs\.cache-hit != 'true' }}/,
+    );
+    assert.match(
+      warm,
+      /if: \${{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' && steps\.cas-cache\.outputs\.cache-hit != 'true' }}/,
+    );
+    assert.match(
+      warm,
+      /if: \${{ !cancelled\(\) && github\.ref == 'refs\/heads\/main' && steps\.mint-cache\.outputs\.cache-hit != 'true' }}/,
+    );
+  });
+});
+
+describe("CodeQL JS drafts", () => {
+  it("skips draft PRs and re-runs on ready_for_review", async () => {
+    const yaml = await readRepoFile(".github", "workflows", "codeql.yml");
+    assert.match(
+      yaml,
+      /types: \[opened, synchronize, reopened, ready_for_review\]/,
+    );
+    assert.match(
+      yaml,
+      /if: github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft/,
+    );
+  });
+});
+
+// The CI legs' own draft guards are pinned in turbo-remote-cache.test.mjs.
+describe("PR CI drafts", () => {
+  it("skips draft PRs and re-runs on ready_for_review", async () => {
+    for (const file of ["ci.yml", "apple.yml"]) {
+      const yaml = await readRepoFile(".github", "workflows", file);
+      assert.match(
+        yaml,
+        /types: \[opened, synchronize, reopened, ready_for_review\]/,
+      );
+      // Apple's test and lint need `changes`, so they skip with it.
+      assert.match(
+        jobBlock(yaml, "changes"),
+        /if: .*!github\.event\.pull_request\.draft/,
       );
     }
   });

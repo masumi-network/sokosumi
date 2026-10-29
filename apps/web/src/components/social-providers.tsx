@@ -11,8 +11,7 @@ import {
 
 export const SOCIAL_PROVIDERS = [
   { id: "x", name: "X", Icon: SiX },
-  // Not offered yet: publishing needs TikTok's app review first.
-  { id: "tiktok", name: "TikTok", Icon: TikTokIcon, comingSoon: true },
+  { id: "tiktok", name: "TikTok", Icon: TikTokIcon },
   { id: "instagram", name: "Instagram", Icon: InstagramIcon },
   { id: "linkedin", name: "LinkedIn", Icon: LinkedInIcon },
   { id: "facebook", name: "Facebook", Icon: FacebookIcon },
@@ -21,5 +20,17 @@ export const SOCIAL_PROVIDERS = [
   id: ProjectSocialConnection["provider"];
   name: string;
   Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  comingSoon?: boolean;
 }[];
+
+/** Connectable platforms first, then Coming soon; each group keeps `SOCIAL_PROVIDERS` order. */
+export function socialProvidersEnabledFirst(
+  enabledProviders: readonly string[],
+): (typeof SOCIAL_PROVIDERS)[number][] {
+  const enabled = SOCIAL_PROVIDERS.filter(({ id }) =>
+    enabledProviders.includes(id),
+  );
+  const comingSoon = SOCIAL_PROVIDERS.filter(
+    ({ id }) => !enabledProviders.includes(id),
+  );
+  return [...enabled, ...comingSoon];
+}

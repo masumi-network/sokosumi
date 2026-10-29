@@ -33,7 +33,7 @@ export const successResponseSchema = <T extends z.ZodTypeAny>(dataSchema: T) =>
 /**
  * Generic TypeScript type for API success responses
  */
-export type SuccessResponse<T> = z.infer<
+type SuccessResponse<T> = z.infer<
   ReturnType<typeof successResponseSchema<z.ZodType<T>>>
 >;
 
@@ -76,6 +76,11 @@ export const created = <T>(
 export const empty = (c: Context) => {
   return c.body(null, 204);
 };
+
+/** Fixed acknowledgments for public submissions that must not disclose state. */
+export function accepted<T>(c: Context, data: T) {
+  return c.json<T, 202>(data, 202);
+}
 
 /**
  * 422 with committed side-effect payload (e.g. OUT_OF_CREDITS pause event).

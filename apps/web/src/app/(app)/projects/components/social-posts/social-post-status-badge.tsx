@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
  * weight separates statuses that share a hue, and the glyph names it.
  *
  * A draft and a canceled post are `dormant`, like a draft or canceled task.
+ * Needs approval is `staged` and outline: a person still has to let it go.
  * A scheduled post is `staged`, like a scheduled task: the start is
  * arranged. Publishing is `active` and spins. Published is `resolved`.
  * Failed is `fault` at full weight, and missed is `blocked`: it waits on the
@@ -21,6 +22,10 @@ const STATUS_MARKERS: Record<SocialPostStatus, StatusMarkerSpec> = {
   DRAFT: {
     tone: { hue: "dormant", weight: "outline" },
     icon: MARKER_ICONS.draft,
+  },
+  NEEDS_APPROVAL: {
+    tone: { hue: "staged", weight: "outline" },
+    icon: MARKER_ICONS.approval,
   },
   SCHEDULED: {
     tone: { hue: "staged", weight: "filled" },
@@ -49,11 +54,18 @@ const STATUS_MARKERS: Record<SocialPostStatus, StatusMarkerSpec> = {
   },
 };
 
+/** The status's hue and weight, for a mark drawn outside the badge. */
+export function socialPostStatusTone(status: SocialPostStatus) {
+  return STATUS_MARKERS[status].tone;
+}
+
 interface SocialPostStatusBadgeProps {
   label: string;
   status: SocialPostStatus;
   showLabel?: boolean;
   className?: string;
+  partiallyPublished?: boolean;
+  waitingForQuotedPost?: boolean;
 }
 
 /** A post's status, drawn the way the Task board draws a task's. */
@@ -62,8 +74,17 @@ export function SocialPostStatusBadge({
   status,
   showLabel = true,
   className,
+  partiallyPublished = false,
+  waitingForQuotedPost = false,
 }: SocialPostStatusBadgeProps) {
-  const marker = STATUS_MARKERS[status];
+  const marker: StatusMarkerSpec = partiallyPublished
+    ? { tone: { hue: "blocked", weight: "filled" }, icon: MARKER_ICONS.warning }
+    : waitingForQuotedPost
+      ? {
+          tone: { hue: "staged", weight: "outline" },
+          icon: MARKER_ICONS.awaiting,
+        }
+      : STATUS_MARKERS[status];
   const style = getToneStyle(marker.tone);
   return (
     <span

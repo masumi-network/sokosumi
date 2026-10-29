@@ -8,6 +8,10 @@ import "@fullcalendar/react/skeleton.css";
 import "@fullcalendar/react/themes/classic/theme.css";
 import "@fullcalendar/react/themes/classic/palette.css";
 import {
+  type ProjectSocialProvider as ProjectSocialProviderValue,
+  type SocialPostCalendarItem,
+  SocialPostStatus,
+  type SocialPostStatus as SocialPostStatusValue,
   TaskStatus,
   type TaskStatus as TaskStatusValue,
   type WorkspaceCalendarEntry,
@@ -18,6 +22,7 @@ import { isValidTimezone } from "@sokosumi/utils";
 import {
   addDays,
   addMonths,
+  endOfMonth,
   endOfWeek,
   format,
   startOfMonth,
@@ -37,7 +42,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import {
+  type DateTimeFormatOptions,
+  useFormatter,
+  useLocale,
+  useTranslations,
+} from "next-intl";
 import {
   parseAsBoolean,
   parseAsString,
@@ -56,6 +66,7 @@ import {
 import { toast } from "sonner";
 import { Temporal } from "temporal-polyfill";
 import { ListMobileCreateFab } from "@/app/components/list-mobile-create-fab";
+import { useReportMovedSocialPostQuotes } from "@/app/projects/components/social-posts/social-post-quote";
 import { AssigneeAvatar } from "@/app/tasks/components/assignee-avatar";
 import { useCreateTaskModal } from "@/app/tasks/components/create-task-modal";
 import { TaskStatusBadge } from "@/app/tasks/components/task-status-badge";
@@ -68,6 +79,10 @@ import {
   FilterDropdownMenu,
   type FilterDropdownMenuSection,
 } from "@/components/common/filter-dropdown-menu";
+import {
+  SOCIAL_POST_PROVIDERS,
+  socialPlatformFilterSection,
+} from "@/components/social-platform-filter";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -75,13 +90,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-  SEGMENTED_TABS_LIST_CLASS_NAME,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { UserProfileAvatar } from "@/components/user/user-profile-avatar";
 import { useLoadWhenVisible } from "@/hooks/use-load-when-visible";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -89,6 +98,8 @@ import { useMountEffect } from "@/hooks/use-mount-effect";
 import { CalendarRealtimeBridge } from "@/lib/ably/calendar-realtime-bridge";
 import { coreClient } from "@/lib/clients/core.browser.client";
 import {
+  calendarZoneInstant,
+  formatTimezoneLabel,
   getDefaultTimezone,
   getTimezoneOptions,
 } from "@/lib/schedules/timezones";
@@ -102,7 +113,19 @@ import {
   useReportRunChangeFailure,
 } from "./run-change";
 import { RunMoveDialog } from "./run-move-dialog";
+import {
+  SocialDayAddSlot,
+  SocialMobileCalendar,
+  SocialWeekNumberSlot,
+} from "./social-calendar-day";
 import { SocialPostCalendarEvent } from "./social-post-calendar-event";
+import {
+  isChangeableSocialPost,
+  rescheduleSocialPost,
+  useReportSocialRescheduleFailure,
+} from "./social-post-change";
+import { SocialPostMoveDialog } from "./social-post-move-dialog";
+import { SocialStatusSummary } from "./social-status-summary";
 import { SourceMarker } from "./source-marker";
 
 const CALENDAR_VIEWS = ["month", "week", "agenda"] as const;
@@ -111,9 +134,20 @@ type CalendarView = (typeof CALENDAR_VIEWS)[number];
 // already shows what is coming up, so its calendar has no agenda list.
 const SOCIAL_CALENDAR_VIEWS = ["month", "week"] as const;
 const CALENDAR_STATUSES = Object.values(TaskStatus);
+const SOCIAL_POST_STATUSES = Object.values(SocialPostStatus).filter(
+  (status) => status !== SocialPostStatus.DRAFT,
+);
 
 function isCalendarStatus(value: string | null): value is TaskStatusValue {
   return value !== null && CALENDAR_STATUSES.some((status) => status === value);
+}
+
+function isSocialPostStatus(
+  value: string | null,
+): value is Exclude<SocialPostStatusValue, "DRAFT"> {
+  return (
+    value !== null && SOCIAL_POST_STATUSES.some((status) => status === value)
+  );
 }
 
 export interface CalendarCoworker {
@@ -191,6 +225,13 @@ const calendarParsers = {
   scope: parseAsStringLiteral(["owned", "workspace"]).withDefault("workspace"),
   socialOnly: parseAsBoolean.withDefault(false),
   status: parseAsStringEnum<TaskStatusValue>(CALENDAR_STATUSES),
+  postStatus:
+    parseAsStringEnum<Exclude<SocialPostStatusValue, "DRAFT">>(
+      SOCIAL_POST_STATUSES,
+    ),
+  provider: parseAsStringEnum<ProjectSocialProviderValue>(
+    SOCIAL_POST_PROVIDERS,
+  ),
   timezone: parseAsString,
   view: parseAsStringLiteral(CALENDAR_VIEWS),
 };
@@ -240,11 +281,58 @@ function getRangeLabel(
   date: Date,
   view: CalendarView,
 ) {
+  // The range is a run of local calendar days, but the formatter renders in the
+  // request's zone, which differs from the runtime's local zone during SSR and
+  // before the time zone cookie exists. Show each day as itself, read as UTC.
+  const formatDay = (day: Date, options: DateTimeFormatOptions) =>
+    formatDate(new Date(`${getCalendarDayKey(day)}T12:00:00Z`), {
+      ...options,
+      timeZone: "UTC",
+    });
+
   if (view === "week") {
-    return `${formatDate(startOfWeek(date), { month: "short", day: "numeric" })} - ${formatDate(endOfWeek(date), { month: "short", day: "numeric", year: "numeric" })}`;
+    return `${formatDay(startOfWeek(date), { month: "short", day: "numeric" })} - ${formatDay(endOfWeek(date), { month: "short", day: "numeric", year: "numeric" })}`;
   }
 
-  return formatDate(date, { month: "long", year: "numeric" });
+  return formatDay(date, { month: "long", year: "numeric" });
+}
+
+function calendarTodayKey(timeZone: string): string {
+  return Temporal.Now.plainDateISO(timeZone).toString();
+}
+
+/** The first and last `yyyy-MM-dd` day of the week or month the header names. */
+function periodDayKeys(
+  date: Date,
+  view: CalendarView,
+): { firstDayKey: string; lastDayKey: string } {
+  return view === "week"
+    ? {
+        firstDayKey: format(startOfWeek(date), "yyyy-MM-dd"),
+        lastDayKey: format(endOfWeek(date), "yyyy-MM-dd"),
+      }
+    : {
+        firstDayKey: format(startOfMonth(date), "yyyy-MM-dd"),
+        lastDayKey: format(endOfMonth(date), "yyyy-MM-dd"),
+      };
+}
+
+/** Whether a `yyyy-MM-dd` day is in the week or month the header names. */
+function isInPeriod(dayKey: string, date: Date, view: CalendarView): boolean {
+  const { firstDayKey, lastDayKey } = periodDayKeys(date, view);
+  return dayKey >= firstDayKey && dayKey <= lastDayKey;
+}
+
+function isShowingToday(
+  date: Date,
+  view: CalendarView,
+  timeZone: string,
+): boolean {
+  return isInPeriod(calendarTodayKey(timeZone), date, view);
+}
+
+function isDraggableCalendarEntry(item: WorkspaceCalendarEntry) {
+  return isChangeableRun(item) || isChangeableSocialPost(item);
 }
 
 /** A moved Run is planned at a time other than the rule's. */
@@ -479,6 +567,7 @@ function CalendarView({
   items,
   onDateClick,
   runHandlers,
+  showProject,
   socialOnly,
   socialPostVariant,
   sources,
@@ -491,9 +580,11 @@ function CalendarView({
   items: WorkspaceCalendarEntry[];
   onDateClick: (date: Date) => void;
   runHandlers: RunHandlers;
+  /** Off on one project's calendar, where every chip would repeat its name. */
+  showProject: boolean;
   socialOnly: boolean;
-  /** Social's own calendar previews posts; the workspace Calendar lists them. */
-  socialPostVariant: "compact" | "preview";
+  /** Social's own calendar draws its chips; the workspace Calendar lists posts. */
+  socialPostVariant: "compact" | "month" | "week";
   sources: WorkspaceCalendarSource[];
   timeZone: string;
   view: CalendarView;
@@ -501,13 +592,16 @@ function CalendarView({
   const router = useRouter();
   const isMobile = useIsMobile();
   const calendarRef = useRef<HTMLDivElement>(null);
-  const [mobileHeight, setMobileHeight] = useState<number | null>(null);
-  const fillMobileSpace = isMobile && socialPostVariant === "preview";
+  const [fillHeight, setFillHeight] = useState<number | null>(null);
+  const socialChips = socialPostVariant !== "compact";
+  // Social's week is one row of days; let it reach the bottom of the screen
+  // rather than stop under the last chip.
+  const fillSpace = socialChips && view === "week" && !isMobile;
   useEffect(() => {
-    if (!fillMobileSpace || !calendarRef.current) return;
+    if (!fillSpace || !calendarRef.current) return;
     const element = calendarRef.current;
     const measure = () => {
-      setMobileHeight(
+      setFillHeight(
         Math.max(
           320,
           window.innerHeight - element.getBoundingClientRect().top - 24,
@@ -522,13 +616,39 @@ function CalendarView({
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [fillMobileSpace]);
+  }, [fillSpace]);
   const formatDate = useFormatter().dateTime;
   const t = useTranslations("App.Calendar");
   const reportRunChangeFailure = useReportRunChangeFailure();
+  const reportSocialRescheduleFailure = useReportSocialRescheduleFailure();
+  const reportMovedQuotes = useReportMovedSocialPostQuotes();
   // Optimistic overlay for an in-flight drop: the event renders at the time it
   // was dropped at until Core confirms it or the rollback removes it.
-  const [pendingMoves, setPendingMoves] = useState<Record<string, Date>>({});
+  const [pendingMoves, setPendingMoves] = useState<
+    Record<string, { item: WorkspaceCalendarEntry; scheduledAt: Date }>
+  >({});
+  // The post whose Reschedule dialog is open: the drop without a pointer.
+  const [movingPost, setMovingPost] = useState<SocialPostCalendarItem | null>(
+    null,
+  );
+  // Unchanged server snapshots retain the move until its time or revision changes.
+  const retainedMoves = Object.entries(pendingMoves).filter(([, move]) => {
+    const current = items.find((item) => item.id === move.item.id);
+    if (
+      !current ||
+      current.scheduledAt.getTime() !== move.item.scheduledAt.getTime()
+    ) {
+      return false;
+    }
+    return current.kind === "socialPost"
+      ? move.item.kind === "socialPost" &&
+          current.revision === move.item.revision
+      : move.item.kind !== "socialPost" &&
+          current.scheduleRevision === move.item.scheduleRevision;
+  });
+  if (retainedMoves.length !== Object.keys(pendingMoves).length) {
+    setPendingMoves(Object.fromEntries(retainedMoves));
+  }
   const pluginView = {
     month: "dayGridMonth",
     week: "dayGridWeek",
@@ -544,32 +664,111 @@ function CalendarView({
   async function handleEventDrop(info: EventDropInfo) {
     const item = items.find(({ id }) => id === info.event.id);
     const scheduledAt = info.event.start;
-    if (!item || !scheduledAt || !isChangeableRun(item)) {
+    if (!item || !scheduledAt) {
       info.revert();
       return;
     }
 
-    setPendingMoves((moves) => ({ ...moves, [item.id]: scheduledAt }));
-
-    try {
-      const result = await changeRun(item, { action: "move", scheduledAt });
-
-      if (!result.ok) {
+    if (isChangeableRun(item)) {
+      setPendingMoves((moves) => ({
+        ...moves,
+        [item.id]: { item, scheduledAt },
+      }));
+      try {
+        const result = await changeRun(item, { action: "move", scheduledAt });
+        if (!result.ok) {
+          clearPendingMove(item.id);
+          info.revert();
+          reportRunChangeFailure(result.error.kind);
+          return;
+        }
+        router.refresh();
+      } catch {
         clearPendingMove(item.id);
         info.revert();
-        reportRunChangeFailure(result.error.kind);
+        reportRunChangeFailure("failed");
+      }
+      return;
+    }
+
+    if (isChangeableSocialPost(item)) {
+      await moveSocialPost(item, scheduledAt, info.revert);
+      return;
+    }
+
+    info.revert();
+  }
+
+  /**
+   * A post to a new time, by drop or by the Reschedule dialog: it shows there
+   * at once and goes back, with a toast, if Core refuses.
+   */
+  async function moveSocialPost(
+    item: SocialPostCalendarItem,
+    scheduledAt: Date,
+    revert?: () => void,
+  ) {
+    setPendingMoves((moves) => ({
+      ...moves,
+      [item.id]: { item, scheduledAt },
+    }));
+    try {
+      const result = await rescheduleSocialPost(item, scheduledAt);
+      if (!result.ok) {
+        clearPendingMove(item.id);
+        revert?.();
+        reportSocialRescheduleFailure(result.error);
         return;
       }
-
+      reportMovedQuotes(result.value);
       router.refresh();
     } catch {
       clearPendingMove(item.id);
-      info.revert();
-      reportRunChangeFailure("failed");
+      revert?.();
+      reportSocialRescheduleFailure();
     }
   }
 
+  const moveDialog = movingPost ? (
+    <SocialPostMoveDialog
+      item={movingPost}
+      key={movingPost.id}
+      onClose={() => setMovingPost(null)}
+      onMove={(scheduledAt) => void moveSocialPost(movingPost, scheduledAt)}
+      timeZone={timeZone}
+    />
+  ) : null;
+
   const dateKey = getCalendarDayKey(date);
+  const todayKey = calendarTodayKey(timeZone);
+
+  if (socialChips && isMobile && view !== "agenda") {
+    return (
+      <>
+        <SocialMobileCalendar
+          date={date}
+          dayKeyOf={(item) =>
+            getCalendarItemDateKey(item.scheduledAt, timeZone)
+          }
+          items={items
+            .filter((item) => item.kind === "socialPost")
+            .map((item) => {
+              const pendingStart = pendingMoves[item.id]?.scheduledAt;
+              return pendingStart
+                ? { ...item, scheduledAt: pendingStart }
+                : item;
+            })}
+          key={dateKey}
+          onReschedule={setMovingPost}
+          showProject={showProject}
+          timeZone={timeZone}
+          todayKey={todayKey}
+          view={view}
+        />
+        {moveDialog}
+      </>
+    );
+  }
 
   if (view === "agenda") {
     const days = Map.groupBy(items, (item) =>
@@ -652,7 +851,9 @@ function CalendarView({
           dayCellClass={
             canCreate
               ? "hover:bg-muted motion-safe:transition-colors motion-safe:duration-150 motion-safe:ease-out"
-              : undefined
+              : socialChips
+                ? "group/day relative"
+                : undefined
           }
           key={`${dateKey}-${timeZone}-${view}`}
           plugins={[classicTheme, dayGridPlugin, interactionPlugin]}
@@ -661,27 +862,78 @@ function CalendarView({
           events={items.map((item) => ({
             id: item.id,
             title: item.kind === "socialPost" ? item.text : item.taskName,
-            start: (pendingMoves[item.id] ?? item.scheduledAt).toISOString(),
+            start: (
+              pendingMoves[item.id]?.scheduledAt ?? item.scheduledAt
+            ).toISOString(),
             // Per-event: a released or unowned Run is visible but not draggable.
-            startEditable: isChangeableRun(item),
+            startEditable: isDraggableCalendarEntry(item),
             durationEditable: false,
           }))}
           timeZone={timeZone}
           headerToolbar={false}
-          height={fillMobileSpace && mobileHeight ? mobileHeight : "auto"}
+          height={fillSpace && fillHeight ? fillHeight : "auto"}
           // Timed events default to "list-item" (dot + time + title); the card
           // already carries the time, so the dot was the only leftover. Block
           // mode paints the theme's event blue behind the card; the card is
           // the only fill wanted.
           eventDisplay="block"
           eventColor="transparent"
+          {...(socialChips
+            ? {
+                // Rows start low and grow with their posts: FullCalendar's
+                // default ratio leaves a mostly empty month.
+                aspectRatio: 2.4,
+                // A day shows its first few posts; the rest are one tap away
+                // in FullCalendar's day popover, drawn with the same chips.
+                dayMaxEvents: view === "month" ? 3 : false,
+                moreLinkContent: ({ num }: { num: number }) =>
+                  t("socialPost.more", { count: num }),
+                moreLinkHint: (num: number) =>
+                  t("socialPost.moreHint", { count: num }),
+                // The month leaves a narrow gutter on the left for each row's
+                // ISO week number, outside the grid's border so the boxes
+                // stay whole.
+                viewClass: view === "month" ? "!ms-8" : undefined,
+                dayCellTopContent: (cell: {
+                  dayNumberText: string;
+                  inPopover: boolean;
+                }) => (
+                  <>
+                    {cell.dayNumberText}
+                    {cell.inPopover ? null : (
+                      <>
+                        <SocialWeekNumberSlot />
+                        <SocialDayAddSlot
+                          className="absolute top-1 start-1 z-10 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                          timeZone={timeZone}
+                          todayKey={todayKey}
+                        />
+                      </>
+                    )}
+                  </>
+                ),
+                dayHeaderClass: "relative",
+                dayHeaderContent: (header: { text: string }) => (
+                  <>
+                    {header.text}
+                    {view === "week" ? (
+                      <SocialDayAddSlot
+                        className="absolute end-1 top-1/2 z-10 -translate-y-1/2"
+                        timeZone={timeZone}
+                        todayKey={todayKey}
+                      />
+                    ) : null}
+                  </>
+                ),
+              }
+            : {})}
           editable={false}
           eventDurationEditable={false}
           eventAllow={(_span, movingEvent) => {
             const item = movingEvent
               ? items.find(({ id }) => id === movingEvent.id)
               : undefined;
-            return Boolean(item && isChangeableRun(item));
+            return Boolean(item && isDraggableCalendarEntry(item));
           }}
           eventDrop={(info) => void handleEventDrop(info)}
           eventContent={(eventInfo) => {
@@ -690,14 +942,29 @@ function CalendarView({
               return eventInfo.event.title;
             }
             const start = eventInfo.event.start;
-            if (item.kind === "socialPost")
+            if (item.kind === "socialPost") {
+              const pendingStart = pendingMoves[item.id]?.scheduledAt;
               return (
-                <SocialPostCalendarEvent
-                  item={item}
-                  timeZone={timeZone}
-                  variant={socialPostVariant}
-                />
+                <div className="w-full max-w-full min-w-0 overflow-hidden">
+                  <SocialPostCalendarEvent
+                    item={
+                      pendingStart
+                        ? { ...item, scheduledAt: pendingStart }
+                        : item
+                    }
+                    onReschedule={setMovingPost}
+                    showProject={showProject}
+                    showThumb={
+                      socialPostVariant === "compact" &&
+                      socialOnly &&
+                      view === "week"
+                    }
+                    timeZone={timeZone}
+                    variant={socialPostVariant}
+                  />
+                </div>
               );
+            }
             return (
               <CalendarEvent
                 item={item}
@@ -717,6 +984,7 @@ function CalendarView({
           dateClick={(dateInfo) => onDateClick(dateInfo.date)}
         />
       </div>
+      {moveDialog}
     </>
   );
 }
@@ -737,7 +1005,9 @@ export function WorkspaceCalendar({
   socialPostsOnly = false,
 }: WorkspaceCalendarProps) {
   const t = useTranslations("App.Calendar");
+  const locale = useLocale();
   const tFilters = useTranslations("App.Tasks.Filters");
+  const tPostStatus = useTranslations("App.Projects.SocialPosts.status");
   const formatDate = useFormatter().dateTime;
   const router = useRouter();
   const { handleOpenWithDefaults } = useCreateTaskModal();
@@ -802,15 +1072,26 @@ export function WorkspaceCalendar({
     };
   });
 
-  const date = parseCalendarDate(state.date ?? initialDate, initialDate);
+  const requestedDate = parseCalendarDate(
+    state.date ?? initialDate,
+    initialDate,
+  );
+  const latestCalendarDate = latestDate
+    ? parseCalendarDate(latestDate, initialDate)
+    : null;
+  const date =
+    latestCalendarDate &&
+    startOfMonth(requestedDate) > startOfMonth(latestCalendarDate)
+      ? latestCalendarDate
+      : requestedDate;
   const timeZone = isValidTimezone(state.timezone)
     ? state.timezone
     : getDefaultTimezone();
   const isMobile = useIsMobile();
   // Phones open on the agenda list; a seven-column grid is a desktop default.
   // Social plans a feed a month at a time, so its own calendar opens on the
-  // month, and on the week on a phone, where a month of posts is too small to
-  // read; the workspace calendar plans the week's runs.
+  // month, on a phone too, where the month is a grid of days over the chosen
+  // day's posts; the workspace calendar plans the week's runs.
   const views: readonly CalendarView[] = socialPostsOnly
     ? SOCIAL_CALENDAR_VIEWS
     : CALENDAR_VIEWS;
@@ -818,12 +1099,15 @@ export function WorkspaceCalendar({
     state.view && views.includes(state.view)
       ? state.view
       : socialPostsOnly
-        ? isMobile
-          ? "week"
-          : "month"
+        ? "month"
         : isMobile
           ? "agenda"
           : "week";
+  // The zone's name (summer or standard time) as of the shown period.
+  const zoneInstant = calendarZoneInstant({
+    ...periodDayKeys(date, view),
+    timeZone,
+  });
   const selectedProjectId = lockedProjectId ? null : state.projectId;
   const selectedSourceId = lockedProjectId
     ? null
@@ -868,42 +1152,65 @@ export function WorkspaceCalendar({
     }
   }, [isMobile, state.view, setState, socialPostsOnly]);
 
-  const latestCalendarDate = latestDate
-    ? parseCalendarDate(latestDate, initialDate)
-    : null;
-  const visibleItems = loadedItems
-    .filter((item) => {
-      // Only Social posts survive the toggle. The grid views drain every page
-      // in range before they paint, so filtering the loaded entries here shows
-      // the same posts a Social-only request would have returned.
-      if (socialOnly && item.kind !== "socialPost") return false;
-      if (item.kind === "socialPost")
-        return (
-          (view !== "agenda" ||
-            (["SCHEDULED", "PUBLISHING"].includes(item.status) &&
-              getCalendarItemDateKey(item.scheduledAt, timeZone) >=
-                Temporal.Now.plainDateISO(timeZone).toString())) &&
-          state.assigneeId === null &&
-          state.assigneeUserId === null &&
-          state.status === null &&
-          (selectedSourceId === null || item.sourceId === selectedSourceId)
-        );
+  function isVisible(item: WorkspaceCalendarEntry, anyPostStatus = false) {
+    // Only Social posts survive the toggle. The grid views drain every page
+    // in range before they paint, so filtering the loaded entries here shows
+    // the same posts a Social-only request would have returned.
+    if (socialOnly && item.kind !== "socialPost") return false;
+    if (item.kind === "socialPost")
       return (
         (view !== "agenda" ||
-          (item.state === "PLANNED" &&
+          (["SCHEDULED", "PUBLISHING"].includes(item.status) &&
             getCalendarItemDateKey(item.scheduledAt, timeZone) >=
               Temporal.Now.plainDateISO(timeZone).toString())) &&
-        (state.assigneeId === null ||
-          item.taskAssigneeId === state.assigneeId) &&
-        (state.assigneeUserId === null ||
-          item.taskAssigneeUserId === state.assigneeUserId) &&
-        (state.status === null || item.taskStatus === state.status) &&
+        state.assigneeId === null &&
+        state.assigneeUserId === null &&
+        state.status === null &&
+        (anyPostStatus ||
+          state.postStatus === null ||
+          item.status === state.postStatus) &&
+        (state.provider === null || item.provider === state.provider) &&
         (selectedSourceId === null || item.sourceId === selectedSourceId)
       );
-    })
+    return (
+      (view !== "agenda" ||
+        (item.state === "PLANNED" &&
+          getCalendarItemDateKey(item.scheduledAt, timeZone) >=
+            Temporal.Now.plainDateISO(timeZone).toString())) &&
+      (state.assigneeId === null || item.taskAssigneeId === state.assigneeId) &&
+      (state.assigneeUserId === null ||
+        item.taskAssigneeUserId === state.assigneeUserId) &&
+      (state.status === null || item.taskStatus === state.status) &&
+      (selectedSourceId === null || item.sourceId === selectedSourceId)
+    );
+  }
+
+  const visibleItems = loadedItems
+    .filter((item) => isVisible(item))
     .sort(
       (left, right) => left.scheduledAt.getTime() - right.scheduledAt.getTime(),
     );
+
+  // The status pills count the period the header names, under every filter
+  // but status itself, so pressing one does not hide the others.
+  const inShownPeriod = (item: WorkspaceCalendarEntry) =>
+    isInPeriod(getCalendarItemDateKey(item.scheduledAt, timeZone), date, view);
+  const statusCounts = new Map<
+    Exclude<SocialPostStatusValue, "DRAFT">,
+    number
+  >();
+  if (socialPostsOnly) {
+    for (const item of loadedItems) {
+      if (
+        item.kind === "socialPost" &&
+        isSocialPostStatus(item.status) &&
+        inShownPeriod(item) &&
+        isVisible(item, true)
+      ) {
+        statusCounts.set(item.status, (statusCounts.get(item.status) ?? 0) + 1);
+      }
+    }
+  }
 
   function getNavigatedDate(direction: -1 | 1): Date {
     return view === "week"
@@ -923,6 +1230,10 @@ export function WorkspaceCalendar({
 
     const nextDate = getNavigatedDate(direction);
     void setState({ date: format(nextDate, "yyyy-MM-dd") }, { shallow: false });
+  }
+
+  function handleToday() {
+    void setState({ date: calendarTodayKey(timeZone) }, { shallow: false });
   }
 
   function handleViewChange(view: CalendarView) {
@@ -1182,8 +1493,40 @@ export function WorkspaceCalendar({
         ]
       : []),
     // A coworker, human or task status chosen while Social-only is on would
-    // empty the calendar: a Social post has none of the three.
+    // empty the calendar: a Social post has none of the three. Posts have
+    // their own status and platform filters instead.
     ...(socialOnly ? [] : runFilterSections()),
+    ...(socialOnly
+      ? [
+          {
+            id: "postStatus",
+            label: tFilters("statusLabel"),
+            icon: CircleDashed,
+            value: state.postStatus,
+            allLabel: tFilters("all"),
+            options: SOCIAL_POST_STATUSES.map((status) => ({
+              value: status,
+              label: tPostStatus(status),
+            })),
+            onChange: (postStatus: string | null) =>
+              void setState(
+                {
+                  postStatus: isSocialPostStatus(postStatus)
+                    ? postStatus
+                    : null,
+                },
+                { shallow: false },
+              ),
+          },
+          socialPlatformFilterSection({
+            label: t("socialPost.platform"),
+            allLabel: tFilters("all"),
+            value: state.provider,
+            onChange: (provider) =>
+              void setState({ provider }, { shallow: false }),
+          }),
+        ]
+      : []),
     {
       id: "timezone",
       label: t("timezone.label"),
@@ -1191,7 +1534,9 @@ export function WorkspaceCalendar({
       value: timeZone,
       options: getTimezoneOptions(timeZone).map((timezone) => ({
         value: timezone,
-        label: timezone,
+        label: formatTimezoneLabel(timezone, locale, zoneInstant),
+        shortLabel: formatTimezoneLabel(timezone, locale, zoneInstant, "short"),
+        searchKeywords: [timezone],
       })),
       onChange: (timezone: string | null) =>
         void setState(
@@ -1248,6 +1593,14 @@ export function WorkspaceCalendar({
             >
               <ChevronRight aria-hidden />
             </Button>
+            <Button
+              disabled={isShowingToday(date, view, timeZone)}
+              type="button"
+              variant="outline"
+              onClick={handleToday}
+            >
+              {t("today")}
+            </Button>
           </div>
         ) : null}
         {socialPostsOnly ? (
@@ -1255,11 +1608,15 @@ export function WorkspaceCalendar({
           // in, since the zone picker sits behind the filters. On a phone it
           // goes under the controls rather than between their two rows.
           <span
-            className="text-muted-foreground inline-flex items-center gap-1 text-xs max-md:order-last max-md:w-full"
+            className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs max-md:order-last max-md:w-full"
             data-testid="calendar-timezone"
           >
-            <Clock3 className="size-3.5" aria-hidden />
-            {t("timezone.showing", { zone: timeZone.replaceAll("_", " ") })}
+            <Clock3 className="size-3.5 shrink-0" aria-hidden />
+            <span>
+              {t("timezone.showing", {
+                zone: formatTimezoneLabel(timeZone, locale, zoneInstant),
+              })}
+            </span>
           </span>
         ) : null}
 
@@ -1270,8 +1627,9 @@ export function WorkspaceCalendar({
               "max-md:order-1 max-md:w-full max-md:justify-between",
           )}
         >
-          <Tabs
-            className="min-w-0 max-w-full"
+          <ToggleGroup
+            type="single"
+            aria-label={t("view.label")}
             value={view}
             onValueChange={(value) => {
               const nextView = views.find((candidate) => candidate === value);
@@ -1279,28 +1637,25 @@ export function WorkspaceCalendar({
                 handleViewChange(nextView);
               }
             }}
+            className={cn(
+              "app-scrollbar h-auto min-w-0 flex-wrap max-sm:flex-nowrap max-sm:justify-start max-sm:gap-0 max-sm:overflow-x-auto",
+              socialPostsOnly && "min-h-11 md:min-h-8",
+            )}
+            data-testid="calendar-views"
           >
-            <TabsList
-              className={cn(
-                SEGMENTED_TABS_LIST_CLASS_NAME,
-                "app-scrollbar h-auto max-w-full w-fit flex-wrap max-sm:flex-nowrap max-sm:justify-start max-sm:gap-0 max-sm:overflow-x-auto",
-              )}
-              data-testid="calendar-views"
-            >
-              {views.map((calendarView) => (
-                <TabsTrigger
-                  className={cn(
-                    SEGMENTED_TAB_TRIGGER_CLASS_NAME,
-                    "max-sm:px-1.5 max-sm:text-xs",
-                  )}
-                  key={calendarView}
-                  value={calendarView}
-                >
-                  {t(`view.${calendarView}`)}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+            {views.map((calendarView) => (
+              <ToggleGroupItem
+                className={cn(
+                  "max-sm:px-1.5 max-sm:text-xs",
+                  socialPostsOnly && "min-h-11 shrink-0 md:min-h-8",
+                )}
+                key={calendarView}
+                value={calendarView}
+              >
+                {t(`view.${calendarView}`)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
           {includeSocialPosts && !socialPostsOnly ? (
             <Button
               aria-pressed={socialOnly}
@@ -1314,6 +1669,8 @@ export function WorkspaceCalendar({
                     assigneeId: null,
                     assigneeUserId: null,
                     status: null,
+                    postStatus: state.socialOnly ? null : state.postStatus,
+                    provider: state.socialOnly ? null : state.provider,
                   },
                   { shallow: false },
                 )
@@ -1342,12 +1699,19 @@ export function WorkspaceCalendar({
               emptyResultsLabel={tFilters("emptyResults")}
               searchPlaceholder={tFilters("searchPlaceholder")}
               sections={filterSections}
+              triggerClassName={
+                socialPostsOnly
+                  ? "min-h-11 min-w-11 sm:min-h-8 sm:min-w-0"
+                  : undefined
+              }
               showActiveIndicator={
                 state.scope === "owned" ||
                 (!socialOnly &&
                   (state.assigneeId !== null ||
                     state.assigneeUserId !== null ||
                     state.status !== null)) ||
+                (socialOnly &&
+                  (state.postStatus !== null || state.provider !== null)) ||
                 selectedSourceId !== null
               }
             />
@@ -1362,6 +1726,17 @@ export function WorkspaceCalendar({
       ) : null}
 
       <div className="flex min-w-0 flex-col gap-4">
+        {socialPostsOnly ? (
+          <SocialStatusSummary
+            counts={statusCounts}
+            onPostStatusChange={(postStatus) =>
+              void setState({ postStatus }, { shallow: false })
+            }
+            postCount={visibleItems.filter(inShownPeriod).length}
+            postStatus={state.postStatus}
+            statuses={SOCIAL_POST_STATUSES}
+          />
+        ) : null}
         {visibleItems.length === 0 && view !== "agenda" ? (
           <div className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
             {t(socialOnly ? "empty.socialOnly" : "empty.title")}
@@ -1375,8 +1750,11 @@ export function WorkspaceCalendar({
           items={visibleItems}
           onDateClick={handleDateClick}
           runHandlers={runHandlers}
+          showProject={!lockedProjectId}
           socialOnly={socialOnly}
-          socialPostVariant={socialPostsOnly ? "preview" : "compact"}
+          socialPostVariant={
+            socialPostsOnly ? (view === "week" ? "week" : "month") : "compact"
+          }
           sources={sources}
           timeZone={timeZone}
           view={view}

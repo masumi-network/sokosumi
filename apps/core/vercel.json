@@ -22,6 +22,14 @@
   ],
   "crons": [
     {
+      "path": "/sync/newsletter-issues-send",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/sync/social-performance",
+      "schedule": "7,22,37,52 * * * *"
+    },
+    {
       "path": "/sync/agents",
       "schedule": "*/5 * * * *"
     },
@@ -122,12 +130,20 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/sync/contact-capture",
+      "schedule": "5,20,35,50 * * * *"
+    },
+    {
       "path": "/sync/soko-bot-avatars",
       "schedule": "*/30 * * * *"
     },
     {
       "path": "/sync/task-tags",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/sync/chat-message-signals",
+      "schedule": "* * * * *"
     },
     {
       "path": "/sync/social-posts-publish",

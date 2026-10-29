@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { Prisma, TaskStatus } from "@sokosumi/database";
+import { Prisma } from "@sokosumi/database";
 
 import {
   requireCoworkerCapability,
@@ -10,6 +10,10 @@ import {
   driveFileTypeFamily,
   driveFileTypeFamilyRank,
 } from "@/helpers/drive-file-type-family";
+import {
+  driveActorProjectPageParams,
+  driveActorTaskWhere,
+} from "@/helpers/drive-task-actor-visibility";
 import { fetchProjectTasksPage } from "@/helpers/drive-tasks-project-list";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
 import { badRequest, forbidden, unprocessableEntity } from "@/helpers/error";
@@ -23,16 +27,15 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import {
-  buildHumanTaskVisibilityWhere,
-  buildSokoBotOwnerTaskVisibilityWhere,
-} from "@/helpers/task-visibility";
-import {
   buildCoworkerTaskListAccessFilter,
   hasGrantedWorkspaceAccess,
 } from "@/helpers/vendor-grants";
 import prisma from "@/lib/db/prisma";
-import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { isCoworkerAuthContext, isSokoBotAuthContext } from "@/middleware/auth";
+import {
+  type OpenAPIHonoWithAuth,
+  withCoworkerContextHeaderParameters,
+} from "@/lib/hono";
+import { isCoworkerAuthContext } from "@/middleware/auth";
 import { driveFileScopeSchema } from "@/schemas/drive-file.schema";
 import {
   type DriveListSort,
@@ -119,35 +122,37 @@ const query = z
     },
   );
 
-const route = createRoute({
-  method: "get",
-  path: "/",
-  description: [
-    "List Drive Tasks (virtual folder over READY TASK_OUTPUT TaskFiles). One level at a time:",
-    "- No projectId, no taskId → project rows (+ no-project row when unscoped tasks have files)",
-    "- projectId set, no taskId → task rows with output files",
-    "- taskId set → TASK_OUTPUT TaskFile rows",
-    "Omit sortBy/sortOrder for today's default: updatedAt descending with id tie-breakers.",
-    "sortBy=name|date|type with sortOrder=asc|desc at every level.",
-    "Date uses latest READY task-output activity for project/task rows and file updatedAt for files.",
-    "Type is meaningful for file rows; at project/task levels type falls back to name.",
-  ].join("\n"),
-  tags: ["Drive"],
-  request: {
-    query,
-  },
-  responses: {
-    200: jsonPaginatedSuccessResponse(
-      driveTasksListSchema,
-      "Drive Tasks list retrieved",
-    ),
-    400: jsonErrorResponse("Bad Request"),
-    401: jsonErrorResponse("Unauthorized"),
-    403: jsonErrorResponse("Forbidden"),
-    404: jsonErrorResponse("Not Found"),
-    422: jsonErrorResponse("Unprocessable Entity"),
-  },
-});
+const route = withCoworkerContextHeaderParameters(
+  createRoute({
+    method: "get",
+    path: "/",
+    description: [
+      "List Drive Tasks (virtual folder over READY TASK_OUTPUT TaskFiles). One level at a time:",
+      "- No projectId, no taskId → project rows (+ no-project row when unscoped tasks have files)",
+      "- projectId set, no taskId → task rows with output files",
+      "- taskId set → TASK_OUTPUT TaskFile rows",
+      "Omit sortBy/sortOrder for today's default: updatedAt descending with id tie-breakers.",
+      "sortBy=name|date|type with sortOrder=asc|desc at every level.",
+      "Date uses latest READY task-output activity for project/task rows and file updatedAt for files.",
+      "Type is meaningful for file rows; at project/task levels type falls back to name.",
+    ].join("\n"),
+    tags: ["Drive"],
+    request: {
+      query,
+    },
+    responses: {
+      200: jsonPaginatedSuccessResponse(
+        driveTasksListSchema,
+        "Drive Tasks list retrieved",
+      ),
+      400: jsonErrorResponse("Bad Request"),
+      401: jsonErrorResponse("Unauthorized"),
+      403: jsonErrorResponse("Forbidden"),
+      404: jsonErrorResponse("Not Found"),
+      422: jsonErrorResponse("Unprocessable Entity"),
+    },
+  }),
+);
 
 function taskFileOrderBy(
   sort: DriveListSort | null,
@@ -235,22 +240,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       files: {
         some: DRIVE_TASK_FILE_WHERE,
       },
+      ...driveActorTaskWhere(authContext, userContext.userId),
     };
-
-    if (
-      !isCoworkerAuthContext(authContext) &&
-      !isSokoBotAuthContext(authContext)
-    ) {
-      baseTaskWhere.AND = [buildHumanTaskVisibilityWhere(userContext.userId)];
-    }
-
-    if (isSokoBotAuthContext(authContext)) {
-      baseTaskWhere.assigneeSokoBotId = authContext.sokoBotId;
-      baseTaskWhere.status = { not: TaskStatus.DRAFT };
-      baseTaskWhere.AND = [
-        buildSokoBotOwnerTaskVisibilityWhere(authContext.userId),
-      ];
-    }
 
     let coworkerAccess:
       | {
@@ -639,17 +630,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         workspaceId,
         projectId: projectId === "null" ? null : projectId,
         ...(assigneeId ? { assigneeId } : {}),
-        ...(isSokoBotAuthContext(authContext)
-          ? {
-              assigneeSokoBotId: authContext.sokoBotId,
-              sokoBotOwnerUserId: authContext.userId,
-            }
-          : {}),
+        ...driveActorProjectPageParams(authContext, userContext.userId),
         ...(coworkerAccess ? { coworkerAccess } : {}),
-        ...(!isCoworkerAuthContext(authContext) &&
-        !isSokoBotAuthContext(authContext)
-          ? { readerUserId: userContext.userId }
-          : {}),
         ...(cursor ? { cursor } : {}),
         take,
         sort,

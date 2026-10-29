@@ -1,3 +1,4 @@
+import { isSocialProviderEnabled } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -12,11 +13,11 @@ const {
   getConnectedSocialIdentityMock,
   lockCalendarScopeMock,
   getEnvMock,
-  getProjectSocialConnectedAccountMock,
+  getComposioConnectedAccountMock,
   getWebAppBaseUrlMock,
-  initiateProjectSocialConnectionMock,
+  initiateComposioConnectionMock,
   projectFindFirstMock,
-  revokeProjectSocialConnectionMock,
+  revokeComposioConnectedAccountMock,
   socialConnectionAuditCreateMock,
   socialConnectionAuditFindFirstMock,
   socialConnectionAuditUpdateMock,
@@ -29,6 +30,8 @@ const {
   socialConnectionIntentFindUniqueMock,
   socialConnectionIntentFindUniqueInTransactionMock,
   socialConnectionUpdateMock,
+  socialConnectionUpdateManyMock,
+  socialPostUpdateManyMock,
   transactionMock,
 } = vi.hoisted(() => ({
   deleteSocialAccountAvatarIfOwnedMock: vi.fn(),
@@ -37,11 +40,11 @@ const {
   getConnectedSocialIdentityMock: vi.fn(),
   lockCalendarScopeMock: vi.fn(),
   getEnvMock: vi.fn(),
-  getProjectSocialConnectedAccountMock: vi.fn(),
+  getComposioConnectedAccountMock: vi.fn(),
   getWebAppBaseUrlMock: vi.fn(),
-  initiateProjectSocialConnectionMock: vi.fn(),
+  initiateComposioConnectionMock: vi.fn(),
   projectFindFirstMock: vi.fn(),
-  revokeProjectSocialConnectionMock: vi.fn(),
+  revokeComposioConnectedAccountMock: vi.fn(),
   socialConnectionAuditCreateMock: vi.fn(),
   socialConnectionAuditFindFirstMock: vi.fn(),
   socialConnectionAuditUpdateMock: vi.fn(),
@@ -54,6 +57,8 @@ const {
   socialConnectionIntentFindUniqueMock: vi.fn(),
   socialConnectionIntentFindUniqueInTransactionMock: vi.fn(),
   socialConnectionUpdateMock: vi.fn(),
+  socialConnectionUpdateManyMock: vi.fn(),
+  socialPostUpdateManyMock: vi.fn(),
   transactionMock: vi.fn(),
 }));
 
@@ -61,9 +66,9 @@ vi.mock("@/clients/composio.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/clients/composio.client")>()),
   deleteProjectSocialConnectionIntent: deleteProjectSocialConnectionIntentMock,
   getConnectedSocialIdentity: getConnectedSocialIdentityMock,
-  getProjectSocialConnectedAccount: getProjectSocialConnectedAccountMock,
-  initiateProjectSocialConnection: initiateProjectSocialConnectionMock,
-  revokeProjectSocialConnection: revokeProjectSocialConnectionMock,
+  getComposioConnectedAccount: getComposioConnectedAccountMock,
+  initiateComposioConnection: initiateComposioConnectionMock,
+  revokeComposioConnectedAccount: revokeComposioConnectedAccountMock,
 }));
 
 vi.mock("@/lib/social-account-avatar", () => ({
@@ -89,6 +94,9 @@ const transactionClient = {
     findMany: socialConnectionFindManyMock,
     update: socialConnectionUpdateMock,
   },
+  socialPost: {
+    updateMany: socialPostUpdateManyMock,
+  },
   projectSocialConnectionAudit: {
     create: socialConnectionAuditCreateMock,
     findFirst: socialConnectionAuditFindFirstMock,
@@ -109,6 +117,7 @@ vi.mock("@/lib/db/prisma", () => ({
     projectSocialConnection: {
       findFirst: socialConnectionFindFirstMock,
       findMany: socialConnectionFindManyMock,
+      updateMany: socialConnectionUpdateManyMock,
     },
     projectSocialConnectionAudit: {
       findFirst: socialConnectionAuditFindFirstMock,
@@ -136,6 +145,7 @@ const socialConnection = {
   externalHandle: "sokosumi",
   displayName: null as string | null,
   avatarUrl: null as string | null,
+  subscriptionType: null as string | null,
   composioConnectedAccountId: "ca_old",
   status: "reauthorization_required",
   activeExternalAccountKey: "x:123",
@@ -169,12 +179,15 @@ describe("project social connections service", () => {
     vi.setSystemTime(new Date("2026-09-03T10:00:00.000Z"));
     getEnvMock.mockReturnValue({ COMPOSIO_X_AUTH_CONFIG_ID: "ac_x" });
     getWebAppBaseUrlMock.mockReturnValue("https://app.sokosumi.com");
-    projectFindFirstMock.mockResolvedValue({ id: PROJECT_ID });
-    initiateProjectSocialConnectionMock.mockResolvedValue({
+    projectFindFirstMock.mockResolvedValue({
+      id: PROJECT_ID,
+      workspace: { organization: null },
+    });
+    initiateComposioConnectionMock.mockResolvedValue({
       connectionId: CONNECTION_ID,
       redirectUrl: "https://connect.composio.dev/link-token",
     });
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: CONNECTION_ID,
       status: "ACTIVE",
       toolkitSlug: "twitter",
@@ -186,6 +199,7 @@ describe("project social connections service", () => {
       handle: "sokosumi",
       displayName: null,
       avatarUrl: null,
+      subscriptionType: null,
     });
     snapshotSocialAccountAvatarMock.mockResolvedValue(null);
     socialConnectionCreateMock.mockResolvedValue({
@@ -201,6 +215,7 @@ describe("project social connections service", () => {
       createIntent("connect"),
     );
     socialConnectionAuditUpdateMock.mockResolvedValue({});
+    socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
     transactionMock.mockImplementation(
       async (callback: (tx: typeof transactionClient) => Promise<unknown>) =>
         callback(transactionClient),
@@ -211,197 +226,299 @@ describe("project social connections service", () => {
     PROJECT_SOCIAL_PROVIDERS,
   ) as ProjectSocialProvider[];
 
-  it.each(providers)(
-    "initiates %s with its configured OAuth credentials",
-    async (provider) => {
-      const { authConfigEnv } = PROJECT_SOCIAL_PROVIDERS[provider];
-      getEnvMock.mockReturnValue({ [authConfigEnv]: `ac_${provider}` });
-      const { initiateProjectSocialConnection } = await import(
-        "./project-social-connections.service"
-      );
-
-      await initiateProjectSocialConnection({
-        projectId: PROJECT_ID,
-        workspaceId: WORKSPACE_ID,
-        userId: USER_ID,
-        action: "connect",
-        provider,
-      });
-
-      expect(initiateProjectSocialConnectionMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          authConfigId: `ac_${provider}`,
-          connectorUserId: `sokosumi:user:${USER_ID}`,
-          executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
-        }),
-      );
-      expect(socialConnectionIntentCreateMock).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          provider,
-          authConfigId: `ac_${provider}`,
-        }),
-      });
-    },
-  );
-
-  it.each(providers)(
-    "does not provision OAuth credentials for unconfigured %s",
-    async (provider) => {
-      getEnvMock.mockReturnValue({});
-      const { initiateProjectSocialConnection } = await import(
-        "./project-social-connections.service"
-      );
-      await expect(
-        initiateProjectSocialConnection({
-          projectId: PROJECT_ID,
-          workspaceId: WORKSPACE_ID,
-          userId: USER_ID,
-          action: "connect",
-          provider,
-        }),
-      ).rejects.toThrow(PROJECT_SOCIAL_PROVIDERS[provider].authConfigEnv);
-      expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(providers)(
-    "finalizes %s using its pinned intent and provider identity",
-    async (provider) => {
-      const intent = {
-        ...createIntent("connect"),
-        provider,
-        authConfigId: `ac_${provider}`,
-      };
-      socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
-      socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
-        intent,
-      );
-      getProjectSocialConnectedAccountMock.mockResolvedValue({
-        id: CONNECTION_ID,
-        status: "ACTIVE",
-        toolkitSlug: PROJECT_SOCIAL_PROVIDERS[provider].toolkitSlug,
-        authConfigId: `ac_${provider}`,
-        connectorUserId: `sokosumi:user:${USER_ID}`,
-      });
-      socialConnectionCreateMock.mockResolvedValue({
-        ...socialConnection,
-        provider,
-        status: "active",
-      });
-      const { finalizeProjectSocialConnection } = await import(
-        "./project-social-connections.service"
-      );
-
-      await expect(
-        finalizeProjectSocialConnection({
-          projectId: PROJECT_ID,
-          workspaceId: WORKSPACE_ID,
-          userId: USER_ID,
-          connectionId: CONNECTION_ID,
-        }),
-      ).resolves.toMatchObject({ provider, status: "active" });
-      expect(getConnectedSocialIdentityMock).toHaveBeenCalledWith({
-        provider,
-        connectedAccountId: CONNECTION_ID,
-        executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
-      });
-      expect(socialConnectionCreateMock).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          provider,
-          activeExternalAccountKey: `${provider}:123`,
-        }),
-      });
-    },
-  );
-
-  it.each(providers)(
-    "derives reconnect and replacement OAuth for stored %s",
-    async (provider) => {
-      const { initiateProjectSocialConnection } = await import(
-        "./project-social-connections.service"
-      );
-      getEnvMock.mockReturnValue({
-        [PROJECT_SOCIAL_PROVIDERS[provider].authConfigEnv]: `ac_${provider}`,
-      });
-      for (const action of ["reconnect", "replace"] as const) {
-        socialConnectionFindFirstMock.mockResolvedValue({
-          ...socialConnection,
-          provider,
+  describe.each([null, "other", "utxo"])(
+    "Project workspace %s",
+    (organizationSlug) => {
+      beforeEach(() => {
+        projectFindFirstMock.mockResolvedValue({
+          id: PROJECT_ID,
+          workspace: {
+            organization: organizationSlug ? { slug: organizationSlug } : null,
+          },
         });
-        await initiateProjectSocialConnection({
-          projectId: PROJECT_ID,
-          workspaceId: WORKSPACE_ID,
-          userId: USER_ID,
-          action,
-          socialConnectionId: SOCIAL_CONNECTION_ID,
-        });
-        expect(initiateProjectSocialConnectionMock).toHaveBeenLastCalledWith(
-          expect.objectContaining({ authConfigId: `ac_${provider}` }),
-        );
-        expect(socialConnectionIntentCreateMock).toHaveBeenLastCalledWith({
-          data: expect.objectContaining({
-            provider,
-            action,
-            authConfigId: `ac_${provider}`,
-          }),
-        });
-      }
-    },
-  );
-
-  it.each(providers)(
-    "finalizes reconnect and replacement for %s",
-    async (provider) => {
-      const { finalizeProjectSocialConnection } = await import(
-        "./project-social-connections.service"
+      });
+      const enabledProviders = providers.filter((provider) =>
+        isSocialProviderEnabled(provider, { organizationSlug }),
       );
-      for (const action of ["reconnect", "replace"] as const) {
-        const intent = {
-          ...createIntent(action),
-          provider,
-          authConfigId: `ac_${provider}`,
-        };
-        const target = {
-          ...socialConnection,
-          provider,
-          status:
-            action === "replace" ? "disconnected" : "reauthorization_required",
-        };
-        socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
-        socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
-          intent,
-        );
-        socialConnectionFindFirstMock
-          .mockResolvedValueOnce(target)
-          .mockResolvedValueOnce(null);
-        getProjectSocialConnectedAccountMock.mockResolvedValue({
-          id: CONNECTION_ID,
-          status: "ACTIVE",
-          toolkitSlug: PROJECT_SOCIAL_PROVIDERS[provider].toolkitSlug,
-          authConfigId: `ac_${provider}`,
-          connectorUserId: `sokosumi:user:${USER_ID}`,
-        });
-        socialConnectionCreateMock.mockResolvedValue({
-          ...target,
-          status: "active",
-        });
-        socialConnectionUpdateMock.mockResolvedValue({
-          ...target,
-          status: "active",
-        });
-        await expect(
-          finalizeProjectSocialConnection({
+      const disabledProviders = providers.filter(
+        (provider) => !isSocialProviderEnabled(provider, { organizationSlug }),
+      );
+
+      it.each(enabledProviders)(
+        "initiates %s with its configured OAuth credentials",
+        async (provider) => {
+          const { authConfigEnv } = PROJECT_SOCIAL_PROVIDERS[provider];
+          getEnvMock.mockReturnValue({ [authConfigEnv]: `ac_${provider}` });
+          const { initiateProjectSocialConnection } = await import(
+            "./project-social-connections.service"
+          );
+
+          await initiateProjectSocialConnection({
             projectId: PROJECT_ID,
             workspaceId: WORKSPACE_ID,
             userId: USER_ID,
-            connectionId: CONNECTION_ID,
-          }),
-        ).resolves.toMatchObject({ provider, status: "active" });
-        expect(getConnectedSocialIdentityMock).toHaveBeenLastCalledWith({
-          provider,
-          connectedAccountId: CONNECTION_ID,
-          executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
-        });
+            action: "connect",
+            provider,
+          });
+
+          expect(initiateComposioConnectionMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+              authConfigId: `ac_${provider}`,
+              connectorUserId: `sokosumi:user:${USER_ID}`,
+              executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
+            }),
+          );
+          expect(socialConnectionIntentCreateMock).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+              provider,
+              authConfigId: `ac_${provider}`,
+            }),
+          });
+        },
+      );
+
+      it.each(enabledProviders)(
+        "does not provision OAuth credentials for unconfigured %s",
+        async (provider) => {
+          getEnvMock.mockReturnValue({});
+          const { initiateProjectSocialConnection } = await import(
+            "./project-social-connections.service"
+          );
+          await expect(
+            initiateProjectSocialConnection({
+              projectId: PROJECT_ID,
+              workspaceId: WORKSPACE_ID,
+              userId: USER_ID,
+              action: "connect",
+              provider,
+            }),
+          ).rejects.toThrow(PROJECT_SOCIAL_PROVIDERS[provider].authConfigEnv);
+          expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(enabledProviders)(
+        "finalizes %s using its pinned intent and provider identity",
+        async (provider) => {
+          const intent = {
+            ...createIntent("connect"),
+            provider,
+            authConfigId: `ac_${provider}`,
+          };
+          socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
+          socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
+            intent,
+          );
+          getComposioConnectedAccountMock.mockResolvedValue({
+            id: CONNECTION_ID,
+            status: "ACTIVE",
+            toolkitSlug: PROJECT_SOCIAL_PROVIDERS[provider].toolkitSlug,
+            authConfigId: `ac_${provider}`,
+            connectorUserId: `sokosumi:user:${USER_ID}`,
+          });
+          socialConnectionCreateMock.mockResolvedValue({
+            ...socialConnection,
+            provider,
+            status: "active",
+          });
+          const { finalizeProjectSocialConnection } = await import(
+            "./project-social-connections.service"
+          );
+
+          await expect(
+            finalizeProjectSocialConnection({
+              projectId: PROJECT_ID,
+              workspaceId: WORKSPACE_ID,
+              userId: USER_ID,
+              connectionId: CONNECTION_ID,
+            }),
+          ).resolves.toMatchObject({ provider, status: "active" });
+          expect(getConnectedSocialIdentityMock).toHaveBeenCalledWith({
+            provider,
+            connectedAccountId: CONNECTION_ID,
+            executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
+          });
+          expect(socialConnectionCreateMock).toHaveBeenCalledWith({
+            data: expect.objectContaining({
+              provider,
+              activeExternalAccountKey: `${provider}:123`,
+            }),
+          });
+        },
+      );
+
+      it.each(enabledProviders)(
+        "derives reconnect and replacement OAuth for stored %s",
+        async (provider) => {
+          const { initiateProjectSocialConnection } = await import(
+            "./project-social-connections.service"
+          );
+          getEnvMock.mockReturnValue({
+            [PROJECT_SOCIAL_PROVIDERS[provider].authConfigEnv]:
+              `ac_${provider}`,
+          });
+          for (const action of ["reconnect", "replace"] as const) {
+            socialConnectionFindFirstMock.mockResolvedValue({
+              ...socialConnection,
+              provider,
+            });
+            await initiateProjectSocialConnection({
+              projectId: PROJECT_ID,
+              workspaceId: WORKSPACE_ID,
+              userId: USER_ID,
+              action,
+              socialConnectionId: SOCIAL_CONNECTION_ID,
+            });
+            expect(initiateComposioConnectionMock).toHaveBeenLastCalledWith(
+              expect.objectContaining({ authConfigId: `ac_${provider}` }),
+            );
+            expect(socialConnectionIntentCreateMock).toHaveBeenLastCalledWith({
+              data: expect.objectContaining({
+                provider,
+                action,
+                authConfigId: `ac_${provider}`,
+              }),
+            });
+          }
+        },
+      );
+
+      it.each(enabledProviders)(
+        "finalizes reconnect and replacement for %s",
+        async (provider) => {
+          const { finalizeProjectSocialConnection } = await import(
+            "./project-social-connections.service"
+          );
+          for (const action of ["reconnect", "replace"] as const) {
+            const intent = {
+              ...createIntent(action),
+              provider,
+              authConfigId: `ac_${provider}`,
+            };
+            const target = {
+              ...socialConnection,
+              provider,
+              status:
+                action === "replace"
+                  ? "disconnected"
+                  : "reauthorization_required",
+            };
+            socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
+            socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
+              intent,
+            );
+            socialConnectionFindFirstMock
+              .mockResolvedValueOnce(target)
+              .mockResolvedValueOnce(null);
+            getComposioConnectedAccountMock.mockResolvedValue({
+              id: CONNECTION_ID,
+              status: "ACTIVE",
+              toolkitSlug: PROJECT_SOCIAL_PROVIDERS[provider].toolkitSlug,
+              authConfigId: `ac_${provider}`,
+              connectorUserId: `sokosumi:user:${USER_ID}`,
+            });
+            socialConnectionCreateMock.mockResolvedValue({
+              ...target,
+              status: "active",
+            });
+            socialConnectionUpdateMock.mockResolvedValue({
+              ...target,
+              status: "active",
+            });
+            await expect(
+              finalizeProjectSocialConnection({
+                projectId: PROJECT_ID,
+                workspaceId: WORKSPACE_ID,
+                userId: USER_ID,
+                connectionId: CONNECTION_ID,
+              }),
+            ).resolves.toMatchObject({ provider, status: "active" });
+            expect(getConnectedSocialIdentityMock).toHaveBeenLastCalledWith({
+              provider,
+              connectedAccountId: CONNECTION_ID,
+              executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
+            });
+          }
+        },
+      );
+
+      if (disabledProviders.length) {
+        it.each(
+          disabledProviders.flatMap((provider) =>
+            (["connect", "reconnect", "replace"] as const).map((action) => ({
+              provider,
+              action,
+            })),
+          ),
+        )(
+          "rejects $action for $provider before initiating or retiring credentials",
+          async ({ provider, action }) => {
+            socialConnectionFindFirstMock.mockResolvedValue({
+              ...socialConnection,
+              provider,
+            });
+            const { initiateProjectSocialConnection } = await import(
+              "./project-social-connections.service"
+            );
+
+            await expect(
+              initiateProjectSocialConnection({
+                projectId: PROJECT_ID,
+                workspaceId: WORKSPACE_ID,
+                userId: USER_ID,
+                ...(action === "connect"
+                  ? { action, provider }
+                  : { action, socialConnectionId: SOCIAL_CONNECTION_ID }),
+              }),
+            ).rejects.toMatchObject({
+              status: 400,
+              message: `${PROJECT_SOCIAL_PROVIDERS[provider].name} is coming soon. Available now: X, YouTube, and LinkedIn.`,
+            });
+            expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
+            expect(getComposioConnectedAccountMock).not.toHaveBeenCalled();
+            expect(revokeComposioConnectedAccountMock).not.toHaveBeenCalled();
+            expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
+            expect(socialConnectionIntentCreateMock).not.toHaveBeenCalled();
+          },
+        );
+
+        it.each(
+          disabledProviders.flatMap((provider) =>
+            (["connect", "reconnect", "replace"] as const).map((action) => ({
+              provider,
+              action,
+            })),
+          ),
+        )(
+          "rejects finalizing $action for $provider before reading external credentials",
+          async ({ provider, action }) => {
+            socialConnectionIntentFindUniqueMock.mockResolvedValue({
+              ...createIntent(action),
+              provider,
+              authConfigId: `ac_${provider}`,
+            });
+            const { finalizeProjectSocialConnection } = await import(
+              "./project-social-connections.service"
+            );
+
+            await expect(
+              finalizeProjectSocialConnection({
+                projectId: PROJECT_ID,
+                workspaceId: WORKSPACE_ID,
+                userId: USER_ID,
+                connectionId: CONNECTION_ID,
+              }),
+            ).rejects.toMatchObject({
+              status: 400,
+              message: `${PROJECT_SOCIAL_PROVIDERS[provider].name} is coming soon. Available now: X, YouTube, and LinkedIn.`,
+            });
+            expect(getComposioConnectedAccountMock).not.toHaveBeenCalled();
+            expect(getConnectedSocialIdentityMock).not.toHaveBeenCalled();
+            expect(revokeComposioConnectedAccountMock).not.toHaveBeenCalled();
+            expect(socialConnectionCreateMock).not.toHaveBeenCalled();
+            expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
+          },
+        );
       }
     },
   );
@@ -423,7 +540,7 @@ describe("project social connections service", () => {
       }),
     ).rejects.toThrow("provider changed");
     expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
   });
 
   it.each(providers)(
@@ -433,7 +550,7 @@ describe("project social connections service", () => {
       socialConnectionFindManyMock.mockResolvedValue([record]);
       socialConnectionFindFirstMock.mockResolvedValue(record);
       socialConnectionFindUniqueMock.mockResolvedValue(record);
-      getProjectSocialConnectedAccountMock.mockResolvedValue({
+      getComposioConnectedAccountMock.mockResolvedValue({
         id: "ca_old",
         status: "ACTIVE",
         toolkitSlug: PROJECT_SOCIAL_PROVIDERS[provider].toolkitSlug,
@@ -462,7 +579,7 @@ describe("project social connections service", () => {
         connection: { provider, status: "disconnected" },
         providerRevocation: "succeeded",
       });
-      expect(revokeProjectSocialConnectionMock).toHaveBeenCalledWith({
+      expect(revokeComposioConnectedAccountMock).toHaveBeenCalledWith({
         connectedAccountId: "ca_old",
       });
     },
@@ -528,7 +645,7 @@ describe("project social connections service", () => {
     socialConnectionIntentFindUniqueMock.mockResolvedValue(
       createIntent("connect"),
     );
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: CONNECTION_ID,
       status: "ACTIVE",
       toolkitSlug: "instagram",
@@ -577,13 +694,33 @@ describe("project social connections service", () => {
           connectionId: CONNECTION_ID,
         }),
       ).rejects.toThrow("closing or closed");
-      expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+      expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
       expect(socialConnectionCreateMock).not.toHaveBeenCalled();
     },
   );
 
+  it("raises the caller's message for a closed Project, defaulting to the connect wording", async () => {
+    projectFindFirstMock.mockResolvedValue({
+      id: PROJECT_ID,
+      closedAt: new Date(),
+    });
+    const { requireScopedProject } = await import(
+      "./project-social-connections.service"
+    );
+    const input = { projectId: PROJECT_ID, workspaceId: WORKSPACE_ID };
+    await expect(
+      requireScopedProject(input, { requireOpen: true }),
+    ).rejects.toThrow("Cannot connect accounts to a closing or closed Project");
+    await expect(
+      requireScopedProject(input, {
+        requireOpen: true,
+        closedMessage: "Cannot change a closing or closed Project",
+      }),
+    ).rejects.toThrow("Cannot change a closing or closed Project");
+  });
+
   it("revokes an unreturned link when close wins during provider initiation", async () => {
-    initiateProjectSocialConnectionMock.mockImplementation(async () => {
+    initiateComposioConnectionMock.mockImplementation(async () => {
       projectFindFirstMock.mockResolvedValue({
         id: PROJECT_ID,
         closingAt: new Date(),
@@ -657,9 +794,14 @@ describe("project social connections service", () => {
 
     expect(projectFindFirstMock).toHaveBeenCalledWith({
       where: { id: PROJECT_ID, workspaceId: WORKSPACE_ID },
-      select: { id: true, closingAt: true, closedAt: true },
+      select: {
+        id: true,
+        closingAt: true,
+        closedAt: true,
+        workspace: { select: { organization: { select: { slug: true } } } },
+      },
     });
-    expect(initiateProjectSocialConnectionMock).toHaveBeenCalledWith({
+    expect(initiateComposioConnectionMock).toHaveBeenCalledWith({
       authConfigId: "ac_x",
       connectorUserId: "sokosumi:user:user_123",
       executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
@@ -696,7 +838,7 @@ describe("project social connections service", () => {
       }),
     ).rejects.toThrow("Unknown or expired connection");
 
-    expect(getProjectSocialConnectedAccountMock).not.toHaveBeenCalled();
+    expect(getComposioConnectedAccountMock).not.toHaveBeenCalled();
     expect(socialConnectionIntentDeleteMock).not.toHaveBeenCalled();
   });
 
@@ -718,7 +860,7 @@ describe("project social connections service", () => {
       }),
     ).rejects.toThrow("Unknown or expired connection");
 
-    expect(getProjectSocialConnectedAccountMock).not.toHaveBeenCalled();
+    expect(getComposioConnectedAccountMock).not.toHaveBeenCalled();
     expect(socialConnectionCreateMock).not.toHaveBeenCalled();
   });
 
@@ -760,7 +902,7 @@ describe("project social connections service", () => {
     socialConnectionIntentFindUniqueMock.mockResolvedValue(
       createIntent("connect"),
     );
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: CONNECTION_ID,
       status: "ACTIVE",
       toolkitSlug: "twitter",
@@ -867,7 +1009,7 @@ describe("project social connections service", () => {
       createIntent("connect"),
     );
     getEnvMock.mockReturnValue({ COMPOSIO_X_AUTH_CONFIG_ID: "ac_changed" });
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: CONNECTION_ID,
       status: "ACTIVE",
       toolkitSlug: "twitter",
@@ -927,7 +1069,7 @@ describe("project social connections service", () => {
         socialConnectionId: SOCIAL_CONNECTION_ID,
       }),
     ).rejects.toThrow("requires reauthorization");
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
   });
 
   it("requires a new connect instead of reconnecting a disconnected row", async () => {
@@ -969,7 +1111,7 @@ describe("project social connections service", () => {
       }),
     ).rejects.toThrow("live connection");
 
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
     expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
   });
 
@@ -1027,7 +1169,7 @@ describe("project social connections service", () => {
         expiresAt: new Date("2026-09-03T10:15:00.000Z"),
       },
     });
-    expect(revokeProjectSocialConnectionMock).toHaveBeenCalledWith({
+    expect(revokeComposioConnectedAccountMock).toHaveBeenCalledWith({
       connectedAccountId: "ca_old",
     });
     expect(socialConnectionAuditUpdateMock).toHaveBeenCalledWith({
@@ -1040,20 +1182,18 @@ describe("project social connections service", () => {
     expect(
       socialConnectionAuditCreateMock.mock.invocationCallOrder[0],
     ).toBeLessThan(
-      revokeProjectSocialConnectionMock.mock.invocationCallOrder[0]!,
+      revokeComposioConnectedAccountMock.mock.invocationCallOrder[0]!,
     );
     expect(
-      revokeProjectSocialConnectionMock.mock.invocationCallOrder[0],
+      revokeComposioConnectedAccountMock.mock.invocationCallOrder[0],
     ).toBeLessThan(
       socialConnectionAuditUpdateMock.mock.invocationCallOrder[0]!,
     );
     expect(
       socialConnectionAuditUpdateMock.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      initiateProjectSocialConnectionMock.mock.invocationCallOrder[0]!,
-    );
+    ).toBeLessThan(initiateComposioConnectionMock.mock.invocationCallOrder[0]!);
     expect(
-      initiateProjectSocialConnectionMock.mock.invocationCallOrder[0],
+      initiateComposioConnectionMock.mock.invocationCallOrder[0],
     ).toBeLessThan(
       socialConnectionIntentCreateMock.mock.invocationCallOrder[0]!,
     );
@@ -1099,6 +1239,7 @@ describe("project social connections service", () => {
         connectorUserId: `sokosumi:user:${USER_ID}`,
         externalHandle: "sokosumi",
         displayName: null,
+        subscriptionType: null,
         status: "active",
         activeExternalAccountKey: "x:123",
         connectedAt: new Date("2026-09-03T10:00:00.000Z"),
@@ -1117,6 +1258,7 @@ describe("project social connections service", () => {
       id: "123",
       handle: "sokosumi",
       displayName: "Sokosumi",
+      subscriptionType: "Premium",
       avatarUrl: "https://pbs.twimg.com/a_400x400.jpg",
     });
     snapshotSocialAccountAvatarMock.mockResolvedValue(newAvatar);
@@ -1133,6 +1275,7 @@ describe("project social connections service", () => {
     socialConnectionUpdateMock.mockResolvedValue({
       ...socialConnection,
       displayName: "Sokosumi",
+      subscriptionType: "Premium",
       avatarUrl: newAvatar,
       status: "active",
     });
@@ -1147,7 +1290,11 @@ describe("project social connections service", () => {
         userId: USER_ID,
         connectionId: CONNECTION_ID,
       }),
-    ).resolves.toMatchObject({ displayName: "Sokosumi", avatarUrl: newAvatar });
+    ).resolves.toMatchObject({
+      displayName: "Sokosumi",
+      avatarUrl: newAvatar,
+      subscriptionType: "Premium",
+    });
 
     expect(snapshotSocialAccountAvatarMock).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
@@ -1159,6 +1306,7 @@ describe("project social connections service", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           displayName: "Sokosumi",
+          subscriptionType: "Premium",
           avatarUrl: newAvatar,
         }),
       }),
@@ -1258,6 +1406,117 @@ describe("project social connections service", () => {
     );
   });
 
+  it("reconnects a legacy LinkedIn URN row and stores the bare person id", async () => {
+    const intent = {
+      ...createIntent("reconnect"),
+      provider: "linkedin",
+      authConfigId: "ac_linkedin",
+    };
+    getEnvMock.mockReturnValue({
+      COMPOSIO_LINKEDIN_AUTH_CONFIG_ID: "ac_linkedin",
+    });
+    getComposioConnectedAccountMock.mockResolvedValue({
+      id: CONNECTION_ID,
+      status: "ACTIVE",
+      toolkitSlug: PROJECT_SOCIAL_PROVIDERS.linkedin.toolkitSlug,
+      authConfigId: "ac_linkedin",
+      connectorUserId: `sokosumi:user:${USER_ID}`,
+    });
+    getConnectedSocialIdentityMock.mockResolvedValue({
+      id: "alice",
+      handle: null,
+      displayName: "Alice Doe",
+      avatarUrl: null,
+      subscriptionType: null,
+    });
+    socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
+    socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(intent);
+    const legacy = {
+      ...socialConnection,
+      provider: "linkedin",
+      externalAccountId: "urn:li:person:alice",
+      activeExternalAccountKey: "linkedin:urn:li:person:alice",
+    };
+    socialConnectionFindFirstMock.mockResolvedValue(legacy);
+    socialConnectionUpdateMock.mockResolvedValue({
+      ...legacy,
+      externalAccountId: "alice",
+      status: "active",
+    });
+    const { finalizeProjectSocialConnection } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(
+      finalizeProjectSocialConnection({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        connectionId: CONNECTION_ID,
+      }),
+    ).resolves.toMatchObject({ provider: "linkedin", status: "active" });
+    expect(socialConnectionUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          externalAccountId: "alice",
+          activeExternalAccountKey: "linkedin:alice",
+        }),
+      }),
+    );
+  });
+
+  it("blocks connecting a LinkedIn person already held by a legacy URN row", async () => {
+    const intent = {
+      ...createIntent("connect"),
+      provider: "linkedin",
+      authConfigId: "ac_linkedin",
+    };
+    getEnvMock.mockReturnValue({
+      COMPOSIO_LINKEDIN_AUTH_CONFIG_ID: "ac_linkedin",
+    });
+    getComposioConnectedAccountMock.mockResolvedValue({
+      id: CONNECTION_ID,
+      status: "ACTIVE",
+      toolkitSlug: PROJECT_SOCIAL_PROVIDERS.linkedin.toolkitSlug,
+      authConfigId: "ac_linkedin",
+      connectorUserId: `sokosumi:user:${USER_ID}`,
+    });
+    getConnectedSocialIdentityMock.mockResolvedValue({
+      id: "alice",
+      handle: null,
+      displayName: null,
+      avatarUrl: null,
+      subscriptionType: null,
+    });
+    socialConnectionIntentFindUniqueMock.mockResolvedValue(intent);
+    socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(intent);
+    socialConnectionFindFirstMock.mockResolvedValue({
+      ...socialConnection,
+      provider: "linkedin",
+      status: "active",
+    });
+    const { finalizeProjectSocialConnection } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(
+      finalizeProjectSocialConnection({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        connectionId: CONNECTION_ID,
+      }),
+    ).rejects.toThrow("already connected");
+    expect(socialConnectionFindFirstMock).toHaveBeenCalledWith({
+      where: {
+        projectId: PROJECT_ID,
+        activeExternalAccountKey: {
+          in: ["linkedin:alice", "linkedin:urn:li:person:alice"],
+        },
+      },
+    });
+  });
+
   it("rejects a reconnect to a different provider identity", async () => {
     socialConnectionIntentFindUniqueMock.mockResolvedValue(
       createIntent("reconnect"),
@@ -1330,7 +1589,7 @@ describe("project social connections service", () => {
         providerOutcome: "local_disconnect",
       },
     });
-    expect(revokeProjectSocialConnectionMock).toHaveBeenCalledWith({
+    expect(revokeComposioConnectedAccountMock).toHaveBeenCalledWith({
       connectedAccountId: "ca_old",
     });
     expect(socialConnectionAuditUpdateMock).toHaveBeenCalledWith({
@@ -1358,7 +1617,7 @@ describe("project social connections service", () => {
     socialConnectionAuditCreateMock
       .mockResolvedValueOnce({ id: "audit_retire" })
       .mockResolvedValueOnce({ id: "audit_reconnect" });
-    revokeProjectSocialConnectionMock.mockRejectedValueOnce(
+    revokeComposioConnectedAccountMock.mockRejectedValueOnce(
       new Error("provider unavailable"),
     );
     const {
@@ -1426,7 +1685,7 @@ describe("project social connections service", () => {
     if (!pending) throw new Error("Expected a pending social revocation");
     socialConnectionFindFirstMock.mockResolvedValueOnce(null);
     await revokeProjectSocialConnectionForClose(pending);
-    expect(revokeProjectSocialConnectionMock).toHaveBeenLastCalledWith({
+    expect(revokeComposioConnectedAccountMock).toHaveBeenLastCalledWith({
       connectedAccountId: "ca_old",
     });
   });
@@ -1464,6 +1723,74 @@ describe("project social connections service", () => {
         activeExternalAccountKey: "x:123",
       }),
     });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        projectId: PROJECT_ID,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+      },
+      data: { socialConnectionId: SOCIAL_CONNECTION_ID },
+    });
+  });
+
+  it("reassigns draft and scheduled posts onto the replacement connection", async () => {
+    const replacementId = "66666666-6666-4666-8666-666666666666";
+    socialConnectionIntentFindUniqueMock.mockResolvedValue(
+      createIntent("replace"),
+    );
+    socialConnectionFindFirstMock.mockImplementation(
+      (args: { where?: { NOT?: { id: string } } }) =>
+        args.where?.NOT
+          ? null
+          : { ...socialConnection, status: "disconnected" },
+    );
+    socialConnectionIntentFindUniqueInTransactionMock.mockResolvedValue(
+      createIntent("replace"),
+    );
+    socialConnectionCreateMock.mockResolvedValue({
+      ...socialConnection,
+      id: replacementId,
+      composioConnectedAccountId: CONNECTION_ID,
+      status: "active",
+    });
+    socialPostUpdateManyMock.mockResolvedValue({ count: 2 });
+    const { finalizeProjectSocialConnection } = await import(
+      "./project-social-connections.service"
+    );
+
+    await finalizeProjectSocialConnection({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      connectionId: CONNECTION_ID,
+    });
+
+    expect(socialPostUpdateManyMock).toHaveBeenCalledTimes(1);
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        projectId: PROJECT_ID,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+      },
+      data: { socialConnectionId: replacementId },
+    });
+
+    socialPostUpdateManyMock.mockClear();
+    socialPostUpdateManyMock.mockResolvedValue({ count: 0 });
+    await finalizeProjectSocialConnection({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      connectionId: CONNECTION_ID,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        projectId: PROJECT_ID,
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+      },
+      data: { socialConnectionId: replacementId },
+    });
   });
 
   it("keeps an outgoing account when another Project requires reauthorization", async () => {
@@ -1484,7 +1811,7 @@ describe("project social connections service", () => {
       socialConnectionId: SOCIAL_CONNECTION_ID,
     });
 
-    expect(revokeProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(revokeComposioConnectedAccountMock).not.toHaveBeenCalled();
     expect(socialConnectionFindFirstMock).toHaveBeenLastCalledWith({
       where: {
         composioConnectedAccountId: "ca_old",
@@ -1511,7 +1838,7 @@ describe("project social connections service", () => {
       status: "disconnected",
       activeExternalAccountKey: null,
     });
-    revokeProjectSocialConnectionMock.mockRejectedValue(
+    revokeComposioConnectedAccountMock.mockRejectedValue(
       new Error("provider failed"),
     );
     const { disconnectProjectSocialConnection } = await import(
@@ -1545,7 +1872,7 @@ describe("project social connections service", () => {
     socialConnectionFindManyMock.mockResolvedValue([
       { ...socialConnection, status: "active" },
     ]);
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: "ca_old",
       status: "ACTIVE",
       toolkitSlug: "twitter",
@@ -1568,6 +1895,7 @@ describe("project social connections service", () => {
         externalHandle: "sokosumi",
         displayName: null,
         avatarUrl: null,
+        subscriptionType: null,
         status: "active",
         connectedAt: new Date("2026-09-03T10:00:00.000Z"),
         disconnectedAt: null,
@@ -1575,132 +1903,33 @@ describe("project social connections service", () => {
     ]);
   });
 
-  describe("missing profile photos", () => {
-    const active = { ...socialConnection, status: "active" };
-    const photo = "https://blob.vercel-storage.com/social/photo.png";
-    beforeEach(() => {
-      socialConnectionFindManyMock.mockResolvedValue([active]);
-      socialConnectionFindUniqueMock.mockResolvedValue(active);
-      getProjectSocialConnectedAccountMock.mockResolvedValue({
-        id: "ca_old",
-        status: "ACTIVE",
-        toolkitSlug: "twitter",
-      });
-      getConnectedSocialIdentityMock.mockResolvedValue({
-        id: "123",
-        handle: "sokosumi",
-        displayName: null,
-        avatarUrl: "https://provider.example/photo.png",
-      });
-      snapshotSocialAccountAvatarMock.mockResolvedValue(photo);
-      socialConnectionUpdateMock.mockResolvedValue({
-        ...active,
-        avatarUrl: photo,
-      });
-    });
-    async function list() {
-      const { listProjectSocialConnections } = await import(
-        "./project-social-connections.service"
-      );
-      return listProjectSocialConnections({
-        projectId: PROJECT_ID,
-        workspaceId: WORKSPACE_ID,
-      });
-    }
-    it("fetches and stores a missing photo through the connection's project executor", async () => {
-      expect(await list()).toMatchObject([{ avatarUrl: photo }]);
-      expect(getConnectedSocialIdentityMock).toHaveBeenCalledWith({
-        provider: "x",
-        connectedAccountId: "ca_old",
-        executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
-      });
-      expect(socialConnectionUpdateMock).toHaveBeenCalledWith({
-        where: { id: SOCIAL_CONNECTION_ID },
-        data: { avatarUrl: photo },
-      });
-    });
-    it("reuses a stored photo without querying provider identity", async () => {
-      socialConnectionFindManyMock.mockResolvedValue([
-        { ...active, avatarUrl: photo },
-      ]);
-      expect(await list()).toMatchObject([{ avatarUrl: photo }]);
-      expect(getConnectedSocialIdentityMock).not.toHaveBeenCalled();
-    });
-    it("keeps the account usable when photo fetching fails", async () => {
-      getConnectedSocialIdentityMock.mockRejectedValue(
-        new Error("provider unavailable"),
-      );
-      expect(await list()).toMatchObject([
-        { avatarUrl: null, status: "active" },
-      ]);
-      expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
-    });
-    it("does not use a photo from another identity", async () => {
-      getConnectedSocialIdentityMock.mockResolvedValue({
-        id: "another-account",
-        avatarUrl: "https://provider.example/photo.png",
-      });
-      expect(await list()).toMatchObject([{ avatarUrl: null }]);
-      expect(snapshotSocialAccountAvatarMock).not.toHaveBeenCalled();
-    });
-    it("does not overwrite a replacement made while fetching", async () => {
-      socialConnectionFindUniqueMock.mockResolvedValue({
-        ...active,
-        composioConnectedAccountId: "ca_replaced",
-        avatarUrl: "https://blob.vercel-storage.com/new.png",
-      });
-      expect(await list()).toMatchObject([
-        { avatarUrl: "https://blob.vercel-storage.com/new.png" },
-      ]);
-      expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
-      expect(deleteSocialAccountAvatarIfOwnedMock).toHaveBeenCalledWith(
-        photo,
-        PROJECT_ID,
-      );
-    });
-  });
-
-  it("marks an active connection as requiring reauthorization when Composio expires it", async () => {
+  it("lists connections from the database without calling Composio", async () => {
     socialConnectionFindManyMock.mockResolvedValue([
-      { ...socialConnection, status: "active" },
+      { ...socialConnection, status: "active", avatarUrl: null },
     ]);
-    socialConnectionFindUniqueMock.mockResolvedValue({
-      ...socialConnection,
-      status: "active",
-    });
-    socialConnectionUpdateMock.mockResolvedValue({
-      ...socialConnection,
-      status: "reauthorization_required",
-    });
-    getProjectSocialConnectedAccountMock.mockResolvedValue({
+    getComposioConnectedAccountMock.mockResolvedValue({
       id: "ca_old",
       status: "EXPIRED",
       toolkitSlug: "twitter",
-      authConfigId: "ac_x",
-      connectorUserId: `sokosumi:user:${USER_ID}`,
     });
     const { listProjectSocialConnections } = await import(
       "./project-social-connections.service"
     );
-
     await expect(
       listProjectSocialConnections({
         projectId: PROJECT_ID,
         workspaceId: WORKSPACE_ID,
       }),
     ).resolves.toEqual([
-      expect.objectContaining({ status: "reauthorization_required" }),
+      expect.objectContaining({
+        id: SOCIAL_CONNECTION_ID,
+        status: "active",
+        avatarUrl: null,
+      }),
     ]);
-    expect(socialConnectionAuditCreateMock).toHaveBeenCalledWith({
-      data: {
-        projectSocialConnectionId: SOCIAL_CONNECTION_ID,
-        action: "reauthorization_required",
-        actorId: "system",
-        externalAccountId: "123",
-        externalHandle: "sokosumi",
-        providerOutcome: "expired",
-      },
-    });
+    expect(getComposioConnectedAccountMock).not.toHaveBeenCalled();
+    expect(getConnectedSocialIdentityMock).not.toHaveBeenCalled();
+    expect(socialConnectionUpdateMock).not.toHaveBeenCalled();
   });
   it("retires grants and expires intents atomically without contacting Composio", async () => {
     socialConnectionFindManyMock.mockResolvedValue([socialConnection]);
@@ -1738,7 +1967,7 @@ describe("project social connections service", () => {
         ]),
       }),
     });
-    expect(revokeProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(revokeComposioConnectedAccountMock).not.toHaveBeenCalled();
   });
 
   it("does not duplicate a disconnected connection's pending retirement during close", async () => {
@@ -1770,7 +1999,7 @@ describe("project social connections service", () => {
         socialConnectionId: SOCIAL_CONNECTION_ID,
       },
     };
-    revokeProjectSocialConnectionMock.mockRejectedValueOnce(
+    revokeComposioConnectedAccountMock.mockRejectedValueOnce(
       new Error("unavailable"),
     );
     await expect(
@@ -1809,5 +2038,114 @@ describe("project social connections service", () => {
     expect(socialConnectionIntentDeleteMock).toHaveBeenCalledWith({
       where: { connectionId: CONNECTION_ID },
     });
+  });
+});
+
+describe("backfillLinkedInAccountProfile", () => {
+  const linkedIn = {
+    id: SOCIAL_CONNECTION_ID,
+    projectId: PROJECT_ID,
+    provider: "linkedin",
+    status: "active",
+    composioConnectedAccountId: "ca_li",
+    externalAccountId: "urn:li:person:abc",
+    avatarUrl: null as string | null,
+  };
+  const identity = {
+    id: "abc",
+    handle: "alice",
+    displayName: "Alice Doe",
+    avatarUrl: "https://media.licdn.com/dms/image/a.jpg",
+    subscriptionType: null,
+  };
+  const stored =
+    "https://blob.example/social-account-avatars/project/linkedin/a.jpg";
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getConnectedSocialIdentityMock.mockResolvedValue(identity);
+    snapshotSocialAccountAvatarMock.mockResolvedValue(stored);
+    socialConnectionUpdateManyMock.mockResolvedValue({ count: 1 });
+  });
+
+  it("stores the photo and a missing name for a LinkedIn account without one", async () => {
+    const { backfillLinkedInAccountProfile } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(backfillLinkedInAccountProfile(linkedIn)).resolves.toBe(true);
+
+    expect(getConnectedSocialIdentityMock).toHaveBeenCalledWith({
+      provider: "linkedin",
+      connectedAccountId: "ca_li",
+      executorUserId: `sokosumi:project-executor:${PROJECT_ID}`,
+    });
+    expect(snapshotSocialAccountAvatarMock).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      provider: "linkedin",
+      externalAccountId: "urn:li:person:abc",
+      avatarUrl: identity.avatarUrl,
+    });
+    expect(socialConnectionUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: SOCIAL_CONNECTION_ID, status: "active", avatarUrl: null },
+      data: { avatarUrl: stored },
+    });
+    expect(socialConnectionUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: SOCIAL_CONNECTION_ID, displayName: null },
+      data: { displayName: "Alice Doe" },
+    });
+  });
+
+  it.each([
+    ["another provider", { provider: "x" }],
+    ["an account that already has a photo", { avatarUrl: "https://a/b.jpg" }],
+    ["an inactive account", { status: "reauthorization_required" }],
+  ])("skips %s without calling LinkedIn", async (_label, change) => {
+    const { backfillLinkedInAccountProfile } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(
+      backfillLinkedInAccountProfile({ ...linkedIn, ...change }),
+    ).resolves.toBe(false);
+    expect(getConnectedSocialIdentityMock).not.toHaveBeenCalled();
+  });
+
+  it("never stores another person's photo", async () => {
+    getConnectedSocialIdentityMock.mockResolvedValue({
+      ...identity,
+      id: "someone-else",
+    });
+    const { backfillLinkedInAccountProfile } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(backfillLinkedInAccountProfile(linkedIn)).resolves.toBe(false);
+    expect(snapshotSocialAccountAvatarMock).not.toHaveBeenCalled();
+    expect(socialConnectionUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("removes its copy when the row got a photo meanwhile", async () => {
+    socialConnectionUpdateManyMock.mockResolvedValue({ count: 0 });
+    const { backfillLinkedInAccountProfile } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(backfillLinkedInAccountProfile(linkedIn)).resolves.toBe(false);
+    expect(deleteSocialAccountAvatarIfOwnedMock).toHaveBeenCalledWith(
+      stored,
+      PROJECT_ID,
+    );
+  });
+
+  it("never throws when the lookup fails", async () => {
+    getConnectedSocialIdentityMock.mockRejectedValue(new Error("down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { backfillLinkedInAccountProfile } = await import(
+      "./project-social-connections.service"
+    );
+
+    await expect(backfillLinkedInAccountProfile(linkedIn)).resolves.toBe(false);
+    warn.mockRestore();
   });
 });

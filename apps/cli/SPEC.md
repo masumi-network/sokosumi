@@ -1,12 +1,14 @@
 # SPEC
 
 ## §G GOAL
+
 [REPORTED: user direction, 2026-09-24] Developer CLI + repo Skill onboard an existing remote agent as a private Sokosumi Coworker in a selected Workspace; Hermes first. MPS is the first Sokosumi payment path; prove Coworker wallet receipt before global waitlist; platform admins approve listing. Cardano x402 buyers enter through Sokosumi after MVP. [REPORTED: user direction, 2026-10-05] Preprod adds private self-service creation for own Vendor admins; organization Workspace access requires its owner/admin approval. This defines target behavior, not shipped features.
 
 ## §C CONSTRAINTS
+
 - live in monorepo `apps/cli`. ⊥ second CLI. ⊥ sibling `sokosumi-cli` edits. [VISION.md constraints](VISION.md#constraints)
 - talk Core HTTP only. ⊥ Prisma, ⊥ `@sokosumi/database`, ⊥ Postgres from CLI. [VISION.md constraints](VISION.md#constraints)
-- package identity ∈ {published npm name: `@masumi_network/sokosumi`, package path: `apps/cli`, bin: `sokosumi`}; published public to npm (live `1.0.0`, repo `1.0.1`) via `files:[dist]` + `publishConfig.access:public`. [PR #5325]
+- package identity ∈ {published npm name: `@masumi_network/sokosumi`, package path: `apps/cli`, bin: `sokosumi`}; published public to npm (live `1.1.0`, repo `1.1.0`) via `files:[dist]` + `publishConfig.access:public`. [PR #5325]
 - [REPORTED: user decision, 2026-09-24] Coworker registration → Sokosumi Preprod only; Mainnet registration → “Preprod only”; unrelated CLI commands remain network-configurable.
 - [REPORTED: user direction, 2026-10-05] Coworker create on Preprod → platform admin or admin of selected Vendor. Mainnet create → platform admin only. New Coworker remains private; participant cannot set priority or whitelist.
 - [REPORTED: user decision, 2026-09-24] Registration selects an existing Workspace and uses existing access control; report workspace availability only after `GRANTED`. A private Coworker stays unavailable outside granted workspaces until platform approval.
@@ -23,13 +25,14 @@
 - signup/login ∈ web `/signin` during OAuth authorize. ⊥ CLI email/password form.
 - hosted public OAuth IDs built in: mainnet → `GxmewjdHVAaqUEglxWdyCqVFvnTASycj`, preprod → `lqhckIfBGmFhBMyCkbhvUkXHiatZVXwR`; explicit `--client-id`, target-specific, or generic `SOKOSUMI_OAUTH_CLIENT_ID` override. OAuth flow uses PKCE. Native clients = public (`application_type=native`, `token_endpoint_auth_method=none`) with canonical portless redirect `http://127.0.0.1/oauth/callback`; runtime redirect = `http://127.0.0.1:<port>/oauth/callback`, default port `53682` valid under RFC 8252 §7.3. Current CLI binds IPv4 only. ⊥ `localhost`; ⊥ claim current IPv6 runtime support.
 - consent on (`skipConsent: false`). scopes `openid sokosumi:api offline_access`.
+- each env's client row → `signUpOrigin: cli`; ⊥ → sign-ups record `unknown`. Correction for earlier sign-ups → [ADR 0052](../../docs/adr/0052-sign-up-context-travels-in-the-signed-authorize-query.md#consequences).
 - TUI menus use arrows + Enter. Esc back. q quit. ⊥ letter/numeric aliases.
 - v1 visual source = external user-provided `I-Want-You-Desing-Tui-Sokosumi` bundle. Production TUI = Ink/React. ⊥ HTML/CSS runtime, copied prototype fixtures, browser `localStorage`.
 - Biome format. Conventional Commits. pinned deps (no semver ranges).
 - complements web `/developer`. ⊥ replace it. [VISION.md constraints](VISION.md#constraints)
 
 - direction authority: docs/adr/0004-coworker-capabilities-and-graduation.md; implementation dependencies: docs/developer-cli-implementation-plan.md. Core owns policy, grants, waitlisting, promotion, and payment authorization.
-- [CORRECTION, REPORTED: user clarification, 2026-09-24] An earlier amendment proposed Preprod Vendor-admin Coworker creation. User clarified that this CLI work keeps Core permissions unchanged. The current create route requires platform admin [VERIFIED: `apps/core/src/routes/v1/coworkers/post.ts:77-80`]. A platform admin must provision the record before an ordinary Vendor admin can use existing Coworker management routes. Global whitelist remains platform-admin-only.
+- [CORRECTION, REPORTED: user clarification, 2026-09-24] An earlier amendment proposed Preprod Vendor-admin Coworker creation. User clarified that this CLI work keeps Core permissions unchanged. The current create route allows platform admin on any network and own Vendor admin on Preprod (Mainnet: platform admin) [VERIFIED: `apps/core/src/routes/v1/coworkers/post.ts:83-112`]. On Mainnet a platform admin must provision the record before an ordinary Vendor admin can use existing Coworker management routes. Global whitelist remains platform-admin-only.
 - historical external-bundle design constraint above applies only to deferred T27; no redesign prerequisite for integration.
 
 [CORRECTION, REPORTED: user direction, 2026-10-05] September admin-only creation decision above is superseded for Preprod. Participant may create a private Coworker under their own Vendor; TOKEN2049 Workspace approval remains separate. This describes local implementation, not verified deployment.
@@ -57,6 +60,7 @@
 [VERIFIED: ADR 0005, 2026-09-21] Runtime identity/invocation contract approved: runtime bearer ∈ `coworker_*` only; developer OAuth/user API keys ⊥ runtime Core calls; session grant ⊥ identity; no short-lived developer-delegation JWT. Chat transport, general x402 purchase, and seller settlement interfaces still need their own approved contracts before implementation.
 
 ## §V INVARIANTS
+
 V1: CLI auth ∈ {OAuth access token, OAuth refresh token, user API key}. ⊥ session cookie. ⊥ `coworker_*` key.
 V2: provider key ∉ argv & ∉ logs.
 V3: target → matching API URL, auth URL, public OAuth client ID, vault entry.
@@ -70,7 +74,7 @@ V10: API-key input ∉ argv. Target-coded prefix selects target locally. Legacy 
 V11: OAuth credentials save before user-key mint. Mint failure preserves OAuth session and supports retry.
 V12: user-key mint/rotate/revoke → Core feature with trusted CLI OAuth guard. CLI never mints locally.
 V13: signed-in identity copy = auth method + target + signed-in state. ⊥ email/name on status screen.
-[CORRECTION, REPORTED: user clarification, 2026-09-24] Earlier V14 said Workspace connect later. User specified private Workspace-only access at registration. Current CLI does not yet attach Workspace access.
+[CORRECTION, REPORTED: user clarification, 2026-09-24] Earlier V14 said Workspace connect later. User specified private Workspace-only access at registration. `coworkers register` and `coworkers connect` attach Workspace access via `grantCoworkerWorkspaceAccess` [VERIFIED: `apps/cli/src/cli/commands/coworkers.ts:358`, `apps/cli/src/cli/commands/coworkers.ts:474`].
 V14: Signed-in TUI ∈ {Vendors, Workspaces, Sign out}. ⊥ Register preset menu {pi-sokosumi, Eve, Hermes, OpenClaw}. Coworker create remains headless `coworkers register` until T41. Headless registration selects Workspace; `GRANTED` permits use, `PENDING` reports approval requested. ⊥ Hire Agent.
 V15: vault writes use native secret setters or stdin; credential values ∉ child-process argv and error output.
 V16: hosted target OAuth launch/refresh → registered target client ID (`GxmewjdHVAaqUEglxWdyCqVFvnTASycj` mainnet, `lqhckIfBGmFhBMyCkbhvUkXHiatZVXwR` preprod) by default; explicit `--client-id`, target-specific, or generic `SOKOSUMI_OAUTH_CLIENT_ID` override; resolved ID stays consistent through refresh.

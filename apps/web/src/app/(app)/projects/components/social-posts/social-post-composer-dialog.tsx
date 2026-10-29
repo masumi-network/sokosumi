@@ -7,23 +7,46 @@ import type {
   SocialPostMediaRef,
 } from "@sokosumi/core-client";
 import {
+  SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
-  SOCIAL_POST_TEXT_LIMITS,
   type SocialPostMediaValidationReason,
+  socialPostFirstCommentLimit,
   socialPostProviderLabel,
+  socialPostSupportsFirstComment,
+  socialPostTextLength,
+  socialPostTextLimit,
   validateSocialPostMedia,
 } from "@sokosumi/utils";
-import { useQuery } from "@tanstack/react-query";
-import { Check, ImagePlus, Plus, Upload } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { type Query, useQueries, useQuery } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, Check, Plus } from "lucide-react";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { RoomFileDropZone } from "@/app/chat/components/room-file-drop-zone";
 import { TaskFormModal } from "@/app/tasks/components/task-form-modal";
 import { DriveFilePicker } from "@/components/drive/drive-file-picker";
+import { AccountChipMark } from "@/components/social-account-chip-mark";
 import { SocialPostProviderIcon } from "@/components/social-post-provider-icon";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FileChipMiniPreview } from "@/components/ui/file-chip-mini-preview";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { useSocialProviderAvailability } from "@/contexts/social-provider-availability-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   type ActionError,
@@ -37,6 +60,7 @@ import {
 } from "@/lib/actions/project/action";
 import { useSession } from "@/lib/auth/auth.client";
 import { coreClient } from "@/lib/clients/core.browser.client";
+import { formatTimezoneLabel } from "@/lib/schedules/timezones";
 import { cn } from "@/lib/utils";
 import { driveStoreForActiveWorkspace } from "@/lib/utils/drive-file-list.client";
 import {
@@ -44,11 +68,30 @@ import {
   uploadDriveFile,
 } from "@/lib/utils/drive-file-upload.client";
 import {
+  accountChipLabel,
+  formatComposerHandle,
+} from "./social-post-account-chip-label";
+import {
+  initialCreateConnectionIds,
+  readRememberedComposerAccounts,
+  writeRememberedComposerAccounts,
+} from "./social-post-composer-accounts";
+import { SocialPostComposerMedia } from "./social-post-composer-media";
+import {
+  type SocialPostComposerIssue,
   socialPostComposerAccept,
+  socialPostComposerDraftIssue,
   socialPostComposerFormat,
   socialPostComposerIssue,
   socialPostComposerProviders,
+  socialPostComposerRequirements,
 } from "./social-post-composer-rules";
+import {
+  type SocialPostComposerText,
+  socialPostTextFor,
+  socialPostTextMetrics,
+  socialPostTextWrite,
+} from "./social-post-composer-text";
 import {
   buildSocialPostMediaRef,
   hasSocialPostMedia,
@@ -56,6 +99,9 @@ import {
   socialPostMediaRefFromDriveFile,
 } from "./social-post-media";
 import { SocialPostPreview } from "./social-post-preview";
+import { publishFailureCopy } from "./social-post-publish-failure";
+import { useReportMovedSocialPostQuotes } from "./social-post-quote";
+import { SocialPostQuotePicker } from "./social-post-quote-picker";
 import {
   SocialPostSchedulePicker,
   toScheduleValue,
@@ -63,8 +109,14 @@ import {
 
 /** Composer entry points: a new post, editing text/account, or only picking a time. */
 export type SocialPostComposerMode =
-  | { kind: "create" }
-  | { kind: "edit"; post: SocialPost }
+  | {
+      kind: "create";
+      media?: SocialPostMediaRef[];
+      text?: string;
+      /** A local `yyyy-MM-ddTHH:mm` slot, from the calendar's day "+". */
+      scheduledAt?: string;
+    }
+  | { kind: "edit"; post: SocialPost; chooseQuote?: boolean }
   | { kind: "schedule"; post: SocialPost };
 
 interface SocialPostComposerDialogProps {
@@ -80,16 +132,22 @@ interface SocialPostComposerDialogProps {
   projectId: string;
 }
 
-type PendingSubmit = "save" | "schedule" | "publish" | null;
-
-function formatHandle(handle: string | null): string {
-  if (!handle) return "";
-  return handle.startsWith("@") ? handle : `@${handle}`;
+interface ComposerThreadPart {
+  id: string;
+  text: string;
+  media: SocialPostMediaRef[];
 }
 
-/** An IANA zone as people read it: `America/New_York` → `America/New York`. */
-function zoneName(timezone: string): string {
-  return timezone.replaceAll("_", " ");
+const MAX_THREAD_PARTS = 25;
+
+type PendingSubmit = "save" | "schedule" | "publish" | null;
+
+function accountLabel(connection: ProjectSocialConnection): string {
+  return (
+    formatComposerHandle(connection.externalHandle) ||
+    connection.displayName ||
+    socialPostProviderLabel(connection.provider)
+  );
 }
 
 function resolveTimezone(): string {
@@ -103,22 +161,41 @@ export function SocialPostComposerDialog({
   onError,
   onOpenChange,
   onCloseAutoFocus,
-  onSaved,
+  onSaved: onPostSaved,
   open,
   projectId,
 }: SocialPostComposerDialogProps) {
+  const { enabledProviders, isProviderEnabled } =
+    useSocialProviderAvailability();
   const t = useTranslations("App.Projects.SocialPosts");
+  const accountsT = useTranslations("App.Projects.ProjectSocialAccounts");
+  const reportMovedQuotes = useReportMovedSocialPostQuotes();
+  function handleSaved(post: SocialPost) {
+    reportMovedQuotes(post);
+    onPostSaved(post);
+  }
+  const locale = useLocale();
   const formatter = useFormatter();
   const viewerTimezone = resolveTimezone();
   const textId = useId();
+  const subscriptionQueryId = useId();
+  const firstCommentId = useId();
   const isMobile = useIsMobile();
   const accountsLabelId = useId();
   const scheduledAtId = useId();
   const scheduledAtErrorId = useId();
+  const quoteScheduleErrorId = useId();
+  const tooLongId = useId();
+  const threadLimitId = useId();
+  const publishHintId = useId();
+  const saveHintId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const quoteButtonRef = useRef<HTMLButtonElement>(null);
+  const mediaTargetRef = useRef<string | null>(null);
   const uploadInFlightRef = useRef(false);
   const post = mode.kind === "create" ? null : mode.post;
+  const revisionRef = useRef(post?.revision ?? 0);
   const { data: session } = useSession();
   const { data: refreshedConnections } = useQuery({
     queryKey: [
@@ -150,37 +227,187 @@ export function SocialPostComposerDialog({
       )?.avatarUrl ??
       null,
   }));
-  const driveStore = driveStoreForActiveWorkspace(
-    session?.session.activeOrganizationId ?? null,
+  const organizationId = session?.session.activeOrganizationId ?? null;
+  const enabledConnections = connections.filter((connection) =>
+    isProviderEnabled(connection.provider),
   );
+  const driveStore = driveStoreForActiveWorkspace(organizationId);
 
-  const [text, setText] = useState(post?.text ?? "");
-  const [media, setMedia] = useState<SocialPostMediaRef[]>(
-    post?.media ? [...post.media] : [],
+  const [copy, setCopy] = useState<SocialPostComposerText>({
+    shared: mode.kind === "create" ? (mode.text ?? "") : (post?.text ?? ""),
+    byConnectionId: {},
+    lastSharedEditId: null,
+  });
+  const [firstComment, setFirstComment] = useState(post?.firstComment ?? "");
+  const [quotedPostId, setQuotedPostId] = useState(post?.quotedPostId ?? null);
+  const [quotedPost, setQuotedPost] = useState(post?.quotedPost ?? null);
+  const [quotePickerOpen, setQuotePickerOpen] = useState(
+    mode.kind === "edit" && Boolean(mode.chooseQuote),
   );
+  const quoteChanged = quotedPostId !== (post?.quotedPostId ?? null);
+  const quotePayload =
+    quotedPostId || post?.quotedPostId || post?.needsAttentionReason
+      ? { quotedPostId }
+      : {};
+  const quotePending = Boolean(
+    quotedPostId && !quotedPost?.publishedExternalId,
+  );
+  const quoteTime = quotedPost?.scheduledAt;
+  const quoteTimeLabel = quoteTime
+    ? `${formatter.dateTime(quoteTime, "dateTimeWithYear", { timeZone: viewerTimezone })} · ${formatTimezoneLabel(viewerTimezone, locale, quoteTime)}`
+    : null;
+  const [media, setMedia] = useState<SocialPostMediaRef[]>(
+    mode.kind === "create"
+      ? [...(mode.media ?? [])]
+      : post?.media
+        ? [...post.media]
+        : [],
+  );
+  const [threadParts, setThreadParts] = useState<ComposerThreadPart[]>(() =>
+    (post?.threadParts ?? []).map((part) => ({
+      id: part.id,
+      text: part.text,
+      media: [...part.media],
+    })),
+  );
+  const threadPayload =
+    threadParts.length > 0 || (post?.threadParts.length ?? 0) > 0
+      ? {
+          threadParts: threadParts.map((part) => ({
+            text: part.text.trim(),
+            media: part.media,
+          })),
+        }
+      : {};
+  const threadChanged =
+    threadParts.length !== (post?.threadParts.length ?? 0) ||
+    threadParts.some((part, index) => {
+      const saved = post?.threadParts[index];
+      return (
+        !saved ||
+        part.text !== saved.text ||
+        !sameSocialPostMedia(part.media, saved.media)
+      );
+    });
   // A new post may go to several accounts at once, one post each; an existing
   // post belongs to one account.
   const multiAccount = mode.kind === "create";
   const [connectionIds, setConnectionIds] = useState<string[]>(() => {
-    const initial = post?.socialConnection?.id ?? connections[0]?.id;
+    if (mode.kind === "create") {
+      return initialCreateConnectionIds(
+        connections,
+        readRememberedComposerAccounts(organizationId, projectId),
+        enabledProviders,
+      );
+    }
+    const initial = post
+      ? isProviderEnabled(post.provider)
+        ? (post.socialConnection?.id ?? enabledConnections[0]?.id)
+        : undefined
+      : enabledConnections[0]?.id;
     return initial ? [initial] : [];
   });
-  const [scheduledAt, setScheduledAt] = useState(
-    post?.scheduledAt ? toScheduleValue(post.scheduledAt) : "",
+  const xConnections = connections.filter(
+    (connection) => connection.provider === "x",
   );
+  const subscriptionQueries = useQueries({
+    queries: xConnections.map((connection) => ({
+      queryKey: [
+        "social-subscription",
+        subscriptionQueryId,
+        session?.user?.id,
+        organizationId,
+        projectId,
+        connection.id,
+      ],
+      queryFn: async () =>
+        (
+          await coreClient.getProjectsByIdSocialConnectionsByConnectionIdSubscription(
+            projectId,
+            connection.id,
+          )
+        ).data,
+      enabled: (query: Pick<Query, "state">) =>
+        open &&
+        Boolean(session?.user?.id) &&
+        connectionIds.includes(connection.id) &&
+        query.state.status !== "error",
+      staleTime: Infinity,
+      gcTime: 0,
+      retry: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    })),
+  });
+  const subscriptions = new Map(
+    xConnections.map((connection, index) => [
+      connection.id,
+      subscriptionQueries[index]?.data,
+    ]),
+  );
+  const prefilledScheduledAt =
+    mode.kind === "create" ? (mode.scheduledAt ?? "") : "";
+  const [scheduledAt, setScheduledAt] = useState(
+    post?.scheduledAt
+      ? toScheduleValue(post.scheduledAt)
+      : prefilledScheduledAt,
+  );
+  const suggestedConnectionId =
+    connectionIds.length === 1 ? connectionIds[0] : undefined;
+  const { data: suggestedTimes } = useQuery({
+    queryKey: [
+      "social-suggested-times",
+      session?.user?.id,
+      session?.session.activeOrganizationId ?? null,
+      projectId,
+      suggestedConnectionId,
+      viewerTimezone,
+    ],
+    queryFn: async () =>
+      (
+        await coreClient.getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes(
+          projectId,
+          suggestedConnectionId!,
+          { timezone: viewerTimezone },
+        )
+      ).data,
+    enabled:
+      open && Boolean(suggestedConnectionId) && Boolean(session?.user?.id),
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
   const [pending, setPending] = useState<PendingSubmit>(null);
   const [uploadPending, setUploadPending] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [previewConnectionId, setPreviewConnectionId] = useState<string | null>(
+    null,
+  );
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [initial] = useState(() => ({
+    text: post?.text ?? "",
+    media: post?.media ?? [],
+    scheduledAt: post?.scheduledAt ? toScheduleValue(post.scheduledAt) : "",
+    connectionId: connectionIds[0] ?? "",
+  }));
 
   const isScheduleOnly = mode.kind === "schedule";
   const isBusy = pending !== null || uploadPending;
-  const selectedConnections = connections.filter((connection) =>
-    connectionIds.includes(connection.id),
-  );
+  const selectedConnections = enabledConnections
+    .filter((connection) => connectionIds.includes(connection.id))
+    .map((connection) => {
+      const fresh = subscriptions.get(connection.id);
+      return fresh
+        ? { ...connection, subscriptionType: fresh.subscriptionType }
+        : connection;
+    });
   const connectionId = selectedConnections[0]?.id ?? "";
-  // The preview draws one network's feed: the first picked account's, or the
-  // post's own account while none is picked.
+  // One feed at a time: the account the reader picked, else the first still
+  // selected, else the post's own account while none is picked.
   const previewConnection =
+    selectedConnections.find(
+      (connection) => connection.id === previewConnectionId,
+    ) ??
     selectedConnections[0] ??
     (post?.socialConnection && connectionIds.includes(post.socialConnection.id)
       ? post.socialConnection
@@ -193,55 +420,189 @@ export function SocialPostComposerDialog({
       }
     : null;
   const providers = socialPostComposerProviders(
-    post?.provider,
+    post && isProviderEnabled(post.provider) ? post.provider : undefined,
     selectedConnections.map((connection) => connection.provider),
+    threadParts.length > 0
+      ? ["x"]
+      : enabledConnections.map((connection) => connection.provider),
   );
-  // One text goes to every selected account, so the strictest one rules.
-  const provider = providers.reduce((strictest, candidate) =>
-    SOCIAL_POST_TEXT_LIMITS[candidate] < SOCIAL_POST_TEXT_LIMITS[strictest]
-      ? candidate
-      : strictest,
-  );
-  const textLimit = SOCIAL_POST_TEXT_LIMITS[provider];
+  const previewProvider =
+    selectedConnections.find(
+      (connection) => connection.id === previewConnection?.id,
+    )?.provider ??
+    post?.provider ??
+    providers[0];
   const accept = socialPostComposerAccept(providers);
-  const issueProvider =
-    providers.find(
-      (candidate) => socialPostComposerIssue(candidate, text, media) !== null,
-    ) ?? provider;
-  const composerIssue = socialPostComposerIssue(issueProvider, text, media);
-  const trimmedText = text.trim();
-  const overLimit = text.length > textLimit;
+  function textFor(connectionId: string | null | undefined): string {
+    return socialPostTextFor(connectionId, copy);
+  }
+  function setDisplayedText(next: string): void {
+    setCopy((current) =>
+      socialPostTextWrite(
+        previewConnection?.id,
+        next,
+        current,
+        multiAccount && selectedConnections.length > 1,
+      ),
+    );
+  }
+  const displayedText = textFor(previewConnection?.id);
+  const isThread = threadParts.length > 0;
+  const threadAccountsInvalid =
+    isThread && providers.some((candidate) => candidate !== "x");
+  const canAddThread = providers.every((candidate) => candidate === "x");
+  const quoteAccountsInvalid = Boolean(quotedPostId) && !canAddThread;
+  const accountTexts =
+    selectedConnections.length > 0
+      ? selectedConnections.map((connection) => ({
+          provider: connection.provider,
+          limit: socialPostTextLimit(
+            connection.provider,
+            connection.subscriptionType,
+          ),
+          text: textFor(connection.id),
+        }))
+      : providers.map((candidate) => ({
+          provider: candidate,
+          limit: socialPostTextLimit(candidate),
+          text: copy.shared,
+        }));
+  // Media errors still name the strictest selected provider.
+  const provider = accountTexts.reduce((strictest, candidate) =>
+    candidate.limit < strictest.limit ? candidate : strictest,
+  ).provider;
+  const displayedLimit = socialPostTextLimit(
+    previewConnection ? previewProvider : provider,
+    previewConnection?.subscriptionType,
+  );
+  const displayedLength = socialPostTextLength(
+    previewConnection ? previewProvider : provider,
+    displayedText,
+  );
+  const displayedOverLimit = displayedLength > displayedLimit;
+  // Every part follows the main post's per-account X limit.
+  const threadSubscriptionType = previewConnection?.subscriptionType;
+  const threadPartsValid = threadParts.every(
+    (part) =>
+      accountTexts.every(
+        (account) => socialPostTextLength("x", part.text) <= account.limit,
+      ) && socialPostComposerDraftIssue("x", part.text, part.media) === null,
+  );
+  const issueAccount =
+    accountTexts.find(
+      (account) =>
+        socialPostComposerIssue(account.provider, account.text, media) !== null,
+    ) ?? accountTexts[0];
+  const composerIssue = issueAccount
+    ? socialPostComposerIssue(issueAccount.provider, issueAccount.text, media)
+    : null;
+  const draftIssueAccount =
+    accountTexts.find(
+      (account) =>
+        socialPostComposerDraftIssue(account.provider, account.text, media) !==
+        null,
+    ) ?? accountTexts[0];
+  const draftIssue = draftIssueAccount
+    ? socialPostComposerDraftIssue(
+        draftIssueAccount.provider,
+        draftIssueAccount.text,
+        media,
+      )
+    : null;
+  const requirementHints = socialPostComposerRequirements(accountTexts, media);
+  const trimmedText = displayedText.trim();
+  const overLimit = accountTexts.some(
+    (account) =>
+      socialPostTextLength(account.provider, account.text) > account.limit,
+  );
+  const trimmedFirstComment = firstComment.trim();
+  const commentAccounts = (
+    selectedConnections.length > 0
+      ? selectedConnections
+      : providers.map((provider) => ({ provider, subscriptionType: null }))
+  )
+    .filter((account) => socialPostSupportsFirstComment(account.provider))
+    .map((account) => ({
+      limit:
+        socialPostFirstCommentLimit(
+          account.provider,
+          account.subscriptionType,
+        ) ?? SOCIAL_POST_FIRST_COMMENT_MAX,
+      length: socialPostTextLength(account.provider, firstComment),
+    }));
+  const showFirstComment = commentAccounts.length > 0;
+  const strictestComment = commentAccounts.reduce<
+    (typeof commentAccounts)[number] | null
+  >(
+    (strictest, candidate) =>
+      !strictest ||
+      candidate.limit - candidate.length < strictest.limit - strictest.length
+        ? candidate
+        : strictest,
+    null,
+  );
+  const firstCommentLimit =
+    strictestComment?.limit ?? SOCIAL_POST_FIRST_COMMENT_MAX;
+  const firstCommentLength = strictestComment?.length ?? firstComment.length;
+  const overFirstComment = commentAccounts.some(
+    (account) => account.length > account.limit,
+  );
   const mediaValid = providers.every(
     (candidate) => validateSocialPostMedia(candidate, media).ok,
   );
-  const textValid = isScheduleOnly || (composerIssue === null && !overLimit);
-  // An empty composer explains itself: its button is off until there is text.
-  const requirementHint =
-    composerIssue === "text_required" ||
-    composerIssue === "media_required" ||
-    composerIssue === "video_required"
-      ? composerIssue
-      : null;
+  const textValid =
+    !threadAccountsInvalid &&
+    !quoteAccountsInvalid &&
+    threadPartsValid &&
+    (isScheduleOnly ||
+      (composerIssue === null && !overLimit && !overFirstComment));
+  const draftValid =
+    !threadAccountsInvalid &&
+    !quoteAccountsInvalid &&
+    threadPartsValid &&
+    (isScheduleOnly ||
+      (draftIssue === null && !overLimit && !overFirstComment));
   const earliestScheduledAt = Date.now() + SOCIAL_POST_MIN_SCHEDULE_LEAD_MS;
   const scheduledDate = scheduledAt ? new Date(scheduledAt) : null;
   const scheduledAtTooSoon =
     scheduledDate !== null &&
     !Number.isNaN(scheduledDate.getTime()) &&
     scheduledDate.getTime() <= earliestScheduledAt;
+  const scheduledBeforeQuote =
+    quotePending &&
+    scheduledDate !== null &&
+    (!quoteTime || scheduledDate.getTime() <= quoteTime.getTime());
+  const quoteScheduleHint = !quoteTime
+    ? t("quote.scheduleTargetFirst")
+    : t("quote.scheduleAfter", { time: quoteTimeLabel! });
   const scheduledAtValid =
     scheduledDate !== null &&
     !Number.isNaN(scheduledDate.getTime()) &&
-    !scheduledAtTooSoon;
+    !scheduledAtTooSoon &&
+    !scheduledBeforeQuote;
   const canSchedule =
     textValid &&
     mediaValid &&
     connectionId !== "" &&
     scheduledAtValid &&
     !isBusy;
-  const canSave = textValid && !isBusy;
+  const canSave =
+    draftValid &&
+    !isBusy &&
+    (!post ||
+      isProviderEnabled(post.provider) ||
+      selectedConnections.length > 0) &&
+    !(
+      post?.status === "SCHEDULED" &&
+      quotePending &&
+      (!quoteTime ||
+        !post.scheduledAt ||
+        post.scheduledAt.getTime() <= quoteTime.getTime())
+    );
   // Posting now is for a new post: the fastest path is open, type, post.
   const canPublishNow =
     mode.kind === "create" &&
+    !quotePending &&
     textValid &&
     mediaValid &&
     selectedConnections.length > 0 &&
@@ -249,12 +610,20 @@ export function SocialPostComposerDialog({
   const isReschedule = post?.status === "SCHEDULED";
 
   function toggleConnection(id: string): void {
+    if (!enabledConnections.some((connection) => connection.id === id)) return;
     setConnectionIds((current) => {
       if (!multiAccount) return [id];
       return current.includes(id)
         ? current.filter((candidate) => candidate !== id)
         : [...current, id];
     });
+  }
+
+  function rememberCreateAccounts(): void {
+    if (mode.kind !== "create") return;
+    const ids = selectedConnections.map((connection) => connection.id);
+    if (ids.length === 0) return;
+    writeRememberedComposerAccounts(organizationId, projectId, ids);
   }
 
   const title =
@@ -276,28 +645,62 @@ export function SocialPostComposerDialog({
     });
   }
 
+  function partIssueText(issue: SocialPostComposerIssue, part: number): string {
+    if (issue === "text_or_media_required" || issue === "text_required")
+      return t("thread.empty", { part });
+    return t("thread.mediaInvalid", {
+      part,
+      error:
+        issue === "media_required" || issue === "video_required"
+          ? t(`composer.requirements.${issue}`, { provider: "X" })
+          : mediaErrorText(issue, "x"),
+    });
+  }
+
   /** The first selected provider that refuses this media, with its reason. */
   function mediaRejection(
     next: SocialPostMediaRef[],
+    partId: string | null = null,
   ): { reason: SocialPostMediaValidationReason; by: typeof provider } | null {
-    for (const candidate of providers) {
+    for (const candidate of partId ? ["x" as const] : providers) {
       const check = validateSocialPostMedia(candidate, next);
       if (!check.ok) return { reason: check.reason, by: candidate };
     }
     return null;
   }
 
+  function attachedMedia(partId: string | null): SocialPostMediaRef[] {
+    return partId
+      ? (threadParts.find((part) => part.id === partId)?.media ?? [])
+      : media;
+  }
+
+  function changeMedia(
+    partId: string | null,
+    change: (current: SocialPostMediaRef[]) => SocialPostMediaRef[],
+  ): void {
+    if (partId)
+      setThreadParts((parts) =>
+        parts.map((part) =>
+          part.id === partId ? { ...part, media: change(part.media) } : part,
+        ),
+      );
+    else setMedia(change);
+  }
+
   function attachMedia(ref: SocialPostMediaRef): void {
-    if (hasSocialPostMedia(media, ref.pathname)) {
+    const partId = mediaTargetRef.current;
+    const attached = attachedMedia(partId);
+    if (hasSocialPostMedia(attached, ref.pathname)) {
       toast.error(t("composer.media.alreadyAttached"));
       return;
     }
-    const rejection = mediaRejection([...media, ref]);
+    const rejection = mediaRejection([...attached, ref], partId);
     if (rejection) {
       toast.error(mediaErrorText(rejection.reason, rejection.by));
       return;
     }
-    setMedia((current) => [...current, ref]);
+    changeMedia(partId, (current) => [...current, ref]);
   }
 
   function handleSelectDriveFile(file: DriveFile): void {
@@ -313,12 +716,11 @@ export function SocialPostComposerDialog({
     attachMedia(ref);
   }
 
-  function handleRemoveMedia(pathname: string): void {
-    setMedia((current) => current.filter((ref) => ref.pathname !== pathname));
-  }
-
-  async function handleUpload(file: File): Promise<void> {
-    if (isBusy || uploadInFlightRef.current) return;
+  async function uploadOne(
+    file: File,
+    attached: SocialPostMediaRef[],
+    partId: string | null,
+  ): Promise<SocialPostMediaRef | null> {
     const candidate = buildSocialPostMediaRef({
       name: file.name,
       size: file.size,
@@ -331,16 +733,13 @@ export function SocialPostComposerDialog({
           provider: socialPostProviderLabel(provider),
         }),
       );
-      return;
+      return null;
     }
-    const rejection = mediaRejection([...media, candidate]);
+    const rejection = mediaRejection([...attached, candidate], partId);
     if (rejection) {
       toast.error(mediaErrorText(rejection.reason, rejection.by));
-      return;
+      return null;
     }
-
-    uploadInFlightRef.current = true;
-    setUploadPending(true);
     try {
       const uploaded = await uploadDriveFile(file, driveStore);
       const ref = buildSocialPostMediaRef({
@@ -351,15 +750,34 @@ export function SocialPostComposerDialog({
       });
       if (!ref || !uploaded.fileUrl) {
         toast.error(t("composer.media.uploadFailed"));
-        return;
+        return null;
       }
-      setMedia((current) => [...current, ref]);
+      changeMedia(partId, (current) => [...current, ref]);
+      return ref;
     } catch (error) {
       toast.error(
         isDriveFileUploadDuplicate(error)
           ? t("composer.media.uploadDuplicate")
           : t("composer.media.uploadFailed"),
       );
+      return null;
+    }
+  }
+
+  async function handleUploadFiles(
+    files: readonly File[],
+    partId: string | null = null,
+  ): Promise<void> {
+    if (files.length === 0 || isBusy || uploadInFlightRef.current) return;
+    uploadInFlightRef.current = true;
+    mediaTargetRef.current = partId;
+    setUploadPending(true);
+    let attached = attachedMedia(partId);
+    try {
+      for (const file of files) {
+        const ref = await uploadOne(file, attached, partId);
+        if (ref) attached = [...attached, ref];
+      }
     } finally {
       uploadInFlightRef.current = false;
       setUploadPending(false);
@@ -391,7 +809,7 @@ export function SocialPostComposerDialog({
           onError(result.error);
           return 0;
         }
-        onSaved(result.value);
+        handleSaved(result.value);
         if (socialConnectionId) saved.push(socialConnectionId);
         created += 1;
       }
@@ -405,16 +823,27 @@ export function SocialPostComposerDialog({
     }
   }
 
+  function nameIfMany(
+    connection: ProjectSocialConnection,
+    error: string,
+  ): string {
+    if (selectedConnections.length <= 1) return error;
+    return t("toasts.publishFailedItem", {
+      account: accountLabel(connection),
+      error,
+    });
+  }
+
   /**
    * Creates the post for each picked account and publishes it at once. A
    * post that fails to publish stays in Needs attention to retry, so the
-   * reader loses nothing; the toast names the first failure.
+   * reader loses nothing. The toast names every failed account.
    */
   async function handlePublishNow(): Promise<void> {
     if (!canPublishNow) return;
     setPending("publish");
     let published = 0;
-    let failure: string | null = null;
+    const failures: string[] = [];
     // Accounts whose post now exists, live or in Needs attention. If the run
     // stops early they leave the selection, so Post now again never posts a
     // second copy to them.
@@ -423,12 +852,21 @@ export function SocialPostComposerDialog({
       for (const connection of selectedConnections) {
         const created = await createProjectSocialPost({
           projectId,
-          text: trimmedText,
+          text: textFor(connection.id).trim(),
+          ...(trimmedFirstComment ? { firstComment: trimmedFirstComment } : {}),
           media,
+          ...threadPayload,
+          ...quotePayload,
           socialConnectionId: connection.id,
         });
         if (!created.ok) {
-          onError(created.error);
+          onError({
+            ...created.error,
+            message: nameIfMany(
+              connection,
+              created.error.message ?? t("toasts.failed"),
+            ),
+          });
           return;
         }
         const result = await publishProjectSocialPost({
@@ -438,25 +876,36 @@ export function SocialPostComposerDialog({
         });
         done.push(connection.id);
         if (!result.ok) {
-          onSaved(created.value);
-          onError(result.error);
+          handleSaved(created.value);
+          onError({
+            ...result.error,
+            message: nameIfMany(
+              connection,
+              result.error.message ?? t("toasts.failed"),
+            ),
+          });
           return;
         }
-        onSaved(result.value);
+        handleSaved(result.value);
         if (result.value.status === "PUBLISHED") {
           published += 1;
         } else {
-          failure ??=
-            result.value.lastAttempt?.outcome === "authorization_revoked"
-              ? t("outcomes.authorizationRevoked")
-              : (result.value.lastError ?? t("toasts.failed"));
+          const reason =
+            publishFailureCopy(
+              result.value,
+              t,
+              (values) => formatter.list(values, { type: "conjunction" }),
+              enabledProviders,
+            ) ?? t("toasts.failed");
+          failures.push(nameIfMany(connection, reason));
         }
       }
-      if (failure) {
-        toast.error(t("toasts.publishFailed", { error: failure }));
+      if (failures.length > 0) {
+        toast.error(t("toasts.publishFailed", { error: failures.join("; ") }));
       } else {
         toast.success(t("toasts.publishedMany", { count: published }));
       }
+      rememberCreateAccounts();
       onOpenChange(false);
     } catch (error) {
       onError(toActionRejectionError(error));
@@ -475,7 +924,7 @@ export function SocialPostComposerDialog({
    * and an existing post with no time saves. ⌘/Ctrl+Enter runs it. Picking a
    * time is all the schedule dialog does, so it never saves a new draft.
    */
-  const canPostNow = mode.kind === "create" && connections.length > 0;
+  const canPostNow = mode.kind === "create" && enabledConnections.length > 0;
   const primaryAction: Exclude<PendingSubmit, null> =
     scheduledAt !== "" || isScheduleOnly
       ? "schedule"
@@ -527,16 +976,19 @@ export function SocialPostComposerDialog({
           projectId,
           postId: mode.post.id,
           text: trimmedText,
+          firstComment: trimmedFirstComment,
           media,
+          ...threadPayload,
+          ...quotePayload,
           socialConnectionId: connectionId || null,
-          revision: mode.post.revision,
+          revision: revisionRef.current,
         });
         if (!result.ok) {
           onError(result.error);
           return;
         }
         toast.success(t("toasts.updated"));
-        onSaved(result.value);
+        handleSaved(result.value);
         onOpenChange(false);
         return;
       }
@@ -544,12 +996,16 @@ export function SocialPostComposerDialog({
       const created = await createForEachAccount((socialConnectionId) =>
         createProjectSocialPost({
           projectId,
-          text: trimmedText,
+          text: textFor(socialConnectionId).trim(),
+          ...(trimmedFirstComment ? { firstComment: trimmedFirstComment } : {}),
           media,
+          ...threadPayload,
+          ...quotePayload,
           socialConnectionId,
         }),
       );
       if (created === 0) return;
+      rememberCreateAccounts();
       toast.success(t("toasts.created", { count: created }));
       onOpenChange(false);
     } catch (error) {
@@ -569,52 +1025,87 @@ export function SocialPostComposerDialog({
         const created = await createForEachAccount((socialConnectionId) =>
           createProjectSocialPost({
             projectId,
-            text: trimmedText,
+            text: textFor(socialConnectionId).trim(),
+            ...(trimmedFirstComment
+              ? { firstComment: trimmedFirstComment }
+              : {}),
             media,
+            ...threadPayload,
+            ...quotePayload,
             socialConnectionId,
             scheduledAt: scheduledAtIso,
             timezone,
           }),
         );
         if (created === 0) return;
+        rememberCreateAccounts();
         toast.success(t("toasts.scheduled", { count: created }));
         onOpenChange(false);
         return;
       }
 
-      let revision = mode.post.revision;
+      const postId = mode.post.id;
+      async function persistSchedule(): Promise<SocialPost | null> {
+        const result = await scheduleProjectSocialPost({
+          projectId,
+          postId,
+          scheduledAt: scheduledAtIso,
+          timezone,
+          socialConnectionId: connectionId,
+          revision: revisionRef.current,
+        });
+        if (!result.ok) {
+          onError(result.error);
+          return null;
+        }
+        revisionRef.current = result.value.revision;
+        handleSaved(result.value);
+        return result.value;
+      }
+
+      // Core validates a new quote against the saved time, so move that time first when needed.
+      const scheduleFirst =
+        mode.kind === "edit" &&
+        quoteChanged &&
+        quotePending &&
+        mode.post.status === "SCHEDULED" &&
+        quoteTime &&
+        mode.post.scheduledAt &&
+        quoteTime.getTime() >= mode.post.scheduledAt.getTime();
+      if (scheduleFirst && !(await persistSchedule())) return;
+      const connectionChanged =
+        connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
         trimmedText !== mode.post.text ||
-        !sameSocialPostMedia(media, mode.post.media);
+        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        !sameSocialPostMedia(media, mode.post.media) ||
+        threadChanged ||
+        quoteChanged ||
+        connectionChanged;
       if (mode.kind === "edit" && contentChanged) {
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
           text: trimmedText,
+          firstComment: trimmedFirstComment,
           media,
-          revision,
+          ...threadPayload,
+          ...quotePayload,
+          ...(connectionChanged
+            ? { socialConnectionId: connectionId || null }
+            : {}),
+          revision: revisionRef.current,
         });
         if (!updated.ok) {
           onError(updated.error);
           return;
         }
-        revision = updated.value.revision;
+        revisionRef.current = updated.value.revision;
+        handleSaved(updated.value);
       }
 
-      const result = await scheduleProjectSocialPost({
-        projectId,
-        postId: mode.post.id,
-        scheduledAt: scheduledAtIso,
-        timezone,
-        socialConnectionId: connectionId,
-        revision,
-      });
-      if (!result.ok) {
-        onError(result.error);
-        return;
-      }
+      if (!scheduleFirst && !(await persistSchedule())) return;
       toast.success(t("toasts.scheduled", { count: 1 }));
-      onSaved(result.value);
       onOpenChange(false);
     } catch (error) {
       onError(toActionRejectionError(error));
@@ -623,49 +1114,201 @@ export function SocialPostComposerDialog({
     }
   }
 
-  const mediaStrip = (
-    <div
-      className="flex flex-wrap items-center gap-2"
-      data-testid="social-post-media"
-    >
-      {media.map((ref) => (
-        <FileChipMiniPreview
-          key={ref.pathname}
-          fileName={ref.name}
-          mediaType={ref.mimeType}
-          onRemove={
-            isScheduleOnly || isBusy
-              ? undefined
-              : () => handleRemoveMedia(ref.pathname)
-          }
-          removeLabel={t("composer.media.remove", { name: ref.name })}
-          size={ref.size}
-          sizeClass="size-16"
-          url={ref.fileUrl}
-        />
-      ))}
-    </div>
-  );
+  function renderCounter(
+    text: string,
+    countProvider: typeof provider,
+    subscriptionType: string | null | undefined,
+    part: number,
+    errorId: string,
+  ) {
+    const metrics = socialPostTextMetrics(
+      text,
+      countProvider,
+      subscriptionType,
+    );
+    return (
+      <span className="ms-auto flex flex-col items-end gap-0.5">
+        <span
+          aria-live="polite"
+          id={`${errorId}-count`}
+          className={cn(
+            "text-xs tabular-nums",
+            metrics.overLimit ? "text-destructive" : "text-muted-foreground",
+          )}
+          data-testid="social-post-character-count"
+        >
+          {t("composer.characters", {
+            count: metrics.count,
+            limit: metrics.limit,
+          })}
+        </span>
+        {metrics.overLimit ? (
+          <p
+            className="text-destructive text-xs"
+            data-testid="social-post-too-long"
+            id={errorId}
+          >
+            {isThread ? t("thread.tooLong", { part }) : t("composer.tooLong")}
+          </p>
+        ) : null}
+      </span>
+    );
+  }
 
-  const hasContent = trimmedText !== "" || media.length > 0;
-  const footerMessage = scheduledAtTooSoon ? (
-    <p id={scheduledAtErrorId} className="text-destructive">
-      {t("composer.scheduledAtTooSoon")}
-    </p>
-  ) : requirementHint && !isScheduleOnly ? (
-    <p data-testid="social-post-requirement-hint">
-      {t(`composer.requirements.${requirementHint}`, {
-        provider: socialPostProviderLabel(issueProvider),
-      })}
-    </p>
+  function renderMediaControls(
+    attached: SocialPostMediaRef[],
+    partId: string | null,
+    counter: React.ReactNode,
+  ) {
+    return (
+      <SocialPostComposerMedia
+        media={attached}
+        disabled={isBusy || isScheduleOnly}
+        uploading={uploadPending && mediaTargetRef.current === partId}
+        onPick={() => {
+          mediaTargetRef.current = partId;
+          setPickerOpen(true);
+        }}
+        onUpload={() => {
+          mediaTargetRef.current = partId;
+          fileInputRef.current?.click();
+        }}
+        onRemove={(pathname) =>
+          changeMedia(partId, (current) =>
+            current.filter((ref) => ref.pathname !== pathname),
+          )
+        }
+      >
+        {counter}
+      </SocialPostComposerMedia>
+    );
+  }
+
+  function moveThreadPart(index: number, direction: -1 | 1): void {
+    setThreadParts((parts) => {
+      const next = [...parts];
+      const destination = index + direction;
+      if (destination < 0 || destination >= parts.length) return parts;
+      [next[index], next[destination]] = [next[destination], next[index]];
+      return next;
+    });
+  }
+
+  const hasContent =
+    quotedPostId !== null ||
+    threadParts.length > 0 ||
+    media.length > 0 ||
+    accountTexts.some((account) => account.text.trim() !== "");
+  const isDirty =
+    quoteChanged ||
+    (mode.kind === "create"
+      ? threadChanged ||
+        firstComment.trim() !== "" ||
+        copy.shared.trim() !== "" ||
+        Object.values(copy.byConnectionId).some((text) => text.trim() !== "") ||
+        media.length > 0 ||
+        scheduledAt !== prefilledScheduledAt
+      : threadChanged ||
+        firstComment !== (post?.firstComment ?? "") ||
+        displayedText !== initial.text ||
+        !sameSocialPostMedia(media, initial.media) ||
+        scheduledAt !== initial.scheduledAt ||
+        (connectionIds[0] ?? "") !== initial.connectionId);
+
+  function handleComposerOpenChange(nextOpen: boolean): void {
+    if (!nextOpen && isDirty) {
+      setDiscardOpen(true);
+      return;
+    }
+    onOpenChange(nextOpen);
+  }
+
+  const footerMessage = scheduledBeforeQuote ? (
+    <p className="text-destructive">{quoteScheduleHint}</p>
+  ) : quotePending && primaryAction === "publish" ? (
+    <p id={`${publishHintId}-quote`}>{t("quote.postNowUnavailable")}</p>
+  ) : scheduledAtTooSoon ? (
+    <p className="text-destructive">{t("composer.scheduledAtTooSoon")}</p>
   ) : needsAccount ? (
     <p>{t("composer.pickAccount")}</p>
+  ) : overFirstComment ? (
+    <p
+      className="text-destructive"
+      data-testid="social-post-first-comment-too-long"
+    >
+      {t("composer.firstCommentTooLong")}
+    </p>
   ) : null;
+  const requirementHintLines = requirementHints.map(
+    ({ provider: neededBy, issue }) => ({
+      key: `${neededBy}-${issue}`,
+      text: t(`composer.requirements.${issue}`, {
+        provider: socialPostProviderLabel(neededBy),
+      }),
+    }),
+  );
+  // Post now or Schedule is off because the draft still needs text or
+  // media. The disabled button ignores pointer events, so the tooltip
+  // lives on a focusable wrapper.
+  const showRequirementHint =
+    (primaryAction === "publish" || primaryAction === "schedule") &&
+    !primaryEnabled &&
+    requirementHintLines.length > 0;
+  // Save draft is off because there is nothing to keep. Instagram still
+  // needs media to post, but a caption alone can be a draft.
+  const saveHint = t("composer.requirements.text_or_media_required");
+  const showSaveRequirementHint =
+    !isScheduleOnly &&
+    primaryAction !== "save" &&
+    !canSave &&
+    !isBusy &&
+    !overLimit &&
+    !hasContent;
+  const saveDraftButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={!canSave}
+      loading={pending === "save"}
+      onClick={() => {
+        void handleSaveDraft();
+      }}
+      aria-describedby={showSaveRequirementHint ? saveHintId : undefined}
+    >
+      {saveLabel}
+    </Button>
+  );
+  const primaryButton = (
+    <Button
+      type="button"
+      className="min-w-28"
+      disabled={!primaryEnabled}
+      loading={pending === primaryAction}
+      onClick={runPrimary}
+      aria-describedby={
+        quotePending && primaryAction === "publish"
+          ? `${publishHintId}-quote`
+          : showRequirementHint
+            ? publishHintId
+            : undefined
+      }
+    >
+      {primaryLabel}
+      {primaryEnabled ? (
+        <kbd
+          aria-hidden
+          className="hidden font-sans text-xs opacity-70 sm:inline"
+        >
+          ⌘↵
+        </kbd>
+      ) : null}
+    </Button>
+  );
 
   return (
     <TaskFormModal
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleComposerOpenChange}
       onCloseAutoFocus={onCloseAutoFocus}
       title={title}
       cancelLabel={t("composer.dismiss")}
@@ -677,349 +1320,797 @@ export function SocialPostComposerDialog({
         textareaRef.current?.focus();
       }}
     >
-      <div
+      <RoomFileDropZone
         className="flex min-h-0 flex-1 flex-col"
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            (event.metaKey || event.ctrlKey) &&
-            !event.nativeEvent.isComposing &&
-            // Keys bubble through portals: ⌘Enter in the Drive picker or a
-            // date or time popover belongs to them, not to this dialog.
-            !pickerOpen &&
-            event.target instanceof Node &&
-            event.currentTarget.contains(event.target)
-          ) {
-            event.preventDefault();
-            runPrimary();
-          }
+        enabled={!isBusy && !isScheduleOnly}
+        label={t("composer.media.drop")}
+        onFiles={(files) => {
+          void handleUploadFiles(files);
         }}
       >
-        <div className="app-scrollbar grid auto-rows-min min-h-0 flex-1 grid-cols-1 overflow-y-auto md:flex md:flex-row md:overflow-hidden">
-          <form
-            className="contents md:app-scrollbar md:flex md:min-w-0 md:flex-1 md:flex-col md:overflow-y-auto"
-            data-testid="social-post-composer"
-            onSubmit={(event) => {
+        <div
+          className="flex min-h-0 flex-1 flex-col"
+          data-testid="social-post-composer-surface"
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.nativeEvent.isComposing &&
+              // Keys bubble through portals: ⌘Enter in the Drive picker or a
+              // date or time popover belongs to them, not to this dialog.
+              !pickerOpen &&
+              event.target instanceof Node &&
+              event.currentTarget.contains(event.target)
+            ) {
               event.preventDefault();
-            }}
-          >
-            <div className="order-first flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-4 md:order-none md:px-8">
-              <span
-                className="text-muted-foreground text-sm font-medium"
-                id={accountsLabelId}
-              >
-                {multiAccount ? t("composer.accounts") : t("composer.account")}
-              </span>
-              {connections.length === 0 ? (
-                <div
-                  className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3"
-                  data-testid="social-post-no-accounts"
+              runPrimary();
+            }
+          }}
+        >
+          <div className="app-scrollbar grid auto-rows-min min-h-0 flex-1 grid-cols-1 overflow-y-auto md:flex md:flex-row md:overflow-hidden">
+            <form
+              className="contents md:app-scrollbar md:flex md:min-w-0 md:flex-1 md:flex-col md:overflow-y-auto"
+              data-testid="social-post-composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+              }}
+            >
+              <div className="order-first flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-4 md:order-none md:px-8">
+                <span
+                  className="text-muted-foreground text-sm font-medium"
+                  id={accountsLabelId}
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm font-medium">
-                      {t("composer.noAccountsTitle")}
-                    </p>
-                    <p className="text-muted-foreground text-xs text-pretty">
-                      {t("composer.noAccounts")}
-                    </p>
-                  </div>
-                  {onConnectAccount ? (
-                    <Button
-                      onClick={onConnectAccount}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      <Plus className="size-4" aria-hidden />
-                      {t("composer.connectAccount")}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : (
-                <div
-                  aria-labelledby={accountsLabelId}
-                  className="flex flex-wrap items-center gap-2"
-                  data-testid="social-post-accounts"
-                  role="group"
-                >
-                  {connections.map((connection) => {
-                    const selected = connectionIds.includes(connection.id);
-                    const handle =
-                      formatHandle(connection.externalHandle) ||
-                      t("composer.unknownHandle");
-                    return (
-                      <button
-                        aria-label={t("composer.accountOption", {
-                          provider: socialPostProviderLabel(
-                            connection.provider,
-                          ),
-                          handle,
-                        })}
-                        aria-pressed={selected}
-                        className={cn(
-                          "focus-visible:ring-ring inline-flex h-8 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50",
-                          selected
-                            ? "border-foreground text-foreground"
-                            : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                        )}
-                        disabled={isBusy}
-                        key={connection.id}
-                        onClick={() => toggleConnection(connection.id)}
+                  {multiAccount
+                    ? t("composer.accounts")
+                    : t("composer.account")}
+                </span>
+                {connections.length === 0 ? (
+                  <div
+                    className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3"
+                    data-testid="social-post-no-accounts"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium">
+                        {t("composer.noAccountsTitle")}
+                      </p>
+                      <p className="text-muted-foreground text-xs text-pretty">
+                        {t("composer.noAccounts")}
+                      </p>
+                    </div>
+                    {onConnectAccount ? (
+                      <Button
+                        onClick={onConnectAccount}
+                        size="sm"
+                        className="h-11 md:h-8"
                         type="button"
+                        variant="outline"
                       >
-                        <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full">
-                          <SocialPostProviderIcon
-                            aria-hidden
-                            className="size-3.5"
+                        <Plus className="size-4" aria-hidden />
+                        {t("composer.connectAccount")}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div
+                    aria-invalid={needsAccount || undefined}
+                    aria-labelledby={accountsLabelId}
+                    className="flex flex-wrap items-center gap-2"
+                    data-testid="social-post-accounts"
+                    role="group"
+                  >
+                    {connections.map((connection) => {
+                      const selected = connectionIds.includes(connection.id);
+                      const handle = accountChipLabel(
+                        connection,
+                        t("composer.unknownHandle"),
+                      );
+                      return (
+                        <button
+                          aria-label={t("composer.accountOption", {
+                            provider: socialPostProviderLabel(
+                              connection.provider,
+                            ),
+                            handle,
+                          })}
+                          aria-pressed={selected}
+                          className={cn(
+                            "focus-visible:ring-ring inline-flex h-11 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 md:h-8",
+                            selected
+                              ? "border-foreground text-foreground"
+                              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                          )}
+                          disabled={
+                            isBusy || !isProviderEnabled(connection.provider)
+                          }
+                          key={connection.id}
+                          onClick={() => toggleConnection(connection.id)}
+                          type="button"
+                        >
+                          <AccountChipMark
+                            avatarUrl={connection.avatarUrl}
                             provider={connection.provider}
                           />
-                        </span>
-                        <span className="max-w-40 truncate">{handle}</span>
-                        {selected ? (
-                          <Check className="size-3.5" aria-hidden />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {isScheduleOnly ? null : (
-              <div className="order-2 space-y-3 border-t px-6 py-5 md:order-none md:px-8">
-                <textarea
-                  id={textId}
-                  aria-invalid={overLimit || undefined}
-                  aria-label={t("composer.text")}
-                  className="placeholder:text-muted-foreground field-sizing-content min-h-40 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
-                  disabled={isBusy}
-                  onChange={(event) => setText(event.target.value)}
-                  placeholder={t("composer.textPlaceholder")}
-                  ref={textareaRef}
-                  value={text}
-                />
-                {media.length > 0 ? mediaStrip : null}
-                <div className="flex flex-wrap items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground"
-                    disabled={isBusy}
-                    onClick={() => setPickerOpen(true)}
-                  >
-                    <ImagePlus className="size-4" aria-hidden />
-                    {t("composer.media.addFromDrive")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground"
-                    disabled={isBusy}
-                    loading={uploadPending}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="size-4" aria-hidden />
-                    {t("composer.media.upload")}
-                  </Button>
-                  <input
-                    ref={fileInputRef}
-                    accept={accept}
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = "";
-                      if (file) {
-                        void handleUpload(file);
-                      }
-                    }}
-                    type="file"
-                  />
-                  <span
-                    aria-live="polite"
-                    className={cn(
-                      "ms-auto text-xs tabular-nums",
-                      overLimit ? "text-destructive" : "text-muted-foreground",
-                    )}
-                    data-testid="social-post-character-count"
-                  >
-                    {t("composer.characters", {
-                      count: text.length,
-                      limit: textLimit,
-                    })}
-                  </span>
-                </div>
-                {/* One platform: the count above already is its limit. */}
-                {providers.length > 1 ? (
-                  <ul
-                    aria-label={t("composer.platforms")}
-                    className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
-                    data-testid="social-post-platforms"
-                  >
-                    {providers.map((candidate) => {
-                      const limit = SOCIAL_POST_TEXT_LIMITS[candidate];
-                      const over = text.length > limit;
-                      return (
-                        <li
-                          className={cn(
-                            "inline-flex items-center gap-1.5",
-                            over ? "text-destructive" : "text-muted-foreground",
-                          )}
-                          data-testid={`social-post-platform-${candidate}`}
-                          key={candidate}
-                        >
-                          <SocialPostProviderIcon
-                            aria-hidden
-                            className="size-3.5"
-                            provider={candidate}
-                          />
-                          <span>
-                            {t("composer.platformLimit", {
-                              provider: socialPostProviderLabel(candidate),
-                              format: t(
-                                `composer.formats.${socialPostComposerFormat(candidate)}`,
-                              ),
-                              count: text.length,
-                              limit,
-                            })}
-                          </span>
-                        </li>
+                          <span className="max-w-40 truncate">{handle}</span>
+                          {!isProviderEnabled(connection.provider) ? (
+                            <Badge variant="secondary">
+                              {accountsT("comingSoon")}
+                            </Badge>
+                          ) : null}
+                          {selected ? (
+                            <Check className="size-3.5" aria-hidden />
+                          ) : null}
+                        </button>
                       );
                     })}
-                  </ul>
-                ) : null}
+                    {needsAccount ? (
+                      <p
+                        className="text-destructive basis-full text-sm"
+                        data-testid="social-post-pick-account"
+                      >
+                        {t("composer.pickAccount")}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
               </div>
-            )}
 
-            <section
-              aria-labelledby={scheduledAtId}
-              className="order-2 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
-            >
-              <div className="space-y-1">
-                <h3 id={scheduledAtId} className="text-sm font-semibold">
-                  {t("composer.when")}
-                </h3>
-                {mode.kind === "edit" ? (
-                  <p className="text-muted-foreground text-xs">
-                    {t("composer.whenOptional")}
-                  </p>
-                ) : null}
-              </div>
-              <SocialPostSchedulePicker
-                allowNow={canPostNow}
-                describedBy={
-                  scheduledAtTooSoon ? scheduledAtErrorId : undefined
-                }
-                disabled={isBusy}
-                earliest={new Date(earliestScheduledAt)}
-                invalid={scheduledAtTooSoon}
-                labelledBy={scheduledAtId}
-                onChange={setScheduledAt}
-                value={scheduledAt}
-              />
-              <div
-                className="text-muted-foreground space-y-0.5 text-xs"
-                data-testid="social-post-timezone"
-              >
-                {/* A post goes out at one instant; the picker and this line
-                  read it in the viewer's zone, and name that zone. */}
-                <p>
-                  {scheduledAtValid && scheduledDate
-                    ? t("composer.timezone.goesOut", {
-                        date: formatter.dateTime(
-                          scheduledDate,
-                          "dateTimeWithYear",
-                        ),
-                        zone: zoneName(viewerTimezone),
-                      })
-                    : t("composer.timezone.yours", {
-                        zone: zoneName(viewerTimezone),
+              {isScheduleOnly ? null : (
+                <div
+                  className="order-1 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
+                  data-testid="social-post-composer-editor"
+                >
+                  {selectedConnections.length > 1 ? (
+                    <p
+                      className="text-muted-foreground text-xs"
+                      data-testid="social-post-text-for-account"
+                    >
+                      {t("composer.textForAccount")}
+                    </p>
+                  ) : null}
+                  {isThread ? (
+                    <span
+                      className="text-muted-foreground text-xs tabular-nums"
+                      aria-label={t("thread.positionLabel", {
+                        part: 1,
+                        total: threadParts.length + 1,
                       })}
-                </p>
-                {post?.scheduledAt &&
-                post.timezone &&
-                post.timezone !== viewerTimezone ? (
-                  <p>
-                    {t("composer.timezone.postZone", {
-                      date: formatter.dateTime(
-                        post.scheduledAt,
-                        "dateTimeWithYear",
-                        { timeZone: post.timezone },
-                      ),
-                      zone: zoneName(post.timezone),
-                    })}
+                    >
+                      {t("thread.position", {
+                        part: 1,
+                        total: threadParts.length + 1,
+                      })}
+                    </span>
+                  ) : null}
+                  <textarea
+                    id={textId}
+                    aria-describedby={
+                      displayedOverLimit
+                        ? `${tooLongId}-count ${tooLongId}`
+                        : isThread && composerIssue
+                          ? `${tooLongId}-count ${textId}-empty`
+                          : `${tooLongId}-count`
+                    }
+                    aria-invalid={
+                      displayedOverLimit ||
+                      (isThread && composerIssue !== null) ||
+                      undefined
+                    }
+                    aria-label={t("composer.text")}
+                    className="placeholder:text-muted-foreground field-sizing-content min-h-40 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                    disabled={isBusy}
+                    onChange={(event) => setDisplayedText(event.target.value)}
+                    placeholder={t("composer.textPlaceholder")}
+                    ref={textareaRef}
+                    value={displayedText}
+                  />
+                  {isThread && composerIssue ? (
+                    <p
+                      id={`${textId}-empty`}
+                      className="text-destructive text-xs"
+                    >
+                      {partIssueText(composerIssue, 1)}
+                    </p>
+                  ) : null}
+                  {renderMediaControls(
+                    media,
+                    null,
+                    renderCounter(
+                      displayedText,
+                      previewConnection ? previewProvider : provider,
+                      previewConnection?.subscriptionType,
+                      1,
+                      tooLongId,
+                    ),
+                  )}
+                  {/* One platform: the count above already is its limit. */}
+                  {accountTexts.length > 1 ? (
+                    <ul
+                      aria-label={t("composer.platforms")}
+                      className="flex flex-wrap gap-x-4 gap-y-1 text-xs"
+                      data-testid="social-post-platforms"
+                    >
+                      {accountTexts.map((account, index) => {
+                        const limit = account.limit;
+                        const length = socialPostTextLength(
+                          account.provider,
+                          account.text,
+                        );
+                        const over = length > limit;
+                        return (
+                          <li
+                            className={cn(
+                              "inline-flex items-center gap-1.5",
+                              over
+                                ? "text-destructive"
+                                : "text-muted-foreground",
+                            )}
+                            data-testid={`social-post-platform-${account.provider}`}
+                            key={`${account.provider}-${index}`}
+                          >
+                            <SocialPostProviderIcon
+                              aria-hidden
+                              className="size-3.5"
+                              provider={account.provider}
+                            />
+                            <span>
+                              {t("composer.platformLimit", {
+                                provider: socialPostProviderLabel(
+                                  account.provider,
+                                ),
+                                format: t(
+                                  `composer.formats.${socialPostComposerFormat(account.provider)}`,
+                                ),
+                                count: length,
+                                limit,
+                              })}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                  {threadParts.map((part, index) => {
+                    const position = index + 2;
+                    const fieldId = `${textId}-${part.id}`;
+                    const errorId = `${fieldId}-error`;
+                    const emptyId = `${fieldId}-empty`;
+                    const metrics = socialPostTextMetrics(
+                      part.text,
+                      "x",
+                      threadSubscriptionType,
+                    );
+                    const issue = socialPostComposerDraftIssue(
+                      "x",
+                      part.text,
+                      part.media,
+                    );
+                    return (
+                      <section
+                        key={part.id}
+                        className="bg-background space-y-3 rounded-lg border p-4"
+                        aria-label={t("thread.part", { part: position })}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor={fieldId}
+                            className="text-sm font-medium"
+                          >
+                            {t("thread.part", { part: position })}
+                          </label>
+                          <span
+                            className="text-muted-foreground text-xs tabular-nums"
+                            aria-label={t("thread.positionLabel", {
+                              part: position,
+                              total: threadParts.length + 1,
+                            })}
+                          >
+                            {t("thread.position", {
+                              part: position,
+                              total: threadParts.length + 1,
+                            })}
+                          </span>
+                          <div className="ms-auto flex flex-wrap items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-10 md:size-8"
+                              aria-label={t("thread.moveUp", {
+                                part: position,
+                              })}
+                              disabled={isBusy || index === 0}
+                              onClick={() => moveThreadPart(index, -1)}
+                            >
+                              <ArrowUp className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-10 md:size-8"
+                              aria-label={t("thread.moveDown", {
+                                part: position,
+                              })}
+                              disabled={
+                                isBusy || index === threadParts.length - 1
+                              }
+                              onClick={() => moveThreadPart(index, 1)}
+                            >
+                              <ArrowDown className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-10 md:min-h-8"
+                              disabled={isBusy}
+                              onClick={() =>
+                                setThreadParts((parts) =>
+                                  parts.filter(
+                                    (candidate) => candidate.id !== part.id,
+                                  ),
+                                )
+                              }
+                            >
+                              {t("thread.remove", { part: position })}
+                            </Button>
+                          </div>
+                        </div>
+                        <Textarea
+                          id={fieldId}
+                          aria-label={t("thread.text", { part: position })}
+                          value={part.text}
+                          disabled={isBusy}
+                          aria-invalid={
+                            metrics.overLimit || issue !== null || undefined
+                          }
+                          aria-describedby={
+                            metrics.overLimit
+                              ? `${errorId}-count ${errorId}`
+                              : issue
+                                ? `${errorId}-count ${emptyId}`
+                                : `${errorId}-count`
+                          }
+                          onChange={(event) =>
+                            setThreadParts((parts) =>
+                              parts.map((candidate) =>
+                                candidate.id === part.id
+                                  ? { ...candidate, text: event.target.value }
+                                  : candidate,
+                              ),
+                            )
+                          }
+                        />
+                        {issue ? (
+                          <p id={emptyId} className="text-destructive text-xs">
+                            {partIssueText(issue, position)}
+                          </p>
+                        ) : null}
+                        {renderMediaControls(
+                          part.media,
+                          part.id,
+                          renderCounter(
+                            part.text,
+                            "x",
+                            threadSubscriptionType,
+                            position,
+                            errorId,
+                          ),
+                        )}
+                      </section>
+                    );
+                  })}
+                  {canAddThread || isThread ? (
+                    <div className="space-y-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          isBusy ||
+                          !canAddThread ||
+                          threadParts.length + 1 >= MAX_THREAD_PARTS
+                        }
+                        aria-describedby={
+                          threadParts.length + 1 >= MAX_THREAD_PARTS
+                            ? threadLimitId
+                            : undefined
+                        }
+                        onClick={() =>
+                          setThreadParts((parts) => [
+                            ...parts,
+                            { id: crypto.randomUUID(), text: "", media: [] },
+                          ])
+                        }
+                      >
+                        <Plus className="size-4" />
+                        {t("thread.add")}
+                      </Button>
+                      {threadParts.length + 1 >= MAX_THREAD_PARTS ? (
+                        <p
+                          id={threadLimitId}
+                          className="text-muted-foreground text-xs"
+                        >
+                          {t("thread.limit", { max: MAX_THREAD_PARTS })}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {threadAccountsInvalid ? (
+                    <p className="text-destructive text-sm" role="alert">
+                      {t("thread.onlyX")}
+                    </p>
+                  ) : null}
+                  {canAddThread ||
+                  quotedPostId ||
+                  post?.needsAttentionReason ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isBusy || !canAddThread}
+                          ref={quoteButtonRef}
+                          onClick={() => setQuotePickerOpen(true)}
+                        >
+                          {t(quotedPostId ? "quote.change" : "quote.choose")}
+                        </Button>
+                        {quotedPostId || post?.needsAttentionReason ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setQuotedPostId(null);
+                              setQuotedPost(null);
+                            }}
+                          >
+                            {t("quote.remove")}
+                          </Button>
+                        ) : null}
+                      </div>
+                      {quoteAccountsInvalid ? (
+                        <p className="text-destructive text-sm" role="alert">
+                          {t("quote.onlyX")}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {showFirstComment ? (
+                    <div className="space-y-2">
+                      <label
+                        className="text-sm font-medium"
+                        htmlFor={firstCommentId}
+                      >
+                        {t("composer.firstComment")}
+                      </label>
+                      <textarea
+                        id={firstCommentId}
+                        aria-invalid={overFirstComment || undefined}
+                        className="placeholder:text-muted-foreground field-sizing-content min-h-16 w-full resize-none border-0 bg-transparent px-0 text-base leading-relaxed shadow-none outline-none"
+                        data-testid="social-post-first-comment"
+                        disabled={isBusy}
+                        onChange={(event) =>
+                          setFirstComment(event.target.value)
+                        }
+                        placeholder={t("composer.firstCommentPlaceholder")}
+                        value={firstComment}
+                      />
+                      <p
+                        aria-live="polite"
+                        className={cn(
+                          "text-end text-xs tabular-nums",
+                          overFirstComment
+                            ? "text-destructive"
+                            : "text-muted-foreground",
+                        )}
+                        data-testid="social-post-first-comment-count"
+                      >
+                        {t("composer.characters", {
+                          count: firstCommentLength,
+                          limit: firstCommentLimit,
+                        })}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              )}
+
+              <section
+                aria-labelledby={scheduledAtId}
+                className="order-3 space-y-3 border-t px-6 py-5 md:order-none md:px-8"
+                data-testid="social-post-composer-when"
+              >
+                <div className="space-y-1">
+                  <h3 id={scheduledAtId} className="text-sm font-semibold">
+                    {t("composer.when")}
+                  </h3>
+                  {mode.kind === "edit" ? (
+                    <p className="text-muted-foreground text-xs">
+                      {t("composer.whenOptional")}
+                    </p>
+                  ) : null}
+                </div>
+                <SocialPostSchedulePicker
+                  allowNow={canPostNow}
+                  describedBy={
+                    [
+                      scheduledAtTooSoon ? scheduledAtErrorId : null,
+                      scheduledBeforeQuote ? quoteScheduleErrorId : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                  disabled={isBusy}
+                  earliest={new Date(earliestScheduledAt)}
+                  invalid={scheduledAtTooSoon || scheduledBeforeQuote}
+                  labelledBy={scheduledAtId}
+                  onChange={setScheduledAt}
+                  suggestedHours={suggestedTimes?.hours}
+                  value={scheduledAt}
+                />
+                {quotePending ? (
+                  <div className="space-y-1 text-sm">
+                    <p className="text-muted-foreground">
+                      {quoteTimeLabel
+                        ? t("quote.publishesAfter", { time: quoteTimeLabel })
+                        : t("quote.scheduleTargetFirst")}
+                    </p>
+                    {scheduledBeforeQuote ? (
+                      <p
+                        className="text-destructive"
+                        id={quoteScheduleErrorId}
+                        role="alert"
+                      >
+                        {quoteScheduleHint}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+                {scheduledAtTooSoon ? (
+                  <p
+                    className="text-destructive text-sm"
+                    data-testid="social-post-scheduled-too-soon"
+                    id={scheduledAtErrorId}
+                  >
+                    {t("composer.scheduledAtTooSoon")}
                   </p>
                 ) : null}
-              </div>
-            </section>
-          </form>
+                <div
+                  className="text-muted-foreground space-y-0.5 text-xs"
+                  data-testid="social-post-timezone"
+                >
+                  {/* A post goes out at one instant; the picker and this line
+                  read it in the viewer's zone, and name that zone. */}
+                  <p>
+                    {scheduledAtValid && scheduledDate
+                      ? t("composer.timezone.goesOut", {
+                          date: formatter.dateTime(
+                            scheduledDate,
+                            "dateTimeWithYear",
+                          ),
+                          zone: formatTimezoneLabel(
+                            viewerTimezone,
+                            locale,
+                            scheduledDate,
+                          ),
+                        })
+                      : t("composer.timezone.yours", {
+                          zone: formatTimezoneLabel(
+                            viewerTimezone,
+                            locale,
+                            new Date(),
+                          ),
+                        })}
+                  </p>
+                  {post?.scheduledAt &&
+                  post.timezone &&
+                  post.timezone !== viewerTimezone ? (
+                    <p>
+                      {t("composer.timezone.postZone", {
+                        date: formatter.dateTime(
+                          post.scheduledAt,
+                          "dateTimeWithYear",
+                          { timeZone: post.timezone },
+                        ),
+                        zone: formatTimezoneLabel(
+                          post.timezone,
+                          locale,
+                          post.scheduledAt,
+                        ),
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+            </form>
 
-          {previewAccount || hasContent ? (
-            <aside
-              aria-label={t("preview.open")}
-              className="bg-background-muted order-1 flex shrink-0 flex-col gap-3 border-t px-6 py-5 md:order-none md:app-scrollbar md:w-96 md:overflow-y-auto md:border-t-0 md:border-s md:px-6"
-            >
-              <p className="text-muted-foreground text-xs font-medium">
-                {t("preview.open")}
-              </p>
-              <SocialPostPreview
-                account={previewAccount}
-                className={cn(!hasContent && "opacity-60")}
-                media={media}
-                provider={selectedConnections[0]?.provider ?? providers[0]}
-                text={hasContent ? text : t("composer.previewEmpty")}
-                timestamp={scheduledAtValid ? scheduledDate : null}
-              />
-            </aside>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 flex-col items-stretch gap-3 border-t px-6 py-3 sm:flex-row sm:items-center md:px-8">
-          <div
-            aria-live="polite"
-            className="text-muted-foreground min-w-0 flex-1 text-sm"
-          >
-            {footerMessage}
-          </div>
-          <div className="flex items-center justify-end gap-2">
-            {!isScheduleOnly && primaryAction !== "save" ? (
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={!canSave}
-                loading={pending === "save"}
-                onClick={() => {
-                  void handleSaveDraft();
-                }}
+            {previewAccount || hasContent ? (
+              <aside
+                aria-label={t("preview.open")}
+                className="bg-background-muted order-2 flex shrink-0 flex-col gap-3 border-t px-6 py-5 md:order-none md:app-scrollbar md:w-96 md:overflow-y-auto md:border-t-0 md:border-s md:px-6"
               >
-                {saveLabel}
-              </Button>
+                <p className="text-muted-foreground text-xs font-medium">
+                  {t("preview.open")}
+                </p>
+                {selectedConnections.length > 1 ? (
+                  <div
+                    aria-label={t("preview.accounts")}
+                    className="flex flex-wrap items-center gap-1"
+                    data-testid="social-post-preview-accounts"
+                    role="group"
+                  >
+                    {selectedConnections.map((connection) => {
+                      const handle =
+                        formatComposerHandle(connection.externalHandle) ||
+                        t("composer.unknownHandle");
+                      const active = previewConnection?.id === connection.id;
+                      return (
+                        <button
+                          aria-label={t("preview.as", {
+                            handle,
+                            provider: socialPostProviderLabel(
+                              connection.provider,
+                            ),
+                          })}
+                          aria-pressed={active}
+                          className={cn(
+                            "focus-visible:ring-ring inline-flex h-11 shrink-0 items-center gap-2 rounded-full border ps-1 pe-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 md:h-8",
+                            active
+                              ? "border-foreground text-foreground"
+                              : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                          )}
+                          key={connection.id}
+                          onClick={() => setPreviewConnectionId(connection.id)}
+                          type="button"
+                        >
+                          <AccountChipMark
+                            avatarUrl={connection.avatarUrl}
+                            provider={connection.provider}
+                          />
+                          <span className="max-w-32 truncate">{handle}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+                <SocialPostPreview
+                  account={previewAccount}
+                  className={cn(!hasContent && "opacity-60")}
+                  media={media}
+                  threadParts={threadParts}
+                  quotedPost={quotedPost}
+                  provider={previewProvider}
+                  text={hasContent ? displayedText : t("composer.previewEmpty")}
+                  timestamp={scheduledAtValid ? scheduledDate : null}
+                />
+              </aside>
             ) : null}
-            <Button
-              type="button"
-              className="min-w-28"
-              disabled={!primaryEnabled}
-              loading={pending === primaryAction}
-              onClick={runPrimary}
+          </div>
+
+          <div className="flex shrink-0 flex-col items-stretch gap-3 border-t px-6 py-3 sm:flex-row sm:items-center md:px-8">
+            <div
+              aria-live="polite"
+              className="text-muted-foreground min-w-0 flex-1 text-sm"
             >
-              {primaryLabel}
-              <kbd
-                aria-hidden
-                className="hidden font-sans text-xs opacity-70 sm:inline"
-              >
-                ⌘↵
-              </kbd>
-            </Button>
+              {footerMessage}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              {!isScheduleOnly && primaryAction !== "save" ? (
+                <>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="inline-flex"
+                        tabIndex={showSaveRequirementHint ? 0 : undefined}
+                      >
+                        {saveDraftButton}
+                      </span>
+                    </TooltipTrigger>
+                    {showSaveRequirementHint ? (
+                      <TooltipContent>
+                        <p>{saveHint}</p>
+                      </TooltipContent>
+                    ) : null}
+                  </Tooltip>
+                  {showSaveRequirementHint ? (
+                    <span className="sr-only" id={saveHintId}>
+                      {saveHint}
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
+              {showRequirementHint ? (
+                <>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span tabIndex={0} className="inline-flex">
+                        {primaryButton}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {requirementHintLines.map((line) => (
+                        <p key={line.key}>{line.text}</p>
+                      ))}
+                    </TooltipContent>
+                  </Tooltip>
+                  <span className="sr-only" id={publishHintId}>
+                    {requirementHintLines.map((line) => line.text).join(" ")}
+                  </span>
+                </>
+              ) : (
+                primaryButton
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </RoomFileDropZone>
 
+      <input
+        ref={fileInputRef}
+        accept={
+          mediaTargetRef.current ? socialPostComposerAccept(["x"]) : accept
+        }
+        className="hidden"
+        multiple
+        type="file"
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          void handleUploadFiles(files, mediaTargetRef.current);
+        }}
+      />
       <DriveFilePicker
         open={pickerOpen}
         onOpenChange={setPickerOpen}
         onSelect={handleSelectDriveFile}
       />
+      {quotePickerOpen ? (
+        <SocialPostQuotePicker
+          projectId={projectId}
+          excludePostId={post?.id}
+          onOpenChange={setQuotePickerOpen}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            quoteButtonRef.current?.focus();
+          }}
+          onSelect={(selected) => {
+            setQuotedPostId(selected.id);
+            setQuotedPost({
+              id: selected.id,
+              provider: "x",
+              status: selected.status,
+              scheduledAt: selected.scheduledAt,
+              timezone: selected.timezone,
+              publishedExternalId: selected.publishedExternalId,
+              publishedUrl: selected.publishedUrl,
+              account: selected.socialConnection,
+              text: selected.text,
+              media: selected.media.slice(0, 1),
+            });
+            setQuotePickerOpen(false);
+          }}
+        />
+      ) : null}
+
+      <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
+        <AlertDialogContent data-task-form-portal="">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("composer.discardTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("composer.discardDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("composer.keepEditing")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onOpenChange(false)}>
+              {t("composer.discard")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </TaskFormModal>
   );
 }

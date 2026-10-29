@@ -29,6 +29,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useFormatter, useNow, useTranslations } from "next-intl";
 import {
@@ -88,7 +89,10 @@ import {
   readProjectSelectionReply,
 } from "@/components/chat/project-selection-message";
 import { ResultPreviews } from "@/components/chat/result-previews";
+import { MessageSignalBar } from "@/components/chat/signals/message-signal-bar";
+import { signalChips } from "@/components/chat/signals/signal-chips";
 import { MessageSkillChips } from "@/components/chat/skill-chip";
+import { COLLAPSED_FADE_CLASS } from "@/components/collapsed-fade-class";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -132,6 +136,7 @@ import {
   useFrequentlyUsedEmojis,
 } from "@/hooks/use-frequently-used-emojis";
 import { useRememberedImageSize } from "@/hooks/use-remembered-image-size";
+import { parseSokoBotBrief } from "@/lib/soko-bot/brief";
 import { cn } from "@/lib/utils";
 import { devicePrefersHover } from "@/lib/utils/device-prefers-hover";
 import { getEmojiShortcodeName } from "@/lib/utils/emoji-shortcodes";
@@ -139,34 +144,37 @@ import { classifyFilePreview } from "@/lib/utils/file-preview";
 import { chatRoomMessageHref } from "@/lib/utils/notification-href";
 import { getInitials } from "@/lib/utils/text";
 import { ChatParticipantHoverCard } from "./chat-participant-hover-card";
+import { MessageClampToggle } from "./message-clamp-toggle";
 import { MessageEditComposer } from "./message-edit-composer";
 import { participantDirectKey } from "./open-direct-with-participant";
 import { AiCoworkerAvatarBadge } from "./room-draft-shared";
 import {
   type ChatParticipantHoverProfile,
   formatRoomComposerTooLongFailure,
+  MESSAGE_BODY_CLAMP_CLASS,
   type MessageSenderProfile,
   messageSender,
   ROOM_MESSAGE_MARKDOWN_CLASSNAME,
+  ROOM_QUOTE_CLAMP_CLASSNAME,
   ROOM_QUOTE_MARKDOWN_CLASSNAME,
   type RoomMentionParticipant,
   senderProfile,
   type UserMentionLookup,
 } from "./room-helpers";
 import { RoomMessageMarkdown } from "./room-mention-markdown";
+import { isSokoBotBriefSource, SokoBotBriefCard } from "./soko-bot-brief-card";
 import { SokoBotChainBadge } from "./soko-bot-chain-badge";
 import {
   hasSokoBotMessageFooter,
+  previewedTaskIds,
   SokoBotFeedbackButtons,
   SokoBotMessageFooter,
   SokoBotSourceLabel,
+  sharedSokoBotId,
 } from "./soko-bot-message-footer";
 
 type RoomMessageQuoteSnapshot = Exclude<ChatRoomMessageQuote, null>;
 type RoomQuoteAttachment = Exclude<ChatRoomMessageQuoteAttachment, null>;
-
-/** Collapsed preview height for primary message bodies (taller than quotes). */
-const MESSAGE_BODY_CLAMP_CLASS = "line-clamp-[16]";
 
 /**
  * Keeps the last line of a body clear of the Seen by faces in the row's
@@ -303,13 +311,6 @@ function messageImageGallery(
   return [...imagesBySrc.values()];
 }
 
-function hasLargeSoloImageAttachment(content: string): boolean {
-  return segmentRoomMessageContent(content).some(
-    (segment) =>
-      segment.kind === "files" && isLargeSoloImageFilesSegment(segment),
-  );
-}
-
 function MessageQuoteAttachmentThumb({
   attachment,
 }: {
@@ -436,7 +437,7 @@ function MessageQuoteBlock({
             ref={contentRef}
             className={cn(
               "text-muted-foreground text-xs leading-5",
-              expanded ? null : "line-clamp-4",
+              expanded ? null : ROOM_QUOTE_CLAMP_CLASSNAME,
             )}
           >
             <RoomMessageMarkdown
@@ -763,18 +764,32 @@ export function ChannelMessageText({
                 className="my-2 flex w-full min-w-0 max-w-full flex-wrap gap-2"
                 data-testid="room-message-attachment-row"
               >
-                {segment.links.map((link) => (
-                  <FileChipMiniPreviewFrame
-                    key={`${link.index}-${link.url}`}
-                    url={link.url}
-                    fileName={link.fileName}
-                    variant={useLargeImage ? "large" : "thumb"}
-                    sizeClass={useLargeImage ? undefined : "size-16"}
-                    onOpenImage={() => {
-                      setOpenImageSrc(link.url);
-                    }}
-                  />
-                ))}
+                {segment.links.map((link) =>
+                  /^https:\/\/[^/]+\.public\.blob\.vercel-storage\.com\/stickers\//.test(
+                    link.url,
+                  ) ? (
+                    <Image
+                      key={`${link.index}-${link.url}`}
+                      src={link.url}
+                      alt={link.fileName}
+                      width={160}
+                      height={160}
+                      unoptimized
+                      className="size-40 object-contain"
+                    />
+                  ) : (
+                    <FileChipMiniPreviewFrame
+                      key={`${link.index}-${link.url}`}
+                      url={link.url}
+                      fileName={link.fileName}
+                      variant={useLargeImage ? "large" : "thumb"}
+                      sizeClass={useLargeImage ? undefined : "size-16"}
+                      onOpenImage={() => {
+                        setOpenImageSrc(link.url);
+                      }}
+                    />
+                  ),
+                )}
               </div>
             );
           }
@@ -826,10 +841,8 @@ function ChannelMessageBody({
   openingDirectParticipantKey?: string | null;
   trailing?: ReactNode;
 }) {
-  const t = useTranslations("App.Channels.Message");
   const jumboEmojiCount = getJumboEmojiCount(content);
   const isJumboEmoji = jumboEmojiCount !== null;
-  const skipBodyClamp = hasLargeSoloImageAttachment(content);
   const { expanded, toggleExpanded, overflows, contentRef } =
     useClampedOverflow({ cacheKey: `body:${messageId}`, resetKey: content });
 
@@ -866,7 +879,9 @@ function ChannelMessageBody({
         data-testid="room-message-body"
         className={cn(
           "min-w-0 max-w-full",
-          expanded || skipBodyClamp ? null : MESSAGE_BODY_CLAMP_CLASS,
+          expanded ? null : MESSAGE_BODY_CLAMP_CLASS,
+          // Softens the cut, which can land mid-line.
+          !expanded && overflows ? COLLAPSED_FADE_CLASS : null,
           // Last p is inline so the reserve shares its last line. Inline
           // boxes drop vertical margin, which would swallow [&_p+p]:mt-3
           // (the blank line). The previous block p keeps that gap.
@@ -891,14 +906,12 @@ function ChannelMessageBody({
         />
         {trailing}
       </div>
-      {!skipBodyClamp && (expanded || overflows) ? (
-        <button
-          type="button"
-          className="text-primary press hover:text-primary-hover mt-1 text-xs font-medium outline-none focus-visible:underline"
-          onClick={toggleExpanded}
-        >
-          {expanded ? t("showLess") : t("showMore")}
-        </button>
+      {expanded || overflows ? (
+        <MessageClampToggle
+          expanded={expanded}
+          onToggle={toggleExpanded}
+          className="mt-1"
+        />
       ) : null}
     </div>
   );
@@ -1398,7 +1411,7 @@ function MessageActions({
     >
       <SokoBotChainBadge metadata={message.metadata} />
       <SokoBotFeedbackButtons
-        metadata={message.metadata}
+        message={message}
         buttonClassName="size-10 rounded-full md:size-8"
       />
       <MessageActionControls
@@ -1692,7 +1705,7 @@ function TouchMessageActionsSheet({
             </>
           ) : null}
           <SokoBotFeedbackButtons
-            metadata={message.metadata}
+            message={message}
             buttonClassName="size-11 rounded-full"
           />
         </div>
@@ -2530,12 +2543,19 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       (message.resultPreviews ?? []).length > 0);
   const hasSokoBotFooter =
     !isDeleted && hasSokoBotMessageFooter(message.metadata);
+  // Jev's chips draw a row of their own under the text when there is one.
+  const hasSignalRow =
+    !isDeleted &&
+    message.signal != null &&
+    (signalChips(message.signal, currentUserId).length > 0 ||
+      message.signal.loopClosedAt != null);
   const contentEndsTheRow =
     !isEditing &&
     !hasReactionRow &&
     !hasThreadLink &&
     !hasUnfurlRow &&
     !hasSokoBotFooter &&
+    !hasSignalRow &&
     outboundStatus !== "failed";
   // An attachment row is a block: the inline reserve after it has no line to
   // share and opens one of its own, a line height the row gained only when
@@ -2545,6 +2565,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
     contentEndsTheRow && !isDeleted && endsWithAttachmentRow(message.content);
   const bodyEndsTheRow =
     seenBy != null && contentEndsTheRow && !attachmentEndsTheRow;
+  const brief =
+    !isDeleted && isSokoBotBriefSource(message.metadata)
+      ? parseSokoBotBrief(message.content)
+      : null;
   const keepsSeenByCornerClear = newestEndsInAttachment && attachmentEndsTheRow;
   const [sheetOpen, setSheetOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -2840,7 +2864,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                 />
               ) : (
                 <>
-                  <SokoBotSourceLabel metadata={message.metadata} />
+                  {brief ? null : (
+                    <SokoBotSourceLabel metadata={message.metadata} />
+                  )}
                   {thoughtView?.disclosure ? (
                     <div className="mb-1">
                       <CoworkerThoughtTrace
@@ -2861,7 +2887,35 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : null}
                   {/* Send to yourself posts only a quote, so there is no body.
                       The card still ends the row, so the reserve follows it. */}
-                  {quote && !message.content.trim() ? (
+                  {brief ? (
+                    <>
+                      <SokoBotBriefCard
+                        messageId={message.id}
+                        brief={brief}
+                        metadata={message.metadata}
+                        createdAt={message.createdAt}
+                        renderMarkdown={(content) => (
+                          <ChannelMessageText
+                            content={content}
+                            coworkersById={coworkersById}
+                            coworkersBySlug={coworkersBySlug}
+                            sokoBotsById={sokoBotsById}
+                            sokoBotsBySlug={sokoBotsBySlug}
+                            usersById={usersById}
+                            usersBySlug={usersBySlug}
+                            channelLinks={channelLinks}
+                            currentUserId={currentUserId}
+                            canOpenHumanDirect={canOpenHumanDirect}
+                            onOpenDirectMessage={onOpenDirectMessage}
+                            openingDirectParticipantKey={
+                              openingDirectParticipantKey
+                            }
+                          />
+                        )}
+                      />
+                      {bodyEndsTheRow ? <SeenByInlineReserve /> : null}
+                    </>
+                  ) : quote && !message.content.trim() ? (
                     bodyEndsTheRow ? (
                       <SeenByInlineReserve />
                     ) : null
@@ -2911,19 +2965,22 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   <ResultPreviews
                     descriptors={message.resultPreviews ?? []}
                     source={{ roomId: message.roomId, messageId: message.id }}
+                    sokoBotId={sharedSokoBotId(message.sender)}
                     renderFooter={(results) => (
                       <SokoBotMessageFooter
                         metadata={message.metadata}
-                        previewedTaskIds={results.flatMap((result) =>
-                          result.state === "available" &&
-                          result.kind === "task" &&
-                          result.task
-                            ? [result.task.id]
-                            : [],
-                        )}
+                        previewedTaskIds={previewedTaskIds(results)}
+                        sharedBotId={sharedSokoBotId(message.sender)}
                       />
                     )}
                   />
+                  {hasSignalRow ? (
+                    <MessageSignalBar
+                      message={message}
+                      currentUserId={currentUserId}
+                      usersById={usersById}
+                    />
+                  ) : null}
                 </>
               )}
             </>

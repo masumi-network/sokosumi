@@ -66,6 +66,7 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: roomFindFirstMock,
     },
     chatRoomMessage: {
+      groupBy: vi.fn().mockResolvedValue([]),
       findUnique: messageFindUniqueMock,
     },
     chatRoomUserMember: {
@@ -91,6 +92,16 @@ vi.mock("@/services/chat-room-coworker-dispatch.service", () => ({
 
 vi.mock("@/services/chat-room-message-unfurl.service", () => ({
   scheduleChatRoomMessageUnfurls: scheduleUnfurlsMock,
+}));
+
+const { enqueueChatMessageSignalMock } = vi.hoisted(() => ({
+  enqueueChatMessageSignalMock: vi.fn(),
+}));
+vi.mock("@/services/chat-message-signals.service", () => ({
+  // A promise, as waitUntil is handed one; resetting mocks keeps it so.
+  enqueueChatMessageSignal: async (messageId: string) => {
+    enqueueChatMessageSignalMock(messageId);
+  },
 }));
 
 vi.mock("@/helpers/chat-mention-notifications", () => ({
@@ -196,6 +207,7 @@ const tx = {
     update: roomUpdateMock,
   },
   chatRoomMessage: {
+    groupBy: vi.fn().mockResolvedValue([]),
     findFirst: messageFindFirstMock,
     findUnique: messageFindUniqueMock,
     findMany: messageFindManyMock,
@@ -247,6 +259,7 @@ const coworkerAuthContext: AuthVariables["authContext"] = {
 
 const sokoBotAuthContext: AuthVariables["authContext"] = {
   actor: "sokoBot",
+  scope: "personal",
   sokoBotId: SOKO_BOT_ID,
   userId: USER_ID,
   workspaceId: "01960001-0001-7001-8001-000000000088",
@@ -277,6 +290,7 @@ function roomWithMembers(
         name: string | null;
         avatarImageUrl: string | null;
         avatarSeed: string | null;
+        sharedRoomId: string | null;
         userId: string;
         user: { name: string } | null;
       };
@@ -390,6 +404,7 @@ function createdMessage(
           name: "Nora",
           avatarImageUrl: null,
           avatarSeed: null,
+          sharedRoomId: null,
           userId: USER_ID,
           user: { name: "Patrick" },
         }
@@ -398,7 +413,6 @@ function createdMessage(
     reactions: [],
     replies: [],
     pins: [],
-    _count: { replies: 0 },
   };
 }
 
@@ -672,6 +686,8 @@ describe("POST /chats/rooms/{id}/messages", () => {
       expect(dispatchMock).not.toHaveBeenCalled();
       expect(readStateUpsertMock).not.toHaveBeenCalled();
       expect(scheduleUnfurlsMock).toHaveBeenCalledWith(MESSAGE_ID);
+      // Jev reads people, not coworkers.
+      expect(enqueueChatMessageSignalMock).not.toHaveBeenCalled();
       // The unfurl, and the room message the subscribed members asked for.
       expect(waitUntilMock).toHaveBeenCalledTimes(2);
 
@@ -772,6 +788,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
         messageId: MESSAGE_ID,
         roomId: ROOM_ID,
         content: `@${ALICE_ID} please check`,
+        expandAll: true,
       });
       expect(emitChatHumanMentionNotificationsMock).toHaveBeenCalledWith({
         messageId: MESSAGE_ID,
@@ -903,44 +920,88 @@ describe("POST /chats/rooms/{id}/messages", () => {
   });
 
   describe("soko bot actor", () => {
-    it("posts with the soko bot sender after membership authorization", async () => {
-      roomFindFirstMock.mockResolvedValue({
-        id: ROOM_ID,
-        name: "general",
-        kind: "channel",
-        organizationId: "org_1",
-      });
-      messageCreateMock.mockResolvedValue(
-        createdMessage({ senderSokoBotId: SOKO_BOT_ID }),
+    const sharedSokoBotAuthContext: AuthVariables["authContext"] = {
+      actor: "sokoBot",
+      scope: "workspace",
+      sokoBotId: SOKO_BOT_ID,
+      userId: null,
+      workspaceId: "01960001-0001-7001-8001-000000000088",
+      organizationId: "org_1",
+      projectId: null,
+    };
+
+    it("keeps a shared Soko Bot key to rooms it is a participant in", async () => {
+      roomFindFirstMock.mockResolvedValue(null);
+
+      const response = await createApp(sharedSokoBotAuthContext).request(
+        `/${ROOM_ID}/messages`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "hello" }),
+        },
       );
 
-      const app = createApp(sokoBotAuthContext);
-      const response = await app.request(`/${ROOM_ID}/messages`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: "hello" }),
-      });
-
-      expect(response.status).toBe(201);
-      expect((await response.json()).data.sender.type).toBe("sokoBot");
-      expect(messageCreateMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            senderCoworkerId: null,
-            senderSokoBotId: SOKO_BOT_ID,
-          }),
-        }),
-      );
+      expect(response.status).toBe(404);
       expect(roomFindFirstMock).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            sokoBotMembers: {
-              some: { sokoBotId: SOKO_BOT_ID },
-            },
+            sokoBotMembers: { some: { sokoBotId: SOKO_BOT_ID } },
           }),
         }),
       );
+      expect(messageCreateMock).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ["personal", sokoBotAuthContext, true],
+      ["shared", sharedSokoBotAuthContext, false],
+    ])(
+      "posts with the %s soko bot sender after membership authorization",
+      async (_kind, auth, expandAll) => {
+        roomFindFirstMock.mockResolvedValue({
+          id: ROOM_ID,
+          name: "general",
+          kind: "channel",
+          organizationId: "org_1",
+        });
+        messageCreateMock.mockResolvedValue(
+          createdMessage({ senderSokoBotId: SOKO_BOT_ID }),
+        );
+
+        const app = createApp(auth);
+        const response = await app.request(`/${ROOM_ID}/messages`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "hello" }),
+        });
+
+        expect(response.status).toBe(201);
+        expect((await response.json()).data.sender.type).toBe("sokoBot");
+        // Only a shared bot's "@all" stays unexpanded: its room is the org.
+        expect(persistChatHumanMentionsMock).toHaveBeenCalledWith(
+          tx,
+          expect.objectContaining({ expandAll }),
+        );
+        expect(messageCreateMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              senderCoworkerId: null,
+              senderSokoBotId: SOKO_BOT_ID,
+            }),
+          }),
+        );
+        expect(roomFindFirstMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              sokoBotMembers: {
+                some: { sokoBotId: SOKO_BOT_ID },
+              },
+            }),
+          }),
+        );
+      },
+    );
   });
 
   describe("coworker-only directs", () => {
@@ -970,8 +1031,10 @@ describe("POST /chats/rooms/{id}/messages", () => {
       );
       expect(dispatchMock).not.toHaveBeenCalled();
       expect(scheduleUnfurlsMock).toHaveBeenCalledWith(MESSAGE_ID);
-      // The unfurl, and the room message the subscribed members asked for.
-      expect(waitUntilMock).toHaveBeenCalledTimes(2);
+      expect(enqueueChatMessageSignalMock).toHaveBeenCalledWith(MESSAGE_ID);
+      // The unfurl, the room message the subscribed members asked for, and
+      // Jev's read of it, none of them in front of the answer.
+      expect(waitUntilMock).toHaveBeenCalledTimes(3);
     });
   });
 
@@ -1036,6 +1099,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
                 name: "Soko Bot",
                 avatarImageUrl: null,
                 avatarSeed: "orb:user_123",
+                sharedRoomId: null,
                 userId: USER_ID,
                 user: { name: "Patrick" },
               },
@@ -1336,6 +1400,7 @@ describe("POST /chats/rooms/{id}/messages", () => {
                 name: "Scout",
                 avatarImageUrl: null,
                 avatarSeed: null,
+                sharedRoomId: null,
                 userId: USER_ID,
                 user: { name: "Patrick" },
               },

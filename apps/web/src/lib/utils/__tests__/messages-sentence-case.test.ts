@@ -19,13 +19,19 @@ const PROPER_PHRASES = [
   "Soko Bot",
   "Soko Bots",
   "Content Studio",
-  "Social Scheduling",
   "Sokosumi Projects",
   "Agent Identities",
+  // Ad platforms.
+  "Google Ads",
+  "Google Search",
+  "Display Network",
+  "Meta Ads",
   // The Files area, named as a destination ("Copy to Files").
   "to Files",
   "from Files",
   "From Files",
+  // The Ads Market tab, named as a destination ("Add from Market").
+  "from Market",
   // Legal documents, capitalised as titles in the sign-up consent copy too.
   "Terms of Service",
   "Terms and Conditions",
@@ -34,11 +40,11 @@ const PROPER_PHRASES = [
   "Acceptable Use",
   "Data Processing Agreement",
   // Other names.
-  "Model Context Protocol",
   "Mistral Medium",
   "Florian Haller",
   "Serviceplan Group",
   "Acme Inc.",
+  "Times New Roman",
   // Example organization name in a placeholder.
   "My Organization",
 ];
@@ -49,6 +55,7 @@ const PHRASES_LONGEST_FIRST = [...PROPER_PHRASES].sort(
 );
 
 const PROPER_WORDS = new Set([
+  "Contacts",
   "Sokosumi",
   "Google",
   "Microsoft",
@@ -58,8 +65,8 @@ const PROPER_WORDS = new Set([
   "X",
   "Claude",
   "Eve",
+  "Jev",
   "YouTube",
-  "LinkedIn",
   "Slack",
   "Notion",
   "Linear",

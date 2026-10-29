@@ -1,11 +1,10 @@
-import { MemberRole, type Prisma } from "@sokosumi/database";
+import type { Prisma } from "@sokosumi/database";
 import {
   buildRoomQuoteSnippetParts,
   CHANNEL_SLUG_MAX_LENGTH,
   canQuoteIntoRoom,
   channelNameFromSlug,
   formatParticipantNameList,
-  getFirstName,
   isSelfJoinableChannelDiscoverability,
   MAX_LISTED_CHAT_REACTION_REACTORS,
   sanitizeChannelSlug,
@@ -26,8 +25,15 @@ import {
 } from "@/helpers/chat-room-message-unfurl-metadata";
 import { badRequest, conflict, forbidden, notFound } from "@/helpers/error";
 import { resolveMemberOrganizationById } from "@/helpers/organization";
+import { isOrganizationOwnerOrAdmin } from "@/helpers/organization-role";
 import { isDirectKeyUniqueConstraintError } from "@/helpers/prisma";
+import {
+  sharedSokoBotRoomStateSelect,
+  writableAssistantRoomWhere,
+} from "@/helpers/shared-soko-bot-room";
 import { sokoBotDisplayName } from "@/helpers/soko-bot-display-name";
+import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
+import { toChatMessageSignalDto } from "@/lib/chat-signals/derive";
 import prisma from "@/lib/db/prisma";
 import {
   type ChatRoom,
@@ -41,8 +47,18 @@ import {
   readGroupNameChangeFromMetadata,
   readMembershipFromMetadata,
 } from "./membership-status";
+import {
+  DIRECT_PARTICIPANT_KEY_PREFIX,
+  formerDirectUserIds,
+  isReadOnlyChatRoom,
+} from "./read-only-room";
 // Type only: `room-unread` imports this module at runtime.
 import type { ChatRoomUnreadThreads } from "./room-unread";
+
+import {
+  chatRoomSokoBotSelect,
+  mapChatRoomSokoBotParticipant,
+} from "./soko-bot-participant";
 
 export const chatRoomUserSelect = {
   id: true,
@@ -59,68 +75,46 @@ export const chatRoomCoworkerSelect = {
   image: true,
 } as const satisfies Prisma.CoworkerSelect;
 
-export const chatRoomSokoBotSelect = {
-  id: true,
-  name: true,
-  avatarImageUrl: true,
-  avatarSeed: true,
-  userId: true,
-  user: { select: { name: true } },
-} as const satisfies Prisma.SokoBotSelect;
-
-export function sokoBotAvatarSeedFor(bot: {
-  userId: string;
-  avatarSeed: string | null;
-}): string {
-  return bot.avatarSeed ?? `orb:${bot.userId}`;
-}
-
-export function sokoBotCaption(bot: { user: { name: string } | null }): string {
-  const ownerFirst = bot.user ? getFirstName(bot.user.name) : null;
-  return ownerFirst
-    ? `${ownerFirst}'s personal assistant`
-    : "Personal assistant";
-}
-
 type ChatRoomPresence = "online" | "afk" | "offline";
 
 /**
- * The active rooms one sidebar shows, as a `ChatRoom` filter: the active
- * organization's rooms, or with no active organization the Personal ones,
- * plus what shows in every sidebar (guest rooms, matched channels, Personal
- * human Directs). The caller adds the membership check. One definition, so
- * the list and whatever writes to "the rooms in this sidebar" cannot drift.
+ * The active rooms one sidebar shows, as a `ChatRoom` filter (ADR-0059): the
+ * active organization's rooms, or with no active organization the Personal
+ * ones, plus what shows in every sidebar (External channels, hosted or as a
+ * Guest; matched channels; Personal Directs with no coworker or Soko Bot).
+ * The caller adds the membership check. One definition, so the list and
+ * whatever writes to "the rooms in this sidebar" cannot drift.
  */
 export function membershipVisibleActiveRoomWhere(
-  userId: string,
   organizationId: string | null | undefined,
 ) {
-  const guestRoom = {
-    userMembers: { some: { userId, access: "guest" as const } },
-  };
-  const matched = {
-    organizationId: null,
-    kind: "channel" as const,
-    discoverability: "matched" as const,
-  };
+  const shownEverywhere = [
+    { kind: "channel" as const, discoverability: "external" as const },
+    {
+      organizationId: null,
+      kind: "channel" as const,
+      discoverability: "matched" as const,
+    },
+    {
+      organizationId: null,
+      kind: "direct" as const,
+      coworkerMembers: { none: {} },
+      sokoBotMembers: { none: {} },
+    },
+  ];
   return {
     archivedAt: null,
-    OR: organizationId
-      ? [
-          { organizationId },
-          guestRoom,
-          {
-            organizationId: null,
-            kind: "direct" as const,
-            coworkerMembers: { none: {} },
-          },
-          matched,
-        ]
-      : [{ organizationId: null, kind: "direct" as const }, guestRoom, matched],
+    OR: [
+      organizationId
+        ? { organizationId }
+        : { organizationId: null, kind: "direct" as const },
+      ...shownEverywhere,
+    ],
   };
 }
 
 export const chatRoomInclude = {
+  sharedSokoBot: sharedSokoBotRoomStateSelect,
   userMembers: {
     include: {
       user: { select: chatRoomUserSelect },
@@ -197,9 +191,19 @@ export const chatRoomMessageInclude = {
     orderBy: { createdAt: "desc" },
     take: THREAD_REPLIER_SCAN,
   },
-  _count: {
+  // One row per message: Jev's tags, corrections oldest first.
+  signal: {
     select: {
-      replies: { where: { deletedAt: null } },
+      state: true,
+      probabilities: true,
+      addressedUserIds: true,
+      commitmentDueAt: true,
+      loopClosedAt: true,
+      loopTaskId: true,
+      corrections: {
+        select: { tag: true, applies: true },
+        orderBy: { updatedAt: "asc" },
+      },
     },
   },
 } as const satisfies Prisma.ChatRoomMessageInclude;
@@ -210,7 +214,45 @@ export type ChatRoomWithMembers = Prisma.ChatRoomGetPayload<{
 
 type ChatRoomMessageWithSender = Prisma.ChatRoomMessageGetPayload<{
   include: typeof chatRoomMessageInclude;
-}>;
+}> & { threadReplyCount: number };
+
+/**
+ * Attach each message's live reply count. Not a `_count` in the include:
+ * Prisma compiles that to a `GROUP BY` over every room's messages, joined to
+ * the page. One grouped read over these ids uses the parent index instead.
+ * Soft-deleted replies stay in the DB as tombstones and are not counted, the
+ * same rule as getChatRoomThreadAggregates.
+ */
+export async function withChatRoomReplyCounts<T extends { id: string }>(
+  tx: Prisma.TransactionClient | typeof prisma,
+  messages: readonly T[],
+): Promise<Array<T & { threadReplyCount: number }>> {
+  if (messages.length === 0) return [];
+  const groups = await tx.chatRoomMessage.groupBy({
+    by: ["parentMessageId"],
+    where: {
+      parentMessageId: { in: messages.map((message) => message.id) },
+      deletedAt: null,
+    },
+    _count: { _all: true },
+  });
+  const counts = new Map(
+    groups.map((group) => [group.parentMessageId, group._count._all]),
+  );
+  return messages.map((message) => ({
+    ...message,
+    threadReplyCount: counts.get(message.id) ?? 0,
+  }));
+}
+
+/** {@link withChatRoomReplyCounts} for one message. */
+export async function withChatRoomReplyCount<T extends { id: string }>(
+  tx: Prisma.TransactionClient | typeof prisma,
+  message: T,
+): Promise<T & { threadReplyCount: number }> {
+  const [counted] = await withChatRoomReplyCounts(tx, [message]);
+  return counted;
+}
 
 /**
  * REST placeholder for human presence (ADR-0003).
@@ -237,6 +279,8 @@ export interface MapChatRoomAttentionOptions {
   /** The room's unread Threads for the sidebar, capped, with the true count. */
   unreadThreads?: ChatRoomUnreadThreads;
   unreadMentionCount?: number;
+  /** Unread messages Jev read as asking the viewer something. */
+  unreadNeedsYouCount?: number;
   starredAt?: Date | null;
   pinnedMessageCount?: number;
   mutedAt?: Date | null;
@@ -286,6 +330,7 @@ export function mapChatRoom(
       unreadThreadMentionCount: 0,
     },
     unreadMentionCount = 0,
+    unreadNeedsYouCount = 0,
     starredAt = null,
     pinnedMessageCount = 0,
     mutedAt = null,
@@ -315,7 +360,7 @@ export function mapChatRoom(
     directKey: room.directKey,
     isSelfDirect: isSelfDirectRoom(room),
     isGroupDirect: isGroupDirectRoom(room),
-    isReadOnly: isReadOnlyDirectRoom(room),
+    isReadOnly: isReadOnlyChatRoom(room),
     groupName: room.groupName,
     topic: room.topic,
     discoverability: mapChatRoomDiscoverability(
@@ -332,6 +377,7 @@ export function mapChatRoom(
     unreadThreadMentionCount: unreadThreads.unreadThreadMentionCount,
     unreadThreads: unreadThreads.threads,
     unreadMentionCount,
+    unreadNeedsYouCount,
     starredAt,
     pinnedMessageCount,
     mutedAt,
@@ -364,15 +410,9 @@ export function mapChatRoom(
       image: coworker.image ?? null,
       presence: "online" as const,
     })),
-    sokoBotMembers: room.sokoBotMembers.map(({ sokoBot }) => ({
-      id: sokoBot.id,
-      name: sokoBotDisplayName(sokoBot),
-      caption: sokoBotCaption(sokoBot),
-      image: sokoBot.avatarImageUrl ?? null,
-      avatarSeed: sokoBotAvatarSeedFor(sokoBot),
-      ownerUserId: sokoBot.userId,
-      presence: "online" as const,
-    })),
+    sokoBotMembers: room.sokoBotMembers.map(({ sokoBot }) =>
+      mapChatRoomSokoBotParticipant(sokoBot),
+    ),
   };
 }
 
@@ -569,6 +609,7 @@ export async function mapChatRoomWithSidebarFlags(
     threadUnreadCount?: number;
     unreadThreads?: ChatRoomUnreadThreads;
     unreadMentionCount?: number;
+    unreadNeedsYouCount?: number;
     activeOrganizationId?: string | null;
     organizationName?: string | null;
   } = {},
@@ -593,6 +634,7 @@ export async function mapChatRoomWithSidebarFlags(
     threadUnreadCount: attention.threadUnreadCount,
     unreadThreads: attention.unreadThreads,
     unreadMentionCount: attention.unreadMentionCount ?? 0,
+    unreadNeedsYouCount: attention.unreadNeedsYouCount ?? 0,
     starredAt: flags?.starredAt ?? null,
     pinnedMessageCount: pinnedMessageCounts.get(room.id) ?? 0,
     mutedAt: flags?.mutedAt ?? null,
@@ -642,15 +684,7 @@ function mapChatRoomMessageSender(
   if (row.senderSokoBot) {
     return {
       type: "sokoBot" as const,
-      sokoBot: {
-        id: row.senderSokoBot.id,
-        name: sokoBotDisplayName(row.senderSokoBot),
-        caption: sokoBotCaption(row.senderSokoBot),
-        image: row.senderSokoBot.avatarImageUrl ?? null,
-        avatarSeed: sokoBotAvatarSeedFor(row.senderSokoBot),
-        ownerUserId: row.senderSokoBot.userId,
-        presence: "online" as const,
-      },
+      sokoBot: mapChatRoomSokoBotParticipant(row.senderSokoBot),
     };
   }
 
@@ -691,7 +725,10 @@ function mapThreadRepliers(
 }
 
 export function mapChatRoomMessage(
-  message: ChatRoomMessageWithSender,
+  // `signal` is optional so a message read without it maps as untagged.
+  message: Omit<ChatRoomMessageWithSender, "signal"> & {
+    signal?: ChatRoomMessageWithSender["signal"];
+  },
   currentUserId?: string,
   /**
    * The viewer's unread replies under this parent. Passed in rather than
@@ -760,7 +797,8 @@ export function mapChatRoomMessage(
           reactedByCurrentUser: reaction.reactedByCurrentUser,
           reactors: reaction.reactors,
         })),
-    threadReplyCount: message._count.replies,
+    signal: isDeleted ? null : toChatMessageSignalDto(message.signal ?? null),
+    threadReplyCount: message.threadReplyCount,
     ...(threadUnreadReplyCount === undefined ? {} : { threadUnreadReplyCount }),
     threadLastReplyAt: message.replies[0]?.createdAt ?? null,
     threadRepliers: mapThreadRepliers(message.replies, currentUserId),
@@ -1146,8 +1184,6 @@ export function isSelfDirectRoom(room: ChatRoomWithMembers): boolean {
   );
 }
 
-const DIRECT_PARTICIPANT_KEY_PREFIX = "direct:v2:";
-
 /**
  * A Direct started for three or more humans, read from its participant key
  * rather than its live roster: a group that shrank through Organization exit
@@ -1171,65 +1207,6 @@ export function isGroupDirectRoom(room: {
     (part, index) => index % 2 === 0 && part === "user",
   ).length;
   return humanCount >= 3;
-}
-
-/**
- * Humans a Direct was started for, read from its participant key. Empty for
- * Self Directs and AI 1:1s, whose one human owns the room and is never left
- * out of it while it exists. SQL `chat_direct_key_user_ids` mirrors this for
- * the Organization rejoin trigger; change both together.
- */
-function directKeyUserIds(directKey: string): string[] {
-  if (directKey.startsWith(DIRECT_PARTICIPANT_KEY_PREFIX)) {
-    const parts = directKey
-      .slice(DIRECT_PARTICIPANT_KEY_PREFIX.length)
-      .split(":");
-    return parts.filter(
-      (_part, index) => index % 2 === 1 && parts[index - 1] === "user",
-    );
-  }
-  // A human 1:1 key is the two user ids; every other key is namespaced.
-  const parts = directKey.split(":");
-  return parts.length === 2 ? parts : [];
-}
-
-/**
- * Former members of a Direct: the humans it was started for who are no longer
- * in it. Organization exit takes a member out of an Org Direct but keeps its
- * participant key, so the key still says who the Direct was with.
- */
-export function formerDirectUserIds(room: {
-  kind: string;
-  directKey: string | null;
-  userMembers: ReadonlyArray<{ userId: string }>;
-}): string[] {
-  if (room.kind !== "direct" || !room.directKey) {
-    return [];
-  }
-  const memberIds = new Set(room.userMembers.map((member) => member.userId));
-  return directKeyUserIds(room.directKey).filter(
-    (userId) => !memberIds.has(userId),
-  );
-}
-
-/**
- * A Direct whose every other participant has left: nobody would read what is
- * added, so it keeps its history but takes no new messages, uploads or
- * Reactions (see {@link requireWritableChatRoom}).
- */
-export function isReadOnlyDirectRoom(room: {
-  kind: string;
-  directKey: string | null;
-  userMembers: ReadonlyArray<{ userId: string }>;
-  coworkerMembers: readonly unknown[];
-  sokoBotMembers: readonly unknown[];
-}): boolean {
-  return (
-    room.userMembers.length <= 1 &&
-    room.coworkerMembers.length === 0 &&
-    room.sokoBotMembers.length === 0 &&
-    formerDirectUserIds(room).length > 0
-  );
 }
 
 type FormerDirectUserMember = Prisma.UserGetPayload<{
@@ -1338,14 +1315,6 @@ export function buildDirectRoomName(names: readonly string[]): string {
   }
 
   return formatParticipantNameList(cleanNames);
-}
-
-/**
- * Organization owner/admin elevation for channel lifecycle and settings.
- * Room creator is provenance only — never authorizes.
- */
-export function isOrganizationOwnerOrAdmin(role: string): boolean {
-  return role === MemberRole.OWNER || role === MemberRole.ADMIN;
 }
 
 /**
@@ -1527,6 +1496,7 @@ export async function requireArchivedChatRoomUserAccess(
 // (sessions / presence) — that would pull hundreds of unused rows per message.
 const chatRoomWriteSelect = {
   id: true,
+  sharedSokoBot: sharedSokoBotRoomStateSelect,
   name: true,
   groupName: true,
   organizationId: true,
@@ -1603,24 +1573,6 @@ export async function requireChatRoomUserWriteAccess(
     tx,
   );
 
-  return room;
-}
-
-/**
- * Write access for adding to a room: a message, an upload, a Reaction. On top
- * of {@link requireChatRoomUserWriteAccess}, a Read-only Direct refuses them,
- * since nobody else is left to read them. Edits to one's own messages go
- * through the plain write access and stay allowed.
- */
-export async function requireWritableChatRoom(
-  roomId: string,
-  userId: string,
-  tx: Prisma.TransactionClient | typeof prisma,
-): Promise<ChatRoomForWrite> {
-  const room = await requireChatRoomUserWriteAccess(roomId, userId, tx);
-  if (isReadOnlyDirectRoom(room)) {
-    throw forbidden("Everyone else has left this Direct, so it is read-only.");
-  }
   return room;
 }
 
@@ -1725,10 +1677,7 @@ export async function requireRoomMemberCanInviteGuests(
   return room;
 }
 
-/**
- * Coworker membership for active (non-archived) rooms. Mirrors the inline gate
- * on coworker message POST. Returns 404 when missing or archived.
- */
+/** Coworker membership in a writable room; 404 when missing or read-only. */
 export async function requireChatRoomCoworkerAccess(
   roomId: string,
   coworkerId: string,
@@ -1742,7 +1691,7 @@ export async function requireChatRoomCoworkerAccess(
   const room = await tx.chatRoom.findFirst({
     where: {
       id: roomId,
-      archivedAt: null,
+      ...writableAssistantRoomWhere,
       coworkerMembers: {
         some: { coworkerId },
       },
@@ -1775,7 +1724,7 @@ export async function requireChatRoomSokoBotAccess(
   const room = await tx.chatRoom.findFirst({
     where: {
       id: roomId,
-      archivedAt: null,
+      ...writableAssistantRoomWhere,
       sokoBotMembers: {
         some: { sokoBotId: sokoBotId },
       },
@@ -1836,53 +1785,50 @@ export async function validateOrganizationUserIds(
   return uniqueUserIds;
 }
 
-export async function usersShareExternalChannel(
-  userIdA: string,
-  userIdB: string,
+/**
+ * People `userId` may start a Personal Direct with: anyone sharing one of
+ * their Organizations or a live External channel, whatever workspace is
+ * active (ADR-0059). Not restricted to other people; callers exclude `userId`.
+ */
+export function directReachableUserWhere(
+  userId: string,
+): Prisma.UserWhereInput {
+  return {
+    OR: [
+      {
+        members: {
+          some: { organization: { members: { some: { userId } } } },
+        },
+      },
+      {
+        chatRoomMemberships: {
+          some: {
+            room: {
+              kind: "channel",
+              discoverability: "external",
+              archivedAt: null,
+              userMembers: { some: { userId } },
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+async function filterDirectReachableUserIds(
+  userId: string,
+  targetUserIds: readonly string[],
   tx: Prisma.TransactionClient,
-): Promise<boolean> {
-  const room = await tx.chatRoom.findFirst({
+): Promise<string[]> {
+  const users = await tx.user.findMany({
     where: {
-      kind: "channel",
-      discoverability: "external",
-      archivedAt: null,
-      AND: [
-        { userMembers: { some: { userId: userIdA } } },
-        { userMembers: { some: { userId: userIdB } } },
-      ],
+      id: { in: [...targetUserIds] },
+      ...directReachableUserWhere(userId),
     },
     select: { id: true },
   });
-  return room != null;
-}
-
-export async function findLiveDirectByParticipantKey(
-  tx: Prisma.TransactionClient | typeof prisma,
-  directKey: string,
-  organizationId: string | null,
-) {
-  const personal = await tx.chatRoom.findFirst({
-    where: {
-      organizationId: null,
-      directKey,
-      archivedAt: null,
-    },
-    include: chatRoomInclude,
-  });
-  if (personal) {
-    return personal;
-  }
-  if (!organizationId) {
-    return null;
-  }
-  return tx.chatRoom.findFirst({
-    where: {
-      organizationId,
-      directKey,
-      archivedAt: null,
-    },
-    include: chatRoomInclude,
-  });
+  return users.map((user) => user.id);
 }
 
 /**
@@ -1953,13 +1899,24 @@ export async function validateChatCoworkerIds(
   return uniqueCoworkerIds;
 }
 
+/**
+ * Soko Bots to add to a room in `workspaceId`. A personal bot needs its owner
+ * (or `anyOwner`, for a 1:1 in an organization). A shared bot belongs to the
+ * workspace, so any member with room access may add it, like a Coworker. Every
+ * member may read its turns, so it joins only a public channel (`discoverability`
+ * of the target room); a direct, private or external room refuses it.
+ */
 export async function validateChatSokoBotIds(
   sokoBotIds: readonly string[],
   workspaceId: string,
   actorUserId: string,
   alreadyInRoomIds: readonly string[],
   tx: Prisma.TransactionClient,
-  options: { anyOwner?: boolean } = {},
+  options: {
+    anyOwner?: boolean;
+    direct?: boolean;
+    discoverability?: string | null;
+  } = {},
 ): Promise<string[]> {
   const uniqueIds = normalizeUniqueStrings(sokoBotIds);
   if (uniqueIds.length === 0) {
@@ -1973,21 +1930,42 @@ export async function validateChatSokoBotIds(
       deletedAt: null,
       archivedAt: null,
     },
-    select: { id: true, userId: true },
+    select: {
+      id: true,
+      userId: true,
+      workspace: { select: { organizationId: true } },
+    },
   });
   const found = new Map(bots.map((bot) => [bot.id, bot]));
   const missing = uniqueIds.filter((id) => !found.has(id));
   if (missing.length > 0) {
-    throw badRequest(
-      "Room personal assistants must be active in this workspace",
-    );
+    throw badRequest("Room Soko Bots must be active in this workspace");
   }
 
   const already = new Set(alreadyInRoomIds);
   for (const id of uniqueIds) {
     if (already.has(id)) continue;
     const bot = found.get(id);
-    if (bot && bot.userId !== actorUserId && !options.anyOwner) {
+    if (!bot) continue;
+    if (isSharedSokoBot(bot)) {
+      if (options.direct) {
+        throw badRequest(
+          "A shared Soko Bot has no direct messages. Talk to it in its shared room.",
+        );
+      }
+      if (bot.workspace.organizationId === null) {
+        throw badRequest(
+          "A shared Soko Bot can only join an organization room",
+        );
+      }
+      if (options.discoverability !== "public") {
+        throw badRequest(
+          "A shared Soko Bot can only join a public channel, because every member can read its turns.",
+        );
+      }
+      continue;
+    }
+    if (bot.userId !== actorUserId && !options.anyOwner) {
       throw forbidden("Only the owner can add this personal assistant");
     }
   }
@@ -2250,6 +2228,53 @@ async function ensureDirectSokoBotMembership(
   return restored ?? room;
 }
 
+/**
+ * Opening a Direct puts its Former members back so it is writable again: the
+ * requester always (a started Direct stays theirs), anyone else only if the
+ * requester could start a new Direct with them. Read up to now on return.
+ */
+async function restoreFormerDirectMembers(
+  tx: Prisma.TransactionClient,
+  room: NonNullable<Awaited<ReturnType<typeof findOrRestoreDirectByKey>>>,
+  currentUserId: string,
+): Promise<NonNullable<Awaited<ReturnType<typeof findOrRestoreDirectByKey>>>> {
+  const formerUserIds = formerDirectUserIds(room);
+  const otherFormerUserIds = formerUserIds.filter(
+    (userId) => userId !== currentUserId,
+  );
+  const restoredUserIds = [
+    ...(formerUserIds.includes(currentUserId) ? [currentUserId] : []),
+    ...(otherFormerUserIds.length > 0
+      ? await filterDirectReachableUserIds(
+          currentUserId,
+          otherFormerUserIds,
+          tx,
+        )
+      : []),
+  ];
+  if (restoredUserIds.length === 0) {
+    return room;
+  }
+
+  await tx.chatRoomUserMember.createMany({
+    data: restoredUserIds.map((userId) => ({ roomId: room.id, userId })),
+    skipDuplicates: true,
+  });
+  const readAt = new Date();
+  for (const userId of restoredUserIds) {
+    await tx.chatRoomReadState.upsert({
+      where: { roomId_userId: { roomId: room.id, userId } },
+      update: { lastReadAt: readAt, markedUnreadAt: null },
+      create: { roomId: room.id, userId, lastReadAt: readAt },
+    });
+  }
+  const restored = await tx.chatRoom.findFirst({
+    where: { id: room.id },
+    include: chatRoomInclude,
+  });
+  return restored ?? room;
+}
+
 async function serializeDirectRoomForViewer(
   room: Parameters<typeof mapChatRoom>[0],
   viewerUserId: string | null,
@@ -2346,9 +2371,8 @@ function parseDirectCreateShape(params: {
  * room instead of racing into duplicates.
  *
  * Coworker 1:1 inherits the active organization when set, else personal.
- * Human 1:1 reuses a Personal Direct if one exists, else an Org Direct when
- * both are Members of the active org, else creates a Personal Direct when
- * they share an External channel. Multi-human groups stay org-scoped.
+ * Every human Direct (1:1 or group) is a Personal Direct, reused by its
+ * participant key whichever workspace is active (ADR-0059).
  */
 /**
  * Self Direct has only the current user and is always personal.
@@ -2448,23 +2472,16 @@ export async function createOrGetDirectRoom(params: {
         });
       }
 
-      if (activeOrganizationId) {
-        if (shape.kind === "human-direct") {
-          await resolveMemberOrganizationById({
-            id: activeOrganizationId,
-            userId: currentUserId,
-            tx,
-          });
-        } else {
-          // Coworker 1:1 owner is the human on the room (user actor or
-          // originated target). A missing owner is a bad target, not
-          // "you are not a member".
-          await validateOrganizationUserIds(
-            activeOrganizationId,
-            [currentUserId],
-            tx,
-          );
-        }
+      // Human Directs belong to no workspace, so only AI 1:1s check it.
+      if (activeOrganizationId && shape.kind !== "human-direct") {
+        // Coworker 1:1 owner is the human on the room (user actor or
+        // originated target). A missing owner is a bad target, not
+        // "you are not a member".
+        await validateOrganizationUserIds(
+          activeOrganizationId,
+          [currentUserId],
+          tx,
+        );
       }
 
       if (shape.kind === "coworker-1to1") {
@@ -2519,7 +2536,7 @@ export async function createOrGetDirectRoom(params: {
           sokoBotActorUserId,
           [],
           tx,
-          { anyOwner: activeOrganizationId != null },
+          { anyOwner: activeOrganizationId != null, direct: true },
         );
         const directKey = buildDirectParticipantRoomKey({
           currentUserId,
@@ -2552,25 +2569,6 @@ export async function createOrGetDirectRoom(params: {
         });
       }
 
-      const isGroup = requestedMemberUserIds.length > 1;
-      const orgTeammateIds = activeOrganizationId
-        ? await filterOrganizationUserIds(
-            activeOrganizationId,
-            requestedMemberUserIds,
-            tx,
-          )
-        : [];
-      const targetsAreOrgTeammates =
-        activeOrganizationId != null &&
-        orgTeammateIds.length === requestedMemberUserIds.length;
-
-      if (isGroup && !activeOrganizationId) {
-        throw badRequest("Switch to an organization to message a teammate.");
-      }
-      if (isGroup && !targetsAreOrgTeammates) {
-        throw badRequest("Room human members must belong to the organization");
-      }
-
       const memberUserIds = requestedMemberUserIds;
       const directKey = buildDirectParticipantRoomKey({
         currentUserId,
@@ -2578,42 +2576,35 @@ export async function createOrGetDirectRoom(params: {
         coworkerIds: [],
       });
       directKeyRef.current = directKey;
+      // Human Directs are Personal Directs: never tied to an Organization (ADR-0059).
+      createOrganizationIdRef.current = null;
 
-      const existing = await findLiveDirectByParticipantKey(
-        tx,
+      const existing = await findOrRestoreDirectByKey(tx, {
+        organizationId: null,
         directKey,
-        targetsAreOrgTeammates ? activeOrganizationId : null,
-      );
+      });
       if (existing) {
-        return { room: existing, created: false };
+        return {
+          room: await restoreFormerDirectMembers(tx, existing, currentUserId),
+          created: false,
+        };
       }
 
-      if (!targetsAreOrgTeammates) {
-        const peerUserId = memberUserIds[0];
-        if (!peerUserId) {
-          throw badRequest("Choose a direct message target");
-        }
-        const shareChannel = await usersShareExternalChannel(
-          currentUserId,
-          peerUserId,
-          tx,
+      const reachableUserIds = await filterDirectReachableUserIds(
+        currentUserId,
+        memberUserIds,
+        tx,
+      );
+      if (reachableUserIds.length !== memberUserIds.length) {
+        throw badRequest(
+          "You can only message people you share an organization or external channel with.",
         );
-        if (!shareChannel) {
-          throw badRequest(
-            "You can only message people you share an external channel with.",
-          );
-        }
       }
-
-      const organizationId = targetsAreOrgTeammates
-        ? activeOrganizationId
-        : null;
-      createOrganizationIdRef.current = organizationId;
 
       return createDirectRoomRecord({
         tx,
         currentUserId,
-        organizationId,
+        organizationId: null,
         directKey,
         memberUserIds,
         coworkerIds: [],
@@ -2636,17 +2627,10 @@ export async function createOrGetDirectRoom(params: {
     if (params.transaction) throw error;
     // directKey race: another request won the create — return that room.
     if (isDirectKeyUniqueConstraintError(error) && directKeyRef.current) {
-      const existing =
-        shape.kind !== "human-direct"
-          ? await findOrRestoreDirectByKey(prisma, {
-              organizationId: createOrganizationIdRef.current,
-              directKey: directKeyRef.current,
-            })
-          : await findLiveDirectByParticipantKey(
-              prisma,
-              directKeyRef.current,
-              createOrganizationIdRef.current,
-            );
+      const existing = await findOrRestoreDirectByKey(prisma, {
+        organizationId: createOrganizationIdRef.current,
+        directKey: directKeyRef.current,
+      });
 
       if (existing) {
         const room =

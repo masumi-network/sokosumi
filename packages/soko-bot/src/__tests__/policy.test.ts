@@ -6,6 +6,9 @@ import {
   limitSokoBotWrites,
   SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
+  SOKO_BOT_ROUTES,
+  SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
+  SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
 } from "../policy.js";
 import {
   applyVersionCapabilities,
@@ -13,34 +16,45 @@ import {
   getSokoBotVersion,
 } from "../versions/index.js";
 
+const ADS_WRITES = [
+  "create_ad_campaign",
+  "update_ad_campaign",
+  "edit_ad_campaign",
+  "delete_ad_campaign",
+] as const;
+
 describe("Soko Bot route capability ceilings", () => {
-  it.each(["MEMORY", "SCHEDULE", "CHAT", "FILE", "INTEGRATION"] as const)(
-    "does not grant task writes to %s requests",
-    (writeScope) => {
-      const capabilities = capabilitiesForClassification({
-        schemaVersion: 1,
-        route: "MANAGE_WORK",
-        writeScope,
-        confidence: 1,
-        rationaleSummary: "explicit",
-        requestedOutcome: "change",
-        candidateProjectIds: [],
-        candidateCoworkerIds: [],
-        candidateAgentIds: [],
-        requiresApproval: false,
-        requiresClarification: false,
-      });
-      for (const capability of [
-        "create_task",
-        "update_task",
-        "archive_task",
-        "assign_task",
-        "hire_agent",
-      ])
-        expect(capabilities).not.toContain(capability);
-      expect(capabilities).toContain("get_task_status");
-    },
-  );
+  it.each([
+    "MEMORY",
+    "SCHEDULE",
+    "CHAT",
+    "FILE",
+    "INTEGRATION",
+    "ADS",
+  ] as const)("does not grant task writes to %s requests", (writeScope) => {
+    const capabilities = capabilitiesForClassification({
+      schemaVersion: 1,
+      route: "MANAGE_WORK",
+      writeScope,
+      confidence: 1,
+      rationaleSummary: "explicit",
+      requestedOutcome: "change",
+      candidateProjectIds: [],
+      candidateCoworkerIds: [],
+      candidateAgentIds: [],
+      requiresApproval: false,
+      requiresClarification: false,
+    });
+    for (const capability of [
+      "create_task",
+      "update_task",
+      "archive_task",
+      "assign_task",
+      "hire_agent",
+    ])
+      expect(capabilities).not.toContain(capability);
+    expect(capabilities).toContain("get_task_status");
+  });
   it("lets a file request make a Files table, not only a text file", () => {
     const capabilities = capabilitiesForClassification({
       schemaVersion: 1,
@@ -95,6 +109,55 @@ describe("Soko Bot route capability ceilings", () => {
     }
   });
 
+  it("reads the Project's ad accounts, campaigns, targeting and Market keywords on every owner route", () => {
+    for (const route of SOKO_BOT_ROUTES)
+      for (const read of [
+        "list_ad_accounts",
+        "list_ad_campaigns",
+        "find_ad_targeting",
+        "get_market_keywords",
+        "get_ad_campaign",
+      ] as const) {
+        expect(SOKO_BOT_ROUTE_CAPABILITIES[route]).toContain(read);
+        expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).not.toContain(read);
+        expect(
+          SOKO_BOT_BOT_TO_BOT_CAPABILITIES as readonly string[],
+        ).not.toContain(read);
+      }
+  });
+
+  it("creates and changes ad campaigns only on MANAGE_WORK, and never from a page's instructions", () => {
+    for (const write of ADS_WRITES) {
+      for (const route of SOKO_BOT_ROUTES)
+        expect(SOKO_BOT_ROUTE_CAPABILITIES[route].includes(write)).toBe(
+          route === "MANAGE_WORK",
+        );
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(write);
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(write);
+    }
+  });
+
+  it("lets an ADS change manage campaigns and make their images, nothing else", () => {
+    const granted = capabilitiesForClassification({
+      schemaVersion: 1,
+      route: "MANAGE_WORK",
+      writeScope: "ADS",
+      confidence: 1,
+      rationaleSummary: "explicit",
+      requestedOutcome: "manage a campaign",
+      candidateProjectIds: [],
+      candidateCoworkerIds: [],
+      candidateAgentIds: [],
+      requiresApproval: false,
+      requiresClarification: false,
+    });
+    expect(granted).toEqual(
+      expect.arrayContaining([...ADS_WRITES, "generate_image", "upload_file"]),
+    );
+    expect(granted).not.toContain("create_social_post");
+    expect(granted).not.toContain("create_task");
+  });
+
   it("does not leak agent hiring into task delegation", () => {
     expect(SOKO_BOT_ROUTE_CAPABILITIES.DELEGATE_TASK).toContain("create_task");
     expect(SOKO_BOT_ROUTE_CAPABILITIES.DELEGATE_TASK).not.toContain(
@@ -133,6 +196,17 @@ describe("Soko Bot route capability ceilings", () => {
     }
   });
 
+  it("lets every owner route ask Jev, and keeps it off bot-to-bot turns", () => {
+    for (const capabilities of Object.values(SOKO_BOT_ROUTE_CAPABILITIES))
+      expect(capabilities as readonly string[]).toContain("evaluate_with_jev");
+    expect(
+      limitSokoBotWrites(SOKO_BOT_ROUTE_CAPABILITIES.DELEGATE_TASK, []),
+    ).toContain("evaluate_with_jev");
+    expect(SOKO_BOT_BOT_TO_BOT_CAPABILITIES as readonly string[]).not.toContain(
+      "evaluate_with_jev",
+    );
+  });
+
   it("grants archive only on task mutation routes", () => {
     for (const route of ["MANAGE_WORK", "DELEGATE_TASK"] as const) {
       expect(SOKO_BOT_ROUTE_CAPABILITIES[route]).toContain("archive_task");
@@ -146,6 +220,48 @@ describe("Soko Bot route capability ceilings", () => {
       expect(SOKO_BOT_ROUTE_CAPABILITIES[route]).not.toContain("archive_task");
     }
     expect(SOKO_BOT_BOT_TO_BOT_CAPABILITIES).not.toContain("archive_task");
+  });
+});
+
+describe("asking a Coworker first", () => {
+  const classification = {
+    schemaVersion: 1,
+    route: "MANAGE_WORK",
+    confidence: 1,
+    rationaleSummary: "explicit",
+    requestedOutcome: "ask Elena whether she can do it",
+    candidateProjectIds: [],
+    candidateCoworkerIds: [],
+    candidateAgentIds: [],
+    requiresApproval: false,
+    requiresClarification: false,
+  } as const;
+
+  it("comes with delegation and chat writes, never on read-only routes", () => {
+    for (const route of ["DELEGATE_TASK", "HIRE_AGENT", "MANAGE_WORK"] as const)
+      expect(SOKO_BOT_ROUTE_CAPABILITIES[route]).toContain("ask_coworker");
+    for (const route of ["DIRECT_RESPONSE", "CLARIFY", "MIXED"] as const)
+      expect(SOKO_BOT_ROUTE_CAPABILITIES[route]).not.toContain("ask_coworker");
+    expect(
+      capabilitiesForClassification({ ...classification, writeScope: "CHAT" }),
+    ).toContain("ask_coworker");
+    expect(
+      capabilitiesForClassification({
+        ...classification,
+        writeScope: "MEMORY",
+      }),
+    ).not.toContain("ask_coworker");
+    expect(SOKO_BOT_BOT_TO_BOT_CAPABILITIES).not.toContain("ask_coworker");
+  });
+
+  it("is refused after untrusted input except on the owner's own work", () => {
+    // The question is a prompt for a Coworker, so a page must not write it on
+    // a turn nobody asked for. The room holds only the owner, the bot and the
+    // Coworkers, so an owner-directed turn may still ask, as it may brief one.
+    expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain("ask_coworker");
+    expect(
+      SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
+    ).not.toContain("ask_coworker");
   });
 });
 

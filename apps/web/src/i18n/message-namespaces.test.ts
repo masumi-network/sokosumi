@@ -5,10 +5,16 @@ import {
   APP_MESSAGE_PATHS,
   APP_SHELL_MESSAGE_PATHS,
   AUTH_MESSAGE_PATHS,
+  PUBLIC_NEWSLETTER_MESSAGE_PATHS,
   SOKO_BOT_MESSAGE_PATHS,
 } from "@/i18n/message-namespaces";
 
 describe("message namespaces", () => {
+  it("provides public archive copy to clients outside the app group", () => {
+    expect(PUBLIC_NEWSLETTER_MESSAGE_PATHS).toContain("PublicNewsletter");
+    expect(PUBLIC_NEWSLETTER_MESSAGE_PATHS).toContain("Components");
+    expect(PUBLIC_NEWSLETTER_MESSAGE_PATHS).toContain("CookieConsent");
+  });
   it("includes DesignMd on the auth bag so the setup wizard can generate brand copy", () => {
     expect(AUTH_MESSAGE_PATHS).toContain("App.DesignMd");
     expect(AUTH_MESSAGE_PATHS).toContain("Components");
@@ -34,6 +40,15 @@ describe("message namespaces", () => {
     expect(APP_SHELL_MESSAGE_PATHS).toContain("WorkspaceGate");
     expect(SOKO_BOT_MESSAGE_PATHS).toContain("WorkspaceGate");
     expect(ADMIN_MESSAGE_PATHS).toContain("WorkspaceGate");
+  });
+
+  it("carries task detail client namespaces on the shell bag", () => {
+    // Admin and Soko Bot routes render `TaskDetailView`; its client tag
+    // section renders raw keys like `App.Tasks.Tags.empty` without these.
+    for (const bag of [ADMIN_MESSAGE_PATHS, SOKO_BOT_MESSAGE_PATHS]) {
+      expect(bag).toContain("App.Tasks.Tags");
+      expect(bag).toContain("App.Tasks.Priority.levels");
+    }
   });
 
   it("builds Soko Bot bag from APP_SHELL + App.SokoBot", () => {

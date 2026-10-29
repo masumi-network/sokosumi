@@ -16,6 +16,7 @@ export const HELD_BACK_REPLY =
   "I held back this reply because it could not be checked just now.";
 
 export const ACTION_LABELS: Record<string, string> = {
+  newsletter_draft_issue: "Drafted newsletter issue for review",
   manage_reminder: "Updated reminder",
   create_task: "Created task",
   create_table: "Created table",
@@ -29,6 +30,12 @@ export const ACTION_LABELS: Record<string, string> = {
   link_tasks: "Linked tasks",
   post_chat: "Queued chat message",
   open_direct_chat: "Queued direct message",
+  ask_coworker: "Asked a Coworker",
+  upsert_contact: "Saved contact",
+  update_contact: "Updated contact",
+  log_contact_interaction: "Logged a contact interaction",
+  merge_contacts: "Merged contacts",
+  manage_contact_lists: "Updated contact list",
   create_schedule: "Configured schedule",
   update_schedule: "Updated schedule",
   delete_schedule: "Deleted schedule",
@@ -37,12 +44,25 @@ export const ACTION_LABELS: Record<string, string> = {
   provide_job_input: "Submitted job input",
   run_integration_tool: "Integration acknowledged operation",
   upload_file: "Uploaded file",
+  move_file: "Moved file",
+  update_emails: "Updated mail",
+  draft_email: "Drafted email",
+  send_email_draft: "Sent email",
+  save_email_attachment: "Saved email attachment",
+  install_skill: "Installed skill",
+  remove_skill: "Removed skill",
   generate_image: "Started image",
+  generate_video: "Started video",
   create_social_post: "Created social post",
   update_social_post: "Updated social post",
   schedule_social_post: "Scheduled social post",
   cancel_social_post: "Canceled social post",
   publish_social_post: "Published social post",
+  create_ad_campaign: "Created paused ad campaign",
+  update_ad_campaign: "Updated ad campaign",
+  edit_ad_campaign: "Edited ad campaign",
+  // No link: the campaign is gone.
+  delete_ad_campaign: "Deleted ad campaign",
 };
 
 /** A comment that also changed the status says which change it was. */
@@ -51,7 +71,11 @@ function actionLabel(call: { capability: string; result?: unknown }): string {
     .object({ statusChanged: z.literal(true), status: z.string() })
     .safeParse(call.result);
   if (call.capability === "reply_to_task" && reply.success)
-    return reply.data.status === "CANCELED" ? "Canceled task" : "Resumed task";
+    return reply.data.status === "CANCELED"
+      ? "Canceled task"
+      : reply.data.status === "COMPLETED"
+        ? "Completed task"
+        : "Resumed task";
   if (
     call.capability === "upload_file" &&
     z.object({ replaced: z.literal(true) }).safeParse(call.result).success
@@ -64,6 +88,34 @@ const TABLE_CAPABILITIES = new Set([
   "create_table",
   "write_table_rows",
   "update_table_columns",
+]);
+
+const CONTACT_CAPABILITIES = new Set([
+  "upsert_contact",
+  "update_contact",
+  "log_contact_interaction",
+  "merge_contacts",
+  "manage_contact_lists",
+]);
+
+/** The contact or list a contacts receipt names, from its stored result. */
+function contactTarget(result: unknown): string {
+  const named = z
+    .union([
+      z.object({ contact: z.object({ name: z.string().min(1) }) }),
+      z.object({ name: z.string().min(1) }),
+    ])
+    .safeParse(result);
+  if (!named.success) return "";
+  return linkText(
+    "contact" in named.data ? named.data.contact.name : named.data.name,
+  );
+}
+
+const AD_CAMPAIGN_CAPABILITIES = new Set([
+  "create_ad_campaign",
+  "update_ad_campaign",
+  "edit_ad_campaign",
 ]);
 
 const SOCIAL_POST_CAPABILITIES = new Set([
@@ -131,8 +183,16 @@ function actionTarget(
   assignedTaskIds: ReadonlySet<string | null>,
 ): string {
   const id = call.targetId ?? "";
+  if (call.capability === "newsletter_draft_issue") {
+    const issue = z.object({ projectId: z.uuid() }).safeParse(call.result);
+    return issue.success
+      ? `([Review draft](/newsletter/issues/${encodeURIComponent(id)}?projectId=${encodeURIComponent(issue.data.projectId)}&draftedBySokoBot=true))`
+      : "";
+  }
   if (TABLE_CAPABILITIES.has(call.capability))
     return `([Open table](/drive/tables/${encodeURIComponent(id)}))`;
+  if (CONTACT_CAPABILITIES.has(call.capability))
+    return contactTarget(call.result);
   if (SOCIAL_POST_CAPABILITIES.has(call.capability)) {
     const post = z
       .object({ projectId: z.string().min(1) })
@@ -141,7 +201,16 @@ function actionTarget(
       ? `([Open post](/social?projectId=${encodeURIComponent(post.data.projectId)}&postId=${encodeURIComponent(id)}))`
       : "";
   }
-  if (call.capability === "generate_image") {
+  if (AD_CAMPAIGN_CAPABILITIES.has(call.capability)) {
+    const campaign = z
+      .object({ link: z.string().startsWith("/ads/campaigns/") })
+      .safeParse(call.result);
+    return campaign.success ? `([Open campaign](${campaign.data.link}))` : "";
+  }
+  if (
+    call.capability === "generate_image" ||
+    call.capability === "generate_video"
+  ) {
     const studio = z
       .object({ studioUrl: z.string().startsWith("/studio?") })
       .safeParse(call.result);
@@ -253,6 +322,8 @@ const QUESTIONS = {
   DETAILS: "What additional details should I use?",
 } as const;
 
+const MAX_OBSERVATIONS = 8;
+
 export const actionNarrativeSchema = z
   .object({
     kind: z.enum(["REPORT", "CLARIFY", "SILENT"]),
@@ -261,7 +332,11 @@ export const actionNarrativeSchema = z
     question: z
       .enum(["TARGET", "SCOPE", "TIME", "APPROVAL", "DETAILS"])
       .nullable(),
-    observationToolCallIds: z.array(z.string()).max(8),
+    // A weekly wrap reads a dozen Tasks; rejecting the extra ids would post
+    // the raw JSON instead of the message.
+    observationToolCallIds: z
+      .array(z.string())
+      .transform((ids) => ids.slice(0, MAX_OBSERVATIONS)),
   })
   .strict();
 
@@ -342,6 +417,8 @@ const socialAccountObservationSchema = z.object({
   status: z.string(),
   connectedAt: z.string().nullable(),
   disconnectedAt: z.string().nullable(),
+  // Absent from tool calls stored before accounts carried limits.
+  textLimit: z.number().int().optional(),
 });
 
 const socialPostObservationSchema = z.object({
@@ -357,21 +434,30 @@ const socialPostObservationSchema = z.object({
     .object({ externalHandle: z.string().nullable(), status: z.string() })
     .nullable()
     .optional(),
+  threadPartCount: z.number().int().optional(),
+  quotedPostId: z.string().nullable().optional(),
 });
 
 function describeSocialPost(read: z.infer<typeof socialPostObservationSchema>) {
-  return `Observed social post ${quoteRead(read.id)}: platform ${quoteRead(read.provider)}, status ${quoteRead(read.status)}, revision ${read.revision}. Text: ${quoteRead(read.text)}. Scheduled at: ${quoteRead(read.scheduledAt ?? "not scheduled")}; time zone: ${quoteRead(read.timezone ?? "not set")}.${read.socialConnection ? ` Account: ${quoteRead(read.socialConnection.externalHandle ?? "unknown handle")}, status ${quoteRead(read.socialConnection.status)}.` : ""}${read.publishedUrl ? ` Published URL: ${quoteRead(read.publishedUrl)}.` : ""}`;
+  return `Observed social post ${quoteRead(read.id)}: platform ${quoteRead(read.provider)}, status ${quoteRead(read.status)}, revision ${read.revision}. Text: ${quoteRead(read.text)}. Scheduled at: ${quoteRead(read.scheduledAt ?? "not scheduled")}; time zone: ${quoteRead(read.timezone ?? "not set")}.${read.socialConnection ? ` Account: ${quoteRead(read.socialConnection.externalHandle ?? "unknown handle")}, status ${quoteRead(read.socialConnection.status)}.` : ""}${read.threadPartCount && read.threadPartCount > 1 ? ` Thread of ${read.threadPartCount} posts.` : ""}${read.quotedPostId ? ` Quotes post ${quoteRead(read.quotedPostId)}.` : ""}${read.publishedUrl ? ` Published URL: ${quoteRead(read.publishedUrl)}.` : ""}`;
 }
 
 function describeRead(capability: string, value: unknown): string[] {
   if (capability === "list_project_social_accounts") {
-    const parsed = z.array(socialAccountObservationSchema).safeParse(value);
+    const accounts = z.array(socialAccountObservationSchema);
+    // Stored tool calls from before workspace availability contain the array directly.
+    const parsed = z
+      .union([
+        accounts,
+        z.object({ accounts }).transform((result) => result.accounts),
+      ])
+      .safeParse(value);
     if (!parsed.success) return [];
     return [
       `Showing ${parsed.data.length} of ${parsed.data.length} returned social accounts.`,
       ...parsed.data.map(
         (read) =>
-          `Observed social account ${quoteRead(read.id)}: platform ${quoteRead(read.provider)}, handle ${quoteRead(read.externalHandle ?? "unknown handle")}, status ${quoteRead(read.status)}. Connected at: ${quoteRead(read.connectedAt ?? "not recorded")}; disconnected at: ${quoteRead(read.disconnectedAt ?? "not recorded")}.`,
+          `Observed social account ${quoteRead(read.id)}: platform ${quoteRead(read.provider)}, handle ${quoteRead(read.externalHandle ?? "unknown handle")}, status ${quoteRead(read.status)}. Connected at: ${quoteRead(read.connectedAt ?? "not recorded")}; disconnected at: ${quoteRead(read.disconnectedAt ?? "not recorded")}.${read.textLimit ? ` Text limit: ${read.textLimit} characters.` : ""}`,
       ),
     ];
   }
@@ -411,7 +497,7 @@ function describeRead(capability: string, value: unknown): string[] {
     observations.push(
       `Latest reported task update (${quoteRead(event.by ?? "unknown author")}): ${quoteRead(event.comment)}.`,
     );
-  if (!isTask && status === "AWAITING_INPUT")
+  if (!isTask && (status === "AWAITING_INPUT" || status === "input_required"))
     observations.push(
       "The latest job event is awaiting input; completion is not verified.",
     );

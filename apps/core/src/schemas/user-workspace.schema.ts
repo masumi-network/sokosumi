@@ -1,6 +1,9 @@
 import { z } from "@hono/zod-openapi";
 import { normalizeWebsiteUrl } from "@sokosumi/utils";
 
+import { memberRoleNullableSchema } from "./domain-enums.schema";
+import { projectSocialProviderSchema } from "./project-social-connection.schema";
+
 const USER_WORKSPACE_KINDS = ["personal", "organization"] as const;
 
 export const userWorkspaceSchema = z
@@ -37,6 +40,19 @@ export const userWorkspaceSchema = z
         "Organization website from its metadata, or null for none and for a personal workspace",
       example: "https://acme.com",
     }),
+    role: memberRoleNullableSchema.openapi({
+      description:
+        "The person's role in the organization, or null for a personal workspace or a role this API does not know",
+    }),
+    memberCount: z.number().int().positive().nullable().openapi({
+      description:
+        "How many people are members of the organization, or null for a personal workspace",
+      example: 14,
+    }),
+    enabledSocialProviders: z.array(projectSocialProviderSchema).openapi({
+      description:
+        "Social providers enabled for projects owned by this workspace",
+    }),
     preferred: z.boolean().openapi({
       description: "Whether a new session opens this workspace",
       example: true,
@@ -48,7 +64,7 @@ export const userWorkspacesSchema = z
   .object({
     workspaces: z.array(userWorkspaceSchema).openapi({
       description:
-        "Workspaces the person can act in: their personal workspace first, then their organizations. Empty means the person still needs identity onboarding",
+        "Workspaces the person can act in: their personal workspace first, then their organizations. Exactly one is `preferred` whenever the list is non-empty. Empty means the person still needs identity onboarding",
     }),
     pendingInvitationCount: z.number().int().nonnegative().openapi({
       description:

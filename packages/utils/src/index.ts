@@ -1,6 +1,7 @@
 export {
   CALENDAR_ACCESS_REVOKED_EVENT_NAME,
   CALENDAR_INVALIDATED_EVENT_NAME,
+  makeAgentJobsCapabilityResourceName,
   makeAgentJobsChannelName,
   makeChatRoomChannelName,
   makeChatTypingChannelName,
@@ -10,15 +11,28 @@ export {
   makeUserNotificationsChannelName,
   makeUserTasksChannelName,
   makeWorkspaceCalendarChannelName,
-  type NotificationChannelEnvironment,
   parseChatRoomIdFromChannelName,
   parseOrganizationIdFromPresenceChannelName,
+  type RealtimeChannelEnvironment,
 } from "./ably-channel.js";
+export {
+  AD_CAMPAIGN_SETTABLE_STATUSES,
+  type AdCampaignSettableStatus,
+  GOOGLE_DISPLAY_IMAGE_ROLES,
+  GOOGLE_KEYWORD_MATCH_TYPES,
+  type GoogleDisplayImageRole,
+  type GoogleKeywordMatchType,
+} from "./ads.js";
 export {
   AUTH_CAPTCHA_ACTION,
   AUTH_CAPTCHA_HEADER,
   TURNSTILE_ALWAYS_PASS_SECRET,
 } from "./auth-captcha.js";
+export {
+  BETA_ORGANIZATION_SLUGS,
+  isBetaOrganizationSlug,
+  NEWSLETTER_BETA_ORGANIZATION_SLUG,
+} from "./beta-organizations.js";
 export {
   betterAuthOrganizationAdditionalFields,
   betterAuthUserAdditionalFields,
@@ -62,6 +76,7 @@ export {
   CHAT_MENTION_ALL_KEY,
   CHAT_MESSAGE_PREVIEW_MAX_LENGTH,
   canonicalUuidSpelling,
+  chatMessageTextWithNames,
   localizeChatMentionAllPreview,
   readChatMentionKeys,
 } from "./chat-message-preview.js";
@@ -132,6 +147,36 @@ export {
   type ChatRoomCollection,
 } from "./chat-rooms-changed.js";
 export { isChatUiProviderReasoningPartType } from "./chat-ui-reasoning-part-types.js";
+export {
+  CONTACT_CHANNEL_SOURCES,
+  CONTACT_CHANNEL_TYPES,
+  CONTACT_CONVERSATION_DAYS,
+  CONTACT_INTERACTION_CHANNELS,
+  CONTACT_INTERACTION_DIRECTIONS,
+  CONTACT_KINDS,
+  CONTACT_LIST_COLORS,
+  CONTACT_REPLY_STATES,
+  CONTACT_REPLY_WAIT_DAYS,
+  CONTACT_SORT_FIELDS,
+  CONTACT_STAGES,
+  type ContactChannelType,
+  type ContactFilter,
+  calendarDateSchema,
+  contactChannelInputSchema,
+  contactFieldsSchema,
+  contactFilterSchema,
+  contactImportMappingSchema,
+  contactImportSchema,
+  contactInteractionInputSchema,
+  contactListInputSchema,
+  contactListMembersSchema,
+  contactListUpdateSchema,
+  contactNameFromChannel,
+  createContactSchema,
+  mergeContactsSchema,
+  normalizeContactChannelValue,
+  updateContactSchema,
+} from "./contacts.js";
 export { CORE_API_ERROR_KINDS } from "./core-api-error-kind.js";
 export {
   buildCoworkerImagePathname,
@@ -153,6 +198,7 @@ export {
 } from "./credit-topup-pricing.js";
 export {
   createDataTableSchema,
+  TABLE_COLUMN_WIDTH,
   tableBatchSchema,
   tableColumnInputSchema,
   tableEvidenceSchema,
@@ -276,6 +322,12 @@ export {
   serializeMetadataRecord,
 } from "./metadata-record.js";
 export {
+  type NewsletterBlock,
+  newsletterBlockSchema,
+  newsletterContentSchema,
+  newsletterDraftInputSchema,
+} from "./newsletter.js";
+export {
   BROWSER_ONLY_NOTIFICATION_KINDS,
   CHAT_FEED_MESSAGE_KEYS,
   COWORKER_ACCESS_PENDING_MESSAGE_KEY,
@@ -311,6 +363,7 @@ export {
   hasCoreApiOAuthScope,
   hasOfflineAccessOAuthScope,
   OAUTH_PROVIDER_SCOPES,
+  OAUTH_SCOPE_CORE_API,
 } from "./oauth-scopes.js";
 export {
   isReactJsonFencePrefixCandidate,
@@ -375,6 +428,10 @@ export {
 } from "./social-account-avatar.js";
 export { SOCIAL_BETA_ORGANIZATION_SLUG } from "./social-beta.js";
 export {
+  isSocialProviderEnabled,
+  isXLongPostSubscription,
+  SOCIAL_POST_FIRST_COMMENT_LIMITS,
+  SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_MAX,
   SOCIAL_POST_MEDIA_REQUIREMENTS,
   SOCIAL_POST_MEDIA_RULES,
@@ -382,15 +439,30 @@ export {
   SOCIAL_POST_TEXT_LIMITS,
   SOCIAL_POST_TEXT_MAX,
   SOCIAL_POST_TEXT_REQUIRED,
+  SOCIAL_POST_THREAD_MAX_PARTS,
+  SOCIAL_PUBLIC_PROVIDERS,
   type SocialPostMediaKind,
   type SocialPostMediaRef,
   type SocialPostMediaValidationReason,
   type SocialPostProvider,
+  type SocialProviderWorkspace,
+  socialPostFirstCommentLimit,
   socialPostMaxBytesForKind,
   socialPostMediaKindForMime,
+  socialPostMediaRequirementMessage,
+  socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
   socialPostProviderLabel,
+  socialPostSupportsFirstComment,
+  socialPostTextLength,
+  socialPostTextLimit,
+  socialProvidersForWorkspace,
+  socialProviderUnavailableMessage,
+  splitYouTubePostText,
   validateSocialPostMedia,
+  X_LONG_POST_SUBSCRIPTION_TYPES,
+  X_PREMIUM_TEXT_LIMIT,
+  type XLongPostSubscriptionType,
 } from "./social-post.js";
 export { SokosumiJobStatus } from "./sokosumi-job-status.js";
 export { hasStripeBillingAddressWithCountry } from "./stripe-billing-address.js";
@@ -430,7 +502,6 @@ export {
 export {
   formatTaskIdentifier,
   parseTaskRef,
-  type TaskRef,
 } from "./task-identifier.js";
 export { isTaskScheduleCronShape } from "./task-schedule-cron.js";
 export {
@@ -469,6 +540,11 @@ export {
   buildVendorLogoPathname,
   isOwnedVendorLogoUrl,
 } from "./vendor-logo-path.js";
+export {
+  creditsPerVideoCents,
+  type VideoLength,
+  type VideoPriceFigures,
+} from "./video-credits.js";
 export {
   isEmptyOrValidWebsiteUrl,
   isValidHttpUrl,

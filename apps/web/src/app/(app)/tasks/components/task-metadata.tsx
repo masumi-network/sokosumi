@@ -1,6 +1,6 @@
 import type { Task } from "@sokosumi/core-client";
 import { resolveIpfsOrHttpUrl } from "@sokosumi/utils";
-import { Box, Building2, Lock, Repeat, UserRound } from "lucide-react";
+import { Building2, FolderKanban, Lock, Repeat, UserRound } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { getCoworkerImage } from "@/app/tasks/utils/coworker-image";
@@ -12,7 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { defaultOrbSeed } from "@/lib/aurora-orb";
+import { defaultSokoBotOrbSeed } from "@/lib/soko-bot-orb-seed";
 import type { TaskStatus } from "@/lib/types/core-dto";
 import { cn } from "@/lib/utils";
 import {
@@ -71,7 +71,7 @@ function resolveTaskAssigneeDisplay(
       image: claimed,
       avatarSeed: claimed
         ? null
-        : (sokoBot.avatarSeed ?? defaultOrbSeed(sokoBot.owner.id)),
+        : (sokoBot.avatarSeed ?? defaultSokoBotOrbSeed(sokoBot)),
     };
   }
 
@@ -211,7 +211,7 @@ export function TaskMetadata({
         <PropertyRow
           label={labels.project}
           value={project?.name ?? labels.noProject}
-          icon={<Box className="text-muted-foreground size-4" />}
+          icon={<FolderKanban className="text-muted-foreground size-4" />}
         >
           {project ? (
             <Link

@@ -1,5 +1,4 @@
 import { getTranslations } from "next-intl/server";
-
 import { ProjectDetailHeader } from "@/app/projects/components/project-detail-header";
 import {
   ProjectProperties,
@@ -14,10 +13,14 @@ import {
   TASK_DETAIL_SHELL_CLASS,
   TASK_DETAIL_SIDEBAR_CLASS,
 } from "@/app/tasks/constants";
+import { sokoBotService } from "@/lib/services/soko-bot.service";
+import { userService } from "@/lib/services/user.service";
 import { cn } from "@/lib/utils";
 
 export interface ProjectWorkspaceLabels {
   ariaLabel: string;
+  /** Present only while Core offers shared bots in this organization. */
+  bots?: string;
   design: string;
   memory: string;
   overview: string;
@@ -33,11 +36,19 @@ export interface ProjectWorkspaceLabels {
  * below the one being awaited — and every one of these pages is an `async`
  * function that already awaits its translations. One more await is cheaper
  * than an async boundary in the tree.
+ *
+ * It also decides the Bots tab: Core sends `sharedBots` to a member, and
+ * shared bots exist only in an organization.
  */
 export async function getProjectWorkspaceLabels(): Promise<ProjectWorkspaceLabels> {
-  const t = await getTranslations("App.Projects.Detail");
+  const [t, sharedBots, organizationId] = await Promise.all([
+    getTranslations("App.Projects.Detail"),
+    sokoBotService.listShared().catch(() => null),
+    userService.getActiveOrganizationId(),
+  ]);
   return {
     ariaLabel: t("tabs.ariaLabel"),
+    ...(sharedBots && organizationId ? { bots: t("tabs.bots") } : {}),
     design: t("tabs.design"),
     memory: t("tabs.memory"),
     overview: t("tabs.overview"),
@@ -63,6 +74,11 @@ interface ProjectWorkspaceShellProps {
   projectName: string;
   identifier?: string | null;
   websiteUrl?: string | null;
+  /**
+   * More of the right column, under Properties from `xl` up and after the
+   * tab's content below it: Overview's Needs you and Recent activity.
+   */
+  panels?: React.ReactNode;
 }
 
 /**
@@ -89,6 +105,7 @@ export function ProjectWorkspaceShell({
   projectName,
   identifier,
   websiteUrl,
+  panels,
 }: ProjectWorkspaceShellProps) {
   /**
    * What a project *is*, in three views.
@@ -118,6 +135,15 @@ export function ProjectWorkspaceShell({
       href: `/projects/${projectId}/memory`,
       label: labels.memory,
     },
+    ...(labels.bots
+      ? [
+          {
+            id: "bots",
+            href: `/projects/${projectId}/bots`,
+            label: labels.bots,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -129,7 +155,19 @@ export function ProjectWorkspaceShell({
           tabs block adds 16px in one column, so the Properties close their
           group before the tabs start. The 56px column gap keeps the header's
           actions clear of the rail. */}
-      <div className={cn(TASK_DETAIL_GRID_CLASS, "gap-y-4 xl:gap-x-14")}>
+      {/* With panels, from `xl` up, three rows: the name and the Properties
+          share the first, the tab block spans the other two, and the panels
+          sit in the last, under the Properties. The last row is `1fr` so a
+          tall tab block grows that row and never the second, which would
+          push the panels away from the Properties. Without panels the grid
+          keeps its two rows. */}
+      <div
+        className={cn(
+          TASK_DETAIL_GRID_CLASS,
+          "gap-y-4 xl:gap-x-14",
+          panels && "xl:grid-rows-[auto_auto_1fr]",
+        )}
+      >
         <ProjectDetailHeader
           actions={actions}
           projectLogo={projectLogo}
@@ -137,8 +175,16 @@ export function ProjectWorkspaceShell({
         />
 
         {/* Capped so a row's qualifier stays near its value while the rail
-            runs the full width of a single column. */}
-        <aside className={cn(TASK_DETAIL_SIDEBAR_CLASS, "max-w-sm")}>
+            runs the full width of a single column. With panels, from `xl`
+            up, the column is narrower than the cap anyway, so the rows end
+            where the panels under them do. */}
+        <aside
+          className={cn(
+            TASK_DETAIL_SIDEBAR_CLASS,
+            "max-w-sm",
+            panels && "xl:max-w-none",
+          )}
+        >
           <ProjectProperties
             createdAt={createdAt}
             identifier={identifier}
@@ -151,10 +197,23 @@ export function ProjectWorkspaceShell({
         {/* The tabs open the block they switch, so nothing (not the rail,
             which comes before this on a phone) sits between a tab and its
             content. */}
-        <div className="min-w-0 space-y-8 max-xl:mt-4">
+        <div
+          className={cn(
+            "min-w-0 space-y-8 max-xl:mt-4",
+            panels && "xl:col-start-1 xl:row-span-2 xl:row-start-2",
+          )}
+        >
           <ProjectTabs ariaLabel={labels.ariaLabel} tabs={tabs} />
           {children}
         </div>
+
+        {/* After the content in one column, so a phone reaches the tab's
+            content first; 32px from what comes before it either way. */}
+        {panels ? (
+          <div className="mt-4 min-w-0 xl:col-start-2 xl:row-start-3">
+            {panels}
+          </div>
+        ) : null}
       </div>
     </div>
   );

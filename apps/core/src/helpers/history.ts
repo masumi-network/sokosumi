@@ -31,7 +31,8 @@ export interface HistoryRowForApi {
   sortAt: Date;
   status: string;
   title: string;
-  userId: string;
+  /** Null when the work has no Owner. */
+  userId: string | null;
 }
 
 export interface BuildHistoryWhereParams {
@@ -175,8 +176,6 @@ export function buildHistoryStatusFilter(
         archivedAt: null,
       });
     } else if (includesActive) {
-      // `active` alone used to match CONVERSATION rows; after that kind was
-      // dropped, map it to non-archived tasks (kinds that support archivedAt).
       taskBranches.push({
         kind: HistoryKind.TASK,
         archivedAt: null,
@@ -600,7 +599,8 @@ export function mapHistoryRow(
       : undefined;
   const status = jobStatus ?? row.status;
 
-  const userPreview = options?.userPreviewById?.get(row.userId);
+  const userPreview =
+    row.userId == null ? undefined : options?.userPreviewById?.get(row.userId);
   const owner = userPreview
     ? {
         userId: userPreview.userId,

@@ -3,7 +3,11 @@ import type {
   SocialPost,
   SocialPostMediaRef,
 } from "@sokosumi/core-client";
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import {
+  CORE_API_ERROR_KINDS,
+  SOCIAL_POST_TEXT_LIMITS,
+  socialPostProviderLabel,
+} from "@sokosumi/utils";
 import {
   act,
   fireEvent,
@@ -13,34 +17,56 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { useQueryState } from "nuqs";
+import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectSocialPosts } from "@/app/projects/components/social-posts/project-social-posts";
 import {
   SocialComposeProvider,
   useSocialCompose,
 } from "@/app/social/components/social-compose-context";
+import { SOCIAL_POST_PROVIDERS } from "@/components/social-platform-filter";
+import { SocialProviderAvailabilityProvider } from "@/contexts/social-provider-availability-context";
+import { completeComposioAuthCallbackAction } from "@/lib/actions/composio/action";
+import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import {
+  approveProjectSocialPost,
   cancelProjectSocialPost,
   createProjectSocialPost,
+  duplicateProjectSocialPost,
+  finalizeProjectSocialConnection,
+  initiateProjectSocialConnection,
   publishProjectSocialPost,
+  refreshProjectSocialPostStatistics,
+  resumeProjectSocialPostThread,
   scheduleProjectSocialPost,
   updateProjectSocialPost,
 } from "@/lib/actions/project/action";
+import { formatTimezoneLabel } from "@/lib/schedules/timezones";
+import { writeSocialComposePrefill } from "@/lib/social-compose-prefill";
+import enMessages from "@/messages/en.json";
 import { createTestFormatter } from "@/test/intl-formatter";
 import { TestQueryProvider } from "@/test/query-provider";
-
-import { loadMoreSocialPosts } from "./actions";
+import { stubLoadedImage } from "@/test/stub-pending-image-load";
+import { loadMoreSocialPosts, loadSocialPostQuoteCandidates } from "./actions";
+import { writeRememberedComposerAccounts } from "./social-post-composer-accounts";
 
 vi.mock("@/lib/clients/core.browser.client", () => ({
   coreClient: {
     getProjectsByIdSocialConnections: (...args: unknown[]) =>
       getSocialConnectionsMock(...args),
+    getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes: (
+      ...args: unknown[]
+    ) => getSuggestedTimesMock(...args),
+    getProjectsByIdSocialConnectionsByConnectionIdSubscription: (
+      ...args: unknown[]
+    ) => getSubscriptionMock(...args),
   },
 }));
 
 vi.mock("./actions", () => ({
   loadMoreSocialPosts: vi.fn(),
+  loadSocialPostQuoteCandidates: vi.fn(),
 }));
 
 const {
@@ -52,6 +78,8 @@ const {
   drivePickerFile,
   drivePickerVideoFile,
   getSocialConnectionsMock,
+  getSuggestedTimesMock,
+  getSubscriptionMock,
 } = vi.hoisted(() => ({
   pushMock: vi.fn(),
   refreshMock: vi.fn(),
@@ -59,6 +87,8 @@ const {
   toastSuccessMock: vi.fn(),
   uploadDriveFileMock: vi.fn(),
   getSocialConnectionsMock: vi.fn(),
+  getSuggestedTimesMock: vi.fn(),
+  getSubscriptionMock: vi.fn(),
   drivePickerFile: {
     name: "launch.png",
     fileUrl:
@@ -78,33 +108,81 @@ const {
 }));
 
 const MESSAGES: Record<string, string> = {
+  ...Object.fromEntries(
+    Object.entries(enMessages.App.Projects.SocialPosts.quote).map(
+      ([key, value]) => [`quote.${key}`, value],
+    ),
+  ),
+  ...enMessages.App.Projects.SocialPosts.thread,
+  ...Object.fromEntries(
+    Object.entries(enMessages.App.Projects.SocialPosts.thread).map(
+      ([key, value]) => [`thread.${key}`, value],
+    ),
+  ),
+  "actions.approve": "Approve",
+  "toasts.approved": "Post approved.",
   title: "Social posts",
+  comingSoon: "Coming soon",
+  "failures.providerComingSoon":
+    "{provider} is coming soon. Available now: {providers}.",
+  tryAgain: "Try again",
+  help: "Everything else still works. Check your connection and try again.",
+  "title.drafts": "Couldn't load drafts",
+  "title.attention": "Couldn't load posts that need attention",
+  "title.accounts": "Couldn't load accounts",
+  "title.calendar": "Couldn't load the calendar",
+  "title.post": "Couldn't open that post",
   loadMore: "Load more",
+  loadMoreError: "Couldn't load more.",
+  loadMoreOffline: "You're offline.",
+  loadMoreTimeout: "Timed out.",
   loading: "Loading…",
   description: "Draft text posts for X and schedule them from this Project.",
   newPost: "New post",
   moreActions: "Post actions",
+  moreActionsNamed: "Post actions for {handle}",
+  thisDraft: "this draft",
   noAccount: "No account",
   needsReconnect: "Account needs reconnecting",
   needsReconnectLink: "Reconnect the account",
+  reconnect: "Reconnect",
+  "reconnection.accounts": "Accounts needing attention",
+  "reconnection.title": "{account} needs reconnecting",
+  "reconnection.affected": "{count} posts affected",
+  "reconnection.retryTitle": "Retry failed posts?",
+  "reconnection.retryDescription": "Retry {count} failed posts?",
+  "reconnection.later": "Later",
   viewPost: "View post",
   publishedAt: "Published {date}",
   failedAt: "Failed {date}",
   attempts: "{count} attempts",
-  "actions.publishNow": "Publish now",
+  "actions.publishNow": "Post now",
   "actions.retry": "Retry",
+  "actions.duplicate": "Duplicate as draft",
+  "actions.dismiss": "Dismiss",
+  "filters.platform": "Platform",
   "sections.calendar": "Calendar",
   "sections.drafts": "Drafts",
   "sections.attention": "Needs attention",
   "sections.accounts": "Accounts",
+  "sections.statistics": "Performance",
+  "statistics.refresh": "Refresh statistics",
+  "statistics.refreshFailed":
+    "Failed to refresh statistics. Previous results are retained.",
   "connectPrompt.title": "Connect an account to start posting",
   "connectPrompt.body": "Posts go out from this project's accounts.",
-  "connectPrompt.action": "Connect X, YouTube, LinkedIn…",
+  "connectPrompt.action": "Connect account",
+  "reconnectPrompt.title": "Reconnect to post",
+  "reconnectPrompt.body": "Sign in again on a connected account.",
+  "reconnectPrompt.action": "Reconnect",
   selectedPost: "Selected post",
   "empty.drafts": "No drafts yet.",
-  "emptyHint.drafts": "Save a post as a draft to finish it later.",
+  "empty.more": "More posts are available.",
+  "emptyHint.drafts": "Save a draft to finish later.",
   "status.DRAFT": "Draft",
+  "status.NEEDS_APPROVAL": "Needs approval",
   "status.SCHEDULED": "Scheduled",
+  "quote.waiting": "Waiting for the quoted post",
   "status.PUBLISHING": "Publishing…",
   "status.PUBLISHED": "Published",
   "status.FAILED": "Failed",
@@ -121,8 +199,13 @@ const MESSAGES: Record<string, string> = {
     "Write the text, pick the account, and choose when it goes out.",
   "composer.text": "Text",
   "composer.textPlaceholder": "What do you want to post?",
+  "composer.firstComment": "First comment",
+  "composer.firstCommentPlaceholder": "Hashtags or a call to action",
+  "composer.firstCommentTooLong": "First comment is too long.",
+  "composer.textForAccount": "Text for this account",
   "composer.characters": "{count} / {limit}",
   "composer.media.addFromDrive": "Add from Drive",
+  "composer.media.drop": "Drop files to attach",
   "composer.media.upload": "Upload",
   "composer.media.remove": "Remove {name}",
   "composer.media.hint": "Up to 4 images, or one GIF, or one video.",
@@ -143,6 +226,13 @@ const MESSAGES: Record<string, string> = {
   "composer.account": "Account",
   "composer.accounts": "Post to",
   "composer.publishNow": "Post now",
+  "composer.pickAccount": "Pick an account to post to.",
+  "composer.tooLong": "Text length is over the limit.",
+  "composer.requirements.text_or_media_required": "Add text or media.",
+  "composer.requirements.text_required": "{provider} requires text.",
+  "composer.requirements.media_required":
+    "{provider} requires at least one image or video.",
+  "composer.requirements.video_required": "{provider} requires a video.",
   "toasts.publishedMany": "Post published.",
   "composer.platforms": "Limits per platform",
   "composer.platformLimit": "{provider} {format} · {count} / {limit}",
@@ -161,33 +251,61 @@ const MESSAGES: Record<string, string> = {
   "composer.edit": "Edit",
   "composer.close": "Close",
   "composer.dismiss": "Cancel",
+  "composer.discardTitle": "Discard changes?",
+  "composer.discardDescription": "Your changes will be lost.",
+  "composer.discard": "Discard",
+  "composer.keepEditing": "Keep editing",
   "composer.when": "When",
   "composer.scheduleFor": "Schedule for {date}",
   "composer.rescheduleFor": "Reschedule for {date}",
   "composer.connectAccount": "Connect account",
   "composer.previewEmpty": "Your post shows here as you write.",
   now: "Now",
+  accountFallback: "Your account",
+  label: "{provider} preview",
   "cancelDialog.title": "Cancel this post?",
   "cancelDialog.description":
     "The post will not be published. This cannot be undone.",
   "cancelDialog.confirm": "Cancel post",
-  "publishDialog.title": "Publish this post now?",
+  "dismissDialog.title": "Dismiss this post?",
+  "dismissDialog.description": "It leaves Needs attention.",
+  "dismissDialog.confirm": "Dismiss",
+  "publishDialog.title": "Post this now?",
   "publishDialog.description":
     "The post goes out to X right away instead of waiting for its scheduled time.",
-  "publishDialog.confirm": "Publish now",
+  "publishDialog.confirm": "Post now",
+  "retryDialog.title": "Retry this post?",
+  "retryDialog.description": "The post goes out now.",
+  "retryDialog.confirm": "Retry",
+  "bulkRetry.selectPost": "Select this post",
+  "bulkRetry.selectAll": "Select all posts that can be retried",
+  "bulkRetry.selected": "{count} selected",
+  "bulkRetry.retrySelected": "Retry selected",
+  "bulkRetry.title": "Retry these posts now?",
+  "bulkRetry.description":
+    "Each selected post goes out right away. You will see which ones published and which still need attention.",
+  "bulkRetry.confirm": "Retry selected",
+  "bulkRetry.resultsTitle": "Retry results",
+  "bulkRetry.published": "Published",
   "toasts.published": "Post published.",
   "toasts.publishFailed": "Publishing failed: {error}",
+  "toasts.publishFailedItem": "{account} — {error}",
   "toasts.created": "Draft saved.",
   "toasts.scheduled": "Post scheduled.",
   "toasts.updated": "Post updated.",
   "toasts.canceled": "Post canceled.",
+  "toasts.duplicated": "Draft created.",
+  "toasts.dismissed": "Post dismissed.",
   "toasts.conflict":
     "This post was changed elsewhere. Reloading the latest version.",
   "toasts.failed": "Something went wrong. Try again.",
+  "toasts.offline": "You're offline. Try again.",
+  "toasts.timeout": "Timed out. Try again.",
+  "toasts.missingPost": "Couldn't open this post.",
   "composer.scheduledAtTooSoon": "Choose a time at least one minute from now.",
   "composer.timezone.yours": "Times are in your time zone, {zone}.",
-  "composer.timezone.goesOut": "Goes out {date}, your time ({zone}).",
-  "composer.timezone.postZone": "Scheduled as {date} in {zone}.",
+  "composer.timezone.goesOut": "Goes out {date} · {zone}",
+  "composer.timezone.postZone": "Scheduled as {date} · {zone}",
   quickPicks: "Quick picks",
   "quick.inAnHour": "In an hour ({time})",
   "quick.tomorrowMorning": "Tomorrow {time}",
@@ -197,21 +315,51 @@ const MESSAGES: Record<string, string> = {
   dateSelected: "Date: {date}",
   timeSelected: "Time: {time}",
   times: "Times",
+  suggestedTimes: "Suggested times",
+  suggested: "Best {time}",
   "toasts.unauthenticated": "Please log in to continue.",
   "toasts.unauthenticatedAction": "Log in",
   "preview.open": "Preview",
+  "preview.openNamed": "Preview {handle}",
+  "preview.accounts": "Preview account",
+  "preview.as": "Preview as {provider} {handle}",
   "preview.dialogTitle": "Post preview",
   "outcomes.authorizationRevoked":
     "Coworker scheduling access was revoked. Reschedule this post to publish it.",
+  "outcomes.connectionInactive": "Account disconnected. Reconnect to retry.",
+  "outcomes.missed": "Missed the scheduled time.",
+  "failures.generic": "Couldn't publish. Open the post for details.",
+  "failures.rateLimited": "Rate limited. Try again later.",
+  "failures.timeout": "Timed out. Try again.",
+  "failures.unauthorized": "Reconnect the account.",
+  "failures.unavailable": "The platform is down. Try again later.",
+  "failures.rejected": "The platform rejected this post.",
+  "failures.mediaMissing": "A file is missing.",
+  "failures.mediaType": "That file type is not allowed.",
 };
 
 vi.mock("next-intl", async () => {
   const { createTestFormatter } = await import("@/test/intl-formatter");
+  const { createTranslator } =
+    await vi.importActual<typeof import("next-intl")>("next-intl");
   return {
     useFormatter: () => createTestFormatter(),
+    useLocale: () => "en",
+    useTimeZone: () => "UTC",
     useTranslations:
-      () => (key: string, values?: Record<string, string | number>) => {
-        const message = MESSAGES[key] ?? key;
+      (namespace: string) =>
+      (key: string, values?: Record<string, string | number>) => {
+        if (namespace === "App.Projects.SocialPosts.toasts") {
+          const messages: Record<string, string> =
+            enMessages.App.Projects.SocialPosts.toasts;
+          return createTranslator({ locale: "en", messages })(key, values);
+        }
+        const message =
+          MESSAGES[
+            namespace === "App.Projects.SocialPosts.quote"
+              ? `quote.${key}`
+              : key
+          ] ?? key;
         if (!values) return message;
         return Object.entries(values).reduce(
           (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
@@ -233,11 +381,44 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/lib/actions/project/action", () => ({
+  finalizeProjectSocialConnection: vi.fn(),
+  initiateProjectSocialConnection: vi.fn(),
+  approveProjectSocialPost: vi.fn(),
+  resumeProjectSocialPostThread: vi.fn(),
   cancelProjectSocialPost: vi.fn(),
   createProjectSocialPost: vi.fn(),
+  duplicateProjectSocialPost: vi.fn(),
   publishProjectSocialPost: vi.fn(),
+  refreshProjectSocialPostStatistics: vi.fn(),
   scheduleProjectSocialPost: vi.fn(),
   updateProjectSocialPost: vi.fn(),
+}));
+
+vi.mock("@/lib/actions/composio/action", () => ({
+  completeComposioAuthCallbackAction: vi.fn(),
+}));
+vi.mock("@/lib/composio/use-composio-oauth-popup", () => ({
+  useComposioOAuthPopup: () => ({
+    runPopupOAuth: async (
+      run: (flow: {
+        navigate: (url: string) => void;
+        waitForCallback: () => Promise<unknown>;
+      }) => Promise<void>,
+    ) => {
+      const value = await run({
+        navigate: vi.fn(),
+        waitForCallback: async () => ({
+          kind: "callback",
+          payload: {
+            status: "success",
+            connectionId: "ca-1",
+            sessionUri: "https://backend.composio.dev/session/reconnect",
+          },
+        }),
+      });
+      return { kind: "completed", value };
+    },
+  }),
 }));
 
 vi.mock("@/lib/auth/auth.client", () => ({
@@ -286,6 +467,7 @@ function buildConnection(
     externalHandle: "sokosumi",
     displayName: null,
     avatarUrl: null,
+    subscriptionType: null,
     status: "active",
     connectedAt: new Date("2026-09-03T10:00:00.000Z"),
     disconnectedAt: null,
@@ -299,7 +481,17 @@ function buildPost(overrides: Partial<SocialPost> = {}): SocialPost {
     projectId: PROJECT_ID,
     provider: "x",
     text: "Draft text",
+    firstComment: null,
     media: [],
+    threadParts: [],
+    quotedPostId: null,
+    quotedPost: null,
+    needsAttentionReason: null,
+    threadPartCount: 1,
+    publishedThreadPartCount: 0,
+    failedThreadPartPosition: null,
+    partiallyPublished: false,
+    publishingThreadPartPosition: null,
     status: "DRAFT",
     scheduledAt: null,
     timezone: null,
@@ -322,9 +514,40 @@ function buildPost(overrides: Partial<SocialPost> = {}): SocialPost {
     canSchedule: true,
     canCancel: false,
     canPublishNow: true,
+    canApprove: false,
+    canReject: false,
+    canDuplicate: false,
     connectionNeedsReconnect: false,
     ...overrides,
   };
+}
+
+function buildThread(overrides: Partial<SocialPost> = {}): SocialPost {
+  return buildPost({
+    text: "Thread opener",
+    threadPartCount: 3,
+    threadParts: [
+      {
+        id: "part-2",
+        position: 2,
+        text: "Second part",
+        media: [],
+        externalPostId: null,
+        publishedAt: null,
+        error: null,
+      },
+      {
+        id: "part-3",
+        position: 3,
+        text: "Third part",
+        media: [],
+        externalPostId: null,
+        publishedAt: null,
+        error: null,
+      },
+    ],
+    ...overrides,
+  });
 }
 
 const SCHEDULED_POST = buildPost({
@@ -338,6 +561,7 @@ const SCHEDULED_POST = buildPost({
     externalHandle: "sokosumi",
     displayName: null,
     avatarUrl: null,
+    subscriptionType: null,
     status: "active",
   },
   creator: { kind: "coworker", id: "coworker-1", name: "Scout" },
@@ -369,6 +593,7 @@ const PUBLISHED_POST = buildPost({
   canSchedule: false,
   canCancel: false,
   canPublishNow: false,
+  canDuplicate: true,
 });
 
 const FAILED_POST = buildPost({
@@ -382,6 +607,7 @@ const FAILED_POST = buildPost({
     externalHandle: "sokosumi",
     displayName: null,
     avatarUrl: null,
+    subscriptionType: null,
     status: "active",
   },
   lastError: "X rejected the post (403 forbidden)",
@@ -398,8 +624,9 @@ const FAILED_POST = buildPost({
   revision: 5,
   canEdit: false,
   canSchedule: true,
-  canCancel: false,
+  canCancel: true,
   canPublishNow: true,
+  canDuplicate: true,
 });
 
 const PUBLISHING_POST = buildPost({
@@ -413,6 +640,7 @@ const PUBLISHING_POST = buildPost({
     externalHandle: "sokosumi",
     displayName: null,
     avatarUrl: null,
+    subscriptionType: null,
     status: "active",
   },
   attemptCount: 1,
@@ -431,6 +659,16 @@ const IMAGE_REF: SocialPostMediaRef = {
   size: 2048,
   mimeType: "image/png",
   kind: "image",
+};
+
+const GIF_REF: SocialPostMediaRef = {
+  pathname: "drive/users/user_1/loop.gif",
+  fileUrl:
+    "https://store.public.blob.vercel-storage.com/drive/users/user_1/loop.gif",
+  name: "loop.gif",
+  size: 4096,
+  mimeType: "image/gif",
+  kind: "gif",
 };
 
 /** A fixed local "now" for the schedule picker, and its "In an hour" slot. */
@@ -454,7 +692,7 @@ async function openRowMenu(
   postId: string,
 ) {
   const row = screen.getByTestId(`social-post-${postId}`);
-  await user.click(within(row).getByRole("button", { name: "Post actions" }));
+  await user.click(within(row).getByRole("button", { name: /^Post actions/ }));
 }
 
 /** Tabs carry a count after the label, so match on how the name starts. */
@@ -480,10 +718,16 @@ function NewPostButton() {
   );
 }
 
-function ComposeHarness({ children }: { children: React.ReactNode }) {
+function ComposeHarness({
+  children,
+  searchParams,
+}: {
+  children: React.ReactNode;
+  searchParams?: string;
+}) {
   return (
     <TestQueryProvider>
-      <NuqsTestingAdapter>
+      <NuqsTestingAdapter searchParams={searchParams}>
         <SocialComposeProvider>
           <NewPostButton />
           {children}
@@ -493,40 +737,310 @@ function ComposeHarness({ children }: { children: React.ReactNode }) {
   );
 }
 
-function render(ui: React.ReactElement) {
-  return renderUi(ui, { wrapper: ComposeHarness });
+function render(ui: React.ReactElement, searchParams?: string) {
+  return renderUi(ui, {
+    wrapper: ({ children }) => (
+      <ComposeHarness searchParams={searchParams}>{children}</ComposeHarness>
+    ),
+  });
 }
 
 describe("ProjectSocialPosts", () => {
+  it("shows waiting in the list and preview for a due quote", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          {
+            ...SCHEDULED_POST,
+            status: "PUBLISHING",
+            waitingForQuotedPost: true,
+          },
+        ]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+    expect(
+      within(screen.getByRole("dialog")).getByText(
+        "Waiting for the quoted post",
+      ),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(
+      within(screen.getByTestId("social-post-post-scheduled")).getByText(
+        "Waiting for the quoted post",
+      ),
+    ).toBeVisible();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: true,
+    });
   });
 
   beforeEach(() => {
+    window.localStorage.clear();
     vi.clearAllMocks();
+    vi.mocked(loadSocialPostQuoteCandidates).mockReset();
+    vi.mocked(loadSocialPostQuoteCandidates).mockResolvedValue({
+      posts: [],
+      nextCursor: null,
+    });
     getSocialConnectionsMock.mockRejectedValue(
       new Error("photo lookup unavailable"),
     );
+    getSuggestedTimesMock.mockResolvedValue({ data: { hours: [] } });
+    getSubscriptionMock
+      .mockReset()
+      .mockRejectedValue(new Error("subscription lookup unavailable"));
+    vi.mocked(createProjectSocialPost).mockReset();
     vi.mocked(createProjectSocialPost).mockResolvedValue({
       ok: true,
       value: buildPost({ id: "post-new", text: "Fresh" }),
     });
+    vi.mocked(updateProjectSocialPost).mockReset();
     vi.mocked(updateProjectSocialPost).mockResolvedValue({
       ok: true,
       value: buildPost({ text: "Edited", revision: 1 }),
     });
+    vi.mocked(scheduleProjectSocialPost).mockReset();
     vi.mocked(scheduleProjectSocialPost).mockResolvedValue({
       ok: true,
       value: SCHEDULED_POST,
     });
+    vi.mocked(cancelProjectSocialPost).mockReset();
     vi.mocked(cancelProjectSocialPost).mockResolvedValue({
       ok: true,
       value: { ...SCHEDULED_POST, status: "CANCELED", revision: 3 },
     });
+    vi.mocked(publishProjectSocialPost).mockReset();
     vi.mocked(publishProjectSocialPost).mockResolvedValue({
       ok: true,
       value: { ...PUBLISHED_POST, id: "post-draft", text: "Draft text" },
     });
+  });
+
+  it("keeps attention ordered by failure time after edits and loading another page", async () => {
+    const user = userEvent.setup();
+    const recent = { ...FAILED_POST, id: "recent" };
+    const edited = {
+      ...FAILED_POST,
+      id: "edited",
+      lastAttemptAt: new Date("2026-09-08T10:00:00.000Z"),
+      updatedAt: new Date("2026-09-12T10:00:00.000Z"),
+    };
+    vi.mocked(loadMoreSocialPosts).mockResolvedValue({
+      posts: [
+        {
+          ...FAILED_POST,
+          id: "middle",
+          lastAttemptAt: new Date("2026-09-09T10:00:00.000Z"),
+          updatedAt: new Date("2026-09-13T10:00:00.000Z"),
+        },
+      ],
+      nextCursor: null,
+    });
+    renderUi(
+      <TestQueryProvider>
+        <NuqsTestingAdapter searchParams="?tab=attention">
+          <ProjectSocialPosts
+            connections={[buildConnection()]}
+            nextCursors={{ attention: "next-page" }}
+            posts={[recent, edited]}
+            projectId={PROJECT_ID}
+          />
+        </NuqsTestingAdapter>
+      </TestQueryProvider>,
+    );
+    const rows = () =>
+      within(screen.getByTestId("social-posts-section-attention"))
+        .getAllByRole("listitem")
+        .map((row) => row.id);
+    expect(rows()).toEqual(["social-post-recent", "social-post-edited"]);
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "social-post-recent",
+        "social-post-middle",
+        "social-post-edited",
+      ]),
+    );
+  });
+
+  it("shows a broken account without failed posts in Needs attention", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[]}
+        managedConnections={[
+          buildConnection({ status: "reauthorization_required" }),
+        ]}
+        affectedPosts={[SCHEDULED_POST]}
+        posts={[]}
+      />,
+    );
+    expect(getTab("Needs attention")).toHaveTextContent("Needs attention 1");
+    await openTab(user, "Needs attention");
+    const row = screen.getByTestId("social-reconnect-connection-1");
+    expect(within(row).getByText("@sokosumi needs reconnecting")).toBeVisible();
+    expect(within(row).getByText("1 posts affected")).toBeVisible();
+  });
+
+  it("hides the generic banner only while per-account reconnect items render", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[]}
+        managedConnections={[
+          buildConnection({ status: "reauthorization_required" }),
+        ]}
+        accountCount={1}
+        accounts={<p>Accounts panel</p>}
+        calendar={<p>Calendar panel</p>}
+        posts={[]}
+      />,
+    );
+    expect(screen.getByTestId("social-reconnect-prompt")).toBeVisible();
+    await openTab(user, "Needs attention");
+    expect(screen.getByTestId("social-reconnect-connection-1")).toBeVisible();
+    expect(
+      screen.queryByTestId("social-reconnect-prompt"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/posts affected/)).not.toBeInTheDocument();
+    await openTab(user, "Calendar");
+    expect(screen.getByTestId("social-reconnect-prompt")).toBeVisible();
+  });
+
+  it("offers retry only after successful reconnect and reuses the publish action", async () => {
+    const user = userEvent.setup();
+    const failed = {
+      ...FAILED_POST,
+      connectionNeedsReconnect: true,
+      lastError: "Social connection needs reconnecting",
+    };
+    vi.mocked(initiateProjectSocialConnection).mockResolvedValue({
+      ok: true,
+      value: {
+        connectionId: "ca-1",
+        redirectUrl: "https://connect.composio.dev/reconnect",
+      },
+    });
+    vi.mocked(completeComposioAuthCallbackAction).mockResolvedValue({
+      ok: true,
+      value: undefined,
+    });
+    vi.mocked(finalizeProjectSocialConnection).mockResolvedValue({
+      ok: true,
+      value: buildConnection({ connectedAt: new Date("2026-10-14") }),
+    });
+    vi.mocked(publishProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: { ...PUBLISHED_POST, id: failed.id },
+    });
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[]}
+        managedConnections={[
+          buildConnection({ status: "reauthorization_required" }),
+        ]}
+        affectedPosts={[
+          failed,
+          SCHEDULED_POST,
+          {
+            ...FAILED_POST,
+            id: "bad-media",
+            lastError: "upload X image failed (400)",
+            connectionNeedsReconnect: true,
+          },
+        ]}
+        posts={[failed]}
+      />,
+    );
+    await openTab(user, "Needs attention");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    const row = screen.getByTestId("social-reconnect-connection-1");
+    expect(within(row).getByText("2 posts affected")).toBeVisible();
+    await user.click(within(row).getByRole("button", { name: "Reconnect" }));
+    expect(initiateProjectSocialConnection).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      action: "reconnect",
+      socialConnectionId: "connection-1",
+    });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Retry 1 failed posts?")).toBeVisible();
+    expect(publishProjectSocialPost).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(publishProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: failed.id,
+        revision: failed.revision,
+      }),
+    );
+    expect(publishProjectSocialPost).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByTestId("social-reconnect-connection-1"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer retry when reconnect fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(initiateProjectSocialConnection).mockResolvedValue({
+      ok: true,
+      value: {
+        connectionId: "ca-1",
+        redirectUrl: "https://connect.composio.dev/reconnect",
+      },
+    });
+    vi.mocked(completeComposioAuthCallbackAction).mockResolvedValue({
+      ok: true,
+      value: undefined,
+    });
+    vi.mocked(finalizeProjectSocialConnection).mockResolvedValue({
+      ok: false,
+      error: {
+        code: CommonErrorCode.INTERNAL_SERVER_ERROR,
+        message: "Reconnect failed",
+      },
+    });
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[]}
+        managedConnections={[
+          buildConnection({ status: "reauthorization_required" }),
+        ]}
+        posts={[FAILED_POST]}
+      />,
+    );
+    await openTab(user, "Needs attention");
+    await user.click(
+      within(screen.getByTestId("social-reconnect-connection-1")).getByRole(
+        "button",
+        { name: "Reconnect" },
+      ),
+    );
+    await waitFor(() =>
+      expect(finalizeProjectSocialConnection).toHaveBeenCalled(),
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("social-reconnect-connection-1"),
+    ).toBeInTheDocument();
+    expect(publishProjectSocialPost).not.toHaveBeenCalled();
   });
 
   it("lists drafts in a tab and leaves scheduled and published posts to the calendar", () => {
@@ -538,21 +1052,39 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Drafts 1",
-    ]);
+    // Read as announced: the phone's corner count badge is aria-hidden.
+    expect(screen.getAllByRole("tab")).toEqual(
+      ["Drafts 1", "Performance"].map((name) =>
+        screen.getByRole("tab", { name }),
+      ),
+    );
     expect(getTab("Drafts")).toHaveAttribute("aria-selected", "true");
 
     const drafts = screen.getByTestId("social-posts-section-drafts");
     const draftRow = within(drafts).getByTestId("social-post-post-draft");
+    expect(within(draftRow).getByTestId("social-post-preview")).toBeVisible();
     expect(within(draftRow).getByText("Draft text")).toBeVisible();
-    expect(within(draftRow).getByText("No account")).toBeVisible();
-    expect(within(draftRow).getByText("User · Alice")).toBeVisible();
-    // Every card leads with its status, the way a task card does.
     expect(
-      within(draftRow).getByTestId("social-post-status-DRAFT"),
-    ).toHaveTextContent("Draft");
-
+      within(draftRow).getByRole("button", { name: "Preview this draft" }),
+    ).toBeVisible();
+    expect(
+      within(draftRow).getByRole("button", {
+        name: "Post actions for this draft",
+      }),
+    ).toBeVisible();
+    expect(screen.getByTestId("social-posts-drafts-grid")).toHaveClass(
+      "items-stretch",
+      "sm:grid-cols-2",
+      "xl:grid-cols-3",
+    );
+    expect(
+      within(draftRow).getByRole("button", { name: "Preview this draft" }),
+    ).toHaveClass("size-11", "md:size-10");
+    expect(
+      within(draftRow).getByRole("button", {
+        name: "Post actions for this draft",
+      }),
+    ).toHaveClass("size-11", "md:size-10");
     expect(
       screen.queryByTestId("social-post-post-scheduled"),
     ).not.toBeInTheDocument();
@@ -560,6 +1092,646 @@ describe("ProjectSocialPosts", () => {
       screen.queryByTestId("social-post-post-published"),
     ).not.toBeInTheDocument();
     expect(screen.getAllByRole("list")).toHaveLength(1);
+  });
+
+  it("narrows the draft list by platform and keeps the full tab count", () => {
+    renderUi(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost(),
+          buildPost({
+            id: "post-li",
+            provider: "linkedin",
+            text: "LinkedIn draft",
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <TestQueryProvider>
+            <NuqsTestingAdapter searchParams="?tab=drafts&provider=linkedin">
+              <SocialComposeProvider>{children}</SocialComposeProvider>
+            </NuqsTestingAdapter>
+          </TestQueryProvider>
+        ),
+      },
+    );
+
+    const drafts = screen.getByTestId("social-posts-section-drafts");
+    expect(within(drafts).getByText("LinkedIn draft")).toBeVisible();
+    expect(
+      within(drafts).queryByTestId("social-post-post-draft"),
+    ).not.toBeInTheDocument();
+    expect(getTab("Drafts")).toHaveTextContent("Drafts 2");
+    expect(screen.getByTestId("social-posts-platform-filter")).toBeVisible();
+  });
+
+  it("narrows Needs attention by platform", () => {
+    renderUi(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          FAILED_POST,
+          buildPost({
+            ...FAILED_POST,
+            id: "post-failed-li",
+            provider: "linkedin",
+            text: "LinkedIn failed",
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <TestQueryProvider>
+            <NuqsTestingAdapter searchParams="?tab=attention&provider=linkedin">
+              <SocialComposeProvider>{children}</SocialComposeProvider>
+            </NuqsTestingAdapter>
+          </TestQueryProvider>
+        ),
+      },
+    );
+
+    const attention = screen.getByTestId("social-posts-section-attention");
+    expect(within(attention).getByText("LinkedIn failed")).toBeVisible();
+    expect(
+      within(attention).queryByText("Failed text"),
+    ).not.toBeInTheDocument();
+    expect(getTab("Needs attention")).toHaveTextContent("Needs attention 2");
+    expect(screen.getByTestId("social-posts-platform-filter")).toBeVisible();
+  });
+
+  it("narrows reconnect rows and attention posts by the same platform", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[]}
+        managedConnections={[
+          buildConnection({ status: "reauthorization_required" }),
+          buildConnection({
+            id: "connection-li",
+            provider: "linkedin",
+            status: "reauthorization_required",
+          }),
+        ]}
+        posts={[
+          FAILED_POST,
+          buildPost({
+            ...FAILED_POST,
+            id: "post-failed-li",
+            provider: "linkedin",
+            text: "LinkedIn failed",
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=attention&provider=linkedin",
+    );
+
+    const attention = screen.getByTestId("social-posts-section-attention");
+    expect(
+      within(attention).getByTestId("social-reconnect-connection-li"),
+    ).toBeVisible();
+    expect(
+      within(attention).queryByTestId("social-reconnect-connection-1"),
+    ).not.toBeInTheDocument();
+    expect(within(attention).getByText("LinkedIn failed")).toBeVisible();
+    expect(
+      within(attention).queryByText("Failed text"),
+    ).not.toBeInTheDocument();
+    expect(getTab("Needs attention")).toHaveTextContent("Needs attention 4");
+  });
+
+  it.each([false, true])(
+    "cannot retry disabled-platform history after a filter change: %s",
+    async (changeFilterAfterSelection) => {
+      const user = userEvent.setup();
+      const tiktokFailed = buildPost({
+        ...FAILED_POST,
+        id: "post-failed-tt",
+        provider: "tiktok",
+        text: "TikTok failed",
+        revision: 7,
+      });
+      function FilterToTikTok() {
+        const [, setProvider] = useQueryState("provider");
+        return (
+          <button type="button" onClick={() => void setProvider("tiktok")}>
+            Filter to TikTok
+          </button>
+        );
+      }
+      render(
+        <>
+          <FilterToTikTok />
+          <ProjectSocialPosts
+            connections={[buildConnection()]}
+            posts={[FAILED_POST, tiktokFailed]}
+            projectId={PROJECT_ID}
+          />
+        </>,
+        changeFilterAfterSelection
+          ? "?tab=attention"
+          : "?tab=attention&provider=tiktok",
+      );
+      if (changeFilterAfterSelection) {
+        await user.click(screen.getByTestId("social-post-select-post-failed"));
+        expect(screen.getByText("1 selected")).toBeVisible();
+        await user.click(
+          screen.getByRole("button", { name: "Filter to TikTok" }),
+        );
+      }
+      const attention = screen.getByTestId("social-posts-section-attention");
+      await waitFor(() =>
+        expect(within(attention).getByText("TikTok failed")).toBeVisible(),
+      );
+      expect(
+        within(attention).queryByTestId("social-post-post-failed"),
+      ).toBeNull();
+      expect(
+        within(attention).queryByTestId("social-post-select-post-failed-tt"),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Retry selected" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(publishProjectSocialPost).not.toHaveBeenCalled();
+    },
+  );
+
+  it("hides the platform filter on the calendar tab", () => {
+    render(
+      <ProjectSocialPosts
+        calendar={<p>Calendar panel</p>}
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId("social-posts-platform-filter"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("names Preview and Post actions with the account, or this draft", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "linkedin",
+            externalHandle: null,
+            displayName: "Sokosumi Co",
+          }),
+        ]}
+        posts={[
+          buildPost({
+            id: "post-handle",
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: "Sokosumi",
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+          buildPost({
+            id: "post-name",
+            provider: "linkedin",
+            socialConnection: {
+              id: "connection-2",
+              externalHandle: null,
+              displayName: "Sokosumi Co",
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+          buildPost({ id: "post-untitled" }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(
+      within(screen.getByTestId("social-post-post-handle")).getByRole(
+        "button",
+        { name: "Preview @sokosumi" },
+      ),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId("social-post-post-handle")).getByRole(
+        "button",
+        { name: "Post actions for @sokosumi" },
+      ),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId("social-post-post-name")).getByRole("button", {
+        name: "Preview Sokosumi Co",
+      }),
+    ).toBeVisible();
+    expect(
+      within(screen.getByTestId("social-post-post-untitled")).getByRole(
+        "button",
+        { name: "Preview this draft" },
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows a draft's media in the platform preview, including a GIF badge", () => {
+    const gif: SocialPostMediaRef = {
+      pathname: "drive/users/user_1/loop.gif",
+      fileUrl:
+        "https://store.public.blob.vercel-storage.com/drive/users/user_1/loop.gif",
+      name: "loop.gif",
+      size: 1024,
+      mimeType: "image/gif",
+      kind: "gif",
+    };
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: "Sokosumi",
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+            media: [IMAGE_REF, gif],
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const draft = screen.getByTestId("social-post-post-draft");
+    const preview = within(draft).getByTestId("social-post-preview");
+    expect(within(preview).getByAltText("launch.png")).toBeVisible();
+    expect(within(preview).getByAltText("loop.gif")).toBeVisible();
+    expect(
+      within(preview).getByTestId("social-post-preview-gif"),
+    ).toHaveTextContent("GIF");
+  });
+
+  it("caps tall media on a draft card and pins actions under it", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ provider: "linkedin" })]}
+        posts={[
+          buildPost({
+            provider: "linkedin",
+            media: [IMAGE_REF],
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: "Sokosumi",
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const draft = screen.getByTestId("social-post-post-draft");
+    expect(draft).toHaveClass("h-full");
+    expect(
+      within(draft).getByTestId("social-post-preview-media-compact"),
+    ).toHaveClass("max-h-64");
+    expect(
+      within(draft).getByRole("button", { name: "Preview @sokosumi" })
+        .parentElement?.parentElement,
+    ).toHaveClass("mt-auto");
+  });
+
+  it("opens the preview dialog from see more on a long draft", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ provider: "linkedin" })]}
+        posts={[
+          buildPost({
+            provider: "linkedin",
+            text: "word ".repeat(80),
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: "Sokosumi",
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "linkedin.seeMore" }));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(
+      within(screen.getByRole("dialog")).getByText("Post preview"),
+    ).toBeVisible();
+  });
+
+  it("opens the preview dialog from a draft card", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByTestId("social-post-preview-open-post-draft"));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    expect(
+      within(screen.getByRole("dialog")).getByText("Post preview"),
+    ).toBeVisible();
+  });
+
+  it("keeps the reconnect warning on a draft card", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: null,
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "reauthorization_required",
+            },
+            connectionNeedsReconnect: true,
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const warning = within(
+      screen.getByTestId("social-post-post-draft"),
+    ).getByTestId("social-post-needs-reconnect");
+    expect(warning).toHaveTextContent("Account needs reconnecting");
+    expect(
+      within(warning).getByRole("link", { name: "Reconnect the account" }),
+    ).toHaveAttribute("href", "/social?projectId=project-1&tab=accounts");
+  });
+
+  it("keeps Needs attention as compact rows", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[FAILED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const row = screen.getByTestId("social-post-post-failed");
+    expect(
+      within(row).queryByTestId("social-post-preview"),
+    ).not.toBeInTheDocument();
+    expect(within(row).getByText("Failed text")).toBeVisible();
+    expect(within(row).getByTestId("social-post-status-FAILED")).toBeVisible();
+  });
+
+  it("keeps a publishing post on Drafts until it finishes", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost(), PUBLISHING_POST, SCHEDULED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // Read as announced: the phone's corner count badge is aria-hidden.
+    expect(screen.getAllByRole("tab")).toEqual(
+      ["Drafts 2", "Performance"].map((name) =>
+        screen.getByRole("tab", { name }),
+      ),
+    );
+    const drafts = screen.getByTestId("social-posts-section-drafts");
+    const publishing = within(drafts).getByTestId(
+      "social-post-post-publishing",
+    );
+    expect(within(publishing).getByText("Publishing text")).toBeVisible();
+    expect(
+      within(publishing).getByTestId("social-post-status-PUBLISHING"),
+    ).toHaveTextContent("Publishing…");
+    expect(
+      within(publishing).queryByRole("button", {
+        name: "Post actions for this draft",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("social-post-post-scheduled"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a draft on Drafts while publishing and removes it once published", () => {
+    const draft = buildPost();
+    const { rerender } = render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Drafts")).toHaveTextContent("Drafts 1");
+    const drafts = screen.getByTestId("social-posts-section-drafts");
+    const draftRow = within(drafts).getByTestId(`social-post-${draft.id}`);
+    expect(within(draftRow).getByText(draft.text)).toBeVisible();
+
+    rerender(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({ ...PUBLISHING_POST, id: draft.id, text: draft.text }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Drafts")).toHaveTextContent("Drafts 1");
+    const publishing = within(drafts).getByTestId(`social-post-${draft.id}`);
+    expect(within(publishing).getByText(draft.text)).toBeVisible();
+    expect(
+      within(publishing).getByTestId("social-post-status-PUBLISHING"),
+    ).toHaveTextContent("Publishing…");
+
+    rerender(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({ ...PUBLISHED_POST, id: draft.id, text: draft.text }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Drafts")).toHaveTextContent(/^Drafts$/);
+    expect(
+      within(drafts).queryByTestId(`social-post-${draft.id}`),
+    ).not.toBeInTheDocument();
+    expect(
+      within(drafts).getByRole("heading", { name: "No drafts yet." }),
+    ).toBeVisible();
+  });
+
+  it("moves a publishing post from Drafts to Needs attention when it fails", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[PUBLISHING_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Drafts")).toHaveTextContent("Drafts 1");
+    const drafts = screen.getByTestId("social-posts-section-drafts");
+    expect(
+      within(drafts).getByTestId(`social-post-${PUBLISHING_POST.id}`),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("tab", { name: /^Needs attention/ }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            ...FAILED_POST,
+            id: PUBLISHING_POST.id,
+            text: PUBLISHING_POST.text,
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Drafts")).toHaveTextContent(/^Drafts$/);
+    expect(
+      within(drafts).queryByTestId(`social-post-${PUBLISHING_POST.id}`),
+    ).not.toBeInTheDocument();
+    expect(getTab("Needs attention")).toHaveTextContent("Needs attention 1");
+
+    await openTab(user, "Needs attention");
+    const attention = screen.getByTestId("social-posts-section-attention");
+    const failed = within(attention).getByTestId(
+      `social-post-${PUBLISHING_POST.id}`,
+    );
+    expect(within(failed).getByText(PUBLISHING_POST.text)).toBeVisible();
+    expect(
+      within(failed).getByTestId("social-post-status-FAILED"),
+    ).toBeVisible();
+  });
+
+  it("prefers the account name on an attention row and keeps the handle when there is no name", async () => {
+    const user = userEvent.setup();
+    const named = buildPost({
+      status: "FAILED",
+      socialConnection: {
+        id: "connection-1",
+        externalHandle: "sokosumi",
+        displayName: "Sokosumi HQ",
+        avatarUrl: null,
+        subscriptionType: null,
+        status: "active",
+      },
+    });
+    const { rerender } = render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ displayName: "Sokosumi HQ" })]}
+        posts={[named]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const namedRow = screen.getByTestId("social-post-post-draft");
+    expect(within(namedRow).getByText("Sokosumi HQ")).toBeVisible();
+    expect(within(namedRow).queryByText("@sokosumi")).not.toBeInTheDocument();
+
+    rerender(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            status: "FAILED",
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: null,
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const handleRow = screen.getByTestId("social-post-post-draft");
+    expect(within(handleRow).getByText("@sokosumi")).toBeVisible();
+  });
+
+  it("shows a named user author without the User prefix", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost({ status: "FAILED" })]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const draftRow = screen.getByTestId("social-post-post-draft");
+    expect(within(draftRow).getByText("Alice")).toBeVisible();
+    expect(
+      within(draftRow).queryByText("User · Alice"),
+    ).not.toBeInTheDocument();
+    expect(within(draftRow).queryByText("User")).not.toBeInTheDocument();
+  });
+
+  it("keeps the kind prefix on coworker authors", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            status: "FAILED",
+            creator: { kind: "coworker", id: "coworker-1", name: "Scout" },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const draftRow = screen.getByTestId("social-post-post-draft");
+    expect(within(draftRow).getByText("Coworker · Scout")).toBeVisible();
   });
 
   it("opens Social on its calendar, with Accounts as the last tab", async () => {
@@ -575,17 +1747,94 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Calendar ",
-      "Drafts 1",
-      "Accounts 1",
-    ]);
+    // Read as announced: the phone's corner count badge is aria-hidden.
+    expect(screen.getAllByRole("tab")).toEqual(
+      ["Calendar", "Drafts 1", "Performance", "Accounts 1"].map((name) =>
+        screen.getByRole("tab", { name }),
+      ),
+    );
     expect(screen.getByText("Calendar panel")).toBeVisible();
     expect(screen.getByRole("button", { name: "Page action" })).toBeVisible();
 
     await openTab(user, "Accounts");
     expect(screen.getByText("Accounts panel")).toBeVisible();
     expect(screen.queryByText("Calendar panel")).not.toBeInTheDocument();
+  });
+
+  it("keeps Social up with a retry when a linked post failed", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        accounts={<p>Accounts panel</p>}
+        calendar={<p>Calendar panel</p>}
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+        selectedPostFailed
+      />,
+    );
+
+    expect(screen.getByText("Calendar panel")).toBeVisible();
+    const failed = screen.getByTestId("social-selected-post-load-error");
+    expect(failed).toHaveAttribute("role", "status");
+    expect(within(failed).getByText("Couldn't open that post")).toBeVisible();
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Calendar open with a retry when the calendar failed", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        accounts={<p>Accounts panel</p>}
+        calendarFailed
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Calendar")).toHaveAttribute("aria-selected", "true");
+    const failed = screen.getByTestId("social-calendar-load-error");
+    expect(
+      within(failed).getByText("Couldn't load the calendar"),
+    ).toBeVisible();
+    expect(screen.queryByText("Calendar panel")).not.toBeInTheDocument();
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("sizes the tab row like Tasks: content-width pills, action on the right", () => {
+    render(
+      <ProjectSocialPosts
+        accounts={<p>Accounts panel</p>}
+        actions={<button type="button">Page action</button>}
+        calendar={<p>Calendar panel</p>}
+        connections={[buildConnection()]}
+        posts={[FAILED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist).toHaveClass(
+      "w-fit",
+      "bg-card-background",
+      "@max-[42rem]:w-full",
+    );
+    // A narrow row fits every tab as an icon instead of scrolling sideways.
+    expect(tablist).not.toHaveClass("max-sm:overflow-x-auto");
+    expect(tablist).not.toHaveClass("min-h-11", "flex-1");
+    expect(tablist.parentElement).toHaveClass(
+      "@container",
+      "min-w-0",
+      "flex-1",
+    );
+    expect(tablist.parentElement?.parentElement).toHaveClass("justify-between");
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(tab).not.toHaveClass("min-h-11");
+    }
+    expect(screen.getByRole("button", { name: "Page action" })).toBeVisible();
   });
 
   it("opens a linked draft preview without changing the calendar tab", async () => {
@@ -621,9 +1870,17 @@ describe("ProjectSocialPosts", () => {
     expect(
       within(prompt).getByText("Connect an account to start posting"),
     ).toBeVisible();
+    expect(
+      within(prompt).getByText("Posts go out from this project's accounts."),
+    ).toBeVisible();
+    expect(
+      within(prompt).getByRole("button", {
+        name: "Connect account",
+      }),
+    ).toHaveClass("h-11", "md:h-8");
     await user.click(
       within(prompt).getByRole("button", {
-        name: "Connect X, YouTube, LinkedIn…",
+        name: "Connect account",
       }),
     );
 
@@ -649,6 +1906,59 @@ describe("ProjectSocialPosts", () => {
     expect(
       screen.queryByTestId("social-connect-prompt"),
     ).not.toBeInTheDocument();
+  });
+
+  it("counts expired accounts and asks to reconnect instead of connect", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        accountCount={2}
+        accounts={<p>Accounts panel</p>}
+        calendar={<p>Calendar panel</p>}
+        connections={[]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(getTab("Accounts")).toHaveTextContent("Accounts 2");
+    expect(
+      screen.queryByTestId("social-connect-prompt"),
+    ).not.toBeInTheDocument();
+
+    const prompt = screen.getByTestId("social-reconnect-prompt");
+    expect(within(prompt).getByText("Reconnect to post")).toBeVisible();
+    await user.click(within(prompt).getByRole("button", { name: "Reconnect" }));
+
+    expect(getTab("Accounts")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Accounts panel")).toBeVisible();
+    expect(
+      screen.queryByTestId("social-reconnect-prompt"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps Accounts open with a retry when the list failed", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        accounts={<p>Accounts panel</p>}
+        accountsFailed
+        calendar={<p>Calendar panel</p>}
+        connections={[]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId("social-connect-prompt"),
+    ).not.toBeInTheDocument();
+    await openTab(user, "Accounts");
+    const failed = screen.getByTestId("social-accounts-load-error");
+    expect(within(failed).getByText("Couldn't load accounts")).toBeVisible();
+    expect(screen.queryByText("Accounts panel")).not.toBeInTheDocument();
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
 
   it("opens the tab the URL names", () => {
@@ -691,6 +2001,71 @@ describe("ProjectSocialPosts", () => {
     expect(getTab("Calendar")).toHaveAttribute("aria-selected", "true");
   });
 
+  it("keeps Drafts open with a retry when the first page failed", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        failedSections={["drafts"]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const drafts = screen.getByTestId("social-posts-load-error-drafts");
+    expect(within(drafts).getByText("Couldn't load drafts")).toBeVisible();
+    await user.click(within(drafts).getByRole("button", { name: "Try again" }));
+    expect(refreshMock).toHaveBeenCalledOnce();
+    expect(
+      within(screen.getByTestId("social-posts-section-drafts")).queryByText(
+        "No drafts yet.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the retry above a linked draft when the Drafts list failed", async () => {
+    const user = userEvent.setup();
+    const linked = buildPost({ id: "linked-draft", status: "DRAFT" });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        failedSections={["drafts"]}
+        posts={[linked]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const failed = screen.getByTestId("social-posts-load-error-drafts");
+    expect(failed).toHaveAttribute("role", "status");
+    expect(within(failed).getByText("Couldn't load drafts")).toBeVisible();
+    expect(
+      within(screen.getByTestId("social-posts-drafts-grid")).getAllByRole(
+        "listitem",
+      ),
+    ).not.toHaveLength(0);
+    await user.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(refreshMock).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Needs attention so a failed first page can retry", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        failedSections={["attention"]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const attention = screen.getByTestId("social-posts-load-error-attention");
+    expect(
+      within(attention).getByText("Couldn't load posts that need attention"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   it("tells an empty tab how it fills", () => {
     render(
       <ProjectSocialPosts
@@ -701,13 +2076,56 @@ describe("ProjectSocialPosts", () => {
     );
 
     const drafts = screen.getByTestId("social-posts-section-drafts");
-    expect(within(drafts).getByText("No drafts yet.")).toBeVisible();
     expect(
-      within(drafts).getByText("Save a post as a draft to finish it later."),
+      within(drafts).getByRole("heading", { name: "No drafts yet." }),
+    ).toBeVisible();
+    expect(
+      within(drafts).getByText("Save a draft to finish later."),
     ).toBeVisible();
     expect(
       screen.queryByRole("tab", { name: /^Needs attention/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("tells a paged empty tab that more posts wait", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        nextCursors={{ drafts: "drafts-cursor" }}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const drafts = screen.getByTestId("social-posts-section-drafts");
+    expect(within(drafts).getByText("More posts are available.")).toBeVisible();
+    expect(
+      within(drafts).getByRole("button", { name: "Load more" }),
+    ).toBeVisible();
+    expect(
+      within(drafts).queryByText("No drafts yet."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps Needs attention when more pages wait with no rows yet", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        nextCursors={{ attention: "attn-cursor" }}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const attention = screen.getByTestId("social-posts-section-attention");
+    expect(
+      within(attention).getByText("More posts are available."),
+    ).toBeVisible();
+    expect(
+      within(attention).getByRole("button", { name: "Load more" }),
+    ).toBeVisible();
   });
 
   it("opens the composer when Social links here with ?compose=new", () => {
@@ -732,6 +2150,503 @@ describe("ProjectSocialPosts", () => {
     ).toBeInTheDocument();
   });
 
+  it("opens the composer with a studio image and caption", () => {
+    writeSocialComposePrefill(PROJECT_ID, {
+      media: [IMAGE_REF],
+      text: "Launch day.",
+    });
+
+    renderUi(
+      <TestQueryProvider>
+        <NuqsTestingAdapter searchParams="?compose=new">
+          <SocialComposeProvider>
+            <ProjectSocialPosts
+              connections={[buildConnection()]}
+              posts={[]}
+              projectId={PROJECT_ID}
+            />
+          </SocialComposeProvider>
+        </NuqsTestingAdapter>
+      </TestQueryProvider>,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText("Text")).toHaveValue("Launch day.");
+    expect(within(dialog).getByTestId("social-post-media")).toBeVisible();
+    expect(
+      within(dialog).getByTestId("social-post-media").querySelectorAll("img"),
+    ).toHaveLength(1);
+  });
+
+  it("forgets the studio prefill when the composer closes", async () => {
+    const user = userEvent.setup();
+    writeSocialComposePrefill(PROJECT_ID, { media: [IMAGE_REF] });
+
+    renderUi(
+      <TestQueryProvider>
+        <NuqsTestingAdapter searchParams="?compose=new">
+          <SocialComposeProvider>
+            <ProjectSocialPosts
+              connections={[buildConnection()]}
+              posts={[]}
+              projectId={PROJECT_ID}
+            />
+          </SocialComposeProvider>
+        </NuqsTestingAdapter>
+      </TestQueryProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    // The attached image counts as unsaved work, so closing asks first.
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+
+    expect(
+      sessionStorage.getItem(`sokosumi.social-compose.${PROJECT_ID}`),
+    ).toBe(null);
+  });
+
+  it("says why Post now is off when the draft is empty", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const postNow = within(dialog).getByRole("button", { name: "Post now" });
+    const trigger = postNow.parentElement;
+    if (!trigger) throw new Error("Post now has no tooltip trigger");
+    expect(postNow).toBeDisabled();
+    expect(postNow).toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    trigger.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Add text or media.",
+    );
+
+    await user.hover(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Add text or media.",
+    );
+  });
+
+  it("hides the Post now shortcut until the draft can post", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const postNow = within(dialog).getByRole("button", { name: "Post now" });
+    expect(postNow).toBeDisabled();
+    expect(postNow.querySelector("kbd")).not.toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText("Text"), "Hello");
+    const enabled = within(dialog).getByRole("button", { name: "Post now" });
+    expect(enabled).toBeEnabled();
+    expect(enabled.querySelector("kbd")).toHaveTextContent("⌘↵");
+  });
+
+  it("says why Save draft is off when the draft is empty", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const saveDraft = within(dialog).getByRole("button", {
+      name: "Save draft",
+    });
+    const trigger = saveDraft.parentElement;
+    if (!trigger) throw new Error("Save draft has no tooltip trigger");
+    expect(saveDraft).toBeDisabled();
+    expect(saveDraft).toHaveAttribute("aria-describedby");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    trigger.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Add text or media.",
+    );
+
+    await user.hover(trigger);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Add text or media.",
+    );
+  });
+
+  it("offers only an untargeted draft when all connected platforms are disabled", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({
+            provider: "instagram",
+            externalHandle: "sokosumi.ig",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const account = within(dialog).getByRole("button", {
+      name: "Instagram @sokosumi.ig",
+    });
+    expect(account).toBeDisabled();
+    expect(account).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(dialog).queryByRole("button", { name: "Post now" }),
+    ).toBeNull();
+    await user.type(within(dialog).getByLabelText("Text"), "Saved for later");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(createProjectSocialPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "Saved for later",
+          socialConnectionId: null,
+        }),
+      ),
+    );
+  });
+
+  it.each(SOCIAL_POST_PROVIDERS)(
+    "lets a workspace pick %s in the composer once Core enables it",
+    async (provider) => {
+      const user = userEvent.setup();
+      const connection = buildConnection({ provider });
+      render(
+        <SocialProviderAvailabilityProvider
+          enabledProviders={SOCIAL_POST_PROVIDERS}
+        >
+          <ProjectSocialPosts
+            connections={[connection]}
+            posts={[]}
+            projectId={PROJECT_ID}
+          />
+        </SocialProviderAvailabilityProvider>,
+      );
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      const account = within(dialog).getByRole("button", {
+        name: `${socialPostProviderLabel(provider)} @sokosumi`,
+      });
+      expect(account).toBeEnabled();
+      expect(account).toHaveAttribute("aria-pressed", "true");
+      expect(within(dialog).queryByText("Coming soon")).toBeNull();
+    },
+  );
+
+  it.each(["youtube", "linkedin"] as const)(
+    "picks an existing %s account in a public workspace",
+    async (provider) => {
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection({ provider })]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const account = within(screen.getByRole("dialog")).getByRole("button", {
+        name: `${socialPostProviderLabel(provider)} @sokosumi`,
+      });
+      expect(account).toBeEnabled();
+      expect(account).toHaveAttribute("aria-pressed", "true");
+    },
+  );
+
+  it.each([
+    ["tiktok", "TikTok"],
+    ["instagram", "Instagram"],
+    ["facebook", "Facebook"],
+  ] as const)(
+    "shows %s with a disabled Coming soon badge and ignores remembered selections",
+    async (provider, name) => {
+      const user = userEvent.setup();
+      writeRememberedComposerAccounts("org_1", PROJECT_ID, [
+        "disabled-connection",
+      ]);
+      render(
+        <ProjectSocialPosts
+          connections={[
+            buildConnection({
+              id: "disabled-connection",
+              provider,
+              externalHandle: "future",
+            }),
+            buildConnection(),
+          ]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      const accounts = within(dialog).getByRole("group", { name: "Post to" });
+      const disabledAccount = within(accounts).getByRole("button", {
+        name: `${name} @future`,
+      });
+      expect(disabledAccount).toBeDisabled();
+      expect(disabledAccount).toHaveAttribute("aria-pressed", "false");
+      expect(within(disabledAccount).getByText("Coming soon")).toHaveAttribute(
+        "data-slot",
+        "badge",
+      );
+      await user.click(disabledAccount);
+      expect(disabledAccount).toHaveAttribute("aria-pressed", "false");
+      expect(
+        within(accounts).getByRole("button", { name: "X @sokosumi" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await user.type(
+        within(dialog).getByLabelText("Text"),
+        "Account-specific text",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save draft" }),
+      );
+      await waitFor(() =>
+        expect(createProjectSocialPost).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            socialConnectionId: "connection-1",
+            text: "Account-specific text",
+          }),
+        ),
+      );
+    },
+  );
+
+  it("lets an existing disabled-provider draft move to X before saving", async () => {
+    const user = userEvent.setup();
+    const disabledConnection = buildConnection({
+      id: "connection-ig",
+      provider: "instagram",
+      externalHandle: "future",
+    });
+    const draft = buildPost({
+      provider: "instagram",
+      socialConnection: disabledConnection,
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[disabledConnection, buildConnection()]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await openTab(user, "Drafts");
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Instagram @future" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          postId: draft.id,
+          socialConnectionId: "connection-1",
+          text: draft.text,
+        }),
+      ),
+    );
+  });
+
+  it("moves a disabled draft onto X before scheduling edited content", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const disabledConnection = buildConnection({
+      id: "connection-ig",
+      provider: "instagram",
+      externalHandle: "future",
+    });
+    const draft = buildPost({
+      provider: "instagram",
+      socialConnection: disabledConnection,
+      revision: 4,
+    });
+    const text = "Move to X before scheduling";
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: buildPost({
+        text,
+        socialConnection: buildConnection(),
+        revision: 5,
+      }),
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[disabledConnection, buildConnection()]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await openTab(user, "Drafts");
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: text },
+    });
+    await pickInAnHour(user, dialog);
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Schedule for / }),
+    );
+    await waitFor(() => {
+      expect(updateProjectSocialPost).toHaveBeenCalledExactlyOnceWith({
+        projectId: PROJECT_ID,
+        postId: draft.id,
+        text,
+        firstComment: "",
+        media: [],
+        socialConnectionId: "connection-1",
+        revision: 4,
+      });
+      expect(scheduleProjectSocialPost).toHaveBeenCalledExactlyOnceWith({
+        projectId: PROJECT_ID,
+        postId: draft.id,
+        scheduledAt: IN_AN_HOUR.toISOString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        socialConnectionId: "connection-1",
+        revision: 5,
+      });
+    });
+    expect(
+      vi.mocked(updateProjectSocialPost).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(scheduleProjectSocialPost).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("lets a failed disabled-provider post be repaired as an X draft", async () => {
+    const user = userEvent.setup();
+    const disabledConnection = buildConnection({
+      id: "connection-li",
+      provider: "tiktok",
+      externalHandle: "future",
+    });
+    const failed = buildPost({
+      ...FAILED_POST,
+      provider: "tiktok",
+      socialConnection: disabledConnection,
+      canEdit: true,
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: buildPost({
+        id: failed.id,
+        text: failed.text,
+        socialConnection: buildConnection(),
+        revision: 6,
+      }),
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[disabledConnection, buildConnection()]}
+        posts={[failed]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await openTab(user, "Needs attention");
+    await openRowMenu(user, failed.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "TikTok @future" }),
+    ).toBeDisabled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          postId: failed.id,
+          socialConnectionId: "connection-1",
+          text: failed.text,
+          revision: 5,
+        }),
+      ),
+    );
+    expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
+    expect(publishProjectSocialPost).not.toHaveBeenCalled();
+  });
+
+  it("hides the Post now hint once the draft can post", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.keyboard("Hello");
+    const postNow = within(dialog).getByRole("button", { name: "Post now" });
+    expect(postNow).toBeEnabled();
+    expect(postNow).not.toHaveAttribute("aria-describedby");
+    await user.hover(postNow);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("cannot schedule onto a disabled platform even with content and a future time", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({ provider: "instagram", externalHandle: "future" }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Text"), "Ready to schedule");
+    await pickInAnHour(user, dialog);
+    const schedule = within(dialog).getByRole("button", {
+      name: /^Schedule for /,
+    });
+    expect(schedule).toBeDisabled();
+    await user.click(schedule);
+    expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
+    expect(createProjectSocialPost).not.toHaveBeenCalled();
+  });
+
   it("opens the composer from New post and blocks over-limit text", async () => {
     const user = userEvent.setup();
     render(
@@ -754,13 +2669,22 @@ describe("ProjectSocialPosts", () => {
     expect(saveDraft).toBeDisabled();
 
     const textarea = within(dialog).getByLabelText("Text");
-    await user.type(textarea, "x".repeat(281));
+    fireEvent.change(textarea, { target: { value: "x".repeat(281) } });
     expect(screen.getByTestId("social-post-character-count")).toHaveTextContent(
       "281 / 280",
     );
     expect(
       screen.getByTestId("social-post-character-count").className,
     ).toContain("text-destructive");
+    const tooLong = within(dialog).getByTestId("social-post-too-long");
+    expect(tooLong).toHaveTextContent("Text length is over the limit.");
+    expect(
+      screen.getByTestId("social-post-character-count").parentElement,
+    ).toContainElement(tooLong);
+    expect(textarea).toHaveAttribute(
+      "aria-describedby",
+      `${tooLong.id}-count ${tooLong.id}`,
+    );
     expect(saveDraft).toBeDisabled();
     expect(
       within(dialog).getByRole("button", { name: "Post now" }),
@@ -770,8 +2694,341 @@ describe("ProjectSocialPosts", () => {
     expect(screen.getByTestId("social-post-character-count")).toHaveTextContent(
       "280 / 280",
     );
+    expect(
+      within(dialog).queryByTestId("social-post-too-long"),
+    ).not.toBeInTheDocument();
     expect(saveDraft).toBeEnabled();
   });
+
+  it("uses the Premium X account limit in the counter and platform list", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({ subscriptionType: "Premium" }),
+          buildConnection({
+            id: "linkedin",
+            provider: "linkedin",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "x".repeat(1000) },
+    });
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("1000 / 25000");
+    expect(
+      within(dialog).queryByTestId("social-post-too-long"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Post now" }),
+    ).toBeEnabled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+    );
+    expect(
+      within(dialog).getByTestId("social-post-platform-x"),
+    ).toHaveTextContent("X post · 1000 / 25000");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+  });
+
+  it.each([
+    [null, "Premium", 280, 25000],
+    ["Premium", "None", 25000, 280],
+  ] as const)(
+    "refreshes the stored %s tier to %s after the subscription endpoint returns",
+    async (stored, fresh, oldLimit, newLimit) => {
+      const lookup = Promise.withResolvers<{
+        data: { subscriptionType: string | null; textLimit: number };
+      }>();
+      getSubscriptionMock.mockReturnValueOnce(lookup.promise);
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection({ subscriptionType: stored })]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Text"), {
+        target: { value: "x".repeat(5000) },
+      });
+      fireEvent.change(
+        within(dialog).getByTestId("social-post-first-comment"),
+        { target: { value: "x".repeat(5000) } },
+      );
+      expect(
+        within(dialog).getByTestId("social-post-character-count"),
+      ).toHaveTextContent(`5000 / ${oldLimit}`);
+      await act(async () =>
+        lookup.resolve({
+          data: { subscriptionType: fresh, textLimit: newLimit },
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          within(dialog).getByTestId("social-post-character-count"),
+        ).toHaveTextContent(`5000 / ${newLimit}`),
+      );
+      expect(
+        within(dialog).getByTestId("social-post-first-comment-count"),
+      ).toHaveTextContent(`5000 / ${newLimit}`);
+      const save = within(dialog).getByRole("button", { name: "Save draft" });
+      if (newLimit > 5000) expect(save).toBeEnabled();
+      else expect(save).toBeDisabled();
+      expect(getSubscriptionMock).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_ID,
+        "connection-1",
+      );
+    },
+  );
+
+  it("refreshes an X account once per open when selected, including deselecting and reselecting", async () => {
+    getSubscriptionMock.mockResolvedValue({
+      data: { subscriptionType: "Basic", textLimit: 25000 },
+    });
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({
+            id: "linkedin",
+            provider: "linkedin",
+            externalHandle: "team",
+          }),
+          buildConnection(),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    let dialog = screen.getByRole("dialog");
+    expect(getSubscriptionMock).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    await waitFor(() => expect(getSubscriptionMock).toHaveBeenCalledTimes(1));
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    expect(getSubscriptionMock).toHaveBeenCalledTimes(1);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    dialog = screen.getByRole("dialog");
+    const account = within(dialog).getByRole("button", { name: "X @sokosumi" });
+    if (account.getAttribute("aria-pressed") !== "true")
+      await user.click(account);
+    await waitFor(() => expect(getSubscriptionMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("keeps the stored Premium limit silently when the refresh fails", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ subscriptionType: "Premium" })]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "x".repeat(5000) },
+    });
+    await waitFor(() => expect(getSubscriptionMock).toHaveBeenCalledOnce());
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("5000 / 25000");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    expect(getSubscriptionMock).toHaveBeenCalledOnce();
+  });
+
+  it("counts URLs, CJK, and emoji by X weights in the text, reply, and platform counters", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "linkedin",
+            provider: "linkedin",
+            externalHandle: "team",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const text = `${"界".repeat(100)} 👨‍👩‍👧‍👦 https://example.com/${"p".repeat(200)}`;
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: text },
+    });
+    fireEvent.change(within(dialog).getByTestId("social-post-first-comment"), {
+      target: { value: text },
+    });
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("227 / 280");
+    expect(
+      within(dialog).getByTestId("social-post-first-comment-count"),
+    ).toHaveTextContent("227 / 280");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    await user.click(
+      within(dialog).getByRole("button", { name: "LinkedIn @team" }),
+    );
+    expect(
+      within(dialog).getByTestId("social-post-platform-x"),
+    ).toHaveTextContent("227 / 280");
+    expect(
+      within(dialog).getByTestId("social-post-platform-linkedin"),
+    ).toHaveTextContent(`${text.length} / 3000`);
+  });
+
+  it("closes an empty composer without asking", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["Text", "First comment"])(
+    "asks before discarding an unsaved new post's %s",
+    async (fieldLabel) => {
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      await user.type(within(dialog).getByLabelText(fieldLabel), "Unsaved");
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      const alert = screen.getByRole("alertdialog");
+      expect(within(alert).getByText("Discard changes?")).toBeVisible();
+      expect(
+        within(alert).getByText("Your changes will be lost."),
+      ).toBeVisible();
+      expect(dialog).toBeVisible();
+
+      await user.click(
+        within(alert).getByRole("button", { name: "Keep editing" }),
+      );
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(within(dialog).getByLabelText(fieldLabel)).toHaveValue("Unsaved");
+
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await user.click(
+        within(screen.getByRole("alertdialog")).getByRole("button", {
+          name: "Discard",
+        }),
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    },
+  );
+
+  it("closes after a successful save without asking", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Text"), "Saved draft");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+
+    await waitFor(() => {
+      expect(createProjectSocialPost).toHaveBeenCalled();
+    });
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["Text", "First comment"])(
+    "asks before discarding an edited post's %s",
+    async (fieldLabel) => {
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[buildPost()]}
+          projectId={PROJECT_ID}
+        />,
+      );
+
+      await openTab(user, "Drafts");
+      await openRowMenu(user, "post-draft");
+      await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+
+      const dialog = screen.getByRole("dialog");
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      await openRowMenu(user, "post-draft");
+      await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+      const editor = screen.getByRole("dialog");
+      fireEvent.change(within(editor).getByLabelText(fieldLabel), {
+        target: { value: "Changed draft" },
+      });
+      await user.click(within(editor).getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      expect(editor).toBeVisible();
+    },
+  );
 
   it("shows where the post goes at the top of the composer", async () => {
     const user = userEvent.setup();
@@ -802,14 +3059,124 @@ describe("ProjectSocialPosts", () => {
       within(accounts).getByRole("button", { name: "X @sokosumi" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
+      within(accounts).getByRole("button", { name: "X @sokosumi" }),
+    ).toHaveClass("h-11", "md:h-8");
+    expect(
       within(accounts).getByRole("button", {
         name: "LinkedIn @sokosumi-co",
       }),
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("counts the text against each picked platform's own limit", async () => {
+  it("puts the editor above the preview on a phone", async () => {
     const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByTestId("social-post-composer-editor"),
+    ).toHaveClass("order-1");
+    expect(within(dialog).getByRole("complementary")).toHaveClass("order-2");
+    expect(within(dialog).getByTestId("social-post-composer-when")).toHaveClass(
+      "order-3",
+    );
+  });
+
+  it("remembers the accounts a New post used last time", async () => {
+    const user = userEvent.setup();
+    const connections = [
+      buildConnection(),
+      buildConnection({
+        id: "connection-2",
+        provider: "x",
+        externalHandle: "sokosumi-co",
+      }),
+    ];
+    const { rerender } = render(
+      <ProjectSocialPosts
+        connections={connections}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const first = screen.getByRole("dialog");
+    await user.click(
+      within(first).getByRole("button", { name: "X @sokosumi-co" }),
+    );
+    await user.type(within(first).getByLabelText("Text"), "Hello both");
+    await user.click(within(first).getByRole("button", { name: "Save draft" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    rerender(
+      <ProjectSocialPosts
+        connections={connections}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const again = screen.getByRole("dialog");
+    const accounts = within(again).getByRole("group", { name: "Post to" });
+    expect(
+      within(accounts).getByRole("button", { name: "X @sokosumi" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(accounts).getByRole("button", {
+        name: "X @sokosumi-co",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("drops a remembered account that is no longer connected", async () => {
+    const user = userEvent.setup();
+    writeRememberedComposerAccounts("org_1", PROJECT_ID, [
+      "connection-1",
+      "connection-2",
+    ]);
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "linkedin",
+            externalHandle: "sokosumi-co",
+            status: "disconnected",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const accounts = within(screen.getByRole("dialog")).getByRole("group", {
+      name: "Post to",
+    });
+    expect(
+      within(accounts).getByRole("button", { name: "X @sokosumi" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(accounts).getByRole("button", {
+        name: "LinkedIn @sokosumi-co",
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("falls back to the first account when nothing remembered still connects", async () => {
+    const user = userEvent.setup();
+    writeRememberedComposerAccounts("org_1", PROJECT_ID, ["gone"]);
     render(
       <ProjectSocialPosts
         connections={[
@@ -826,26 +3193,341 @@ describe("ProjectSocialPosts", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "New post" }));
+    const accounts = within(screen.getByRole("dialog")).getByRole("group", {
+      name: "Post to",
+    });
+    expect(
+      within(accounts).getByRole("button", { name: "X @sokosumi" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(accounts).getByRole("button", {
+        name: "LinkedIn @sokosumi-co",
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps an edited post on its own account even when another set is remembered", async () => {
+    const user = userEvent.setup();
+    writeRememberedComposerAccounts("org_1", PROJECT_ID, [
+      "connection-1",
+      "connection-2",
+    ]);
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[
+          buildPost({
+            socialConnection: {
+              id: "connection-2",
+              externalHandle: "sokosumi-co",
+              displayName: null,
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "active",
+            },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Drafts");
+    await openRowMenu(user, "post-draft");
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const accounts = within(screen.getByRole("dialog")).getByRole("group", {
+      name: "Account",
+    });
+    expect(
+      within(accounts).getByRole("button", {
+        name: "X @sokosumi-co",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(accounts).getByRole("button", { name: "X @sokosumi" }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("names the missing account next to the chips when none are selected", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Text"), "Hello");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+
+    const accounts = within(dialog).getByRole("group", { name: "Post to" });
+    expect(accounts).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(accounts).getByTestId("social-post-pick-account"),
+    ).toHaveTextContent("Pick an account to post to.");
+    expect(
+      within(dialog).getByRole("button", { name: "Post now" }),
+    ).toBeDisabled();
+  });
+
+  it("labels composer chips with the account name when it has one", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({ displayName: "Sokosumi HQ" }),
+          buildConnection({
+            id: "connection-2",
+            provider: "linkedin",
+            externalHandle: "sokosumi-co",
+            displayName: null,
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const accounts = within(screen.getByRole("dialog")).getByRole("group", {
+      name: "Post to",
+    });
+    expect(
+      within(accounts).getByRole("button", { name: "X Sokosumi HQ" }),
+    ).toBeVisible();
+    expect(
+      within(accounts).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+    ).toBeVisible();
+    expect(
+      within(accounts).queryByRole("button", { name: "X @sokosumi" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the X text limit when a disabled platform is clicked", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "tiktok",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
     const dialog = screen.getByRole("dialog");
     await user.click(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "TikTok @sokosumi-co" }),
     );
     fireEvent.change(within(dialog).getByLabelText("Text"), {
       target: { value: "a".repeat(300) },
     });
 
-    const x = within(dialog).getByTestId("social-post-platform-x");
-    const linkedIn = within(dialog).getByTestId(
-      "social-post-platform-linkedin",
-    );
-    expect(x).toHaveTextContent("X post · 300 / 280");
-    expect(x).toHaveClass("text-destructive");
-    expect(linkedIn).toHaveTextContent("LinkedIn post · 300 / 3000");
-    expect(linkedIn).not.toHaveClass("text-destructive");
-    // One text goes to both, so the stricter limit blocks saving.
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("300 / 280");
+    expect(
+      within(dialog).queryByTestId("social-post-platform-tiktok"),
+    ).toBeNull();
     expect(
       within(dialog).getByRole("button", { name: "Save draft" }),
     ).toBeDisabled();
+  });
+
+  it("saves different text and the first comment for each picked account", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createProjectSocialPost)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: buildPost({ id: "post-x", text: "Short for X" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: buildPost({
+          id: "post-second-x",
+          provider: "x",
+          text: "Other for X",
+        }),
+      });
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Short for X" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Other for X" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("First comment"), {
+      target: { value: " #launch " },
+    });
+    expect(within(dialog).getByTestId("social-post-preview")).toHaveTextContent(
+      "Other for X",
+    );
+    expect(
+      within(dialog).getAllByTestId("social-post-platform-x")[0],
+    ).toHaveTextContent("X post · 11 / 280");
+    expect(
+      within(dialog).getAllByTestId("social-post-platform-x")[1],
+    ).toHaveTextContent("X post · 11 / 280");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() => {
+      expect(createProjectSocialPost).toHaveBeenCalledTimes(2);
+    });
+    expect(createProjectSocialPost).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        text: "Short for X",
+        firstComment: "#launch",
+        socialConnectionId: "connection-1",
+      }),
+    );
+    expect(createProjectSocialPost).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        text: "Other for X",
+        firstComment: "#launch",
+        socialConnectionId: "connection-2",
+      }),
+    );
+  });
+
+  it("requires every selected X account copy to fit 280 characters", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "a".repeat(300) },
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "a".repeat(280) },
+    });
+    expect(screen.getByTestId("social-post-character-count")).toHaveTextContent(
+      "280 / 280",
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "b".repeat(280) },
+    });
+    expect(screen.getByTestId("social-post-character-count")).toHaveTextContent(
+      "280 / 280",
+    );
+    expect(
+      within(dialog).getAllByTestId("social-post-platform-x")[0],
+    ).toHaveTextContent("X post · 280 / 280");
+    expect(
+      within(dialog).getAllByTestId("social-post-platform-x")[1],
+    ).toHaveTextContent("X post · 280 / 280");
+    expect(
+      within(dialog).queryByTestId("social-post-too-long"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+  });
+
+  it("ignores disabled platforms when every account is deselected", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "tiktok",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "a".repeat(300) },
+    });
+
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("300 / 280");
+    expect(
+      within(dialog).queryByTestId("social-post-platform-tiktok"),
+    ).toBeNull();
   });
 
   it("posts to X in one go: open, type, Post now", async () => {
@@ -927,9 +3609,12 @@ describe("ProjectSocialPosts", () => {
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith(
-        "Publishing failed: X rejected the post",
+        "Publishing failed: The platform rejected this post.",
       );
     });
+    expect(toastErrorMock).not.toHaveBeenCalledWith(
+      "Publishing failed: X rejected the post",
+    );
     expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
   });
 
@@ -966,7 +3651,7 @@ describe("ProjectSocialPosts", () => {
       })
       .mockResolvedValueOnce({
         ok: false,
-        error: { code: "BAD_INPUT", message: "LinkedIn refused it" },
+        error: { code: "BAD_INPUT", message: "X refused it" },
       });
     vi.mocked(publishProjectSocialPost).mockResolvedValue({
       ok: true,
@@ -978,7 +3663,7 @@ describe("ProjectSocialPosts", () => {
           buildConnection(),
           buildConnection({
             id: "connection-2",
-            provider: "linkedin",
+            provider: "x",
             externalHandle: "sokosumi-co",
           }),
         ]}
@@ -990,21 +3675,91 @@ describe("ProjectSocialPosts", () => {
     await user.click(screen.getByRole("button", { name: "New post" }));
     const dialog = screen.getByRole("dialog");
     await user.click(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
     );
     await user.type(within(dialog).getByLabelText("Text"), "Hi");
     await user.click(within(dialog).getByRole("button", { name: "Post now" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("LinkedIn refused it");
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "@sokosumi-co — X refused it",
+      );
     });
     // X is live already, so it leaves the selection.
     expect(
       within(dialog).getByRole("button", { name: "X @sokosumi" }),
     ).toHaveAttribute("aria-pressed", "false");
     expect(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("names every account when Post now fails for more than one", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createProjectSocialPost)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: buildPost({ id: "post-x", text: "Hi", revision: 0 }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: buildPost({
+          id: "post-second-x",
+          provider: "x",
+          text: "Hi",
+          revision: 0,
+        }),
+      });
+    vi.mocked(publishProjectSocialPost)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...FAILED_POST,
+          id: "post-x",
+          lastError: "X rejected the post",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...FAILED_POST,
+          id: "post-second-x",
+          provider: "x",
+          lastError: "X rate limited",
+          lastAttempt: {
+            ...FAILED_POST.lastAttempt!,
+            errorKind: "rate_limited",
+          },
+        },
+      });
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
+    );
+    await user.type(within(dialog).getByLabelText("Text"), "Hi");
+    await user.click(within(dialog).getByRole("button", { name: "Post now" }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "Publishing failed: @sokosumi — The platform rejected this post.; @sokosumi-co — Rate limited. Try again later.",
+      );
+    });
   });
 
   it("posts now with ⌘Enter, and schedules with it once a time is picked", async () => {
@@ -1039,6 +3794,50 @@ describe("ProjectSocialPosts", () => {
     expect(publishProjectSocialPost).not.toHaveBeenCalled();
   });
 
+  it("offers best-time chips from this account's Performance hours", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const suggested = new Date(2026, 8, 20, 14, 0);
+    getSuggestedTimesMock.mockResolvedValue({ data: { hours: [14, 18] } });
+    vi.mocked(createProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: SCHEDULED_POST,
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const chips = await waitFor(() => {
+      const found = within(dialog).getAllByRole("button", {
+        name: /^Best /,
+      });
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    await user.type(within(dialog).getByLabelText("Text"), "Peak hour");
+    await user.click(chips[0]);
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Schedule for / }),
+    );
+
+    await waitFor(() => {
+      expect(createProjectSocialPost).toHaveBeenCalledWith(
+        expect.objectContaining({ scheduledAt: suggested.toISOString() }),
+      );
+    });
+    expect(getSuggestedTimesMock).toHaveBeenCalledWith(
+      PROJECT_ID,
+      "connection-1",
+      expect.objectContaining({ timezone: expect.any(String) }),
+    );
+  });
+
   it("retries only the accounts that failed after a partial save", async () => {
     const user = userEvent.setup();
     vi.mocked(createProjectSocialPost)
@@ -1048,13 +3847,13 @@ describe("ProjectSocialPosts", () => {
       })
       .mockResolvedValueOnce({
         ok: false,
-        error: { code: "BAD_INPUT", message: "LinkedIn refused it" },
+        error: { code: "BAD_INPUT", message: "X refused it" },
       })
       .mockResolvedValueOnce({
         ok: true,
         value: buildPost({
-          id: "post-li",
-          provider: "linkedin",
+          id: "post-second-x",
+          provider: "x",
           text: "Hello",
         }),
       });
@@ -1064,7 +3863,7 @@ describe("ProjectSocialPosts", () => {
           buildConnection(),
           buildConnection({
             id: "connection-2",
-            provider: "linkedin",
+            provider: "x",
             externalHandle: "sokosumi-co",
           }),
         ]}
@@ -1076,7 +3875,7 @@ describe("ProjectSocialPosts", () => {
     await user.click(screen.getByRole("button", { name: "New post" }));
     const dialog = screen.getByRole("dialog");
     await user.click(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
     );
     await user.type(within(dialog).getByLabelText("Text"), "Hello");
     await user.click(
@@ -1084,14 +3883,14 @@ describe("ProjectSocialPosts", () => {
     );
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("LinkedIn refused it");
+      expect(toastErrorMock).toHaveBeenCalledWith("X refused it");
     });
-    // X is saved already, so it leaves the selection; LinkedIn stays.
+    // X is saved already, so it leaves the selection; X stays.
     expect(
       within(dialog).getByRole("button", { name: "X @sokosumi" }),
     ).toHaveAttribute("aria-pressed", "false");
     expect(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
     ).toHaveAttribute("aria-pressed", "true");
 
     await user.click(
@@ -1115,8 +3914,8 @@ describe("ProjectSocialPosts", () => {
       .mockResolvedValueOnce({
         ok: true,
         value: buildPost({
-          id: "post-li",
-          provider: "linkedin",
+          id: "post-second-x",
+          provider: "x",
           text: "Hello",
         }),
       });
@@ -1126,7 +3925,7 @@ describe("ProjectSocialPosts", () => {
           buildConnection(),
           buildConnection({
             id: "connection-2",
-            provider: "linkedin",
+            provider: "x",
             externalHandle: "sokosumi-co",
           }),
         ]}
@@ -1138,7 +3937,7 @@ describe("ProjectSocialPosts", () => {
     await user.click(screen.getByRole("button", { name: "New post" }));
     const dialog = screen.getByRole("dialog");
     await user.click(
-      within(dialog).getByRole("button", { name: "LinkedIn @sokosumi-co" }),
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
     );
     await user.type(within(dialog).getByLabelText("Text"), "Hello");
     await user.click(
@@ -1157,7 +3956,7 @@ describe("ProjectSocialPosts", () => {
       expect.objectContaining({ socialConnectionId: "connection-2" }),
     );
     expect(screen.getByTestId("social-post-post-x")).toBeVisible();
-    expect(screen.getByTestId("social-post-post-li")).toBeVisible();
+    expect(screen.getByTestId("social-post-post-second-x")).toBeVisible();
   });
 
   it("keeps Schedule disabled without an account or a future time", async () => {
@@ -1200,6 +3999,11 @@ describe("ProjectSocialPosts", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "New post" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Connect account",
+      }),
+    ).toHaveClass("h-11", "md:h-8");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Connect account",
@@ -1274,6 +4078,100 @@ describe("ProjectSocialPosts", () => {
     ).toBeVisible();
   });
 
+  it("saves a first comment with the draft", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Text"), "Fresh");
+    await user.type(
+      within(dialog).getByTestId("social-post-first-comment"),
+      "#launch",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+
+    await waitFor(() => {
+      expect(createProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        text: "Fresh",
+        firstComment: "#launch",
+        media: [],
+        socialConnectionId: "connection-1",
+      });
+    });
+  });
+
+  it("caps the first comment for multiple X accounts", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X @sokosumi-co" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    );
+    fireEvent.change(within(dialog).getByTestId("social-post-first-comment"), {
+      target: { value: "x".repeat(281) },
+    });
+
+    expect(
+      within(dialog).getByTestId("social-post-first-comment-count"),
+    ).toHaveTextContent("281 / 280");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+  });
+
+  it("never selects a disabled TikTok account for a new draft", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({ provider: "tiktok", externalHandle: "future" }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const account = within(dialog).getByRole("button", {
+      name: "TikTok @future",
+    });
+    expect(account).toBeDisabled();
+    expect(account).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(dialog).getByTestId("social-post-first-comment"),
+    ).toBeVisible();
+  });
+
   it("returns focus to the calendar trigger after closing a preview", async () => {
     const user = userEvent.setup();
     render(
@@ -1320,6 +4218,90 @@ describe("ProjectSocialPosts", () => {
     ).toBeVisible();
   });
 
+  it("keeps the network logo on a composer chip without a photo", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const chip = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "X @sokosumi",
+    });
+    expect(within(chip).getByTestId("social-post-account-logo")).toBeVisible();
+    expect(
+      within(chip).queryByTestId("social-post-account-photo"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(chip).queryByTestId("social-post-account-logo-badge"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the account photo with a network logo badge", async () => {
+    const restore = stubLoadedImage();
+    const photo =
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='%23111'/></svg>";
+    try {
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection({ avatarUrl: photo })]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const chip = within(screen.getByRole("dialog")).getByRole("button", {
+        name: "X @sokosumi",
+      });
+      await waitFor(() => {
+        expect(
+          within(chip).getByTestId("social-post-account-photo"),
+        ).toHaveAttribute("src", photo);
+      });
+      expect(
+        within(chip).getByTestId("social-post-account-logo"),
+      ).toBeVisible();
+      expect(
+        within(chip).getByTestId("social-post-account-logo-badge"),
+      ).toBeVisible();
+    } finally {
+      restore();
+    }
+  });
+
+  it("falls back to the network logo when the account photo fails", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection({ avatarUrl: "https://example.invalid/missing.png" }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const chip = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "X @sokosumi",
+    });
+    await waitFor(() => {
+      expect(
+        within(chip).queryByTestId("social-post-account-photo"),
+      ).not.toBeInTheDocument();
+    });
+    expect(within(chip).getByTestId("social-post-account-logo")).toBeVisible();
+    expect(
+      within(chip).queryByTestId("social-post-account-logo-badge"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders media thumbnails in a linked post preview", () => {
     render(
       <ProjectSocialPosts
@@ -1335,6 +4317,43 @@ describe("ProjectSocialPosts", () => {
     ).toBeVisible();
   });
 
+  it("marks a GIF thumb on the queue row", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({ id: "post-gif", status: "FAILED", media: [GIF_REF] }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=attention",
+    );
+
+    const row = screen.getByTestId("social-post-post-gif");
+    expect(within(row).getByTestId("social-post-media-gif")).toHaveTextContent(
+      "GIF",
+    );
+  });
+
+  it("does not mark a still image as a GIF", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({ id: "post-img", status: "FAILED", media: [IMAGE_REF] }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=attention",
+    );
+
+    expect(
+      within(screen.getByTestId("social-post-post-img")).queryByTestId(
+        "social-post-media-gif",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("attaches a Drive file and sends it with the draft", async () => {
     const user = userEvent.setup();
     render(
@@ -1347,6 +4366,13 @@ describe("ProjectSocialPosts", () => {
 
     await user.click(screen.getByRole("button", { name: "New post" }));
     const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Add from Drive" }),
+    ).toHaveClass("h-11", "md:h-8");
+    expect(within(dialog).getByRole("button", { name: "Upload" })).toHaveClass(
+      "h-11",
+      "md:h-8",
+    );
     await user.type(within(dialog).getByLabelText("Text"), "With media");
     await user.click(
       within(dialog).getByRole("button", { name: "Add from Drive" }),
@@ -1474,6 +4500,127 @@ describe("ProjectSocialPosts", () => {
     expect(within(dialog).getByTestId("social-post-media")).toBeVisible();
   });
 
+  it("uploads every chosen file in one pick", async () => {
+    uploadDriveFileMock
+      .mockResolvedValueOnce({
+        pathname: "drive/users/user_1/one.png",
+        fileUrl:
+          "https://store.public.blob.vercel-storage.com/drive/users/user_1/one.png",
+      })
+      .mockResolvedValueOnce({
+        pathname: "drive/users/user_1/two.png",
+        fileUrl:
+          "https://store.public.blob.vercel-storage.com/drive/users/user_1/two.png",
+      });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const input = dialog.querySelector('input[type="file"]');
+    expect(input).not.toBeNull();
+    const one = new File(["a"], "one.png", { type: "image/png" });
+    const two = new File(["b"], "two.png", { type: "image/png" });
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(one);
+    dataTransfer.items.add(two);
+
+    await act(async () => {
+      fireEvent.change(input as HTMLInputElement, {
+        target: { files: dataTransfer.files },
+      });
+    });
+
+    await waitFor(() => {
+      expect(uploadDriveFileMock).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      within(dialog).getByTestId("social-post-media").querySelectorAll("img"),
+    ).toHaveLength(2);
+  });
+
+  it("attaches a pasted image and a dropped image", async () => {
+    uploadDriveFileMock
+      .mockResolvedValueOnce({
+        pathname: "drive/users/user_1/pasted.png",
+        fileUrl:
+          "https://store.public.blob.vercel-storage.com/drive/users/user_1/pasted.png",
+      })
+      .mockResolvedValueOnce({
+        pathname: "drive/users/user_1/dropped.png",
+        fileUrl:
+          "https://store.public.blob.vercel-storage.com/drive/users/user_1/dropped.png",
+      });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const surface = within(dialog).getByTestId("social-post-composer-surface");
+    const pasted = new File(["p"], "pasted.png", { type: "image/png" });
+    const dropped = new File(["d"], "dropped.png", { type: "image/png" });
+
+    await act(async () => {
+      fireEvent.paste(surface, {
+        clipboardData: {
+          items: [{ kind: "file", getAsFile: () => pasted }],
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(uploadDriveFileMock).toHaveBeenCalledWith(pasted, {
+        scope: "org",
+        organizationId: "org_1",
+      });
+    });
+
+    await act(async () => {
+      fireEvent.drop(surface, {
+        dataTransfer: {
+          types: ["Files"],
+          files: [dropped],
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(uploadDriveFileMock).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      within(dialog).getByTestId("social-post-media").querySelectorAll("img"),
+    ).toHaveLength(2);
+  });
+
+  it("shows a drop hint while a file is held over the composer", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const surface = within(dialog).getByTestId("social-post-composer-surface");
+    fireEvent.dragEnter(surface, {
+      dataTransfer: { types: ["Files"], files: [] },
+    });
+    expect(within(dialog).getByText("Drop files to attach")).toBeVisible();
+  });
+
   it("schedules a new post with an ISO timestamp and the viewer timezone", async () => {
     freezeClock();
     const user = userEvent.setup();
@@ -1512,7 +4659,66 @@ describe("ProjectSocialPosts", () => {
     expect(
       screen.getByTestId("social-posts-section-drafts"),
     ).not.toHaveTextContent("Scheduled text");
+    expect(refreshMock).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ["UTC", "2026-10-01"],
+    ["America/Los_Angeles", "2026-09-30"],
+    ["Asia/Tokyo", "2026-10-01"],
+  ])(
+    "opens the scheduled day in calendar timezone %s",
+    async (timezone, expectedDate) => {
+      freezeClock();
+      const user = userEvent.setup();
+      const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+      vi.mocked(createProjectSocialPost).mockResolvedValue({
+        ok: true,
+        value: {
+          ...SCHEDULED_POST,
+          scheduledAt: new Date("2026-10-01T00:30:00.000Z"),
+        },
+      });
+      renderUi(
+        <TestQueryProvider>
+          <NuqsTestingAdapter
+            onUrlUpdate={onUrlUpdate}
+            searchParams={`?tab=drafts&timezone=${timezone}`}
+          >
+            <SocialComposeProvider>
+              <NewPostButton />
+              <ProjectSocialPosts
+                calendar={<div data-testid="social-calendar" />}
+                connections={[buildConnection()]}
+                posts={[]}
+                projectId={PROJECT_ID}
+              />
+            </SocialComposeProvider>
+          </NuqsTestingAdapter>
+        </TestQueryProvider>,
+      );
+
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      await user.type(within(dialog).getByLabelText("Text"), "Scheduled text");
+      await pickInAnHour(user, dialog);
+      const schedule = within(dialog).getByRole("button", {
+        name: /^Schedule/,
+      });
+      await waitFor(() => expect(schedule).toBeEnabled());
+      await user.click(schedule);
+
+      await waitFor(() => {
+        expect(onUrlUpdate).toHaveBeenCalled();
+      });
+      expect(
+        onUrlUpdate.mock.calls.some(
+          ([event]) => event.searchParams.get("date") === expectedDate,
+        ),
+      ).toBe(true);
+      expect(getTab("Calendar")).toHaveAttribute("aria-selected", "true");
+    },
+  );
 
   it("prefills the editor and sends the observed revision", async () => {
     const user = userEvent.setup();
@@ -1542,6 +4748,7 @@ describe("ProjectSocialPosts", () => {
         projectId: PROJECT_ID,
         postId: "post-draft",
         text: "Edited",
+        firstComment: "",
         media: [],
         socialConnectionId: "connection-1",
         revision: 4,
@@ -1566,6 +4773,7 @@ describe("ProjectSocialPosts", () => {
               externalHandle: "sokosumi",
               displayName: "Sokosumi HQ",
               avatarUrl: null,
+              subscriptionType: null,
               status: "active",
             },
           },
@@ -1593,7 +4801,169 @@ describe("ProjectSocialPosts", () => {
     ).toBeVisible();
   });
 
-  it("reschedules a scheduled post from the row menu", async () => {
+  it("keeps Edit and Reschedule on the preview footer, not in the preview menu", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[SCHEDULED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Edit" })).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: /^Reschedule/ }),
+    ).toBeVisible();
+
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Post actions for @sokosumi",
+      }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Post now" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Cancel post" })).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("menuitem", { name: "Reschedule" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("hides the preview menu when only Edit or Schedule would remain", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[{ ...FAILED_POST, canCancel: false, canDuplicate: false }]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-failed"
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: /^Reschedule/ }),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByRole("button", { name: /^Post actions/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("switches the live preview between selected accounts", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({
+            id: "connection-2",
+            provider: "x",
+            externalHandle: "sokosumi-co",
+            displayName: "Sokosumi Co",
+          }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "X Sokosumi Co" }),
+    );
+    await user.type(within(dialog).getByLabelText("Text"), "Hello both");
+
+    const preview = within(dialog).getByTestId("social-post-preview");
+    expect(preview).toHaveAttribute("data-provider", "x");
+    expect(
+      within(dialog).getByRole("button", { name: "Preview as X @sokosumi" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Preview as X @sokosumi" }),
+    ).toHaveClass("h-11", "md:h-8");
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    ).toHaveClass("h-11", "md:h-8");
+
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    );
+    expect(preview).toHaveAttribute("data-provider", "x");
+    expect(within(preview).getByText("Sokosumi Co")).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi-co",
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "X Sokosumi Co" }),
+    );
+    expect(
+      within(dialog).queryByTestId("social-post-preview-accounts"),
+    ).not.toBeInTheDocument();
+    expect(preview).toHaveAttribute("data-provider", "x");
+  });
+
+  it("badges the network logo on preview account chips with photos", async () => {
+    const restore = stubLoadedImage();
+    const photo =
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='%23111'/></svg>";
+    try {
+      const user = userEvent.setup();
+      render(
+        <ProjectSocialPosts
+          connections={[
+            buildConnection({ avatarUrl: photo }),
+            buildConnection({
+              id: "connection-2",
+              provider: "x",
+              externalHandle: "sokosumi-co",
+              displayName: "Sokosumi Co",
+              avatarUrl: photo,
+            }),
+          ]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      const dialog = screen.getByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("button", { name: "X Sokosumi Co" }),
+      );
+      await user.type(within(dialog).getByLabelText("Text"), "Hello both");
+
+      const chip = within(dialog).getByRole("button", {
+        name: "Preview as X @sokosumi",
+      });
+      await waitFor(() => {
+        expect(
+          within(chip).getByTestId("social-post-account-photo"),
+        ).toHaveAttribute("src", photo);
+      });
+      expect(
+        within(chip).getByTestId("social-post-account-logo"),
+      ).toBeVisible();
+      expect(
+        within(chip).getByTestId("social-post-account-logo-badge"),
+      ).toBeVisible();
+    } finally {
+      restore();
+    }
+  });
+
+  it("reschedules a scheduled post from the preview", async () => {
     freezeClock();
     const user = userEvent.setup();
     render(
@@ -1605,8 +4975,11 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    await openRowMenu(user, "post-scheduled");
-    await user.click(screen.getByRole("menuitem", { name: "Reschedule" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
 
     const dialog = screen.getByRole("dialog");
     expect(
@@ -1631,6 +5004,95 @@ describe("ProjectSocialPosts", () => {
     expect(updateProjectSocialPost).not.toHaveBeenCalled();
   });
 
+  it("reports quotes moved while rescheduling from the preview and refreshes the calendar", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    vi.mocked(scheduleProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: {
+        ...SCHEDULED_POST,
+        movedQuotes: [
+          { id: "quote", scheduledAt: new Date(IN_AN_HOUR.getTime() + 60_000) },
+        ],
+      },
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[SCHEDULED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Reschedule post" }),
+    ).toBeVisible();
+    expect(within(dialog).queryByLabelText("Text")).not.toBeInTheDocument();
+    await pickInAnHour(user, dialog);
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Reschedule/ }),
+    );
+
+    await waitFor(() => {
+      expect(scheduleProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-scheduled",
+        scheduledAt: IN_AN_HOUR.toISOString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        socialConnectionId: "connection-1",
+        revision: 2,
+      });
+    });
+    expect(updateProjectSocialPost).not.toHaveBeenCalled();
+    expect(toastSuccessMock).toHaveBeenCalledWith(
+      "Also moved 1 quote to keep it after this post",
+    );
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
+  it("names a time that is too soon next to When", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          {
+            ...SCHEDULED_POST,
+            scheduledAt: new Date(NOW.getTime() + 30_000),
+          },
+        ]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const when = within(dialog)
+      .getByRole("heading", { name: "When" })
+      .closest("section");
+    if (!when) throw new Error("When section missing");
+    expect(
+      within(when).getByTestId("social-post-scheduled-too-soon"),
+    ).toHaveTextContent("Choose a time at least one minute from now.");
+    expect(
+      within(dialog).getByRole("button", { name: /^Reschedule/ }),
+    ).toBeDisabled();
+  });
+
   it("saves edited media before rescheduling a scheduled post", async () => {
     freezeClock();
     const user = userEvent.setup();
@@ -1647,8 +5109,9 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    await openRowMenu(user, "post-scheduled");
-    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Edit" }),
+    );
     const dialog = screen.getByRole("dialog");
     await user.click(
       within(dialog).getByRole("button", { name: "Add from Drive" }),
@@ -1735,6 +5198,7 @@ describe("ProjectSocialPosts", () => {
       });
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("Post canceled.");
+    expect(refreshMock).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("social-posts-selected"),
@@ -1788,6 +5252,7 @@ describe("ProjectSocialPosts", () => {
               externalHandle: "sokosumi",
               displayName: null,
               avatarUrl: null,
+              subscriptionType: null,
               status: "reauthorization_required",
             },
             connectionNeedsReconnect: true,
@@ -1802,6 +5267,70 @@ describe("ProjectSocialPosts", () => {
       "social-post-needs-reconnect",
     );
     expect(warning).toHaveTextContent("Account needs reconnecting");
+    expect(
+      within(warning).getByRole("link", { name: "Reconnect the account" }),
+    ).toHaveAttribute("href", `/social?projectId=${PROJECT_ID}&tab=accounts`);
+  });
+
+  it("links reconnect from a list row to the project's Accounts tab", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          {
+            ...FAILED_POST,
+            socialConnection: {
+              id: "connection-1",
+              externalHandle: "sokosumi",
+              displayName: null,
+              avatarUrl: null,
+              subscriptionType: null,
+              status: "reauthorization_required",
+            },
+            connectionNeedsReconnect: true,
+          },
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+
+    const warning = screen.getByTestId("social-post-needs-reconnect");
+    expect(warning).toHaveTextContent("Account needs reconnecting");
+    expect(
+      within(warning).getByRole("link", { name: "Reconnect the account" }),
+    ).toHaveAttribute("href", "/social?projectId=project-1&tab=accounts");
+  });
+
+  it("sends preview-only connect to the project's Accounts tab", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[]}
+        posts={[SCHEDULED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+        previewOnly
+      />,
+    );
+
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
+
+    await user.click(
+      within(screen.getByTestId("social-post-composer")).getByRole("button", {
+        name: "Connect account",
+      }),
+    );
+
+    expect(pushMock).toHaveBeenCalledWith(
+      "/social?projectId=project-1&tab=accounts",
+    );
   });
 
   it("does not warn about reconnecting when the connection is active", () => {
@@ -1834,24 +5363,118 @@ describe("ProjectSocialPosts", () => {
     const attention = screen.getByTestId("social-posts-section-attention");
     const row = within(attention).getByTestId("social-post-post-failed");
     expect(
-      within(row).getByText("X rejected the post (403 forbidden)"),
+      within(row).getByText("The platform rejected this post."),
     ).toBeVisible();
-    expect(within(row).getByText("Failed Sep 10, 10:05 AM")).toBeVisible();
+    expect(
+      within(row).queryByText("X rejected the post (403 forbidden)"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(row).getByText(
+        createTestFormatter().dateTime(
+          new Date("2026-09-10T10:05:00.000Z"),
+          "dateTime",
+        ),
+      ),
+    ).toBeVisible();
+    await user.hover(within(row).getByRole("button", { name: "UTC" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Coordinated Universal Time",
+    );
+    expect(within(row).queryByText(/10:00/)).not.toBeInTheDocument();
+
     expect(within(row).getByText("3 attempts")).toBeVisible();
     expect(within(row).getByText("Failed")).toBeVisible();
     // Retry is the one thing left to do, so it sits on the row.
-    expect(within(row).getByRole("button", { name: "Retry" })).toBeVisible();
+    expect(within(row).getByRole("button", { name: "Retry" })).toHaveClass(
+      "h-11",
+      "md:h-8",
+    );
+    expect(
+      within(row).getByRole("button", { name: "Preview @sokosumi" }),
+    ).toBeVisible();
+    expect(
+      within(row).getByRole("button", {
+        name: "Post actions for @sokosumi",
+      }),
+    ).toBeVisible();
 
     await openRowMenu(user, "post-failed");
-    expect(screen.getByRole("menuitem", { name: "Reschedule" })).toBeVisible();
+    expect(screen.getByRole("menuitem", { name: "Reschedule" })).toHaveClass(
+      "min-h-11",
+    );
+    expect(screen.getByRole("menuitem", { name: "Dismiss" })).toHaveClass(
+      "min-h-11",
+    );
+    expect(
+      screen.queryByRole("menuitem", { name: "Cancel post" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("menuitem", { name: "Retry" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("menuitem", { name: "Publish now" }),
+      screen.queryByRole("menuitem", { name: "Post now" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("menuitem", { name: "Edit" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Duplicate as draft" }),
+    ).toBeVisible();
+  });
+
+  it("dismisses a FAILED post after confirmation and leaves Needs attention", async () => {
+    const user = userEvent.setup();
+    vi.mocked(cancelProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: {
+        ...FAILED_POST,
+        status: "CANCELED",
+        canceledAt: new Date("2026-09-15T12:00:00.000Z"),
+        revision: 6,
+        canEdit: false,
+        canSchedule: false,
+        canCancel: false,
+        canPublishNow: false,
+      },
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[FAILED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    await openRowMenu(user, "post-failed");
+    await user.click(screen.getByRole("menuitem", { name: "Dismiss" }));
+    expect(cancelProjectSocialPost).not.toHaveBeenCalled();
+
+    const alert = screen.getByRole("alertdialog");
+    expect(
+      within(alert).getByRole("heading", { name: "Dismiss this post?" }),
+    ).toBeVisible();
+    expect(within(alert).getByText("It leaves Needs attention.")).toBeVisible();
+    expect(
+      within(alert).queryByRole("heading", { name: "Cancel this post?" }),
+    ).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => {
+      expect(cancelProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-failed",
+        revision: 5,
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("Post dismissed.");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: /^Needs attention/ }),
+    ).not.toBeInTheDocument();
+    expect(getTab("Drafts")).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.queryByTestId("social-post-post-failed"),
     ).not.toBeInTheDocument();
   });
 
@@ -1866,6 +5489,11 @@ describe("ProjectSocialPosts", () => {
             id: "post-missed",
             status: "MISSED",
             lastError: "Scheduled time passed more than an hour ago",
+            lastAttempt: {
+              ...FAILED_POST.lastAttempt!,
+              outcome: "missed",
+              errorKind: null,
+            },
           },
         ]}
         projectId={PROJECT_ID}
@@ -1874,10 +5502,12 @@ describe("ProjectSocialPosts", () => {
 
     await openTab(user, "Needs attention");
     const row = screen.getByTestId("social-post-post-missed");
+    expect(within(row).getByText("Missed the scheduled time.")).toBeVisible();
     expect(
-      within(row).getByText("Scheduled time passed more than an hour ago"),
-    ).toBeVisible();
+      within(row).queryByText("Scheduled time passed more than an hour ago"),
+    ).not.toBeInTheDocument();
     expect(within(row).getByText("Missed")).toBeVisible();
+    expect(within(row).getByText("Failed Sep 10, 10:05 AM")).toBeVisible();
   });
 
   it("retries a FAILED post after confirmation and toasts when it is published", async () => {
@@ -1915,11 +5545,15 @@ describe("ProjectSocialPosts", () => {
 
     const alert = screen.getByRole("alertdialog");
     expect(
-      within(alert).getByRole("heading", { name: "Publish this post now?" }),
+      within(alert).getByRole("heading", { name: "Retry this post?" }),
     ).toBeVisible();
-    await user.click(
-      within(alert).getByRole("button", { name: "Publish now" }),
-    );
+    expect(within(alert).getByText("The post goes out now.")).toBeVisible();
+    expect(
+      within(alert).queryByRole("heading", {
+        name: "Post this now?",
+      }),
+    ).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole("button", { name: "Retry" }));
 
     await waitFor(() => {
       expect(publishProjectSocialPost).toHaveBeenCalledWith({
@@ -1929,6 +5563,7 @@ describe("ProjectSocialPosts", () => {
       });
     });
     expect(toastSuccessMock).toHaveBeenCalledWith("Post published.");
+    expect(refreshMock).toHaveBeenCalledOnce();
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
@@ -1940,6 +5575,235 @@ describe("ProjectSocialPosts", () => {
     expect(getTab("Drafts")).toHaveAttribute("aria-selected", "true");
     expect(
       screen.queryByTestId("social-post-post-failed"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reports quotes moved when a retry publishes the quoted post now", async () => {
+    const user = userEvent.setup();
+    vi.mocked(publishProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: {
+        ...FAILED_POST,
+        status: "PUBLISHED",
+        lastError: null,
+        revision: 6,
+        movedQuotes: [
+          { id: "quote", scheduledAt: new Date("2026-09-15T12:01:00.000Z") },
+        ],
+      },
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[FAILED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    await user.click(
+      within(screen.getByTestId("social-post-post-failed")).getByRole(
+        "button",
+        { name: "Retry" },
+      ),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Retry",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "Also moved 1 quote to keep it after this post",
+      ),
+    );
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
+  it("stays on Needs attention after a retry when other posts still need it", async () => {
+    const user = userEvent.setup();
+    const onUrlUpdate = vi.fn<(event: UrlUpdateEvent) => void>();
+    const secondFailed = {
+      ...FAILED_POST,
+      id: "post-failed-2",
+      text: "Second failure",
+      revision: 3,
+    };
+    vi.mocked(publishProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: {
+        ...FAILED_POST,
+        status: "PUBLISHED",
+        publishedAt: new Date("2026-09-15T12:00:00.000Z"),
+        publishedUrl: "https://x.com/sokosumi/status/42",
+        lastError: null,
+        attemptCount: 4,
+        revision: 6,
+        canSchedule: false,
+        canPublishNow: false,
+      },
+    });
+    renderUi(
+      <TestQueryProvider>
+        <NuqsTestingAdapter
+          onUrlUpdate={onUrlUpdate}
+          searchParams="?tab=attention&date=2026-11-03&timezone=UTC"
+        >
+          <SocialComposeProvider>
+            <ProjectSocialPosts
+              calendar={<div data-testid="social-calendar" />}
+              connections={[buildConnection()]}
+              posts={[FAILED_POST, secondFailed]}
+              projectId={PROJECT_ID}
+            />
+          </SocialComposeProvider>
+        </NuqsTestingAdapter>
+      </TestQueryProvider>,
+    );
+
+    expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
+    await user.click(
+      within(screen.getByTestId("social-post-post-failed")).getByRole(
+        "button",
+        { name: "Retry" },
+      ),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Retry",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(publishProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-failed",
+        revision: 5,
+      });
+    });
+    expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
+    expect(
+      onUrlUpdate.mock.calls.some(
+        ([event]) => event.searchParams.get("date") !== "2026-11-03",
+      ),
+    ).toBe(false);
+    expect(screen.getByTestId("social-post-post-failed-2")).toBeVisible();
+    expect(
+      screen.queryByTestId("social-post-post-failed"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("retries selected failed posts once and lists each result", async () => {
+    const user = userEvent.setup();
+    const secondFailed = {
+      ...FAILED_POST,
+      id: "post-failed-2",
+      text: "Second failure",
+      revision: 3,
+      lastAttemptAt: new Date("2026-08-01T10:00:00.000Z"),
+      updatedAt: new Date("2026-08-01T10:00:00.000Z"),
+    };
+    vi.mocked(publishProjectSocialPost).mockImplementation(async (input) => {
+      if (input.postId === "post-failed") {
+        return {
+          ok: true,
+          value: {
+            ...FAILED_POST,
+            status: "PUBLISHED",
+            publishedAt: new Date("2026-09-15T12:00:00.000Z"),
+            publishedUrl: "https://x.com/sokosumi/status/42",
+            lastError: null,
+            attemptCount: 4,
+            revision: 6,
+            canSchedule: false,
+            canPublishNow: false,
+          },
+        };
+      }
+      return {
+        ok: true,
+        value: {
+          ...secondFailed,
+          lastError: "X is unavailable",
+          attemptCount: 4,
+          revision: 4,
+        },
+      };
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[FAILED_POST, secondFailed]}
+        projectId={PROJECT_ID}
+      />,
+      "?tab=attention",
+    );
+
+    expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("button", { name: "Retry selected" }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByTestId("social-post-select-post-failed"));
+    await user.click(screen.getByTestId("social-post-select-post-failed-2"));
+    expect(screen.getByText("2 selected")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry selected" }));
+
+    const alert = screen.getByRole("alertdialog");
+    expect(
+      within(alert).getByRole("heading", { name: "Retry these posts now?" }),
+    ).toBeVisible();
+    expect(publishProjectSocialPost).not.toHaveBeenCalled();
+    await user.click(
+      within(alert).getByRole("button", { name: "Retry selected" }),
+    );
+
+    await waitFor(() => {
+      expect(publishProjectSocialPost).toHaveBeenCalledTimes(2);
+    });
+    expect(publishProjectSocialPost).toHaveBeenNthCalledWith(1, {
+      projectId: PROJECT_ID,
+      postId: "post-failed",
+      revision: 5,
+    });
+    expect(publishProjectSocialPost).toHaveBeenNthCalledWith(2, {
+      projectId: PROJECT_ID,
+      postId: "post-failed-2",
+      revision: 3,
+    });
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+
+    const results = await screen.findByTestId("social-bulk-retry-results");
+    expect(
+      within(results).getByTestId("social-bulk-retry-result-post-failed"),
+    ).toHaveTextContent("Published");
+    expect(
+      within(results).getByTestId("social-bulk-retry-result-post-failed-2"),
+    ).toHaveTextContent("The platform rejected this post.");
+    expect(
+      within(results).queryByText("X is unavailable"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("social-post-post-failed-2")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("social-post-post-failed"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer bulk retry when a failed post cannot publish now", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[{ ...FAILED_POST, canPublishNow: false }]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    expect(screen.queryByTestId("social-bulk-retry")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("social-post-select-post-failed"),
     ).not.toBeInTheDocument();
   });
 
@@ -1967,10 +5831,10 @@ describe("ProjectSocialPosts", () => {
 
     await openTab(user, "Drafts");
     await openRowMenu(user, "post-draft");
-    await user.click(screen.getByRole("menuitem", { name: "Publish now" }));
+    await user.click(screen.getByRole("menuitem", { name: "Post now" }));
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Publish now",
+        name: "Post now",
       }),
     );
 
@@ -1982,18 +5846,92 @@ describe("ProjectSocialPosts", () => {
       });
     });
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "Publishing failed: X is unavailable",
+      "Publishing failed: Couldn't publish. Open the post for details.",
     );
     expect(toastSuccessMock).not.toHaveBeenCalled();
     // The failed post takes the list with it to Needs attention.
     expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
     const attention = screen.getByTestId("social-posts-section-attention");
     const row = within(attention).getByTestId("social-post-post-draft");
-    expect(within(row).getByText("X is unavailable")).toBeVisible();
+    expect(
+      within(row).getByText("Couldn't publish. Open the post for details."),
+    ).toBeVisible();
+    expect(within(row).queryByText("X is unavailable")).not.toBeInTheDocument();
 
     await openTab(user, "Drafts");
     expect(screen.getByText("No drafts yet.")).toBeVisible();
   });
+
+  it("keeps Edit but hides publish and schedule for a disabled provider draft", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ provider: "tiktok" })]}
+        posts={[
+          buildPost({
+            id: "post-tiktok-draft",
+            provider: "tiktok",
+            text: "Caption only",
+            media: [],
+            canPublishNow: false,
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Drafts");
+    await openRowMenu(user, "post-tiktok-draft");
+    expect(
+      screen.queryByRole("menuitem", { name: "Publish now" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Schedule" })).toBeNull();
+  });
+
+  it.each(["tiktok", "instagram", "facebook"] as const)(
+    "keeps failed %s history visible without retry, schedule, or duplicate actions",
+    async (provider) => {
+      const user = userEvent.setup();
+      const failed = buildPost({
+        ...FAILED_POST,
+        provider,
+        lastAttempt: {
+          attempt: 1,
+          trigger: "scheduler",
+          outcome: "failed_permanent",
+          providerOutcome: null,
+          finishedAt: null,
+          errorKind: `provider_coming_soon:${provider}`,
+        },
+      });
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection({ provider })]}
+          posts={[failed]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      await openTab(user, "Needs attention");
+      expect(
+        screen.getByText(
+          `${provider === "tiktok" ? "TikTok" : provider === "instagram" ? "Instagram" : "Facebook"} is coming soon. Available now: X, YouTube, and LinkedIn.`,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Retry selected" }),
+      ).toBeNull();
+      await openRowMenu(user, failed.id);
+      for (const name of ["Post now", "Reschedule", "Duplicate as draft"]) {
+        expect(screen.queryByRole("menuitem", { name })).toBeNull();
+      }
+      expect(screen.getByRole("menuitem", { name: "Dismiss" })).toBeVisible();
+      expect(publishProjectSocialPost).not.toHaveBeenCalled();
+      expect(duplicateProjectSocialPost).not.toHaveBeenCalled();
+      expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
+    },
+  );
 
   it("toasts and refreshes when publishing hits a revision conflict", async () => {
     const user = userEvent.setup();
@@ -2015,10 +5953,10 @@ describe("ProjectSocialPosts", () => {
 
     await openTab(user, "Drafts");
     await openRowMenu(user, "post-draft");
-    await user.click(screen.getByRole("menuitem", { name: "Publish now" }));
+    await user.click(screen.getByRole("menuitem", { name: "Post now" }));
     await user.click(
       within(screen.getByRole("alertdialog")).getByRole("button", {
-        name: "Publish now",
+        name: "Post now",
       }),
     );
 
@@ -2029,6 +5967,55 @@ describe("ProjectSocialPosts", () => {
     });
     expect(refreshMock).toHaveBeenCalledOnce();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("refreshes a managed published post from its preview and keeps metrics on failure", async () => {
+    const next = {
+      ...PUBLISHED_POST,
+      statistics: {
+        metrics: {
+          views: 7,
+          impressions: null,
+          likes: 0,
+          comments: null,
+          shares: null,
+          saves: null,
+        },
+        fetchedAt: new Date("2026-10-08T08:00:00Z"),
+        refreshAttemptedAt: new Date("2026-10-08T08:00:00Z"),
+        error: null,
+      },
+    };
+    vi.mocked(refreshProjectSocialPostStatistics)
+      .mockResolvedValueOnce({ ok: true, value: next })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: "BAD_INPUT", message: "Denied" },
+      });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[PUBLISHED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId={PUBLISHED_POST.id}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Refresh statistics" }),
+    );
+    expect(await within(dialog).findByText("7")).toBeVisible();
+    expect(refreshProjectSocialPostStatistics).toHaveBeenCalledWith({
+      projectId: PUBLISHED_POST.projectId,
+      postId: PUBLISHED_POST.id,
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Refresh statistics" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Previous results are retained",
+    );
+    expect(within(dialog).getByText("7")).toBeVisible();
   });
 
   it("opens a linked published post in the preview with its external link", () => {
@@ -2046,8 +6033,91 @@ describe("ProjectSocialPosts", () => {
       within(dialog).getByRole("link", { name: "View post" }),
     ).toHaveAttribute("href", "https://x.com/sokosumi/status/1234567890");
     expect(
-      within(dialog).queryByRole("button", { name: "Post actions" }),
-    ).not.toBeInTheDocument();
+      within(dialog).getByRole("button", { name: /^Post actions/ }),
+    ).toBeVisible();
+  });
+
+  it("duplicates a published post into a draft and switches to Drafts", async () => {
+    const user = userEvent.setup();
+    const draft = buildPost({
+      id: "post-copy",
+      text: PUBLISHED_POST.text,
+      canEdit: true,
+      canSchedule: true,
+      canCancel: true,
+      canPublishNow: true,
+      canDuplicate: false,
+    });
+    vi.mocked(duplicateProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: draft,
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[PUBLISHED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-published"
+      />,
+    );
+
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Post actions/,
+      }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Duplicate as draft" }),
+    );
+
+    await waitFor(() => {
+      expect(duplicateProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-published",
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("Draft created.");
+    expect(getTab("Drafts")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("social-post-post-copy")).toBeVisible();
+    expect(
+      within(screen.getByTestId("social-post-post-copy")).getByText(
+        "Published text",
+      ),
+    ).toBeVisible();
+  });
+
+  it("duplicates a failed post from Needs attention", async () => {
+    const user = userEvent.setup();
+    vi.mocked(duplicateProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: buildPost({
+        id: "post-failed-copy",
+        text: FAILED_POST.text,
+      }),
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[FAILED_POST]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    await openRowMenu(user, "post-failed");
+    await user.click(
+      screen.getByRole("menuitem", { name: "Duplicate as draft" }),
+    );
+
+    await waitFor(() => {
+      expect(duplicateProjectSocialPost).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        postId: "post-failed",
+      });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("Draft created.");
+    expect(getTab("Drafts")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("social-post-post-failed-copy")).toBeVisible();
   });
 
   it("shows a PUBLISHING post a link names without actions", () => {
@@ -2062,7 +6132,7 @@ describe("ProjectSocialPosts", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(
-      within(dialog).queryByRole("button", { name: "Post actions" }),
+      within(dialog).queryByRole("button", { name: /^Post actions/ }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("social-posts-selected"),
@@ -2110,6 +6180,40 @@ describe("ProjectSocialPosts", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("toasts when a link names a post that is gone", async () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+        requestedPostId="post-gone"
+      />,
+    );
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("Couldn't open this post.", {
+        duration: Infinity,
+        closeButton: true,
+      }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not toast when the named post is present", () => {
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        projectId={PROJECT_ID}
+        requestedPostId="post-draft"
+        selectedPostId="post-draft"
+      />,
+    );
+
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
   it("opens the linked draft in a preview", () => {
     render(
       <ProjectSocialPosts
@@ -2143,6 +6247,10 @@ describe("ProjectSocialPosts", () => {
     expect(getTab("Drafts")).toHaveTextContent("Drafts 1+");
 
     await openTab(user, "Drafts");
+    expect(screen.getByRole("button", { name: "Load more" })).toHaveClass(
+      "h-11",
+      "md:h-8",
+    );
     await user.click(screen.getByRole("button", { name: "Load more" }));
     await waitFor(() => expect(screen.getByText("Older draft")).toBeVisible());
     expect(loadMoreSocialPosts).toHaveBeenCalledWith({
@@ -2154,6 +6262,118 @@ describe("ProjectSocialPosts", () => {
     expect(getTab("Drafts")).toHaveTextContent("Drafts 2");
     expect(
       screen.queryByRole("button", { name: "Load more" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an inline error and retries when loading more fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadMoreSocialPosts)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({
+        posts: [buildPost({ id: "older", text: "Older draft" })],
+        nextCursor: null,
+      });
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        nextCursors={{ drafts: "drafts-cursor" }}
+      />,
+    );
+
+    await openTab(user, "Drafts");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect(
+      await screen.findByTestId("social-load-more-error"),
+    ).toHaveTextContent("Couldn't load more.");
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(screen.getByText("Older draft")).toBeVisible());
+    expect(
+      screen.queryByTestId("social-load-more-error"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: "names an offline Load more",
+      online: false,
+      error: new Error("Failed to fetch"),
+      copy: "You're offline.",
+    },
+    {
+      name: "names a timed-out Load more",
+      online: true,
+      error: Object.assign(new Error("The operation timed out."), {
+        name: "TimeoutError",
+      }),
+      copy: "Timed out.",
+    },
+  ])("$name", async ({ online, error, copy }) => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: online,
+    });
+    vi.mocked(loadMoreSocialPosts).mockRejectedValueOnce(error);
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        nextCursors={{ drafts: "drafts-cursor" }}
+      />,
+    );
+
+    const user = userEvent.setup();
+    await openTab(user, "Drafts");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect(
+      await screen.findByTestId("social-load-more-error"),
+    ).toHaveTextContent(copy);
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps Load more labeled and shows row skeletons while the next page loads", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: {
+      posts: SocialPost[];
+      nextCursor: string | null;
+    }) => void;
+    vi.mocked(loadMoreSocialPosts).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    render(
+      <ProjectSocialPosts
+        projectId={PROJECT_ID}
+        connections={[buildConnection()]}
+        posts={[buildPost()]}
+        nextCursors={{ drafts: "drafts-cursor" }}
+      />,
+    );
+
+    await openTab(user, "Drafts");
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect(screen.getByRole("button", { name: "Load more" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("social-post-row-skeleton")).toHaveLength(2);
+
+    finish({
+      posts: [buildPost({ id: "older", text: "Older draft" })],
+      nextCursor: null,
+    });
+    await waitFor(() => expect(screen.getByText("Older draft")).toBeVisible());
+    expect(
+      screen.queryByTestId("social-post-row-skeleton"),
     ).not.toBeInTheDocument();
   });
 
@@ -2252,9 +6472,11 @@ describe("ProjectSocialPosts", () => {
   it("names the viewer's time zone and the time a post goes out", async () => {
     freezeClock();
     const user = userEvent.setup();
-    const zone = Intl.DateTimeFormat()
-      .resolvedOptions()
-      .timeZone.replaceAll("_", " ");
+    const zone = formatTimezoneLabel(
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      "en",
+      NOW,
+    );
     render(
       <ProjectSocialPosts
         connections={[buildConnection()]}
@@ -2270,7 +6492,7 @@ describe("ProjectSocialPosts", () => {
 
     await pickInAnHour(user, dialog);
     expect(line).toHaveTextContent(
-      `Goes out ${createTestFormatter().dateTime(IN_AN_HOUR, "dateTimeWithYear")}, your time (${zone}).`,
+      `Goes out ${createTestFormatter().dateTime(IN_AN_HOUR, "dateTimeWithYear")} · ${formatTimezoneLabel(Intl.DateTimeFormat().resolvedOptions().timeZone, "en", IN_AN_HOUR)}`,
     );
   });
 
@@ -2289,11 +6511,52 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    await openRowMenu(user, "post-scheduled");
-    await user.click(screen.getByRole("menuitem", { name: "Reschedule" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
     expect(
       within(screen.getByRole("dialog")).getByTestId("social-post-timezone"),
-    ).toHaveTextContent(`in ${otherZone.replaceAll("_", " ")}.`);
+    ).toHaveTextContent(
+      `· ${formatTimezoneLabel(otherZone, "en", SCHEDULED_POST.scheduledAt ?? new Date())}`,
+    );
+  });
+
+  it("uses the scheduled season for the composer's Goes out label", async () => {
+    freezeClock(new Date("2026-01-15T12:00:00Z"));
+    const resolved = new Intl.DateTimeFormat().resolvedOptions();
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      ...resolved,
+      timeZone: "Europe/Prague",
+    });
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          {
+            ...SCHEDULED_POST,
+            timezone: "Europe/Prague",
+            scheduledAt: new Date("2026-10-05T12:00:00Z"),
+          },
+        ]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: /^Reschedule/,
+      }),
+    );
+    const label = within(screen.getByRole("dialog")).getByTestId(
+      "social-post-timezone",
+    );
+    expect(label).toHaveTextContent(
+      /Goes out .* · Central European Summer Time \(Prague\)$/,
+    );
+    expect(label).not.toHaveTextContent("Standard Time");
   });
 
   it("schedules from the date and time pickers", async () => {
@@ -2422,6 +6685,62 @@ describe("ProjectSocialPosts", () => {
     expect(screen.getByRole("dialog")).toBeVisible();
   });
 
+  it("toasts an offline message when saving a draft while disconnected", async () => {
+    Object.defineProperty(navigator, "onLine", {
+      configurable: true,
+      value: false,
+    });
+    const user = userEvent.setup();
+    vi.mocked(createProjectSocialPost).mockRejectedValue(
+      new Error("Failed to fetch"),
+    );
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Text"), "Fresh");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("You're offline. Try again."),
+    );
+  });
+
+  it("toasts a timeout when canceling takes too long", async () => {
+    const user = userEvent.setup();
+    const timeout = new Error("The operation timed out");
+    timeout.name = "TimeoutError";
+    vi.mocked(cancelProjectSocialPost).mockRejectedValue(timeout);
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[SCHEDULED_POST]}
+        projectId={PROJECT_ID}
+        selectedPostId="post-scheduled"
+      />,
+    );
+
+    await openRowMenu(user, "post-scheduled");
+    await user.click(screen.getByRole("menuitem", { name: "Cancel post" }));
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel post",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(toastErrorMock).toHaveBeenCalledWith("Timed out. Try again."),
+    );
+  });
+
   it("shows the fallback error when scheduling rejects", async () => {
     freezeClock();
     const user = userEvent.setup();
@@ -2478,5 +6797,993 @@ describe("ProjectSocialPosts", () => {
     expect(
       within(row).queryByText("Internal authorization failure text"),
     ).not.toBeInTheDocument();
+  });
+
+  it("names a rate-limited failure instead of the raw lastError", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[
+          buildPost({
+            ...FAILED_POST,
+            lastError: "X rejected the post (429 too many requests)",
+            lastAttempt: {
+              ...FAILED_POST.lastAttempt!,
+              errorKind: "rate_limited",
+              outcome: "failed_transient",
+            },
+          }),
+        ]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openTab(user, "Needs attention");
+    const row = screen.getByTestId("social-post-post-failed");
+    expect(
+      within(row).getByText("Rate limited. Try again later."),
+    ).toBeVisible();
+    expect(
+      within(row).queryByText("X rejected the post (429 too many requests)"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    "DRAFT",
+    "NEEDS_APPROVAL",
+    "PUBLISHING",
+    "FAILED",
+    "MISSED",
+  ] as const)(
+    "keeps the thread count compact beside status in the %s list",
+    async (status) => {
+      const user = userEvent.setup();
+      const post = buildThread({ status });
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[post]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      if (status === "FAILED" || status === "MISSED") {
+        await openTab(user, "Needs attention");
+      }
+      const row = screen.getByTestId(`social-post-${post.id}`);
+      const badge = within(row).getByTestId("social-post-thread-count");
+      expect(badge).toHaveTextContent("1/3");
+      expect(badge).toHaveAttribute("data-slot", "badge");
+      expect(badge).toHaveClass("w-fit", "shrink-0");
+      expect(badge.parentElement).toHaveClass("flex", "items-center");
+      expect(badge.parentElement).not.toBe(row);
+      if (status !== "DRAFT") {
+        const statusBadge = within(row).getByTestId(
+          `social-post-status-${status}`,
+        );
+        expect(badge.parentElement).toBe(statusBadge.parentElement);
+        expect(badge.previousElementSibling).toBe(statusBadge);
+      }
+    },
+  );
+
+  it("adds, reorders and removes thread parts, keeping each part's media in the saved payload", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    expect(
+      within(dialog).getByRole("textbox", { name: "Text" }),
+    ).toHaveAccessibleDescription(`6 / ${SOCIAL_POST_TEXT_LIMITS.x}`);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    expect(
+      within(dialog).getByText("Part 2 is empty. Add text or media."),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    const reply = within(dialog).getByRole("textbox", { name: "Part 2 text" });
+    expect(reply).toHaveAttribute("aria-label", "Part 2 text");
+    expect(reply).toHaveAccessibleDescription(
+      `0 / ${SOCIAL_POST_TEXT_LIMITS.x} Part 2 is empty. Add text or media.`,
+    );
+    fireEvent.change(reply, { target: { value: "Second" } });
+    expect(reply).toHaveAccessibleDescription(
+      `6 / ${SOCIAL_POST_TEXT_LIMITS.x}`,
+    );
+    const part2 = within(dialog).getByRole("region", { name: "Part 2" });
+    await user.click(
+      within(part2).getByRole("button", { name: "Add from Drive" }),
+    );
+    await user.click(screen.getByRole("button", { name: "pick launch.png" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Part 3 text" }),
+      { target: { value: "Third" } },
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Move part 2 down" }),
+    );
+    expect(
+      within(dialog).getByRole("textbox", { name: "Part 2 text" }),
+    ).toHaveValue("Third");
+    expect(
+      within(dialog).getByRole("textbox", { name: "Part 2 text" }),
+    ).toHaveAccessibleDescription(`5 / ${SOCIAL_POST_TEXT_LIMITS.x}`);
+    expect(
+      within(dialog).getByRole("textbox", { name: "Part 3 text" }),
+    ).toHaveValue("Second");
+    expect(
+      within(dialog).getByRole("textbox", { name: "Part 3 text" }),
+    ).toHaveAccessibleDescription(`6 / ${SOCIAL_POST_TEXT_LIMITS.x}`);
+    expect(
+      within(within(dialog).getByRole("region", { name: "Part 3" })).getByRole(
+        "button",
+        { name: "Remove launch.png" },
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Move part 3 up" }),
+    );
+    expect(
+      within(dialog).getByRole("textbox", { name: "Part 2 text" }),
+    ).toHaveValue("Second");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove part 3" }),
+    );
+    expect(
+      within(dialog).queryByRole("textbox", { name: "Part 3 text" }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).getByText("1/2")).toBeVisible();
+    expect(within(dialog).getAllByTestId("social-post-x-preview")).toHaveLength(
+      2,
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    expect(createProjectSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "Opener",
+        threadParts: [{ text: "Second", media: [IMAGE_REF] }],
+      }),
+    );
+  });
+
+  it("uses the main counter's limit for each part and names an over-limit reply", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    const textarea = within(dialog).getByLabelText("Part 2", {
+      selector: "textarea",
+    });
+    fireEvent.change(textarea, {
+      target: { value: "x".repeat(SOCIAL_POST_TEXT_LIMITS.x + 1) },
+    });
+    const part = within(dialog).getByRole("region", { name: "Part 2" });
+    expect(
+      within(part).getByTestId("social-post-character-count"),
+    ).toHaveTextContent(
+      `${SOCIAL_POST_TEXT_LIMITS.x + 1} / ${SOCIAL_POST_TEXT_LIMITS.x}`,
+    );
+    expect(within(part).getByText("Part 2 is over the limit.")).toBeVisible();
+    expect(textarea).toHaveAccessibleName("Part 2 text");
+    expect(textarea).toHaveAccessibleDescription(
+      `${SOCIAL_POST_TEXT_LIMITS.x + 1} / ${SOCIAL_POST_TEXT_LIMITS.x} Part 2 is over the limit.`,
+    );
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    fireEvent.change(textarea, {
+      target: { value: "x".repeat(SOCIAL_POST_TEXT_LIMITS.x) },
+    });
+    expect(
+      within(part).queryByText("Part 2 is over the limit."),
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveAccessibleDescription(
+      `${SOCIAL_POST_TEXT_LIMITS.x} / ${SOCIAL_POST_TEXT_LIMITS.x}`,
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+  });
+
+  it("counts each part with weighted X length and the Premium tier limit", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection({ subscriptionType: "Premium" })]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    const textarea = within(dialog).getByLabelText("Part 2", {
+      selector: "textarea",
+    });
+    fireEvent.change(textarea, { target: { value: "界".repeat(1000) } });
+    const part = within(dialog).getByRole("region", { name: "Part 2" });
+    expect(
+      within(part).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("2000 / 25000");
+    expect(
+      within(part).queryByText("Part 2 is over the limit."),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+  });
+
+  it("rejects a part over 280 weighted characters without Premium", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("Part 2", { selector: "textarea" }),
+      { target: { value: "界".repeat(141) } },
+    );
+    const part = within(dialog).getByRole("region", { name: "Part 2" });
+    expect(
+      within(part).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("282 / 280");
+    expect(within(part).getByText("Part 2 is over the limit.")).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+  });
+
+  it("blocks mixed X and non-X selections while a thread has extra parts", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[
+          buildConnection(),
+          buildConnection({ id: "linkedin", provider: "linkedin" }),
+        ]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const accounts = within(dialog).getByTestId("social-post-accounts");
+    const linkedin = within(accounts).getByRole("button", { name: /LinkedIn/ });
+    if (linkedin.getAttribute("aria-pressed") === "true")
+      await user.click(linkedin);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    fireEvent.change(
+      within(dialog).getByLabelText("Part 2", { selector: "textarea" }),
+      { target: { value: "Second" } },
+    );
+    await user.click(linkedin);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      enMessages.App.Projects.SocialPosts.thread.onlyX,
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Post now" }),
+    ).toBeDisabled();
+    expect(createProjectSocialPost).not.toHaveBeenCalled();
+  });
+
+  it("limits a thread to 25 total parts with an inline explanation", async () => {
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    const add = within(dialog).getByRole("button", { name: "Add to thread" });
+    for (let index = 0; index < 24; index++) fireEvent.click(add);
+    expect(add).toBeDisabled();
+    expect(
+      within(dialog).getByText("Threads can have up to 25 parts."),
+    ).toBeVisible();
+    expect(
+      within(dialog).getAllByRole("region", { name: /^Part \d+$/ }),
+    ).toHaveLength(24);
+  });
+
+  it("schedules a new thread with all ordered parts", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Text"), {
+      target: { value: "Opener" },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add to thread" }),
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("Part 2", { selector: "textarea" }),
+      { target: { value: "Second" } },
+    );
+    await pickInAnHour(user, dialog);
+    await user.click(
+      within(dialog).getByRole("button", { name: /^Schedule for/ }),
+    );
+    expect(createProjectSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadParts: [{ text: "Second", media: [] }],
+        scheduledAt: IN_AN_HOUR.toISOString(),
+      }),
+    );
+  });
+
+  it.each(["DRAFT", "SCHEDULED"] as const)(
+    "reopens a %s thread and saves edited parts",
+    async (status) => {
+      freezeClock();
+      const user = userEvent.setup();
+      const post = buildThread({
+        status,
+        scheduledAt: status === "SCHEDULED" ? IN_AN_HOUR : null,
+      });
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[post]}
+          projectId={PROJECT_ID}
+          selectedPostId={post.id}
+        />,
+      );
+      const preview = screen.getByRole("dialog");
+      expect(
+        within(preview).getAllByTestId("social-post-x-preview"),
+      ).toHaveLength(3);
+      await user.click(within(preview).getByRole("button", { name: "Edit" }));
+      const composer = screen.getByRole("dialog");
+      expect(
+        within(composer).getByLabelText("Part 2", { selector: "textarea" }),
+      ).toHaveValue("Second part");
+      fireEvent.change(
+        within(composer).getByLabelText("Part 3", { selector: "textarea" }),
+        { target: { value: "Edited third" } },
+      );
+      await user.click(
+        within(composer).getByRole("button", {
+          name: status === "DRAFT" ? "Save draft" : /^Reschedule for/,
+        }),
+      );
+      expect(updateProjectSocialPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          threadParts: [
+            { text: "Second part", media: [] },
+            { text: "Edited third", media: [] },
+          ],
+        }),
+      );
+    },
+  );
+
+  it("keeps Needs approval visible on a thread and Approve as its main action", async () => {
+    const user = userEvent.setup();
+    const post = buildThread({
+      status: "NEEDS_APPROVAL",
+      canApprove: true,
+      canPublishNow: false,
+    });
+    vi.mocked(approveProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: { ...post, status: "DRAFT", canApprove: false },
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[post]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    const row = screen.getByTestId(`social-post-${post.id}`);
+    expect(within(row).getByText("Needs approval")).toBeVisible();
+    expect(within(row).getByRole("button", { name: "Approve" })).toHaveClass(
+      "bg-primary-solid",
+    );
+    await user.click(within(row).getByRole("button", { name: "Approve" }));
+    expect(approveProjectSocialPost).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      postId: post.id,
+      revision: post.revision,
+    });
+  });
+
+  it("shows partial progress, links confirmed parts, and retries only through the existing publish action", async () => {
+    const user = userEvent.setup();
+    const post = buildThread({
+      status: "FAILED",
+      canEdit: false,
+      canSchedule: false,
+      publishedExternalId: "head",
+      publishedThreadPartCount: 2,
+      partiallyPublished: true,
+      failedThreadPartPosition: 3,
+      lastError: "X rejected part 3",
+    });
+    post.threadParts[0].externalPostId = "second";
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[post]}
+        projectId={PROJECT_ID}
+        selectedPostId={post.id}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Partly posted: 2 of 3 parts posted. Part 3 failed.",
+    );
+    expect(within(dialog).getByText("X rejected part 3")).toBeVisible();
+    expect(
+      within(dialog)
+        .getAllByRole("link", { name: /View part/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "https://x.com/i/web/status/head",
+      "https://x.com/i/web/status/second",
+    ]);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Retry remaining parts" }),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Retry remaining parts",
+      }),
+    );
+    expect(publishProjectSocialPost).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      postId: post.id,
+      revision: post.revision,
+    });
+  });
+
+  it("requires explicit not-posted confirmation before resuming an uncertain thread", async () => {
+    const user = userEvent.setup();
+    const post = buildThread({
+      status: "FAILED",
+      publishingThreadPartPosition: 2,
+      canEdit: false,
+      canSchedule: false,
+      canPublishNow: false,
+      lastError: "Unknown outcome",
+    });
+    const resumed = {
+      ...post,
+      revision: 4,
+      publishingThreadPartPosition: null,
+      canPublishNow: true,
+    };
+    vi.mocked(resumeProjectSocialPostThread).mockResolvedValue({
+      ok: true,
+      value: resumed,
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[post]}
+        projectId={PROJECT_ID}
+        selectedPostId={post.id}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(/We couldn’t confirm whether part 2 was posted/),
+    ).toBeVisible();
+    expect(publishProjectSocialPost).not.toHaveBeenCalled();
+    expect(
+      within(dialog).queryByRole("button", { name: "Retry remaining parts" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "It was not posted, continue",
+      }),
+    );
+    expect(resumeProjectSocialPostThread).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      postId: post.id,
+      revision: post.revision,
+      confirmedNotPosted: true,
+    });
+    expect(publishProjectSocialPost).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      postId: post.id,
+      revision: 4,
+    });
+  });
+
+  it("shows duplicate thread parts and their approval requirement", async () => {
+    const user = userEvent.setup();
+    const quote: Pick<SocialPost, "quotedPostId" | "quotedPost"> = {
+      quotedPostId: "original-post",
+      quotedPost: {
+        id: "original-post",
+        provider: "x",
+        status: "PUBLISHED",
+        scheduledAt: null,
+        timezone: null,
+        publishedExternalId: "x-original",
+        publishedUrl: null,
+        account: null,
+        text: "The post being quoted",
+        media: [],
+      },
+    };
+    const source = buildThread({
+      ...FAILED_POST,
+      ...quote,
+      id: "source-thread",
+      canDuplicate: true,
+    });
+    const duplicate = buildThread({
+      ...quote,
+      id: "duplicate-thread",
+      status: "NEEDS_APPROVAL",
+      canApprove: true,
+      canPublishNow: false,
+    });
+    vi.mocked(duplicateProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: duplicate,
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[source]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await openTab(user, "Needs attention");
+    await openRowMenu(user, source.id);
+    await user.click(
+      screen.getByRole("menuitem", { name: "Duplicate as draft" }),
+    );
+    const row = await screen.findByTestId("social-post-duplicate-thread");
+    expect(within(row).getByText("1/3")).toBeVisible();
+    expect(within(row).getByText("Needs approval")).toBeVisible();
+    expect(
+      within(row).getByTestId("social-post-quote-badge"),
+    ).toHaveTextContent("Quote");
+    expect(within(row).getByRole("button", { name: "Approve" })).toBeEnabled();
+    await user.click(within(row).getByRole("button", { name: /^Preview/ }));
+    expect(
+      within(screen.getByRole("dialog")).getAllByTestId(
+        "social-post-x-preview",
+      ),
+    ).toHaveLength(4);
+    expect(
+      within(screen.getByRole("dialog")).getByTestId(
+        "social-post-quoted-preview",
+      ),
+    ).toHaveTextContent("The post being quoted");
+  });
+  it("lists, searches and paginates quote candidates, then nests the selected post only in part 1", async () => {
+    const user = userEvent.setup();
+    const candidate = buildPost({
+      id: "quote-target",
+      text: "Launch source",
+      status: "SCHEDULED",
+      scheduledAt: IN_AN_HOUR,
+      socialConnection: SCHEDULED_POST.socialConnection,
+    });
+    const live = buildPost({
+      id: "live-target",
+      status: "PUBLISHED",
+      text: "Already live",
+      publishedExternalId: "x-live",
+    });
+    vi.mocked(loadSocialPostQuoteCandidates).mockImplementation(
+      async ({ search, cursor }) => ({
+        posts: search || cursor ? [live] : [candidate],
+        nextCursor: search || cursor ? null : "more-quotes",
+      }),
+    );
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[]}
+        projectId={PROJECT_ID}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "New post" }));
+    let composer = screen.getByRole("dialog");
+    await user.click(
+      within(composer).getByRole("button", { name: "Quote a post" }),
+    );
+    const picker = screen.getByRole("dialog", { name: "Quote a post" });
+    expect(await within(picker).findByText("Launch source")).toBeVisible();
+    expect(within(picker).getByText("Scheduled")).toBeVisible();
+    expect(within(picker).getByText(/@sokosumi/)).toBeVisible();
+    expect(within(picker).getByTestId("social-post-preview")).toHaveAttribute(
+      "data-provider",
+      "x",
+    );
+    await user.click(within(picker).getByRole("button", { name: "Load more" }));
+    expect(await within(picker).findByText("Already live")).toBeVisible();
+    expect(loadSocialPostQuoteCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        cursor: "more-quotes",
+        search: "",
+      }),
+    );
+    fireEvent.change(within(picker).getByLabelText("Search posts"), {
+      target: { value: "live" },
+    });
+    await waitFor(() =>
+      expect(loadSocialPostQuoteCandidates).toHaveBeenCalledWith(
+        expect.objectContaining({ search: "live" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        within(picker).queryByText("Launch source"),
+      ).not.toBeInTheDocument(),
+    );
+    await user.click(
+      within(picker).getByRole("button", { name: "Quote this post" }),
+    );
+    composer = screen.getByRole("dialog");
+    expect(
+      within(composer).getByRole("group", { name: "Quoted post" }),
+    ).toHaveTextContent("Already live");
+    expect(
+      within(composer).getByRole("button", { name: "Choose another post" }),
+    ).toHaveFocus();
+    expect(
+      within(composer)
+        .getByTestId("social-post-quoted-preview")
+        .querySelector('[data-provider="x"]'),
+    ).not.toBeNull();
+    await user.click(
+      within(composer).getByRole("button", { name: "X @sokosumi" }),
+    );
+    expect(
+      within(composer).getByTestId("social-post-quoted-preview"),
+    ).toBeVisible();
+    await user.click(
+      within(composer).getByRole("button", { name: "X @sokosumi" }),
+    );
+    fireEvent.change(within(composer).getByLabelText("Text"), {
+      target: { value: "My take" },
+    });
+    expect(
+      within(composer).getByRole("button", { name: "Post now" }),
+    ).toBeEnabled();
+    await user.click(
+      within(composer).getByRole("button", { name: "Add to thread" }),
+    );
+    fireEvent.change(
+      within(composer).getByLabelText("Part 2", { selector: "textarea" }),
+      { target: { value: "Second part" } },
+    );
+    expect(
+      within(composer).getAllByTestId("social-post-quoted-preview"),
+    ).toHaveLength(1);
+    expect(
+      within(composer).getAllByTestId("social-post-x-preview"),
+    ).toHaveLength(3);
+    await user.click(
+      within(composer).getByRole("button", { name: "Save draft" }),
+    );
+    expect(createProjectSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        quotedPostId: "live-target",
+        threadParts: [{ text: "Second part", media: [] }],
+      }),
+    );
+  });
+
+  it.each([0, 60_000])(
+    "blocks Post now and schedules at or before an unpublished quoted post (offset %s), and removes the quote",
+    async (offset) => {
+      freezeClock();
+      const user = userEvent.setup();
+      vi.mocked(loadSocialPostQuoteCandidates).mockResolvedValue({
+        posts: [
+          buildPost({
+            id: "quote-target",
+            text: "Unpublished source",
+            status: "SCHEDULED",
+            scheduledAt: new Date(IN_AN_HOUR.getTime() + offset),
+          }),
+        ],
+        nextCursor: null,
+      });
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[]}
+          projectId={PROJECT_ID}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "New post" }));
+      let composer = screen.getByRole("dialog");
+      fireEvent.change(within(composer).getByLabelText("Text"), {
+        target: { value: "My quote" },
+      });
+      await user.click(
+        within(composer).getByRole("button", { name: "Quote a post" }),
+      );
+      const picker = screen.getByRole("dialog", { name: "Quote a post" });
+      await user.click(
+        await within(picker).findByRole("button", { name: "Quote this post" }),
+      );
+      composer = screen.getByRole("dialog");
+      expect(
+        within(composer).getByRole("button", { name: "Post now" }),
+      ).toBeDisabled();
+      expect(
+        within(composer).getAllByText(
+          enMessages.App.Projects.SocialPosts.quote.postNowUnavailable,
+        )[0],
+      ).toBeVisible();
+      expect(
+        within(composer).getByText(/^Publishes after the quoted post/),
+      ).toBeVisible();
+      await pickInAnHour(user, composer);
+      expect(within(composer).getByRole("alert")).toHaveTextContent(
+        "Choose a time after the quoted post",
+      );
+      expect(
+        within(composer).getByRole("button", { name: /^Schedule/ }),
+      ).toBeDisabled();
+      expect(createProjectSocialPost).not.toHaveBeenCalled();
+      await user.click(
+        within(composer).getByRole("button", { name: "Remove quote" }),
+      );
+      expect(
+        within(composer).queryByTestId("social-post-quoted-preview"),
+      ).not.toBeInTheDocument();
+      const schedule = within(composer).getByRole("button", {
+        name: /^Schedule/,
+      });
+      expect(schedule).toBeEnabled();
+      await user.click(schedule);
+      expect(createProjectSocialPost).toHaveBeenCalledWith(
+        expect.not.objectContaining({ quotedPostId: "quote-target" }),
+      );
+    },
+  );
+
+  it.each([
+    "The post it quotes failed to publish",
+    "The quoted post was cancelled",
+  ])(
+    "shows quote attention in the list and preview, opens the picker and removes the quote: %s",
+    async (reason) => {
+      freezeClock();
+      const user = userEvent.setup();
+      const post = buildPost({
+        id: "failed-quote",
+        status: "FAILED",
+        quotedPostId: "original-post",
+        needsAttentionReason: reason,
+        canPublishNow: false,
+        canSchedule: false,
+        quotedPost: {
+          id: "original-post",
+          provider: "x",
+          status: "FAILED",
+          scheduledAt: IN_AN_HOUR,
+          timezone: "UTC",
+          publishedExternalId: null,
+          publishedUrl: null,
+          account: null,
+          text: "Original quote text",
+          media: [],
+        },
+      });
+      vi.mocked(updateProjectSocialPost).mockResolvedValue({
+        ok: true,
+        value: {
+          ...post,
+          quotedPostId: null,
+          quotedPost: null,
+          needsAttentionReason: null,
+          revision: 1,
+          canEdit: false,
+          canPublishNow: true,
+        },
+      });
+      render(
+        <ProjectSocialPosts
+          connections={[buildConnection()]}
+          posts={[post]}
+          projectId={PROJECT_ID}
+        />,
+        "?tab=attention",
+      );
+      const row = screen.getByTestId("social-post-failed-quote");
+      expect(within(row).getByText(reason)).toBeVisible();
+      expect(
+        within(row).getByTestId("social-post-quote-badge"),
+      ).toHaveTextContent("Quote");
+      await user.click(within(row).getByRole("button", { name: /^Preview/ }));
+      let preview = screen.getByRole("dialog");
+      expect(within(preview).getByRole("alert")).toHaveTextContent(reason);
+      expect(
+        within(preview).getByTestId("social-post-quoted-preview"),
+      ).toHaveTextContent("Original quote text");
+      await user.click(
+        within(preview).getByRole("button", { name: "Choose another post" }),
+      );
+      const picker = screen.getByRole("dialog", { name: "Quote a post" });
+      await waitFor(() =>
+        expect(loadSocialPostQuoteCandidates).toHaveBeenCalledWith(
+          expect.objectContaining({
+            projectId: PROJECT_ID,
+            excludePostId: post.id,
+          }),
+        ),
+      );
+      await user.click(within(picker).getByRole("button", { name: "Close" }));
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Cancel",
+        }),
+      );
+      await user.click(
+        within(screen.getByTestId("social-post-failed-quote")).getByRole(
+          "button",
+          { name: /^Preview/ },
+        ),
+      );
+      preview = screen.getByRole("dialog");
+      await user.click(
+        within(preview).getByRole("button", { name: "Remove quote" }),
+      );
+      await waitFor(() =>
+        expect(updateProjectSocialPost).toHaveBeenCalledWith({
+          projectId: PROJECT_ID,
+          postId: post.id,
+          quotedPostId: null,
+          revision: 0,
+        }),
+      );
+      await waitFor(() =>
+        expect(
+          within(screen.getByRole("dialog")).queryByText(reason),
+        ).not.toBeInTheDocument(),
+      );
+      expect(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Retry",
+        }),
+      ).toBeVisible();
+    },
+  );
+  it("moves a scheduled quote's time before attaching a later target, using the new revision", async () => {
+    freezeClock();
+    const user = userEvent.setup();
+    const original = buildPost({
+      ...SCHEDULED_POST,
+      scheduledAt: new Date(NOW.getTime() + 5 * 60_000),
+    });
+    const target = buildPost({
+      id: "later-target",
+      text: "Later source",
+      status: "SCHEDULED",
+      scheduledAt: new Date(NOW.getTime() + 10 * 60_000),
+    });
+    vi.mocked(loadSocialPostQuoteCandidates).mockResolvedValue({
+      posts: [target],
+      nextCursor: null,
+    });
+    vi.mocked(scheduleProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: { ...original, scheduledAt: IN_AN_HOUR, revision: 2 },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValue({
+      ok: true,
+      value: {
+        ...original,
+        scheduledAt: IN_AN_HOUR,
+        quotedPostId: target.id,
+        revision: 3,
+      },
+    });
+    render(
+      <ProjectSocialPosts
+        connections={[buildConnection()]}
+        posts={[original]}
+        projectId={PROJECT_ID}
+        selectedPostId={original.id}
+      />,
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Edit" }),
+    );
+    let composer = screen.getByRole("dialog");
+    await user.click(
+      within(composer).getByRole("button", { name: "Quote a post" }),
+    );
+    await user.click(
+      await within(
+        screen.getByRole("dialog", { name: "Quote a post" }),
+      ).findByRole("button", { name: "Quote this post" }),
+    );
+    composer = screen.getByRole("dialog");
+    expect(
+      within(composer).getByRole("button", { name: "Save" }),
+    ).toBeDisabled();
+    await pickInAnHour(user, composer);
+    await user.click(
+      within(composer).getByRole("button", { name: /^Reschedule for/ }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledWith(
+        expect.objectContaining({ quotedPostId: target.id, revision: 2 }),
+      ),
+    );
+    expect(
+      vi.mocked(scheduleProjectSocialPost).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(updateProjectSocialPost).mock.invocationCallOrder[0],
+    );
+    expect(scheduleProjectSocialPost).toHaveBeenCalledTimes(1);
   });
 });

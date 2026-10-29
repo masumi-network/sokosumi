@@ -1,6 +1,6 @@
 import {
   getChatRoomMessageResults as coreGetChatRoomMessageResults,
-  getMySokoBotTurnResults as coreGetMySokoBotTurnResults,
+  getChatRoomMessageResultsBatch as coreGetChatRoomMessageResultsBatch,
   suggestTaskTags as coreSuggestTaskTags,
 } from "@sokosumi/core-client";
 import { mapCorePublicSharedResourceResponse } from "@/lib/clients/core.job-share";
@@ -10,8 +10,8 @@ export type TaskScheduleStateAction = "pause" | "resume" | "end";
 
 import type {
   ActivateEnterpriseContractRequest,
-  AdminSokoBotActionRequest,
-  AdminSokoBotVersionMigrationRequest,
+  AddNewsletterSubscriberRequest,
+  AddNewsletterSubscribersFromContactsRequest,
   AgentStatus,
   AggregateAdminTaskX402PaymentsByAgentData,
   CreateAdminBadgeCampaignData,
@@ -19,16 +19,18 @@ import type {
   CreateChatRoomMessageRequest,
   CreateChatRoomRequest,
   CreateEnterpriseContractRequest,
-  CreateSokoBotRequest,
-  CreateSokoBotScheduleRequest,
+  CreateNewsletterIssueRequest,
   CreateTaskScheduleRequest,
   CreateTaskScheduleRunRequest,
   CreateUserWorkspace,
   DeleteJobsByIdShareError,
+  DeleteProjectsByIdAdsAccountsByAccountIdData,
+  DeleteProjectsByIdAdsConnectionsByAdConnectionIdData,
   DeleteProjectsByIdJobsByJobIdData,
   DeleteProjectsByIdSocialConnectionsByConnectionIdData,
   DeleteProjectsByIdTasksByTaskIdData,
   DeleteTasksByIdShareError,
+  DraftNewsletterIssueRequest,
   GetAgentsByIdJobsData,
   GetAgentsByIdReviewsData,
   GetAgentsData,
@@ -41,6 +43,7 @@ import type {
   GetChatsRoomsChannelSlugAvailabilityData,
   GetChatsRoomsData,
   GetChatsRoomsDiscoverableData,
+  GetChatsSignalsRoomsByIdDecisionsData,
   GetChatsThreadsEarlierData,
   GetChatsThreadsUnreadData,
   GetCoworkersData,
@@ -49,11 +52,23 @@ import type {
   GetImageStudioStateData,
   GetJobsData,
   GetNotificationsData,
+  GetProjectsActivityData,
+  GetProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData,
+  GetProjectsByIdAdsAccountsByAccountIdCampaignsData,
+  GetProjectsByIdAdsAccountsByAccountIdTargetingLanguagesData,
+  GetProjectsByIdAdsAccountsByAccountIdTargetingLocationsData,
   GetProjectsByIdCalendarData,
   GetProjectsByIdImageStudioData,
+  GetProjectsByIdNewsletterAnalyticsData,
+  GetProjectsByIdNewsletterIssuesData,
+  GetProjectsByIdNewsletterSubscribersData,
+  GetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimesData,
+  GetProjectsByIdSocialConnectionsStatisticsData,
   GetProjectsByIdSocialPostsData,
+  GetProjectsByIdSocialPostsStatisticsData,
   GetProjectsData,
   GetProjectsStatsData,
+  GetPublicNewslettersByPublicSlugIssuesData,
   GetShareByTokenError,
   GetTasksByIdEventsData,
   GetTasksData,
@@ -63,8 +78,11 @@ import type {
   GetTransactionsDailyData,
   GetTransactionsData,
   GetWorkspacesCalendarData,
-  JudgeSokoBotLabTurnRequest,
+  GetWorkspacesCalendarSourcesData,
+  ImportNewsletterSubscribersRequest,
   ListAdminTaskX402PaymentsData,
+  ListChatPeopleData,
+  NewsletterIssueRevisionRequest,
   Notice,
   PaginationMetadata,
   PatchAdminVendorData,
@@ -74,7 +92,10 @@ import type {
   PatchCoworkersByIdWhitelistData,
   PatchEnterpriseContractRequest,
   PatchJobsByIdData,
+  PatchNewsletterIssueRequest,
+  PatchNewsletterSubscriberRequest,
   PatchNotificationsByIdReadData,
+  PatchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData,
   PatchProjectsByIdData,
   PatchProjectsByIdSocialPostsByPostIdData,
   PatchTasksByIdData,
@@ -93,16 +114,25 @@ import type {
   PostOrganizationsByIdFilesCleanupData,
   PostOrganizationsByIdFilesData,
   PostOrganizationsByIdInviteLinksData,
+  PostProjectsByIdAdsAccountsByAccountIdCampaignsData,
+  PostProjectsByIdAdsAccountsData,
+  PostProjectsByIdAdsConnectionsFinalizeData,
+  PostProjectsByIdAdsConnectionsInitiateData,
   PostProjectsByIdCloseCancelOwedData,
   PostProjectsByIdCloseData,
   PostProjectsByIdCloseRetryData,
   PostProjectsByIdImageStudioJobsData,
+  PostProjectsByIdImageStudioVideoJobsData,
   PostProjectsByIdJobsData,
+  PostProjectsByIdSocialAccountPostsByAccountPostIdRecycleData,
+  PostProjectsByIdSocialConnectionsByConnectionIdStatisticsRefreshData,
   PostProjectsByIdSocialConnectionsFinalizeData,
   PostProjectsByIdSocialConnectionsInitiateData,
+  PostProjectsByIdSocialPostsByPostIdApproveData,
   PostProjectsByIdSocialPostsByPostIdCancelData,
   PostProjectsByIdSocialPostsByPostIdPublishData,
   PostProjectsByIdSocialPostsByPostIdScheduleData,
+  PostProjectsByIdSocialPostsByPostIdThreadResumeData,
   PostProjectsByIdSocialPostsData,
   PostProjectsByIdTasksData,
   PostProjectsData,
@@ -113,19 +143,22 @@ import type {
   PostVendorsByIdFilesCleanupData,
   PostVendorsByIdFilesData,
   PostWorkspacesDesignMdAdhocData,
+  PutChatsSignalsMessagesByMessageIdCorrectionsData,
+  PutChatsSignalsMessagesByMessageIdLoopData,
   PutJobsByIdShareError,
+  PutNewsletterRequest,
+  PutNewsletterSendingDomainRequest,
   PutOrganizationsByIdDesignMdData,
+  PutProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData,
+  PutProjectsByIdAdsMarketData,
   PutProjectsByIdDesignMdData,
   PutTasksByIdShareError,
   PutUsersByIdDesignMdData,
   RefundAdminTaskX402PaymentData,
   ResolveAdminTaskX402PaymentData,
-  ResolveSokoBotDecisionRequest,
-  SokoBotLabIngestRequest,
-  SokoBotVersionWrite,
-  StartSokoBotTurnRequest,
+  ScheduleNewsletterIssueRequest,
+  SubscribeNewsletterRequest,
   UpdateAdminBadgeCampaignData,
-  UpdateSokoBotScheduleRequest,
   UpdateTaskScheduleRequest,
   UpdateTaskScheduleRunRequest,
 } from "@sokosumi/core-client";
@@ -135,30 +168,20 @@ import {
   addAdminOrganizationMember as coreAddAdminOrganizationMember,
   aggregateAdminTaskX402PaymentsByAgent as coreAggregateAdminTaskX402PaymentsByAgent,
   archiveAdminMatchedChannel as coreArchiveAdminMatchedChannel,
-  archiveAdminSokoBotVersion as coreArchiveAdminSokoBotVersion,
-  archiveMySokoBot as coreArchiveMySokoBot,
   assignAdminOrganizationMemberSeat as coreAssignAdminOrganizationMemberSeat,
   assignCoworkerDeveloper as coreAssignCoworkerDeveloper,
-  browseSokoBotSkills as coreBrowseSokoBotSkills,
-  cancelMySokoBotTurn as coreCancelMySokoBotTurn,
   claimCoupon as coreClaimCoupon,
-  completeMySokoBotIntegrationAuth as coreCompleteMySokoBotIntegrationAuth,
-  connectMySokoBotIntegration as coreConnectMySokoBotIntegration,
   createAdminBadgeCampaign as coreCreateAdminBadgeCampaign,
   createAdminFreeCreditGrant as coreCreateAdminFreeCreditGrant,
   createAdminInvoice as coreCreateAdminInvoice,
   createAdminMatchedChannel as coreCreateAdminMatchedChannel,
-  createAdminSokoBotVersion as coreCreateAdminSokoBotVersion,
   createAdminVendor as coreCreateAdminVendor,
   createCoworkerWorkspaceAccess as coreCreateCoworkerWorkspaceAccess,
   createCreditCheckoutSession as coreCreateCreditCheckoutSession,
-  createMySokoBot as coreCreateMySokoBot,
-  createMySokoBotSchedule as coreCreateMySokoBotSchedule,
   deleteAdminAgentMetadataOverride as coreDeleteAdminAgentMetadataOverride,
   deleteAdminBadgeCampaign as coreDeleteAdminBadgeCampaign,
   deleteAdminInvoice as coreDeleteAdminInvoice,
   deleteAdminMatchedChannel as coreDeleteAdminMatchedChannel,
-  deleteAdminSokoBot as coreDeleteAdminSokoBot,
   deleteChatsRoomsById as coreDeleteChatsRoomsById,
   deleteChatsRoomsByIdCoworkersByCoworkerId as coreDeleteChatsRoomsByIdCoworkersByCoworkerId,
   deleteChatsRoomsByIdInvitationsByInvitationId as coreDeleteChatsRoomsByIdInvitationsByInvitationId,
@@ -175,12 +198,16 @@ import {
   deleteCoworkersById as coreDeleteCoworkersById,
   deleteCoworkersByIdImage as coreDeleteCoworkersByIdImage,
   deleteJobsByIdShare as coreDeleteJobsByIdShare,
-  deleteMySokoBotPermanently as coreDeleteMySokoBotPermanently,
-  deleteMySokoBotSchedule as coreDeleteMySokoBotSchedule,
+  deleteNewsletterSendingDomain as coreDeleteNewsletterSendingDomain,
   deleteOrganizationsByIdInviteLinksByToken as coreDeleteOrganizationsByIdInviteLinksByToken,
   deleteOrganizationsByIdMembersByMemberIdSeat as coreDeleteOrganizationsByIdMembersByMemberIdSeat,
+  deleteProjectsByIdAdsAccountsByAccountId as coreDeleteProjectsByIdAdsAccountsByAccountId,
+  deleteProjectsByIdAdsConnectionsByAdConnectionId as coreDeleteProjectsByIdAdsConnectionsByAdConnectionId,
   deleteProjectsByIdDesignMd as coreDeleteProjectsByIdDesignMd,
+  deleteProjectsByIdHide as coreDeleteProjectsByIdHide,
   deleteProjectsByIdJobsByJobId as coreDeleteProjectsByIdJobsByJobId,
+  deleteProjectsByIdNewsletterIssuesByIssueId as coreDeleteProjectsByIdNewsletterIssuesByIssueId,
+  deleteProjectsByIdNewsletterSubscribersBySubscriberId as coreDeleteProjectsByIdNewsletterSubscribersBySubscriberId,
   deleteProjectsByIdSocialConnectionsByConnectionId as coreDeleteProjectsByIdSocialConnectionsByConnectionId,
   deleteProjectsByIdStar as coreDeleteProjectsByIdStar,
   deleteProjectsByIdTasksByTaskId as coreDeleteProjectsByIdTasksByTaskId,
@@ -191,18 +218,11 @@ import {
   deleteTasksSchedulesById as coreDeleteTasksSchedulesById,
   deleteUsersByIdOauthConsentsByConsentId as coreDeleteUsersByIdOauthConsentsByConsentId,
   deleteUsersByIdWorkspacesByWorkspaceId as coreDeleteUsersByIdWorkspacesByWorkspaceId,
-  disconnectMySokoBotIntegration as coreDisconnectMySokoBotIntegration,
   endAdminBadgeCampaign as coreEndAdminBadgeCampaign,
-  finalizeMySokoBotIntegration as coreFinalizeMySokoBotIntegration,
   getAdminAgent as coreGetAdminAgent,
   getAdminInvoice as coreGetAdminInvoice,
   getAdminMatchedChannel as coreGetAdminMatchedChannel,
   getAdminOrganizationBySlug as coreGetAdminOrganizationBySlug,
-  getAdminSokoBot as coreGetAdminSokoBot,
-  getAdminSokoBotAvailability as coreGetAdminSokoBotAvailability,
-  getAdminSokoBotModelEvaluations as coreGetAdminSokoBotModelEvaluations,
-  getAdminSokoBotQuality as coreGetAdminSokoBotQuality,
-  getAdminSokoBotVersionUsage as coreGetAdminSokoBotVersionUsage,
   getAdminTask as coreGetAdminTask,
   getAgents as coreGetAgents,
   getAgentsById as coreGetAgentsById,
@@ -228,6 +248,10 @@ import {
   getChatsRoomsByIdThreadsUnreadCount as coreGetChatsRoomsByIdThreadsUnreadCount,
   getChatsRoomsChannelSlugAvailability as coreGetChatsRoomsChannelSlugAvailability,
   getChatsRoomsDiscoverable as coreGetChatsRoomsDiscoverable,
+  getChatsSignalsMessagesByMessageIdRouting as coreGetChatsSignalsMessagesByMessageIdRouting,
+  getChatsSignalsRoomsByIdCatchUp as coreGetChatsSignalsRoomsByIdCatchUp,
+  getChatsSignalsRoomsByIdDecisions as coreGetChatsSignalsRoomsByIdDecisions,
+  getChatsSignalsSummary as coreGetChatsSignalsSummary,
   getChatsThreadsEarlier as coreGetChatsThreadsEarlier,
   getChatsThreadsUnread as coreGetChatsThreadsUnread,
   getCheckoutSessionAnalytics as coreGetCheckoutSessionAnalytics,
@@ -245,11 +269,9 @@ import {
   getInvitationsById as coreGetInvitationsById,
   getJobs as coreGetJobs,
   getJobsById as coreGetJobsById,
-  getMySokoBot as coreGetMySokoBot,
-  getMySokoBotActivity as coreGetMySokoBotActivity,
-  getMySokoBotStats as coreGetMySokoBotStats,
-  getMySokoBotTurn as coreGetMySokoBotTurn,
-  getMySokoBotUsage as coreGetMySokoBotUsage,
+  getNewsletterAvailability as coreGetNewsletterAvailability,
+  getNewsletterSendingDomain as coreGetNewsletterSendingDomain,
+  getNewsletterSendingDomainDomainConnect as coreGetNewsletterSendingDomainDomainConnect,
   getNotifications as coreGetNotifications,
   getNotificationsCounts as coreGetNotificationsCounts,
   getOrganizationBySlug as coreGetOrganizationBySlug,
@@ -269,19 +291,42 @@ import {
   getOrganizationsByIdSubscription as coreGetOrganizationsByIdSubscription,
   getOrganizationsByIdVendorGrants as coreGetOrganizationsByIdVendorGrants,
   getProjects as coreGetProjects,
+  getProjectsActivity as coreGetProjectsActivity,
   getProjectsById as coreGetProjectsById,
+  getProjectsByIdAdsAccounts as coreGetProjectsByIdAdsAccounts,
+  getProjectsByIdAdsAccountsByAccountIdCampaigns as coreGetProjectsByIdAdsAccountsByAccountIdCampaigns,
+  getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId as coreGetProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
+  getProjectsByIdAdsAccountsByAccountIdTargetingLanguages as coreGetProjectsByIdAdsAccountsByAccountIdTargetingLanguages,
+  getProjectsByIdAdsAccountsByAccountIdTargetingLocations as coreGetProjectsByIdAdsAccountsByAccountIdTargetingLocations,
+  getProjectsByIdAdsMarket as coreGetProjectsByIdAdsMarket,
+  getProjectsByIdAdsMarketAds as coreGetProjectsByIdAdsMarketAds,
+  getProjectsByIdAdsMarketKeywords as coreGetProjectsByIdAdsMarketKeywords,
   getProjectsByIdCalendar as coreGetProjectsByIdCalendar,
   getProjectsByIdClose as coreGetProjectsByIdClose,
   getProjectsByIdContextMd as coreGetProjectsByIdContextMd,
+  getProjectsByIdHide as coreGetProjectsByIdHide,
   getProjectsByIdImageStudio as coreGetProjectsByIdImageStudio,
+  getProjectsByIdImageStudioAssetsByAssetIdSocialMedia as coreGetProjectsByIdImageStudioAssetsByAssetIdSocialMedia,
   getProjectsByIdNeedsAttention as coreGetProjectsByIdNeedsAttention,
+  getProjectsByIdNewsletter as coreGetProjectsByIdNewsletter,
+  getProjectsByIdNewsletterAnalytics as coreGetProjectsByIdNewsletterAnalytics,
+  getProjectsByIdNewsletterIssues as coreGetProjectsByIdNewsletterIssues,
+  getProjectsByIdNewsletterIssuesByIssueId as coreGetProjectsByIdNewsletterIssuesByIssueId,
+  getProjectsByIdNewsletterIssuesByIssueIdAnalytics as coreGetProjectsByIdNewsletterIssuesByIssueIdAnalytics,
+  getProjectsByIdNewsletterSubscribers as coreGetProjectsByIdNewsletterSubscribers,
   getProjectsByIdSocialConnections as coreGetProjectsByIdSocialConnections,
+  getProjectsByIdSocialConnectionsByConnectionIdSubscription as coreGetProjectsByIdSocialConnectionsByConnectionIdSubscription,
+  getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes as coreGetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes,
+  getProjectsByIdSocialConnectionsStatistics as coreGetProjectsByIdSocialConnectionsStatistics,
   getProjectsByIdSocialPosts as coreGetProjectsByIdSocialPosts,
   getProjectsByIdSocialPostsByPostId as coreGetProjectsByIdSocialPostsByPostId,
+  getProjectsByIdSocialPostsStatistics as coreGetProjectsByIdSocialPostsStatistics,
   getProjectsStarred as coreGetProjectsStarred,
   getProjectsStats as coreGetProjectsStats,
+  getPublicNewslettersByPublicSlug as coreGetPublicNewslettersByPublicSlug,
+  getPublicNewslettersByPublicSlugIssues as coreGetPublicNewslettersByPublicSlugIssues,
+  getPublicNewslettersByPublicSlugIssuesByIssueSlug as coreGetPublicNewslettersByPublicSlugIssuesByIssueSlug,
   getShareByToken as coreGetShareByToken,
-  getSokoBotTeam as coreGetSokoBotTeam,
   getSubscriptionCatalog as coreGetSubscriptionCatalog,
   getTaskScheduleAssignees as coreGetTaskScheduleAssignees,
   getTasks as coreGetTasks,
@@ -297,6 +342,7 @@ import {
   getTransactions as coreGetTransactions,
   getTransactionsDaily as coreGetTransactionsDaily,
   getUserBadgeCampaigns as coreGetUserBadgeCampaigns,
+  getUsersById as coreGetUsersById,
   getUsersByIdBillingDetails as coreGetUsersByIdBillingDetails,
   getUsersByIdCoworkerAccess as coreGetUsersByIdCoworkerAccess,
   getUsersByIdCredits as coreGetUsersByIdCredits,
@@ -307,6 +353,7 @@ import {
   getUsersByIdOrganizationsByOrganizationIdCredits as coreGetUsersByIdOrganizationsByOrganizationIdCredits,
   getUsersByIdOrganizationsByOrganizationIdMember as coreGetUsersByIdOrganizationsByOrganizationIdMember,
   getUsersByIdPendingOrganizationInvitations as coreGetUsersByIdPendingOrganizationInvitations,
+  getUsersByIdSignUp as coreGetUsersByIdSignUp,
   getUsersByIdStripeCustomer as coreGetUsersByIdStripeCustomer,
   getUsersByIdSubscription as coreGetUsersByIdSubscription,
   getUsersByIdVendorGrants as coreGetUsersByIdVendorGrants,
@@ -315,39 +362,26 @@ import {
   getWorkspacesCalendar as coreGetWorkspacesCalendar,
   getWorkspacesCalendarSources as coreGetWorkspacesCalendarSources,
   getWorkspacesDesignMd as coreGetWorkspacesDesignMd,
-  installMySokoBotSkill as coreInstallMySokoBotSkill,
-  introduceMySokoBot as coreIntroduceMySokoBot,
-  judgeMySokoBotLabTurn as coreJudgeMySokoBotLabTurn,
   listAdminAgents as coreListAdminAgents,
   listAdminBadgeCampaigns as coreListAdminBadgeCampaigns,
   listAdminInvoices as coreListAdminInvoices,
   listAdminMatchedChannels as coreListAdminMatchedChannels,
   listAdminOrganizationMembers as coreListAdminOrganizationMembers,
   listAdminOrganizations as coreListAdminOrganizations,
-  listAdminSokoBotChatMessages as coreListAdminSokoBotChatMessages,
-  listAdminSokoBotChats as coreListAdminSokoBotChats,
-  listAdminSokoBotGatewayModels as coreListAdminSokoBotGatewayModels,
-  listAdminSokoBots as coreListAdminSokoBots,
-  listAdminSokoBotVersions as coreListAdminSokoBotVersions,
   listAdminTasks as coreListAdminTasks,
   listAdminTaskX402Payments as coreListAdminTaskX402Payments,
   listAdminUsers as coreListAdminUsers,
   listAdminVendors as coreListAdminVendors,
+  listChatPeople as coreListChatPeople,
   listCoworkerAssignments as coreListCoworkerAssignments,
   listCoworkerWorkspaceAccess as coreListCoworkerWorkspaceAccess,
   listCreditPrices as coreListCreditPrices,
   listDeveloperOwnedCoworkerTasks as coreListDeveloperOwnedCoworkerTasks,
-  listMySokoBotIntegrations as coreListMySokoBotIntegrations,
-  listMySokoBotLabRuns as coreListMySokoBotLabRuns,
-  listMySokoBotSkills as coreListMySokoBotSkills,
-  listMySokoBotTurns as coreListMySokoBotTurns,
   listMyVendorMemberships as coreListMyVendorMemberships,
-  listSokoBotVersions as coreListSokoBotVersions,
   listVendorMembers as coreListVendorMembers,
   listVendors as coreListVendors,
   markAdminInvoicePaid as coreMarkAdminInvoicePaid,
   markUserBadgeCampaignSeen as coreMarkUserBadgeCampaignSeen,
-  migrateAdminSokoBotVersions as coreMigrateAdminSokoBotVersions,
   patchAdminAgentMetadataOverride as corePatchAdminAgentMetadataOverride,
   patchAdminVendor as corePatchAdminVendor,
   patchChatsRoomsById as corePatchChatsRoomsById,
@@ -359,12 +393,14 @@ import {
   patchNotificationsByIdRead as corePatchNotificationsByIdRead,
   patchNotificationsReadAll as corePatchNotificationsReadAll,
   patchProjectsById as corePatchProjectsById,
+  patchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId as corePatchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
+  patchProjectsByIdNewsletterIssuesByIssueId as corePatchProjectsByIdNewsletterIssuesByIssueId,
+  patchProjectsByIdNewsletterSubscribersBySubscriberId as corePatchProjectsByIdNewsletterSubscribersBySubscriberId,
   patchProjectsByIdSocialPostsByPostId as corePatchProjectsByIdSocialPostsByPostId,
   patchTasksById as corePatchTasksById,
   patchTasksSchedulesById as corePatchTasksSchedulesById,
   patchTasksSchedulesByIdRunsByRunId as corePatchTasksSchedulesByIdRunsByRunId,
   patchVendor as corePatchVendor,
-  performAdminSokoBotAction as corePerformAdminSokoBotAction,
   postAgentsByIdJobs as corePostAgentsByIdJobs,
   postAgentsByIdRatings as corePostAgentsByIdRatings,
   postChatRoomInviteLinksByTokenAccept as corePostChatRoomInviteLinksByTokenAccept,
@@ -398,6 +434,8 @@ import {
   postEnterpriseContractsByIdCancel as corePostEnterpriseContractsByIdCancel,
   postJobsByIdInputs as corePostJobsByIdInputs,
   postJobsByIdRefund as corePostJobsByIdRefund,
+  postNewsletterSendingDomainCheck as corePostNewsletterSendingDomainCheck,
+  postNewsletterSendingDomainCloudflare as corePostNewsletterSendingDomainCloudflare,
   postOrganizationInviteLinksByTokenAccept as corePostOrganizationInviteLinksByTokenAccept,
   postOrganizationsByIdCoworkerAccessByAccessIdApprove as corePostOrganizationsByIdCoworkerAccessByAccessIdApprove,
   postOrganizationsByIdCoworkerAccessByAccessIdDeny as corePostOrganizationsByIdCoworkerAccessByAccessIdDeny,
@@ -411,20 +449,44 @@ import {
   postOrganizationsByIdVendorGrantsByGrantIdDeny as corePostOrganizationsByIdVendorGrantsByGrantIdDeny,
   postOrganizationsByIdVendorGrantsByGrantIdRevoke as corePostOrganizationsByIdVendorGrantsByGrantIdRevoke,
   postProjects as corePostProjects,
+  postProjectsByIdAdsAccounts as corePostProjectsByIdAdsAccounts,
+  postProjectsByIdAdsAccountsByAccountIdCampaigns as corePostProjectsByIdAdsAccountsByAccountIdCampaigns,
+  postProjectsByIdAdsConnectionsFinalize as corePostProjectsByIdAdsConnectionsFinalize,
+  postProjectsByIdAdsConnectionsInitiate as corePostProjectsByIdAdsConnectionsInitiate,
   postProjectsByIdClose as corePostProjectsByIdClose,
   postProjectsByIdCloseCancelOwed as corePostProjectsByIdCloseCancelOwed,
   postProjectsByIdCloseRetry as corePostProjectsByIdCloseRetry,
+  postProjectsByIdHide as corePostProjectsByIdHide,
   postProjectsByIdImageStudioJobs as corePostProjectsByIdImageStudioJobs,
   postProjectsByIdImageStudioJobsByJobIdCancel as corePostProjectsByIdImageStudioJobsByJobIdCancel,
+  postProjectsByIdImageStudioVideoJobs as corePostProjectsByIdImageStudioVideoJobs,
   postProjectsByIdJobs as corePostProjectsByIdJobs,
+  postProjectsByIdNewsletterIssues as corePostProjectsByIdNewsletterIssues,
+  postProjectsByIdNewsletterIssuesByIssueIdApprove as corePostProjectsByIdNewsletterIssuesByIssueIdApprove,
+  postProjectsByIdNewsletterIssuesByIssueIdCancel as corePostProjectsByIdNewsletterIssuesByIssueIdCancel,
+  postProjectsByIdNewsletterIssuesByIssueIdSchedule as corePostProjectsByIdNewsletterIssuesByIssueIdSchedule,
+  postProjectsByIdNewsletterIssuesByIssueIdSendNow as corePostProjectsByIdNewsletterIssuesByIssueIdSendNow,
+  postProjectsByIdNewsletterIssuesByIssueIdSubmit as corePostProjectsByIdNewsletterIssuesByIssueIdSubmit,
+  postProjectsByIdNewsletterIssuesDraftWithAi as corePostProjectsByIdNewsletterIssuesDraftWithAi,
+  postProjectsByIdNewsletterIssuesPreview as corePostProjectsByIdNewsletterIssuesPreview,
+  postProjectsByIdNewsletterSubscribers as corePostProjectsByIdNewsletterSubscribers,
+  postProjectsByIdNewsletterSubscribersFromContacts as corePostProjectsByIdNewsletterSubscribersFromContacts,
+  postProjectsByIdNewsletterSubscribersImport as corePostProjectsByIdNewsletterSubscribersImport,
+  postProjectsByIdSocialAccountPostsByAccountPostIdRecycle as corePostProjectsByIdSocialAccountPostsByAccountPostIdRecycle,
+  postProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh as corePostProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh,
   postProjectsByIdSocialConnectionsFinalize as corePostProjectsByIdSocialConnectionsFinalize,
   postProjectsByIdSocialConnectionsInitiate as corePostProjectsByIdSocialConnectionsInitiate,
   postProjectsByIdSocialPosts as corePostProjectsByIdSocialPosts,
+  postProjectsByIdSocialPostsByPostIdApprove as corePostProjectsByIdSocialPostsByPostIdApprove,
   postProjectsByIdSocialPostsByPostIdCancel as corePostProjectsByIdSocialPostsByPostIdCancel,
+  postProjectsByIdSocialPostsByPostIdDuplicate as corePostProjectsByIdSocialPostsByPostIdDuplicate,
   postProjectsByIdSocialPostsByPostIdPublish as corePostProjectsByIdSocialPostsByPostIdPublish,
   postProjectsByIdSocialPostsByPostIdSchedule as corePostProjectsByIdSocialPostsByPostIdSchedule,
+  postProjectsByIdSocialPostsByPostIdStatisticsRefresh as corePostProjectsByIdSocialPostsByPostIdStatisticsRefresh,
+  postProjectsByIdSocialPostsByPostIdThreadResume as corePostProjectsByIdSocialPostsByPostIdThreadResume,
   postProjectsByIdStar as corePostProjectsByIdStar,
   postProjectsByIdTasks as corePostProjectsByIdTasks,
+  postPublicNewslettersByPublicSlugSubscribe as corePostPublicNewslettersByPublicSlugSubscribe,
   postTasks as corePostTasks,
   postTasksByIdEvents as corePostTasksByIdEvents,
   postTasksByIdFiles as corePostTasksByIdFiles,
@@ -449,15 +511,20 @@ import {
   postVendorsByIdFiles as corePostVendorsByIdFiles,
   postVendorsByIdFilesCleanup as corePostVendorsByIdFilesCleanup,
   postWorkspacesDesignMdAdhoc as corePostWorkspacesDesignMdAdhoc,
-  promoteAdminSokoBotVersion as corePromoteAdminSokoBotVersion,
   putChatsRoomsByIdMessagesByMessageIdReactionsByEmoji as corePutChatsRoomsByIdMessagesByMessageIdReactionsByEmoji,
   putChatsRoomsStarred as corePutChatsRoomsStarred,
+  putChatsSignalsMessagesByMessageIdCorrections as corePutChatsSignalsMessagesByMessageIdCorrections,
+  putChatsSignalsMessagesByMessageIdLoop as corePutChatsSignalsMessagesByMessageIdLoop,
   putJobsByIdShare as corePutJobsByIdShare,
   putJobsByIdWorkspace as corePutJobsByIdWorkspace,
+  putNewsletterSendingDomain as corePutNewsletterSendingDomain,
   putOrganizationsByIdDesignMd as corePutOrganizationsByIdDesignMd,
   putOrganizationsByIdMembersByMemberIdSeat as corePutOrganizationsByIdMembersByMemberIdSeat,
   putOrganizationsByIdSubscriptionSeats as corePutOrganizationsByIdSubscriptionSeats,
+  putProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId as corePutProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
+  putProjectsByIdAdsMarket as corePutProjectsByIdAdsMarket,
   putProjectsByIdDesignMd as corePutProjectsByIdDesignMd,
+  putProjectsByIdNewsletter as corePutProjectsByIdNewsletter,
   putTasksByIdShare as corePutTasksByIdShare,
   putTasksByIdWorkspace as corePutTasksByIdWorkspace,
   putUsersByIdDesignMd as corePutUsersByIdDesignMd,
@@ -465,35 +532,19 @@ import {
   refundAdminTaskX402Payment as coreRefundAdminTaskX402Payment,
   removeAdminMatchedChannelParticipant as coreRemoveAdminMatchedChannelParticipant,
   removeAdminOrganizationMember as coreRemoveAdminOrganizationMember,
-  removeMySokoBotSkill as coreRemoveMySokoBotSkill,
-  resetMySokoBotMemory as coreResetMySokoBotMemory,
   resolveAdminTaskX402Payment as coreResolveAdminTaskX402Payment,
-  resolveMySokoBotDecision as coreResolveMySokoBotDecision,
   restoreAdminMatchedChannel as coreRestoreAdminMatchedChannel,
   revokeCoworkerWorkspaceAccessAsPlatformAdmin as coreRevokeCoworkerWorkspaceAccessAsPlatformAdmin,
-  runMySokoBotLabIngest as coreRunMySokoBotLabIngest,
   searchAdminOrganizations as coreSearchAdminOrganizations,
   searchAdminUsers as coreSearchAdminUsers,
   searchChatSkills as coreSearchChatSkills,
-  searchSokoBotIntegrationCatalog as coreSearchSokoBotIntegrationCatalog,
-  searchSokoBotSkills as coreSearchSokoBotSkills,
-  sendMySokoBotTurnFeedback as coreSendMySokoBotTurnFeedback,
-  setAdminSokoBotAvailability as coreSetAdminSokoBotAvailability,
-  setAdminSokoBotAvatar as coreSetAdminSokoBotAvatar,
-  simulateMySokoBotTaskEvent as coreSimulateMySokoBotTaskEvent,
   startAdminBadgeCampaign as coreStartAdminBadgeCampaign,
   startAdminImpersonation as coreStartAdminImpersonation,
-  startMySokoBotTurn as coreStartMySokoBotTurn,
   stopAdminImpersonation as coreStopAdminImpersonation,
   unassignAdminOrganizationMemberSeat as coreUnassignAdminOrganizationMemberSeat,
   unassignCoworkerDeveloper as coreUnassignCoworkerDeveloper,
   updateAdminBadgeCampaign as coreUpdateAdminBadgeCampaign,
   updateAdminOrganizationMemberRole as coreUpdateAdminOrganizationMemberRole,
-  updateAdminSokoBotVersion as coreUpdateAdminSokoBotVersion,
-  updateMySokoBotBoardFollowing as coreUpdateMySokoBotBoardFollowing,
-  updateMySokoBotProactive as coreUpdateMySokoBotProactive,
-  updateMySokoBotSchedule as coreUpdateMySokoBotSchedule,
-  updateMySokoBotVersion as coreUpdateMySokoBotVersion,
   NoticeKind,
 } from "@sokosumi/core-client";
 import {
@@ -502,6 +553,7 @@ import {
   executeCoreOperationWithResponse,
   type GetCoreClient,
 } from "./core.request";
+import { createSokoBotClient } from "./core.soko-bot";
 import { createSokoBotAvatarClient } from "./core.soko-bot-avatars";
 
 export type CoreApiPagination = PaginationMetadata;
@@ -600,7 +652,497 @@ function transformTaskResponseEnvelope(data: any) {
   return data;
 }
 
+/** A `.catch` handler: Core's 404 becomes null; any other error propagates. */
+function nullWhenNotFound(error: unknown): null {
+  if (error instanceof CoreApiRequestError && error.status === 404) return null;
+  throw error;
+}
+
 export function createCoreClient(getClient: GetCoreClient) {
+  async function postPublicNewslettersByPublicSlugSubscribe(
+    publicSlug: string,
+    body: SubscribeNewsletterRequest,
+    headers: HeadersInit,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostPublicNewslettersByPublicSlugSubscribe({
+          client,
+          path: { publicSlug },
+          body,
+          headers,
+          cache: "no-store",
+        }),
+      "Failed to subscribe to newsletter",
+    );
+  }
+
+  async function getPublicNewslettersByPublicSlug(publicSlug: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetPublicNewslettersByPublicSlug({
+          client,
+          path: { publicSlug },
+          cache: "no-store",
+        }),
+      "Failed to fetch public newsletter",
+    );
+  }
+
+  async function getPublicNewslettersByPublicSlugIssues(
+    publicSlug: string,
+    query: GetPublicNewslettersByPublicSlugIssuesData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetPublicNewslettersByPublicSlugIssues({
+          client,
+          path: { publicSlug },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch public newsletter issues",
+    );
+  }
+
+  async function getPublicNewslettersByPublicSlugIssuesByIssueSlug(
+    publicSlug: string,
+    issueSlug: string,
+    locale: "en" | "de" | "es",
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetPublicNewslettersByPublicSlugIssuesByIssueSlug({
+          client,
+          path: { publicSlug, issueSlug },
+          query: { locale },
+          cache: "no-store",
+        }),
+      "Failed to fetch public newsletter issue",
+    );
+  }
+
+  async function getProjectsByIdNewsletterAnalytics(
+    id: string,
+    query: GetProjectsByIdNewsletterAnalyticsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletterAnalytics({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter analytics",
+    );
+  }
+
+  async function getProjectsByIdNewsletterIssuesByIssueIdAnalytics(
+    id: string,
+    issueId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletterIssuesByIssueIdAnalytics({
+          client,
+          path: { id, issueId },
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter issue analytics",
+    );
+  }
+
+  async function getProjectsByIdNewsletterIssues(
+    id: string,
+    query: GetProjectsByIdNewsletterIssuesData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletterIssues({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter issues",
+    );
+  }
+
+  async function getProjectsByIdNewsletterIssuesByIssueId(
+    id: string,
+    issueId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletterIssuesByIssueId({
+          client,
+          path: { id, issueId },
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssues(
+    id: string,
+    body: CreateNewsletterIssueRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssues({ client, path: { id }, body }),
+      "Failed to create newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesDraftWithAi(
+    id: string,
+    body: DraftNewsletterIssueRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesDraftWithAi({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to draft newsletter issue",
+    );
+  }
+
+  async function patchProjectsByIdNewsletterIssuesByIssueId(
+    id: string,
+    issueId: string,
+    body: PatchNewsletterIssueRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePatchProjectsByIdNewsletterIssuesByIssueId({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to save newsletter issue",
+    );
+  }
+
+  async function deleteProjectsByIdNewsletterIssuesByIssueId(
+    id: string,
+    issueId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteProjectsByIdNewsletterIssuesByIssueId({
+          client,
+          path: { id, issueId },
+        }),
+      "Failed to delete newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesByIssueIdApprove(
+    id: string,
+    issueId: string,
+    body: NewsletterIssueRevisionRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesByIssueIdApprove({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to approve newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesByIssueIdCancel(
+    id: string,
+    issueId: string,
+    body: NewsletterIssueRevisionRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesByIssueIdCancel({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to cancel newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesByIssueIdSchedule(
+    id: string,
+    issueId: string,
+    body: ScheduleNewsletterIssueRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesByIssueIdSchedule({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to schedule newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesByIssueIdSendNow(
+    id: string,
+    issueId: string,
+    body: NewsletterIssueRevisionRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesByIssueIdSendNow({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to sendnow newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesByIssueIdSubmit(
+    id: string,
+    issueId: string,
+    body: NewsletterIssueRevisionRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesByIssueIdSubmit({
+          client,
+          path: { id, issueId },
+          body,
+        }),
+      "Failed to submit newsletter issue",
+    );
+  }
+
+  async function postProjectsByIdNewsletterIssuesPreview(
+    id: string,
+    body: CreateNewsletterIssueRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterIssuesPreview({
+          client,
+          path: { id },
+          body,
+          cache: "no-store",
+        }),
+      "Failed to preview newsletter issue",
+    );
+  }
+
+  async function getNewsletterAvailability() {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreGetNewsletterAvailability({ client, cache: "no-store" }),
+      "Failed to read newsletter availability",
+    );
+  }
+
+  async function getNewsletterSendingDomain() {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreGetNewsletterSendingDomain({ client, cache: "no-store" }),
+      "Failed to read the newsletter sending domain",
+    );
+  }
+
+  async function putNewsletterSendingDomain(
+    body: PutNewsletterSendingDomainRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) => corePutNewsletterSendingDomain({ client, body }),
+      "Failed to save the newsletter sending domain",
+    );
+  }
+
+  async function deleteNewsletterSendingDomain() {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreDeleteNewsletterSendingDomain({ client }),
+      "Failed to remove the newsletter sending domain",
+    );
+  }
+
+  async function postNewsletterSendingDomainCheck() {
+    return executeCoreOperation(
+      getClient,
+      (client) => corePostNewsletterSendingDomainCheck({ client }),
+      "Failed to check the newsletter sending domain",
+    );
+  }
+
+  /** The token passes straight through to Core, which uses it once. */
+  async function postNewsletterSendingDomainCloudflare(apiToken: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostNewsletterSendingDomainCloudflare({
+          client,
+          body: { apiToken },
+        }),
+      "Failed to connect the newsletter sending domain with Cloudflare",
+    );
+  }
+
+  async function getNewsletterSendingDomainDomainConnect(projectId?: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetNewsletterSendingDomainDomainConnect({
+          client,
+          query: projectId ? { projectId } : {},
+          cache: "no-store",
+        }),
+      "Failed to read the newsletter Domain Connect link",
+    );
+  }
+
+  async function getProjectsByIdNewsletter(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletter({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter settings",
+    );
+  }
+
+  async function putProjectsByIdNewsletter(
+    id: string,
+    body: PutNewsletterRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) => corePutProjectsByIdNewsletter({ client, path: { id }, body }),
+      "Failed to save newsletter settings",
+    );
+  }
+
+  async function getProjectsByIdNewsletterSubscribers(
+    id: string,
+    query: GetProjectsByIdNewsletterSubscribersData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdNewsletterSubscribers({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch newsletter subscribers",
+    );
+  }
+
+  async function postProjectsByIdNewsletterSubscribers(
+    id: string,
+    body: AddNewsletterSubscriberRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterSubscribers({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to add newsletter subscriber",
+    );
+  }
+
+  async function postProjectsByIdNewsletterSubscribersImport(
+    id: string,
+    body: ImportNewsletterSubscribersRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterSubscribersImport({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to import newsletter subscribers",
+    );
+  }
+
+  async function postProjectsByIdNewsletterSubscribersFromContacts(
+    id: string,
+    body: AddNewsletterSubscribersFromContactsRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdNewsletterSubscribersFromContacts({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to add newsletter subscribers from Contacts",
+    );
+  }
+
+  async function patchProjectsByIdNewsletterSubscribersBySubscriberId(
+    id: string,
+    subscriberId: string,
+    body: PatchNewsletterSubscriberRequest,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePatchProjectsByIdNewsletterSubscribersBySubscriberId({
+          client,
+          path: { id, subscriberId },
+          body,
+        }),
+      "Failed to update newsletter subscriber",
+    );
+  }
+
+  async function deleteProjectsByIdNewsletterSubscribersBySubscriberId(
+    id: string,
+    subscriberId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteProjectsByIdNewsletterSubscribersBySubscriberId({
+          client,
+          path: { id, subscriberId },
+        }),
+      "Failed to remove newsletter subscriber",
+    );
+  }
+
   async function getChatRooms(query?: GetChatsRoomsData["query"]) {
     return executeCoreOperation(
       getClient,
@@ -819,12 +1361,13 @@ export function createCoreClient(getClient: GetCoreClient) {
 
   /**
    * Creates a chat room. A `direct` room is create-or-get: Core returns the
-   * existing room for the same participant set instead of a duplicate.
+   * existing room for the same participant set instead of a duplicate
+   * (200 found, 201 created).
    */
   async function createChatRoom(
     body: CreateChatRoomRequest & NonNullable<PostChatsRoomsData["body"]>,
   ) {
-    return executeCoreOperation(
+    return executeCoreOperationWithResponse(
       getClient,
       (client) =>
         corePostChatsRooms({
@@ -845,6 +1388,14 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch chat room",
+    );
+  }
+
+  async function listChatPeople(query?: ListChatPeopleData["query"]) {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreListChatPeople({ client, query, cache: "no-store" }),
+      "Failed to fetch chat people",
     );
   }
 
@@ -1095,6 +1646,94 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getChatCatchUpSummary(roomId?: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetChatsSignalsSummary({
+          client,
+          query: roomId ? { roomId } : undefined,
+          cache: "no-store",
+        }),
+      "Failed to fetch the catch-up summary",
+    );
+  }
+
+  async function getChatRoomCatchUp(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetChatsSignalsRoomsByIdCatchUp({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch the room catch-up",
+    );
+  }
+
+  async function getChatRoomDecisions(
+    id: string,
+    query?: GetChatsSignalsRoomsByIdDecisionsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetChatsSignalsRoomsByIdDecisions({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch decisions",
+    );
+  }
+
+  async function correctChatMessageSignal(
+    messageId: string,
+    body: PutChatsSignalsMessagesByMessageIdCorrectionsData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePutChatsSignalsMessagesByMessageIdCorrections({
+          client,
+          path: { messageId },
+          body,
+        }),
+      "Failed to correct the message tag",
+    );
+  }
+
+  async function setChatMessageSignalLoop(
+    messageId: string,
+    body: PutChatsSignalsMessagesByMessageIdLoopData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePutChatsSignalsMessagesByMessageIdLoop({
+          client,
+          path: { messageId },
+          body,
+        }),
+      "Failed to update the open loop",
+    );
+  }
+
+  async function getChatMessageRoutingSuggestions(messageId: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetChatsSignalsMessagesByMessageIdRouting({
+          client,
+          path: { messageId },
+          cache: "no-store",
+        }),
+      "Failed to fetch routing suggestions",
+    );
+  }
+
   async function pinChatRoomMessage(roomId: string, messageId: string) {
     return executeCoreOperation(
       getClient,
@@ -1203,16 +1842,20 @@ export function createCoreClient(getClient: GetCoreClient) {
       "Failed to fetch message results",
     );
   }
-  async function getMySokoBotTurnResults(turnId: string) {
+  async function getChatRoomMessageResultsBatch(
+    id: string,
+    messageIds: string[],
+  ) {
     return executeCoreOperation(
       getClient,
       (client) =>
-        coreGetMySokoBotTurnResults({
+        coreGetChatRoomMessageResultsBatch({
           client,
-          path: { turnId },
+          path: { id },
+          query: { messageIds: messageIds.join(",") },
           cache: "no-store",
         }),
-      "Failed to fetch turn results",
+      "Failed to fetch message results",
     );
   }
   async function getChatRoomMessage(id: string, messageId: string) {
@@ -1815,6 +2458,39 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  /**
+   * Fetches a user by id (admins may read any user), returning null when no
+   * user matches (Core responds 404).
+   */
+  async function getUserById(userId: string) {
+    const result = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetUsersById({ client, path: { id: userId }, cache: "no-store" }),
+      "Failed to fetch user",
+    ).catch(nullWhenNotFound);
+    return result ? result.data : null;
+  }
+
+  /**
+   * Fetches how the user signed up (sign-up origin and context), returning
+   * null when Core has no record for the user (Core responds 404: accounts
+   * created before sign-ups were recorded).
+   */
+  async function getUserSignUp(userId: string) {
+    const result = await executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetUsersByIdSignUp({
+          client,
+          path: { id: userId },
+          cache: "no-store",
+        }),
+      "Failed to fetch user sign-up",
+    ).catch(nullWhenNotFound);
+    return result ? result.data : null;
+  }
+
   async function startAdminImpersonation(body: {
     userId: string;
     reason: string;
@@ -2372,6 +3048,43 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getProjectHide(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdHide({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch project hide",
+    );
+  }
+
+  async function hideProject(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdHide({
+          client,
+          path: { id },
+        }),
+      "Failed to hide project",
+    );
+  }
+
+  async function showProject(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteProjectsByIdHide({
+          client,
+          path: { id },
+        }),
+      "Failed to show project",
+    );
+  }
+
   async function getPinnedProjects() {
     return executeCoreOperation(
       getClient,
@@ -2394,6 +3107,19 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch projects",
+    );
+  }
+
+  async function getProjectsActivity(query?: GetProjectsActivityData["query"]) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsActivity({
+          client,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch project activity",
     );
   }
 
@@ -3250,6 +3976,22 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function getProjectsByIdImageStudioAssetsByAssetIdSocialMedia(
+    id: string,
+    assetId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdImageStudioAssetsByAssetIdSocialMedia({
+          client,
+          path: { id, assetId },
+          cache: "no-store",
+        }),
+      "Failed to attach this image",
+    );
+  }
+
   async function postProjectsByIdImageStudioJobs(
     id: string,
     body: NonNullable<PostProjectsByIdImageStudioJobsData["body"]>,
@@ -3263,6 +4005,22 @@ export function createCoreClient(getClient: GetCoreClient) {
           body,
         }),
       "Failed to start image generation",
+    );
+  }
+
+  async function postProjectsByIdImageStudioVideoJobs(
+    id: string,
+    body: NonNullable<PostProjectsByIdImageStudioVideoJobsData["body"]>,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdImageStudioVideoJobs({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to start video generation",
     );
   }
 
@@ -3295,6 +4053,108 @@ export function createCoreClient(getClient: GetCoreClient) {
           cache: "no-store",
         }),
       "Failed to fetch Project social posts",
+    );
+  }
+
+  async function getProjectsByIdSocialConnectionsByConnectionIdSubscription(
+    id: string,
+    connectionId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdSocialConnectionsByConnectionIdSubscription({
+          client,
+          path: { id, connectionId },
+          cache: "no-store",
+        }),
+      "Failed to refresh account subscription",
+    );
+  }
+
+  async function getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes(
+    id: string,
+    connectionId: string,
+    query: GetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimesData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes({
+          client,
+          path: { id, connectionId },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch suggested posting times",
+    );
+  }
+
+  async function getProjectsByIdSocialConnectionsStatistics(
+    id: string,
+    query?: GetProjectsByIdSocialConnectionsStatisticsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdSocialConnectionsStatistics({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch social account statistics",
+    );
+  }
+
+  async function postProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh(
+    id: string,
+    connectionId: string,
+    body: NonNullable<
+      PostProjectsByIdSocialConnectionsByConnectionIdStatisticsRefreshData["body"]
+    >,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh({
+          client,
+          path: { id, connectionId },
+          body,
+        }),
+      "Failed to refresh social account statistics",
+    );
+  }
+
+  async function getProjectsByIdSocialPostsStatistics(
+    id: string,
+    query?: GetProjectsByIdSocialPostsStatisticsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdSocialPostsStatistics({
+          client,
+          path: { id },
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch Project Social statistics",
+    );
+  }
+
+  async function postProjectsByIdSocialPostsByPostIdStatisticsRefresh(
+    id: string,
+    postId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialPostsByPostIdStatisticsRefresh({
+          client,
+          path: { id, postId },
+        }),
+      "Failed to refresh Project Social statistics",
     );
   }
 
@@ -3381,6 +4241,40 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function postProjectsByIdSocialPostsByPostIdDuplicate(
+    id: string,
+    postId: string,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialPostsByPostIdDuplicate({
+          client,
+          path: { id, postId },
+        }),
+      "Failed to duplicate Project social post",
+    );
+  }
+
+  async function postProjectsByIdSocialAccountPostsByAccountPostIdRecycle(
+    id: string,
+    accountPostId: string,
+    body: NonNullable<
+      PostProjectsByIdSocialAccountPostsByAccountPostIdRecycleData["body"]
+    >,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialAccountPostsByAccountPostIdRecycle({
+          client,
+          path: { id, accountPostId },
+          body,
+        }),
+      "Failed to recycle Performance post",
+    );
+  }
+
   async function postProjectsByIdSocialPostsByPostIdPublish(
     id: string,
     postId: string,
@@ -3395,6 +4289,42 @@ export function createCoreClient(getClient: GetCoreClient) {
           body,
         }),
       "Failed to publish Project social post",
+    );
+  }
+
+  async function postProjectsByIdSocialPostsByPostIdApprove(
+    id: string,
+    postId: string,
+    body: NonNullable<PostProjectsByIdSocialPostsByPostIdApproveData["body"]>,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialPostsByPostIdApprove({
+          client,
+          path: { id, postId },
+          body,
+        }),
+      "Failed to approve Project social post",
+    );
+  }
+
+  async function postProjectsByIdSocialPostsByPostIdThreadResume(
+    id: string,
+    postId: string,
+    body: NonNullable<
+      PostProjectsByIdSocialPostsByPostIdThreadResumeData["body"]
+    >,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdSocialPostsByPostIdThreadResume({
+          client,
+          path: { id, postId },
+          body,
+        }),
+      "Failed to resume Project social post",
     );
   }
 
@@ -3449,6 +4379,253 @@ export function createCoreClient(getClient: GetCoreClient) {
           path: { id },
         }),
       "Failed to remove project DESIGN.md",
+    );
+  }
+
+  async function getProjectsByIdAdsAccounts(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsAccounts({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch Project ad accounts",
+    );
+  }
+
+  async function postProjectsByIdAdsConnectionsInitiate(
+    id: string,
+    body: PostProjectsByIdAdsConnectionsInitiateData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdAdsConnectionsInitiate({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to initiate Project ad connection",
+    );
+  }
+
+  async function postProjectsByIdAdsConnectionsFinalize(
+    id: string,
+    body: PostProjectsByIdAdsConnectionsFinalizeData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdAdsConnectionsFinalize({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to finalize Project ad connection",
+    );
+  }
+
+  async function postProjectsByIdAdsAccounts(
+    id: string,
+    body: PostProjectsByIdAdsAccountsData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdAdsAccounts({
+          client,
+          path: { id },
+          body,
+        }),
+      "Failed to attach Project ad accounts",
+    );
+  }
+
+  async function deleteProjectsByIdAdsAccountsByAccountId(
+    path: DeleteProjectsByIdAdsAccountsByAccountIdData["path"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteProjectsByIdAdsAccountsByAccountId({ client, path }),
+      "Failed to disconnect Project ad account",
+    );
+  }
+
+  async function deleteProjectsByIdAdsConnectionsByAdConnectionId(
+    path: DeleteProjectsByIdAdsConnectionsByAdConnectionIdData["path"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreDeleteProjectsByIdAdsConnectionsByAdConnectionId({ client, path }),
+      "Failed to discard Project ad connection",
+    );
+  }
+
+  async function getProjectsByIdAdsAccountsByAccountIdCampaigns(
+    path: GetProjectsByIdAdsAccountsByAccountIdCampaignsData["path"],
+    query: GetProjectsByIdAdsAccountsByAccountIdCampaignsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsAccountsByAccountIdCampaigns({
+          client,
+          path,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch ad campaigns",
+    );
+  }
+
+  async function getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId(
+    path: GetProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["path"],
+    query: GetProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId({
+          client,
+          path,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to fetch ad campaign details",
+    );
+  }
+
+  async function getProjectsByIdAdsAccountsByAccountIdTargetingLocations(
+    path: GetProjectsByIdAdsAccountsByAccountIdTargetingLocationsData["path"],
+    query: GetProjectsByIdAdsAccountsByAccountIdTargetingLocationsData["query"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsAccountsByAccountIdTargetingLocations({
+          client,
+          path,
+          query,
+          cache: "no-store",
+        }),
+      "Failed to look up ad locations",
+    );
+  }
+
+  async function getProjectsByIdAdsAccountsByAccountIdTargetingLanguages(
+    path: GetProjectsByIdAdsAccountsByAccountIdTargetingLanguagesData["path"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsAccountsByAccountIdTargetingLanguages({
+          client,
+          path,
+          cache: "no-store",
+        }),
+      "Failed to fetch ad languages",
+    );
+  }
+
+  async function patchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId(
+    path: PatchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["path"],
+    body: PatchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePatchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId({
+          client,
+          path,
+          body,
+        }),
+      "Failed to update ad campaign",
+    );
+  }
+
+  async function postProjectsByIdAdsAccountsByAccountIdCampaigns(
+    path: PostProjectsByIdAdsAccountsByAccountIdCampaignsData["path"],
+    body: PostProjectsByIdAdsAccountsByAccountIdCampaignsData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdAdsAccountsByAccountIdCampaigns({
+          client,
+          path,
+          body,
+        }),
+      "Failed to create ad campaign",
+    );
+  }
+
+  async function getProjectsByIdAdsMarket(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsMarket({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch Project ad market",
+    );
+  }
+
+  async function putProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId(
+    path: PutProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["path"],
+    body: PutProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignIdData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePutProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId({
+          client,
+          path,
+          body,
+        }),
+      "Failed to edit ad campaign",
+    );
+  }
+
+  async function putProjectsByIdAdsMarket(
+    id: string,
+    body: PutProjectsByIdAdsMarketData["body"],
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) => corePutProjectsByIdAdsMarket({ client, path: { id }, body }),
+      "Failed to save Project ad market",
+    );
+  }
+
+  async function getProjectsByIdAdsMarketKeywords(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsMarketKeywords({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch market keywords",
+    );
+  }
+
+  async function getProjectsByIdAdsMarketAds(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdAdsMarketAds({
+          client,
+          path: { id },
+          cache: "no-store",
+        }),
+      "Failed to fetch market ads",
     );
   }
 
@@ -4583,23 +5760,16 @@ export function createCoreClient(getClient: GetCoreClient) {
    * the user is not a member (Core responds 404 in that case).
    */
   async function getMyMemberInOrganization(organizationId: string) {
-    try {
-      return await executeCoreOperation(
-        getClient,
-        (client) =>
-          coreGetUsersByIdOrganizationsByOrganizationIdMember({
-            client,
-            path: { id: CURRENT_USER_PATH_ID, organizationId },
-            cache: "no-store",
-          }),
-        "Failed to fetch organization membership",
-      );
-    } catch (error) {
-      if (error instanceof CoreApiRequestError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetUsersByIdOrganizationsByOrganizationIdMember({
+          client,
+          path: { id: CURRENT_USER_PATH_ID, organizationId },
+          cache: "no-store",
+        }),
+      "Failed to fetch organization membership",
+    ).catch(nullWhenNotFound);
   }
 
   /**
@@ -4634,12 +5804,15 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
-  async function getWorkspaceCalendarSources() {
+  async function getWorkspaceCalendarSources(
+    query?: GetWorkspacesCalendarSourcesData["query"],
+  ) {
     return executeCoreOperation(
       getClient,
       (client) =>
         coreGetWorkspacesCalendarSources({
           client,
+          query,
           cache: "no-store",
         }),
       "Failed to fetch workspace calendar sources",
@@ -4850,23 +6023,16 @@ export function createCoreClient(getClient: GetCoreClient) {
    * (Core responds 404).
    */
   async function getOrganizationById(organizationId: string) {
-    try {
-      return await executeCoreOperation(
-        getClient,
-        (client) =>
-          coreGetOrganizationsById({
-            client,
-            path: { id: organizationId },
-            cache: "no-store",
-          }),
-        "Failed to fetch organization",
-      );
-    } catch (error) {
-      if (error instanceof CoreApiRequestError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetOrganizationsById({
+          client,
+          path: { id: organizationId },
+          cache: "no-store",
+        }),
+      "Failed to fetch organization",
+    ).catch(nullWhenNotFound);
   }
 
   /**
@@ -4875,299 +6041,16 @@ export function createCoreClient(getClient: GetCoreClient) {
    * A 403 (the caller is not a member) propagates as CoreApiRequestError.
    */
   async function getOrganizationBySlug(slug: string) {
-    try {
-      return await executeCoreOperation(
-        getClient,
-        (client) =>
-          coreGetOrganizationBySlug({
-            client,
-            path: { slug },
-            cache: "no-store",
-          }),
-        "Failed to fetch organization",
-      );
-    } catch (error) {
-      if (error instanceof CoreApiRequestError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  async function getMySokoBot() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreGetMySokoBot({ client, cache: "no-store" }),
-      "Failed to fetch Soko Bot",
-    );
-  }
-
-  async function getMySokoBotActivity() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreGetMySokoBotActivity({ client, cache: "no-store" }),
-      "Failed to fetch Soko Bot activity",
-    );
-  }
-
-  async function createMySokoBot(body: CreateSokoBotRequest) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreCreateMySokoBot({ client, body }),
-      "Failed to create Soko Bot",
-    );
-  }
-
-  async function archiveMySokoBot() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreArchiveMySokoBot({ client }),
-      "Failed to archive Soko Bot",
-    );
-  }
-
-  async function deleteMySokoBotPermanently() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreDeleteMySokoBotPermanently({ client }),
-      "Failed to delete Soko Bot",
-    );
-  }
-
-  async function getAdminSokoBotAvailability() {
     return executeCoreOperation(
       getClient,
       (client) =>
-        coreGetAdminSokoBotAvailability({ client, cache: "no-store" }),
-      "Failed to read Soko Bot availability",
-    );
-  }
-
-  async function setAdminSokoBotAvailability(body: {
-    disabled: boolean;
-    reason?: string;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreSetAdminSokoBotAvailability({ client, body }),
-      "Failed to update Soko Bot availability",
-    );
-  }
-
-  async function deleteAdminSokoBot(sokoBotId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreDeleteAdminSokoBot({ client, path: { sokoBotId } }),
-      "Failed to delete Soko Bot",
-    );
-  }
-
-  async function setAdminSokoBotAvatar(sokoBotId: string, avatarId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreSetAdminSokoBotAvatar({
+        coreGetOrganizationBySlug({
           client,
-          path: { sokoBotId },
-          body: { avatarId },
-        }),
-      "Failed to set Soko Bot avatar",
-    );
-  }
-
-  async function introduceMySokoBot(body: { roomId: string }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreIntroduceMySokoBot({ client, body }),
-      "Failed to introduce Soko Bot",
-    );
-  }
-
-  async function listSokoBotVersions() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListSokoBotVersions({ client }),
-      "Failed to list Soko Bot versions",
-    );
-  }
-
-  async function updateMySokoBotProactive(body: {
-    paused?: boolean;
-    dailyLimit?: number;
-    timezone?: string;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreUpdateMySokoBotProactive({ client, body }),
-      "Failed to update assistant settings",
-    );
-  }
-
-  async function sendMySokoBotTurnFeedback(
-    turnId: string,
-    body: { useful: boolean },
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreSendMySokoBotTurnFeedback({ client, path: { id: turnId }, body }),
-      "Failed to send feedback",
-    );
-  }
-
-  async function updateMySokoBotBoardFollowing(body: { enabled: boolean }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreUpdateMySokoBotBoardFollowing({ client, body }),
-      "Failed to update board following",
-    );
-  }
-
-  async function updateMySokoBotVersion(body: { versionId: string }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreUpdateMySokoBotVersion({ client, body }),
-      "Failed to update Soko Bot version",
-    );
-  }
-
-  async function getSokoBotTeam() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreGetSokoBotTeam({ client, cache: "no-store" }),
-      "Failed to load the Soko Bot team",
-    );
-  }
-
-  async function listMySokoBotIntegrations() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListMySokoBotIntegrations({ client, cache: "no-store" }),
-      "Failed to load Soko Bot integrations",
-    );
-  }
-
-  async function searchSokoBotIntegrationCatalog(query: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreSearchSokoBotIntegrationCatalog({
-          client,
-          query: { query },
+          path: { slug },
           cache: "no-store",
         }),
-      "Failed to search integrations",
-    );
-  }
-
-  async function connectMySokoBotIntegration(
-    provider: string,
-    body: { returnUrl: string },
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreConnectMySokoBotIntegration({
-          client,
-          path: { provider },
-          body,
-        }),
-      "Failed to start the integration",
-    );
-  }
-
-  async function finalizeMySokoBotIntegration(provider: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreFinalizeMySokoBotIntegration({ client, path: { provider } }),
-      "Failed to finish the integration",
-    );
-  }
-
-  async function completeMySokoBotIntegrationAuth(sessionUri: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreCompleteMySokoBotIntegrationAuth({ client, body: { sessionUri } }),
-      "Failed to verify the integration",
-    );
-  }
-
-  async function disconnectMySokoBotIntegration(provider: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreDisconnectMySokoBotIntegration({ client, path: { provider } }),
-      "Failed to disconnect the integration",
-    );
-  }
-
-  async function runMySokoBotLabIngest(body: SokoBotLabIngestRequest) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreRunMySokoBotLabIngest({ client, body }),
-      "Failed to run the scenario",
-    );
-  }
-
-  async function getMySokoBotStats() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreGetMySokoBotStats({ client }),
-      "Failed to load Soko Bot stats",
-    );
-  }
-
-  async function getMySokoBotUsage() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreGetMySokoBotUsage({ client }),
-      "Failed to load Soko Bot usage",
-    );
-  }
-
-  async function listMySokoBotSkills() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListMySokoBotSkills({ client, cache: "no-store" }),
-      "Failed to list Soko Bot skills",
-    );
-  }
-
-  async function installMySokoBotSkill(body: {
-    source: string;
-    skillName?: string | null;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreInstallMySokoBotSkill({ client, body }),
-      "Failed to install Soko Bot skill",
-    );
-  }
-
-  async function removeMySokoBotSkill(skillId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreRemoveMySokoBotSkill({ client, path: { skillId } }),
-      "Failed to remove Soko Bot skill",
-    );
-  }
-
-  async function browseSokoBotSkills(page: number) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreBrowseSokoBotSkills({ client, query: { page } }),
-      "Failed to browse skills",
-    );
-  }
-
-  async function searchSokoBotSkills(q: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreSearchSokoBotSkills({ client, query: { q } }),
-      "Failed to search skills",
-    );
+      "Failed to fetch organization",
+    ).catch(nullWhenNotFound);
   }
 
   async function searchChatSkills(q: string) {
@@ -5175,279 +6058,6 @@ export function createCoreClient(getClient: GetCoreClient) {
       getClient,
       (client) => coreSearchChatSkills({ client, query: q ? { q } : {} }),
       "Failed to search skills",
-    );
-  }
-
-  async function listMySokoBotLabRuns(query?: {
-    versionId?: string;
-    limit?: number;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListMySokoBotLabRuns({ client, query, cache: "no-store" }),
-      "Failed to list Soko Bot lab runs",
-    );
-  }
-
-  async function judgeMySokoBotLabTurn(body: JudgeSokoBotLabTurnRequest) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreJudgeMySokoBotLabTurn({ client, body }),
-      "Failed to judge Soko Bot lab turn",
-    );
-  }
-
-  async function simulateMySokoBotTaskEvent(body: {
-    taskId?: string;
-    status: "INPUT_REQUIRED" | "FAILED" | "COMPLETED";
-    comment: string;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreSimulateMySokoBotTaskEvent({ client, body }),
-      "Failed to simulate Soko Bot task event",
-    );
-  }
-
-  async function listMySokoBotTurns(query?: {
-    cursor?: string;
-    limit?: number;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListMySokoBotTurns({ client, query, cache: "no-store" }),
-      "Failed to fetch Soko Bot turns",
-    );
-  }
-
-  async function getMySokoBotTurn(turnId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetMySokoBotTurn({ client, path: { turnId }, cache: "no-store" }),
-      "Failed to fetch Soko Bot turn",
-    );
-  }
-
-  async function startMySokoBotTurn(body: StartSokoBotTurnRequest) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreStartMySokoBotTurn({ client, body }),
-      "Failed to start Soko Bot turn",
-    );
-  }
-
-  async function cancelMySokoBotTurn(turnId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreCancelMySokoBotTurn({ client, path: { turnId } }),
-      "Failed to cancel Soko Bot turn",
-    );
-  }
-
-  async function resetMySokoBotMemory() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreResetMySokoBotMemory({ client }),
-      "Failed to reset Soko Bot memory",
-    );
-  }
-
-  async function createMySokoBotSchedule(body: CreateSokoBotScheduleRequest) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreCreateMySokoBotSchedule({ client, body }),
-      "Failed to create Soko Bot schedule",
-    );
-  }
-
-  async function updateMySokoBotSchedule(
-    scheduleId: string,
-    body: UpdateSokoBotScheduleRequest,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreUpdateMySokoBotSchedule({ client, path: { scheduleId }, body }),
-      "Failed to update Soko Bot schedule",
-    );
-  }
-
-  async function deleteMySokoBotSchedule(scheduleId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreDeleteMySokoBotSchedule({ client, path: { scheduleId } }),
-      "Failed to delete Soko Bot schedule",
-    );
-  }
-
-  async function resolveMySokoBotDecision(
-    decisionId: string,
-    body: ResolveSokoBotDecisionRequest,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreResolveMySokoBotDecision({ client, path: { decisionId }, body }),
-      "Failed to resolve Soko Bot decision",
-    );
-  }
-
-  async function listAdminSokoBots(query?: {
-    cursor?: string;
-    query?: string;
-    limit?: number;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListAdminSokoBots({ client, query, cache: "no-store" }),
-      "Failed to fetch Soko Bots",
-    );
-  }
-
-  async function getAdminSokoBotQuality(query?: {
-    versionId?: string;
-    sokoBotId?: string;
-  }) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetAdminSokoBotQuality({ client, query, cache: "no-store" }),
-      "Failed to fetch Soko Bot quality",
-    );
-  }
-
-  async function getAdminSokoBotModelEvaluations() {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetAdminSokoBotModelEvaluations({ client, cache: "no-store" }),
-      "Failed to fetch Soko Bot model evaluations",
-    );
-  }
-
-  async function getAdminSokoBot(sokoBotId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetAdminSokoBot({ client, path: { sokoBotId }, cache: "no-store" }),
-      "Failed to fetch Soko Bot",
-    );
-  }
-
-  async function listAdminSokoBotChats(sokoBotId: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListAdminSokoBotChats({
-          client,
-          path: { sokoBotId },
-          cache: "no-store",
-        }),
-      "Failed to fetch Soko Bot chats",
-    );
-  }
-
-  async function listAdminSokoBotChatMessages(
-    sokoBotId: string,
-    roomId: string,
-    query?: { cursor?: string; limit?: number },
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListAdminSokoBotChatMessages({
-          client,
-          path: { sokoBotId, roomId },
-          query,
-          cache: "no-store",
-        }),
-      "Failed to fetch Soko Bot chat messages",
-    );
-  }
-
-  async function performAdminSokoBotAction(
-    sokoBotId: string,
-    body: AdminSokoBotActionRequest,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        corePerformAdminSokoBotAction({ client, path: { sokoBotId }, body }),
-      "Failed to perform Soko Bot action",
-    );
-  }
-
-  async function listAdminSokoBotVersions() {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreListAdminSokoBotVersions({ client, cache: "no-store" }),
-      "Failed to fetch Soko Bot versions",
-    );
-  }
-
-  async function listAdminSokoBotGatewayModels() {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreListAdminSokoBotGatewayModels({ client, cache: "no-store" }),
-      "Failed to fetch Soko Bot gateway models",
-    );
-  }
-
-  async function createAdminSokoBotVersion(body: SokoBotVersionWrite) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreCreateAdminSokoBotVersion({ client, body }),
-      "Failed to create Soko Bot version",
-    );
-  }
-
-  async function updateAdminSokoBotVersion(
-    slug: string,
-    body: Omit<SokoBotVersionWrite, "slug">,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreUpdateAdminSokoBotVersion({ client, path: { slug }, body }),
-      "Failed to update Soko Bot version",
-    );
-  }
-
-  async function archiveAdminSokoBotVersion(slug: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreArchiveAdminSokoBotVersion({ client, path: { slug } }),
-      "Failed to archive Soko Bot version",
-    );
-  }
-
-  async function promoteAdminSokoBotVersion(slug: string) {
-    return executeCoreOperation(
-      getClient,
-      (client) => corePromoteAdminSokoBotVersion({ client, path: { slug } }),
-      "Failed to promote Soko Bot version",
-    );
-  }
-
-  async function getAdminSokoBotVersionUsage() {
-    return executeCoreOperation(
-      getClient,
-      (client) =>
-        coreGetAdminSokoBotVersionUsage({ client, cache: "no-store" }),
-      "Failed to load Soko Bot version usage",
-    );
-  }
-
-  async function migrateAdminSokoBotVersions(
-    body: AdminSokoBotVersionMigrationRequest,
-  ) {
-    return executeCoreOperation(
-      getClient,
-      (client) => coreMigrateAdminSokoBotVersions({ client, body }),
-      "Failed to migrate Soko Bot versions",
     );
   }
 
@@ -5903,6 +6513,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     createTaskEvent,
     deleteJobShare,
     deleteProjectsByIdDesignMd,
+    deleteProjectsByIdAdsAccountsByAccountId,
+    deleteProjectsByIdAdsConnectionsByAdConnectionId,
     deleteProjectsByIdJobsByJobId,
     deleteProjectsByIdSocialConnectionsByConnectionId,
     deleteProjectsByIdTasksByTaskId,
@@ -5912,11 +6524,12 @@ export function createCoreClient(getClient: GetCoreClient) {
     deleteTask,
     subscribeTaskParticipant,
     getChatRoom,
+    listChatPeople,
     getChatRoomInvitations,
     getChatRoomMessages,
     getChatRoomMessage,
     getChatRoomMessageResults,
-    getMySokoBotTurnResults,
+    getChatRoomMessageResultsBatch,
     getChatRoomThread,
     getChatRoomThreadMessages,
     getChatRoomThreads,
@@ -5935,6 +6548,12 @@ export function createCoreClient(getClient: GetCoreClient) {
     unpinChatRoom,
     reorderPinnedChatRooms,
     getChatRoomPinnedMessages,
+    getChatCatchUpSummary,
+    getChatRoomCatchUp,
+    getChatRoomDecisions,
+    correctChatMessageSignal,
+    setChatMessageSignalLoop,
+    getChatMessageRoutingSuggestions,
     pinChatRoomMessage,
     unpinChatRoomMessage,
     sendChatRoomMessageToSelf,
@@ -5976,6 +6595,8 @@ export function createCoreClient(getClient: GetCoreClient) {
     deleteCoworkerImage,
     searchAdminUsers,
     listAdminUsers,
+    getUserById,
+    getUserSignUp,
     startAdminImpersonation,
     stopAdminImpersonation,
     listAdminAgents,
@@ -6111,25 +6732,53 @@ export function createCoreClient(getClient: GetCoreClient) {
     getProjects,
     pinProject,
     unpinProject,
+    getProjectHide,
+    hideProject,
+    showProject,
     getProjectsById,
+    postProjectsByIdNewsletterIssuesDraftWithAi,
     getProjectsByIdCalendar,
     getProjectsByIdClose,
     getProjectsByIdContextMd,
     getProjectsByIdNeedsAttention,
+    getProjectsByIdAdsAccounts,
+    getProjectsByIdAdsAccountsByAccountIdCampaigns,
+    getProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
+    getProjectsByIdAdsAccountsByAccountIdTargetingLocations,
+    getProjectsByIdAdsAccountsByAccountIdTargetingLanguages,
+    getProjectsByIdAdsMarket,
+    putProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
+    putProjectsByIdAdsMarket,
+    getProjectsByIdAdsMarketKeywords,
+    getProjectsByIdAdsMarketAds,
     getProjectsByIdSocialConnections,
     getImageStudioCatalog,
     getImageStudioState,
     getProjectsByIdImageStudio,
+    getProjectsByIdImageStudioAssetsByAssetIdSocialMedia,
     postProjectsByIdImageStudioJobs,
     postProjectsByIdImageStudioJobsByJobIdCancel,
+    postProjectsByIdImageStudioVideoJobs,
     getProjectsByIdSocialPosts,
+    getProjectsByIdSocialPostsStatistics,
+    getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes,
+    getProjectsByIdSocialConnectionsByConnectionIdSubscription,
+    getProjectsByIdSocialConnectionsStatistics,
+    postProjectsByIdSocialConnectionsByConnectionIdStatisticsRefresh,
+    postProjectsByIdSocialPostsByPostIdStatisticsRefresh,
     getProjectsByIdSocialPostsByPostId,
+    patchProjectsByIdAdsAccountsByAccountIdCampaignsByCampaignId,
     patchProjectsByIdSocialPostsByPostId,
     postProjectsByIdSocialPosts,
     postProjectsByIdSocialPostsByPostIdCancel,
+    postProjectsByIdSocialAccountPostsByAccountPostIdRecycle,
+    postProjectsByIdSocialPostsByPostIdDuplicate,
+    postProjectsByIdSocialPostsByPostIdApprove,
+    postProjectsByIdSocialPostsByPostIdThreadResume,
     postProjectsByIdSocialPostsByPostIdPublish,
     postProjectsByIdSocialPostsByPostIdSchedule,
     completeComposioCallback,
+    getProjectsActivity,
     getProjectsStats,
     getSharedResourceByToken,
     moveJobToWorkspace,
@@ -6143,6 +6792,10 @@ export function createCoreClient(getClient: GetCoreClient) {
     postProjectsByIdCloseCancelOwed,
     postProjectsByIdCloseRetry,
     postProjectsByIdJobs,
+    postProjectsByIdAdsAccounts,
+    postProjectsByIdAdsAccountsByAccountIdCampaigns,
+    postProjectsByIdAdsConnectionsFinalize,
+    postProjectsByIdAdsConnectionsInitiate,
     postProjectsByIdSocialConnectionsFinalize,
     postProjectsByIdSocialConnectionsInitiate,
     postProjectsByIdTasks,
@@ -6170,65 +6823,41 @@ export function createCoreClient(getClient: GetCoreClient) {
     changeTaskScheduleRun,
     unassignOrganizationSeat,
     updateOrganizationSubscriptionSeats,
-    getMySokoBot,
-    getMySokoBotActivity,
-    createMySokoBot,
-    archiveMySokoBot,
-    deleteAdminSokoBot,
-    setAdminSokoBotAvatar,
-    getAdminSokoBotAvailability,
-    setAdminSokoBotAvailability,
-    deleteMySokoBotPermanently,
     ...createSokoBotAvatarClient(getClient),
-    introduceMySokoBot,
-    simulateMySokoBotTaskEvent,
-    listSokoBotVersions,
-    judgeMySokoBotLabTurn,
-    listMySokoBotLabRuns,
-    getMySokoBotStats,
-    runMySokoBotLabIngest,
-    getMySokoBotUsage,
-    listMySokoBotIntegrations,
-    searchSokoBotIntegrationCatalog,
-    connectMySokoBotIntegration,
-    finalizeMySokoBotIntegration,
-    completeMySokoBotIntegrationAuth,
-    disconnectMySokoBotIntegration,
-    listMySokoBotSkills,
-    getSokoBotTeam,
-    installMySokoBotSkill,
-    removeMySokoBotSkill,
-    searchSokoBotSkills,
+    ...createSokoBotClient(getClient),
+    postPublicNewslettersByPublicSlugSubscribe,
+    getPublicNewslettersByPublicSlug,
+    getPublicNewslettersByPublicSlugIssues,
+    getPublicNewslettersByPublicSlugIssuesByIssueSlug,
+    getNewsletterAvailability,
+    getNewsletterSendingDomain,
+    putNewsletterSendingDomain,
+    deleteNewsletterSendingDomain,
+    postNewsletterSendingDomainCheck,
+    postNewsletterSendingDomainCloudflare,
+    getNewsletterSendingDomainDomainConnect,
+    getProjectsByIdNewsletterAnalytics,
+    getProjectsByIdNewsletterIssuesByIssueIdAnalytics,
+    getProjectsByIdNewsletterIssues,
+    getProjectsByIdNewsletterIssuesByIssueId,
+    postProjectsByIdNewsletterIssues,
+    patchProjectsByIdNewsletterIssuesByIssueId,
+    deleteProjectsByIdNewsletterIssuesByIssueId,
+    postProjectsByIdNewsletterIssuesByIssueIdApprove,
+    postProjectsByIdNewsletterIssuesByIssueIdCancel,
+    postProjectsByIdNewsletterIssuesByIssueIdSchedule,
+    postProjectsByIdNewsletterIssuesByIssueIdSendNow,
+    postProjectsByIdNewsletterIssuesByIssueIdSubmit,
+    postProjectsByIdNewsletterIssuesPreview,
+    getProjectsByIdNewsletter,
+    putProjectsByIdNewsletter,
+    getProjectsByIdNewsletterSubscribers,
+    postProjectsByIdNewsletterSubscribers,
+    postProjectsByIdNewsletterSubscribersFromContacts,
+    postProjectsByIdNewsletterSubscribersImport,
+    patchProjectsByIdNewsletterSubscribersBySubscriberId,
+    deleteProjectsByIdNewsletterSubscribersBySubscriberId,
     searchChatSkills,
-    browseSokoBotSkills,
-    updateMySokoBotVersion,
-    updateMySokoBotBoardFollowing,
-    updateMySokoBotProactive,
-    sendMySokoBotTurnFeedback,
-    listMySokoBotTurns,
-    getMySokoBotTurn,
-    startMySokoBotTurn,
-    cancelMySokoBotTurn,
-    resetMySokoBotMemory,
-    createMySokoBotSchedule,
-    updateMySokoBotSchedule,
-    deleteMySokoBotSchedule,
-    resolveMySokoBotDecision,
-    listAdminSokoBots,
-    listAdminSokoBotVersions,
-    listAdminSokoBotGatewayModels,
-    createAdminSokoBotVersion,
-    updateAdminSokoBotVersion,
-    archiveAdminSokoBotVersion,
-    getAdminSokoBotVersionUsage,
-    migrateAdminSokoBotVersions,
-    promoteAdminSokoBotVersion,
-    getAdminSokoBot,
-    listAdminSokoBotChats,
-    listAdminSokoBotChatMessages,
-    getAdminSokoBotQuality,
-    getAdminSokoBotModelEvaluations,
-    performAdminSokoBotAction,
   };
 }
 

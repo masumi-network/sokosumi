@@ -1,12 +1,17 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ComposioApiError } from "@/clients/composio.client";
+import {
+  ComposioApiError,
+  ComposioConfigError,
+} from "@/clients/composio.client";
 import {
   PROJECT_SOCIAL_PROVIDERS,
   type ProjectSocialProvider,
 } from "@/config/social-providers";
 import { conflict, forbidden, notFound } from "@/helpers/error";
+import { errorHandler } from "@/helpers/error-handler";
 import { defaultValidationHook, type EnvVariables } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceContext } from "@/middleware/workspace";
@@ -21,24 +26,30 @@ const {
   requireCoworkerCapabilityMock,
   disconnectProjectSocialConnectionMock,
   finalizeProjectSocialConnectionMock,
-  initiateProjectSocialConnectionMock,
+  initiateComposioConnectionMock,
   listProjectSocialConnectionsMock,
   requireSocialBetaAccessMock,
+  scheduleSocialAccountRefreshMock,
 } = vi.hoisted(() => ({
   requireAuthorizedUserContextMock: vi.fn(),
   requireCoworkerCapabilityMock: vi.fn(),
   disconnectProjectSocialConnectionMock: vi.fn(),
   finalizeProjectSocialConnectionMock: vi.fn(),
-  initiateProjectSocialConnectionMock: vi.fn(),
+  initiateComposioConnectionMock: vi.fn(),
   listProjectSocialConnectionsMock: vi.fn(),
   requireSocialBetaAccessMock: vi.fn(),
+  scheduleSocialAccountRefreshMock: vi.fn(),
 }));
 
 vi.mock("@/services/project-social-connections.service", () => ({
   disconnectProjectSocialConnection: disconnectProjectSocialConnectionMock,
   finalizeProjectSocialConnection: finalizeProjectSocialConnectionMock,
-  initiateProjectSocialConnection: initiateProjectSocialConnectionMock,
+  initiateProjectSocialConnection: initiateComposioConnectionMock,
   listProjectSocialConnections: listProjectSocialConnectionsMock,
+}));
+
+vi.mock("@/services/social-account-sync", () => ({
+  scheduleSocialAccountRefresh: scheduleSocialAccountRefreshMock,
 }));
 
 vi.mock("@/helpers/social-beta-access", () => ({
@@ -87,6 +98,7 @@ const COWORKER_CONTEXT_AUTH: AuthenticationContext = {
 
 const SOKO_BOT_CONTEXT_AUTH: AuthenticationContext = {
   actor: "sokoBot",
+  scope: "personal",
   sokoBotId: "bot_123",
   userId: USER_ID,
   workspaceId: WORKSPACE_ID,
@@ -105,6 +117,7 @@ const connection = {
   externalHandle: "sokosumi",
   displayName: "Sokosumi",
   avatarUrl: null,
+  subscriptionType: null,
   status: "active",
   connectedAt: new Date("2026-09-03T10:00:00.000Z"),
   disconnectedAt: null,
@@ -118,6 +131,7 @@ function createApp(
     defaultHook: defaultValidationHook,
   });
 
+  app.onError(errorHandler);
   app.use("*", async (c, next) => {
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
@@ -142,14 +156,18 @@ describe("Project social connection routes", () => {
     requireCoworkerCapabilityMock.mockResolvedValue(undefined);
     requireSocialBetaAccessMock.mockResolvedValue(undefined);
     listProjectSocialConnectionsMock.mockResolvedValue([connection]);
-    initiateProjectSocialConnectionMock.mockResolvedValue({
+    initiateComposioConnectionMock.mockResolvedValue({
       connectionId: CONNECTION_ID,
       redirectUrl: "https://connect.composio.dev/link-token",
     });
     finalizeProjectSocialConnectionMock.mockResolvedValue(connection);
+    scheduleSocialAccountRefreshMock.mockResolvedValue({
+      isErr: () => false,
+      isOk: () => true,
+    });
     disconnectProjectSocialConnectionMock.mockResolvedValue({
       connection: { ...connection, status: "disconnected" },
-      providerRevocation: "revoked",
+      providerRevocation: "succeeded",
     });
   });
 
@@ -166,7 +184,7 @@ describe("Project social connection routes", () => {
         },
       );
       expect(initiation.status).toBe(201);
-      expect(initiateProjectSocialConnectionMock).toHaveBeenCalledWith({
+      expect(initiateComposioConnectionMock).toHaveBeenCalledWith({
         projectId: PROJECT_ID,
         workspaceId: WORKSPACE_ID,
         userId: USER_ID,
@@ -235,7 +253,7 @@ describe("Project social connection routes", () => {
   });
 
   it("uses only the session user and workspace when initiating a connection", async () => {
-    initiateProjectSocialConnectionMock.mockResolvedValue({
+    initiateComposioConnectionMock.mockResolvedValue({
       connectionId: CONNECTION_ID,
       redirectUrl: "https://connect.composio.dev/link-token",
       sessionUri: "https://composio.dev/session-secret",
@@ -263,7 +281,7 @@ describe("Project social connection routes", () => {
       },
     });
     expect(JSON.stringify(body)).not.toContain("session-secret");
-    expect(initiateProjectSocialConnectionMock).toHaveBeenCalledWith({
+    expect(initiateComposioConnectionMock).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       workspaceId: WORKSPACE_ID,
       userId: USER_ID,
@@ -290,7 +308,7 @@ describe("Project social connection routes", () => {
       );
 
       expect(response.status).toBe(201);
-      expect(initiateProjectSocialConnectionMock).toHaveBeenCalledWith({
+      expect(initiateComposioConnectionMock).toHaveBeenCalledWith({
         projectId: PROJECT_ID,
         workspaceId: WORKSPACE_ID,
         userId: USER_ID,
@@ -346,6 +364,39 @@ describe("Project social connection routes", () => {
       userId: USER_ID,
       connectionId: CONNECTION_ID,
     });
+    expect(scheduleSocialAccountRefreshMock).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      connectionId: SOCIAL_CONNECTION_ID,
+      trigger: "connect",
+    });
+  });
+
+  it("keeps the connection when the first stats refresh queue fails", async () => {
+    scheduleSocialAccountRefreshMock.mockRejectedValue(new Error("queue down"));
+    const response = await createApp().request(
+      `http://localhost/${PROJECT_ID}/social-connections/finalize`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ connectionId: CONNECTION_ID }),
+      },
+    );
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      data: {
+        id: SOCIAL_CONNECTION_ID,
+        status: "active",
+      },
+    });
+    expect(finalizeProjectSocialConnectionMock).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      connectionId: CONNECTION_ID,
+    });
+    expect(scheduleSocialAccountRefreshMock).toHaveBeenCalled();
   });
 
   it("returns a disconnected credential-free connection when provider revocation fails", async () => {
@@ -431,13 +482,31 @@ describe("Project social connection routes", () => {
       ]);
       expect(requireSocialBetaAccessMock).not.toHaveBeenCalled();
       expect(listProjectSocialConnectionsMock).not.toHaveBeenCalled();
-      expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+      expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
       expect(finalizeProjectSocialConnectionMock).not.toHaveBeenCalled();
       expect(disconnectProjectSocialConnectionMock).not.toHaveBeenCalled();
     },
   );
 
-  it("gates every social-connection operation behind Social beta access", async () => {
+  it("tags a missing Composio configuration on initiate with a machine-readable kind", async () => {
+    initiateComposioConnectionMock.mockRejectedValue(
+      new ComposioConfigError("not configured"),
+    );
+    const response = await createApp().request(
+      `http://localhost/${PROJECT_ID}/social-connections/initiate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "connect", provider: "x" }),
+      },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      kind: CORE_API_ERROR_KINDS.INTEGRATION_NOT_CONFIGURED,
+    });
+  });
+
+  it("allows every social-connection operation outside the Ads beta", async () => {
     requireSocialBetaAccessMock.mockRejectedValue(
       forbidden("Calendar is only available to utxo AG workspace members"),
     );
@@ -467,16 +536,13 @@ describe("Project social connection routes", () => {
     ]);
 
     expect(responses.map((response) => response.status)).toEqual([
-      403, 403, 403, 403,
+      200, 201, 201, 200,
     ]);
-    expect(requireSocialBetaAccessMock).toHaveBeenCalledWith(
-      USER_ID,
-      expect.anything(),
-    );
-    expect(listProjectSocialConnectionsMock).not.toHaveBeenCalled();
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
-    expect(finalizeProjectSocialConnectionMock).not.toHaveBeenCalled();
-    expect(disconnectProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(requireSocialBetaAccessMock).not.toHaveBeenCalled();
+    expect(listProjectSocialConnectionsMock).toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).toHaveBeenCalled();
+    expect(finalizeProjectSocialConnectionMock).toHaveBeenCalled();
+    expect(disconnectProjectSocialConnectionMock).toHaveBeenCalled();
   });
 
   it("rejects a missing workspace and malformed route ids", async () => {
@@ -503,7 +569,7 @@ describe("Project social connection routes", () => {
     expect(malformedProject.status).toBe(422);
     expect(malformedConnection.status).toBe(422);
     expect(unsupportedProvider.status).toBe(422);
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
   });
 
   it("returns not found when the Project is outside the current workspace", async () => {
@@ -584,6 +650,6 @@ describe("Project social connection routes", () => {
       },
     );
     expect(denied.status).toBe(403);
-    expect(initiateProjectSocialConnectionMock).not.toHaveBeenCalled();
+    expect(initiateComposioConnectionMock).not.toHaveBeenCalled();
   });
 });

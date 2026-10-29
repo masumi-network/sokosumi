@@ -11,6 +11,13 @@ import { SocialPostMediaError } from "@/helpers/social-post-media";
 const SUMMARY_LIMIT = 300;
 const UNKNOWN_SUMMARY = "Unexpected error while publishing";
 
+export class SocialPostTextLimitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SocialPostTextLimitError";
+  }
+}
+
 export interface PublishErrorClassification {
   /** Short machine kind stored on the attempt row. */
   kind: string;
@@ -57,6 +64,19 @@ function classifyToolError(
       ? `${label} rejected the post${status ? ` (${status})` : ""}: ${providerMessage}`
       : error.message,
   );
+  const isXMediaStep = provider === "x" && /media|upload/i.test(error.message);
+  if (
+    status === 401 ||
+    (status === 403 &&
+      (isXMediaStep ||
+        /permission|scope|forbidden|unauthori[sz]ed/i.test(providerMessage))) ||
+    (isXMediaStep && /\b40[13]\b/.test(providerMessage)) ||
+    /unauthori[sz]ed|expired.?token|token.*expired|missing.?permission|missing.?scope/i.test(
+      providerMessage,
+    )
+  ) {
+    return { kind: "unauthorized", transient: false, summary };
+  }
   if (status === 429 || /rate.?limit|\b429\b/i.test(providerMessage)) {
     return { kind: "rate_limited", transient: true, summary };
   }
@@ -70,6 +90,20 @@ function classifyToolError(
 }
 
 /**
+ * Whether a publish failure means the account's own login expired or lost
+ * permissions, so its connection should be flagged for reconnect.
+ */
+export function shouldRequestReauthorization(
+  error: unknown,
+  classified: PublishErrorClassification,
+): boolean {
+  // Only provider refusals: a ComposioApiError 401/403 can be our own API key or a platform outage.
+  return (
+    classified.kind === "unauthorized" && error instanceof ComposioToolError
+  );
+}
+
+/**
  * Maps a publish failure to a retry decision. Unknown errors count as
  * transient so a bug does not burn a post on its first try; the attempt cap
  * still bounds them.
@@ -78,6 +112,9 @@ export function classifyPublishError(
   error: unknown,
   provider: SocialPostProvider,
 ): PublishErrorClassification {
+  if (error instanceof SocialPostTextLimitError) {
+    return { kind: "text_limit", transient: false, summary: error.message };
+  }
   if (error instanceof ComposioPublishOutcomeUnknownError) {
     return { kind: "unknown", transient: false, summary: error.message };
   }

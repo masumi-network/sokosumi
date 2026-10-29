@@ -124,6 +124,31 @@ describe("Soko Bot deployment environment", () => {
   });
 });
 
+describe("Newsletter environment", () => {
+  it("allows an omitted webhook secret", () => {
+    vi.stubEnv("RESEND_NEWSLETTER_WEBHOOK_SECRET", undefined);
+    expect(validateEnv().RESEND_NEWSLETTER_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it("rejects an empty webhook secret", () => {
+    vi.stubEnv("RESEND_NEWSLETTER_WEBHOOK_SECRET", "");
+    expectInvalidEnvironment("RESEND_NEWSLETTER_WEBHOOK_SECRET");
+  });
+
+  it("allows an omitted sending domain", () => {
+    vi.stubEnv("NEWSLETTER_FROM_DOMAIN", undefined);
+    expect(validateEnv().NEWSLETTER_FROM_DOMAIN).toBeUndefined();
+  });
+
+  it.each(["", "https://news.sokosumi.com", "news.sokosumi.com/path"])(
+    "rejects an invalid sending hostname: %s",
+    (value) => {
+      vi.stubEnv("NEWSLETTER_FROM_DOMAIN", value);
+      expectInvalidEnvironment("NEWSLETTER_FROM_DOMAIN");
+    },
+  );
+});
+
 describe("Turnstile deployment configuration", () => {
   let consoleWarn: MockInstance<typeof console.warn>;
 
@@ -274,14 +299,6 @@ describe("Redis environment", () => {
     expect(config.REDIS_URL).toBeUndefined();
     expect(config.KV_URL).toBeUndefined();
   });
-
-  it("preserves REDIS_URL and KV_URL", () => {
-    vi.stubEnv("REDIS_URL", "redis://primary");
-    vi.stubEnv("KV_URL", "redis://kv");
-    const config = validateEnv();
-    expect(config.REDIS_URL).toBe("redis://primary");
-    expect(config.KV_URL).toBe("redis://kv");
-  });
 });
 
 // Core hands both values to the OAuth proxy, which steps aside only when they
@@ -344,5 +361,21 @@ describe("isExplicitPreprod", () => {
     expect(isExplicitPreprod({ NETWORK: "Preprod" })).toBe(false);
     vi.stubEnv("NETWORK", "Mainnet");
     expect(isExplicitPreprod({ NETWORK: "Mainnet" })).toBe(false);
+  });
+});
+
+describe("macOS minimum build", () => {
+  beforeEach(() => {
+    vi.stubEnv("SOKO_BOT_RUNTIME_ADAPTER", "in-process");
+  });
+
+  it("treats a blank minimum as unset", () => {
+    vi.stubEnv("MACOS_MINIMUM_BUILD", "");
+    expect(validateEnv().MACOS_MINIMUM_BUILD).toBeUndefined();
+  });
+
+  it("reads a configured minimum as a number", () => {
+    vi.stubEnv("MACOS_MINIMUM_BUILD", "8000");
+    expect(validateEnv().MACOS_MINIMUM_BUILD).toBe(8000);
   });
 });

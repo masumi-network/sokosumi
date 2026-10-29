@@ -13,8 +13,8 @@
     @MainActor struct ComposerAttachmentPaneTests {
       @Test func busyProviderKeepsEditorFileAndImagePasteOutOfDraft() async throws {
         let workspaces = WorkspaceState()
-        workspaces.timeline.reset(roomId: "room")
-        workspaces.timeline.failInitialLoad(message: "Fixture has no server", generation: workspaces.timeline.generation)
+        workspaces.openRoom.room.timeline.reset(roomId: "room")
+        workspaces.openRoom.room.timeline.failInitialLoad(message: "Fixture has no server", generation: workspaces.openRoom.room.timeline.generation)
         let userId = UUID().uuidString
         let saved = SavedComposeDraft(userId: userId, organizationId: nil, roomId: "room")
         defer { saved.save("") }
@@ -37,7 +37,7 @@
           ingress.cancel()
           release.continuation.yield()
         }
-        let content = ChatComposerView(userId: userId, organizationId: nil, roomId: "room")
+        let content = ChatComposerView(userId: userId, draftScope: .init(organizationId: nil), roomId: "room")
           .environmentObject(workspaces)
           .environmentObject(AuthState())
           .environmentObject(uploads)

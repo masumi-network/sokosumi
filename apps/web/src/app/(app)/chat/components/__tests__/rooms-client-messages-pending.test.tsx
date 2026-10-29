@@ -37,6 +37,7 @@ import {
   mockHeaderRoomSlotHost,
   mockIsMobileMedia,
   mockReplace,
+  renderWithQueryClient,
   sendRoomMessageAction,
   useChatRoomRealtimeMock,
 } from "./rooms-client-harness";
@@ -275,7 +276,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       failed: boolean;
     }>(() => undefined);
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         rooms={[{ ...channelRoom(), unreadCount: 4 }]}
@@ -296,7 +297,9 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       failed: boolean;
     }>(() => undefined);
 
-    render(<RoomsClient {...baseProps} messagesPromise={messagesPromise} />);
+    renderWithQueryClient(
+      <RoomsClient {...baseProps} messagesPromise={messagesPromise} />,
+    );
 
     expect(screen.getByTestId("room-message-list-skeleton")).toBeTruthy();
     expect(screen.queryByTestId("chat-message-row")).toBeNull();
@@ -321,7 +324,9 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       resolvePage = resolve;
     });
 
-    render(<RoomsClient {...baseProps} messagesPromise={messagesPromise} />);
+    renderWithQueryClient(
+      <RoomsClient {...baseProps} messagesPromise={messagesPromise} />,
+    );
 
     const composer = screen.getByTestId("room-session-composer");
 
@@ -377,10 +382,19 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       resolvePage = resolve;
     });
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
-        rooms={[{ ...channelRoom(), unreadCount: 4, unreadMentionCount: 1 }]}
+        // Thread unread only: Room unread would open at the Unread divider,
+        // above the end, where nothing is read.
+        rooms={[
+          {
+            ...channelRoom(),
+            unreadCount: 4,
+            channelUnreadCount: 0,
+            unreadMentionCount: 1,
+          },
+        ]}
         messagesPromise={messagesPromise}
       />,
     );
@@ -435,7 +449,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
   });
 
   it("advances Room last-read when history resolves empty", async () => {
-    render(<RoomsClient {...baseProps} messages={[]} />);
+    renderWithQueryClient(<RoomsClient {...baseProps} messages={[]} />);
 
     await waitFor(() => {
       expect(rememberRoomRead).toHaveBeenCalledWith(
@@ -458,7 +472,9 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       error: { code: "INTERNAL_SERVER_ERROR", message: "fail" },
     });
 
-    render(<RoomsClient {...baseProps} messages={[sampleMessage()]} />);
+    renderWithQueryClient(
+      <RoomsClient {...baseProps} messages={[sampleMessage()]} />,
+    );
 
     await waitFor(() => {
       expect(forgetRoomRead).toHaveBeenCalledWith("room-channel");
@@ -471,10 +487,10 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       new Error("network"),
     );
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
-        rooms={[{ ...channelRoom(), unreadCount: 4 }]}
+        rooms={[{ ...channelRoom(), unreadCount: 4, channelUnreadCount: 0 }]}
         messages={[sampleMessage()]}
       />,
     );
@@ -500,9 +516,10 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
     const unreadRoom = {
       ...channelRoom(),
       unreadCount: 4,
+      channelUnreadCount: 0,
       unreadMentionCount: 1,
     };
-    const { unmount } = render(
+    const { unmount } = renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         rooms={[unreadRoom]}
@@ -554,7 +571,9 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       resolvePage = resolve;
     });
 
-    render(<RoomsClient {...baseProps} messagesPromise={messagesPromise} />);
+    renderWithQueryClient(
+      <RoomsClient {...baseProps} messagesPromise={messagesPromise} />,
+    );
 
     expect(screen.getByTestId("room-message-list-skeleton")).toBeTruthy();
     const composer = screen.getByTestId("room-session-composer");
@@ -588,7 +607,9 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       rejectPage = reject;
     });
 
-    render(<RoomsClient {...baseProps} messagesPromise={messagesPromise} />);
+    renderWithQueryClient(
+      <RoomsClient {...baseProps} messagesPromise={messagesPromise} />,
+    );
 
     await act(async () => {
       rejectPage(new Error("network boom"));
@@ -638,7 +659,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       slug: "other",
     };
 
-    const { rerender } = render(
+    const { rerender } = renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         rooms={[roomA]}
@@ -712,7 +733,7 @@ describe("RoomsClient progressive history (real composer + list skeleton)", () =
       resolveA = resolve;
     });
 
-    const { rerender } = render(
+    const { rerender } = renderWithQueryClient(
       <RoomsClient {...baseProps} messagesPromise={promiseA} />,
     );
 
@@ -803,7 +824,7 @@ describe("RoomsClient progressive roster (header + composer without members)", (
       sokoBots: [];
     }>(() => undefined);
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         messagesPromise={messagesPromise}
@@ -837,7 +858,7 @@ describe("RoomsClient progressive roster (header + composer without members)", (
       sokoBots: [];
     }>(() => undefined);
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         messagesPromise={messagesPromise}
@@ -868,7 +889,7 @@ describe("RoomsClient progressive roster (header + composer without members)", (
       sokoBots: [];
     }>(() => undefined);
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         messagesPromise={messagesPromise}
@@ -937,7 +958,7 @@ describe("RoomsClient progressive roster (header + composer without members)", (
       failed: boolean;
     }>(() => undefined);
 
-    render(
+    renderWithQueryClient(
       <RoomsClient
         {...baseProps}
         messagesPromise={messagesPromise}
@@ -1249,8 +1270,8 @@ describe("channel cache access and navigation", () => {
   });
 
   it.each(["channel", "direct"] as const)(
-    "restores each %s room's reading position on return",
-    (kind) => {
+    "saves each %s room's reading position without rerendering and restores it on return",
+    async (kind) => {
       const propsA = {
         ...baseProps,
         rooms: baseProps.rooms.map((room) => ({ ...room, kind })),
@@ -1272,7 +1293,15 @@ describe("channel cache access and navigation", () => {
       };
       const bindingA = transcriptViewportSpies.position.mock.calls.at(-1)![0];
       expect(bindingA.onPositionChange).toBeTypeOf("function");
-      act(() => bindingA.onPositionChange?.(position));
+      await act(async () => {});
+      const renders = transcriptViewportSpies.position.mock.calls.length;
+      await act(async () => {
+        for (const offset of [-44, -43, -42]) {
+          bindingA.onPositionChange?.({ ...position, offset });
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(transcriptViewportSpies.position).toHaveBeenCalledTimes(renders);
       view.rerender(
         <RoomsClient
           {...propsB}
@@ -1290,6 +1319,16 @@ describe("channel cache access and navigation", () => {
       ).toEqual(position);
     },
   );
+
+  it("asks for a first message, not a channel mention, in an empty direct chat", () => {
+    const direct = { ...channelRoom(), id: "room-dm", kind: "direct" as const };
+    render(
+      <RoomsClient {...baseProps} rooms={[direct]} selectedRoomId="room-dm" />,
+      { wrapper: CacheWrapper },
+    );
+    expect(screen.getByText("Empty.noDirectMessagesDescription")).toBeTruthy();
+    expect(screen.queryByText("Empty.noMessagesDescription")).toBeNull();
+  });
 
   it("treats confirmed empty history as a hit", async () => {
     const view = render(<RoomsClient {...baseProps} />, {
@@ -1442,10 +1481,25 @@ describe("channel cache access and navigation", () => {
     );
     fireEvent.click(screen.getByText("loadOlder"));
     expect(await screen.findByText("older retained")).toBeTruthy();
+    const position = {
+      anchorId: "older",
+      anchorCreatedAt: new Date("2026-06-01").getTime(),
+      offset: 18,
+      atLiveEdge: false,
+      visibleMessageIds: ["older", "msg-real"],
+    };
+    act(() =>
+      transcriptViewportSpies.position.mock.calls
+        .at(-1)![0]
+        .onPositionChange?.(position),
+    );
     view.rerender(<RoomsClient {...roomBProps} />);
     view.rerender(<RoomsClient {...baseProps} loadHistoryOnClient />);
     expect(screen.getByText("older retained")).toBeTruthy();
     expect(screen.getByText("newest")).toBeTruthy();
+    expect(
+      transcriptViewportSpies.position.mock.calls.at(-1)![0].initialPosition,
+    ).toEqual(position);
   });
 
   it("rejects an older page captured before a realtime edit", async () => {

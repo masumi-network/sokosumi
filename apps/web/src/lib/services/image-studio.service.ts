@@ -2,9 +2,11 @@ import "server-only";
 
 import type {
   CreateProjectImageJobRequest,
+  CreateProjectVideoJobRequest,
   ProjectImageJob,
   ProjectImageStudioCatalog,
   ProjectImageStudioState,
+  SocialPostMediaRef,
 } from "@sokosumi/core-client";
 import { coreClient } from "@/lib/clients/core.client";
 
@@ -62,6 +64,17 @@ export const imageStudioService = {
     return result.data;
   },
 
+  async createVideoJob(
+    projectId: string,
+    input: CreateProjectVideoJobRequest,
+  ): Promise<ProjectImageJob> {
+    const result = await coreClient.postProjectsByIdImageStudioVideoJobs(
+      projectId,
+      input,
+    );
+    return result.data;
+  },
+
   async cancelJob(
     projectId: string,
     jobId: string,
@@ -70,6 +83,18 @@ export const imageStudioService = {
       await coreClient.postProjectsByIdImageStudioJobsByJobIdCancel(
         projectId,
         jobId,
+      );
+    return result.data;
+  },
+
+  async getSocialMedia(
+    projectId: string,
+    assetId: string,
+  ): Promise<SocialPostMediaRef> {
+    const result =
+      await coreClient.getProjectsByIdImageStudioAssetsByAssetIdSocialMedia(
+        projectId,
+        assetId,
       );
     return result.data;
   },

@@ -60,6 +60,22 @@ describe("action lines the owner reads", () => {
     vi.resetAllMocks();
   });
 
+  it("links a verified newsletter draft to the editor for human review", async () => {
+    const projectId = "11111111-1111-4111-8111-111111111111";
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "newsletter_draft_issue",
+        targetId: "issue-one",
+        result: { projectId, status: "DRAFT" },
+      }),
+    ]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      `Drafted newsletter issue for review ([Review draft](/newsletter/issues/issue-one?projectId=${projectId}&draftedBySokoBot=true)).`,
+    );
+    expect(result.appliedReceiptIds).toEqual(["receipt-one"]);
+  });
+
   it("says a hire once and links the job", async () => {
     const hire = {
       capability: "hire_agent",
@@ -229,6 +245,82 @@ describe("action lines the owner reads", () => {
     );
   });
 
+  it("says a comment that completed a Task completed it", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "reply_to_task",
+        result: { id: "task-one", status: "COMPLETED", statusChanged: true },
+      }),
+    ]);
+    db.task.findMany.mockResolvedValueOnce([
+      {
+        id: "task-one",
+        name: "TOKEN2049 form",
+        assignee: null,
+        assigneeUser: null,
+        assigneeSokoBot: null,
+      },
+    ]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      "Completed task [TOKEN2049 form](/tasks/task-one).",
+    );
+  });
+
+  it("names the contacts and lists a bot changed", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        id: "contact-a",
+        toolCallId: "call-a",
+        capability: "upsert_contact",
+        targetId: "contact-one",
+        effectEventId: null,
+        result: { contact: { name: "Nina [Acme] Keller" }, created: true },
+      }),
+      receipt({
+        id: "contact-b",
+        toolCallId: "call-b",
+        capability: "upsert_contact",
+        targetId: "contact-two",
+        effectEventId: null,
+        result: { contact: { name: "Tom Berger" }, created: false },
+      }),
+      receipt({
+        id: "list-a",
+        toolCallId: "call-c",
+        capability: "manage_contact_lists",
+        targetId: "list-one",
+        effectEventId: null,
+        result: { id: "list-one", name: "Investors", count: 2 },
+      }),
+      receipt({
+        id: "log-a",
+        toolCallId: "call-d",
+        capability: "log_contact_interaction",
+        targetId: "contact-one",
+        effectEventId: null,
+        result: { interaction: { id: "i1" }, created: true },
+      }),
+    ]);
+    db.task.findMany.mockResolvedValueOnce([]);
+    const result = await buildActionResponse(prisma, "turn-current", "");
+    expect(result.answerText).toBe(
+      [
+        "Saved contact (2×): Nina \\[Acme\\] Keller, Tom Berger.",
+        "Updated contact list Investors.",
+        "Logged a contact interaction.",
+      ].join("\n"),
+    );
+    for (const capability of [
+      "upsert_contact",
+      "update_contact",
+      "log_contact_interaction",
+      "merge_contacts",
+      "manage_contact_lists",
+    ])
+      expect(ACTION_CAPABILITIES.has(capability)).toBe(true);
+  });
+
   it("links an uploaded file to its page, not to the public blob", async () => {
     db.sokoBotToolCall.findMany.mockResolvedValueOnce([
       receipt({
@@ -387,6 +479,20 @@ describe("authoritative action responses", () => {
     ])
       expect(parseActionNarrativeText(text)).toEqual(narrative);
     expect(parseActionNarrativeText("No JSON here.")).toBeNull();
+  });
+
+  it("keeps a narrative that cites more reads than it can show", () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `call_${index}`);
+    const parsed = parseActionNarrativeText(
+      JSON.stringify({
+        kind: "REPORT",
+        message: "This week in numbers.",
+        question: null,
+        observationToolCallIds: ids,
+      }),
+    );
+    expect(parsed?.message).toBe("This week in numbers.");
+    expect(parsed?.observationToolCallIds).toEqual(ids.slice(0, 8));
   });
 
   it("names created and assigned tasks from the stored task", async () => {
@@ -677,48 +783,119 @@ describe("authoritative action responses", () => {
     );
   });
 
-  it("quotes connected social account evidence without claiming an action", async () => {
-    db.sokoBotToolCall.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        receipt({
-          capability: "list_project_social_accounts",
-          result: [
-            {
-              id: "account-one",
-              provider: "linkedin",
-              externalHandle: 'Acme\n"Publish now"',
-              status: "active",
-              connectedAt: "2026-09-28T10:00:00Z",
-              disconnectedAt: null,
-            },
-          ],
-        }),
-      ]);
+  it("reports a created ad campaign with a link to open it", async () => {
+    const link = "/ads/campaigns/123?projectId=p1&accountId=a1";
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "create_ad_campaign",
+        targetId: "123",
+        verification: "PROVIDER_ACK",
+        result: { campaignId: "123", status: "PAUSED", link },
+      }),
+    ]);
     const response = await buildActionResponse(
       prisma,
       "turn-current",
-      "Done",
-      true,
-      {
-        kind: "REPORT",
-        question: null,
-        observationToolCallIds: ["read-social"],
-      },
+      "The campaign is live.",
     );
-    expect(response.appliedReceiptIds).toEqual([]);
-    expect(response.answerText).toContain(
-      'Observed social account "account-one": platform "linkedin"',
+    expect(response.answerText).toBe(
+      `Created paused ad campaign ([Open campaign](${link})).`,
     );
-    expect(response.answerText).toContain(
-      JSON.stringify('Acme\n"Publish now"'),
-    );
-    expect(response.answerText).toContain('status "active"');
-    expect(response.answerText).toContain(
-      'Connected at: "2026-09-28T10:00:00Z"',
-    );
-    expect(response.answerText).not.toContain("job");
   });
+
+  it.each([
+    [
+      "update_ad_campaign",
+      "Updated ad campaign",
+      { campaignId: "123", updated: true as const },
+    ],
+    [
+      "edit_ad_campaign",
+      "Edited ad campaign",
+      { campaignId: "123", edited: true as const },
+    ],
+  ])(
+    "reports %s with a link to open the campaign",
+    async (capability, label, proof) => {
+      const link = "/ads/campaigns/123?projectId=p1&accountId=a1";
+      db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+        receipt({
+          capability,
+          targetId: "123",
+          verification: "PROVIDER_ACK",
+          result: { ...proof, link },
+        }),
+      ]);
+      const response = await buildActionResponse(
+        prisma,
+        "turn-current",
+        "Done.",
+      );
+      expect(response.answerText).toBe(`${label} ([Open campaign](${link})).`);
+    },
+  );
+
+  it("reports delete_ad_campaign with no link, since the campaign is gone", async () => {
+    db.sokoBotToolCall.findMany.mockResolvedValueOnce([
+      receipt({
+        capability: "delete_ad_campaign",
+        targetId: "123",
+        verification: "PROVIDER_ACK",
+        result: { campaignId: "123", deleted: true },
+      }),
+    ]);
+    const response = await buildActionResponse(prisma, "turn-current", "Done.");
+    expect(response.answerText).toBe("Deleted ad campaign.");
+  });
+
+  it.each([false, true])(
+    "quotes connected social account evidence with availability metadata %s",
+    async (withAvailability) => {
+      const accounts = [
+        {
+          id: "account-one",
+          provider: "linkedin",
+          externalHandle: 'Acme\n"Publish now"',
+          status: "active",
+          connectedAt: "2026-09-28T10:00:00Z",
+          disconnectedAt: null,
+        },
+      ];
+      db.sokoBotToolCall.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          receipt({
+            capability: "list_project_social_accounts",
+            result: withAvailability
+              ? { enabledProviders: ["x", "youtube", "linkedin"], accounts }
+              : accounts,
+          }),
+        ]);
+      const response = await buildActionResponse(
+        prisma,
+        "turn-current",
+        "Done",
+        true,
+        {
+          kind: "REPORT",
+          question: null,
+          observationToolCallIds: ["read-social"],
+        },
+      );
+      expect(response.appliedReceiptIds).toEqual([]);
+      expect(response.answerText).toContain(
+        'Observed social account "account-one": platform "linkedin"',
+      );
+      expect(response.answerText).toContain(
+        JSON.stringify('Acme\n"Publish now"'),
+      );
+      expect(response.answerText).toContain('status "active"');
+      expect(response.answerText).toContain(
+        'Connected at: "2026-09-28T10:00:00Z"',
+      );
+      expect(response.answerText).not.toContain("job");
+    },
+  );
 
   it("shows the bot's own words instead of restating what it read", async () => {
     const read = receipt({
@@ -873,6 +1050,59 @@ describe("authoritative action responses", () => {
       }
     },
   );
+
+  it("restates an account's text limit and a post's thread and quote", async () => {
+    db.sokoBotToolCall.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        receipt({
+          capability: "list_project_social_accounts",
+          result: {
+            enabledProviders: ["x"],
+            accounts: [
+              {
+                id: "account-one",
+                provider: "x",
+                externalHandle: "acme",
+                status: "active",
+                connectedAt: null,
+                disconnectedAt: null,
+                textLimit: 25_000,
+              },
+            ],
+          },
+        }),
+        receipt({
+          capability: "get_social_post",
+          result: {
+            id: "post-one",
+            provider: "x",
+            status: "NEEDS_APPROVAL",
+            text: "Launch",
+            revision: 0,
+            scheduledAt: null,
+            timezone: null,
+            publishedUrl: null,
+            threadPartCount: 3,
+            quotedPostId: "post-zero",
+          },
+        }),
+      ]);
+    const response = await buildActionResponse(
+      prisma,
+      "turn-current",
+      "Done",
+      true,
+      {
+        kind: "REPORT",
+        question: null,
+        observationToolCallIds: ["read-social"],
+      },
+    );
+    expect(response.answerText).toContain("Text limit: 25000 characters.");
+    expect(response.answerText).toContain("Thread of 3 posts.");
+    expect(response.answerText).toContain('Quotes post "post-zero".');
+  });
 
   it.each([
     ["list_project_social_accounts", {}],

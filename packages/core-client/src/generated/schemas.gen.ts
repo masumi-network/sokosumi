@@ -965,7 +965,14 @@ export const AdminSokoBotListItemSchema = {
             minimum: 0
         },
         owner: {
-            $ref: '#/components/schemas/AdminSokoBotOwner'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AdminSokoBotOwner'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         createdAt: {
             type: 'string',
@@ -1820,6 +1827,10 @@ export const SokoBotDeletionResultSchema = {
                 taskSchedules: {
                     type: 'integer',
                     minimum: 0
+                },
+                jobs: {
+                    type: 'integer',
+                    minimum: 0
                 }
             },
             required: [
@@ -1828,7 +1839,8 @@ export const SokoBotDeletionResultSchema = {
                 'billingRecords',
                 'chatMessages',
                 'uploadedTaskFiles',
-                'taskSchedules'
+                'taskSchedules',
+                'jobs'
             ]
         }
     },
@@ -2124,6 +2136,17 @@ export const ChatRoomMessageSchema = {
             },
             maxItems: 3,
             description: 'Skills the sender attached. The skill content is delivered to the coworkers and Soko Bots the message reaches, never to readers.'
+        },
+        signal: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ChatMessageSignal'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Jev\'s reading of the message (chat signals). Null until it is tagged, and for messages that are never tagged: those from coworkers and Soko Bots, very short ones, and Directs whose people did not all opt in.'
         }
     },
     required: [
@@ -2384,9 +2407,24 @@ export const ChatRoomSokoBotParticipantSchema = {
             example: 'orb:user_123'
         },
         ownerUserId: {
-            type: 'string',
-            description: 'The user who owns this Soko Bot. Only the owner may add it to or remove it from a Channel.',
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The user who owns this personal Soko Bot. Only the owner may add it to or remove it from a Channel. Null for a shared Soko Bot, which any member may add or remove.',
             example: 'user_123'
+        },
+        scope: {
+            $ref: '#/components/schemas/ChatRoomSokoBotScope'
+        },
+        sharedRoomId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'The shared Soko Bot\'s own room. The bot stays in it and nobody can remove it there. Null for a personal Soko Bot, or before the room exists.',
+            example: '01960001-0001-7001-8001-0000000000ab'
         },
         presence: {
             $ref: '#/components/schemas/ChatRoomPresence'
@@ -2399,8 +2437,21 @@ export const ChatRoomSokoBotParticipantSchema = {
         'image',
         'avatarSeed',
         'ownerUserId',
+        'scope',
+        'sharedRoomId',
         'presence'
     ]
+} as const;
+
+export const ChatRoomSokoBotScopeSchema = {
+    type: 'string',
+    enum: [
+        'personal',
+        'project',
+        'workspace'
+    ],
+    description: 'Who the Soko Bot belongs to: one person, a Project, or the whole workspace.',
+    example: 'personal'
 } as const;
 
 export const ChatRoomMessageMentionSchema = {
@@ -2810,6 +2861,146 @@ export const ChatRoomMessageSkillSchema = {
     ]
 } as const;
 
+export const ChatMessageSignalSchema = {
+    type: 'object',
+    properties: {
+        tags: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatSignalTag'
+            },
+            description: 'Tags that apply: Jev\'s probability at or above the threshold, with readers\' corrections on top. A guide for sorting and highlighting; it never hides a message.'
+        },
+        probabilities: {
+            type: 'object',
+            properties: {
+                question: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                needsDecision: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                commitment: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                blocker: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                decisionMade: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                announcement: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                fyi: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                urgent: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                chitChat: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                workRequest: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                },
+                escalation: {
+                    type: 'number',
+                    minimum: 0,
+                    maximum: 1
+                }
+            },
+            description: 'Jev\'s probability per tag, as it answered.'
+        },
+        addressedUserIds: {
+            type: 'array',
+            items: {
+                type: 'string'
+            },
+            description: 'Humans the message asks something of: its @mentions, the other person in a pair, or the one person Jev read it as addressed to.'
+        },
+        commitmentDueAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When a commitment said it would be done (end of that UTC day). Null without a commitment or a date.'
+        },
+        loopClosedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When a reader closed this open loop, by making a Task of it or dismissing it.'
+        },
+        loopTaskId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        correctedTags: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatSignalTag'
+            },
+            description: 'Tags a reader corrected by hand.'
+        }
+    },
+    required: [
+        'tags',
+        'probabilities',
+        'addressedUserIds',
+        'commitmentDueAt',
+        'loopClosedAt',
+        'loopTaskId',
+        'correctedTags'
+    ]
+} as const;
+
+export const ChatSignalTagSchema = {
+    type: 'string',
+    enum: [
+        'question',
+        'needsDecision',
+        'commitment',
+        'blocker',
+        'decisionMade',
+        'announcement',
+        'fyi',
+        'urgent',
+        'chitChat',
+        'workRequest',
+        'escalation'
+    ],
+    description: 'What Jev read in a message: `question` (asks a named person), `needsDecision`, `commitment`, `blocker`, `decisionMade`, `announcement` (news for the whole room), `fyi`, `urgent`, `chitChat`, `workRequest`, `escalation` (an unhappy outside party; external channels only).'
+} as const;
+
 export const AdminSokoBotDetailSchema = {
     allOf: [
         {
@@ -2859,7 +3050,14 @@ export const AdminSokoBotDetailSchema = {
                     example: '2021-01-01T00:00:00.000Z'
                 },
                 owner: {
-                    $ref: '#/components/schemas/AdminSokoBotOwner'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/AdminSokoBotOwner'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 },
                 turns: {
                     type: 'array',
@@ -3520,6 +3718,18 @@ export const SokoBotDelegationSchema = {
             ]
         },
         jobId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        followUp: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        followUpTurnId: {
             type: [
                 'string',
                 'null'
@@ -4201,7 +4411,20 @@ export const SokoBotSchema = {
             format: 'uuid'
         },
         userId: {
-            type: 'string'
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        projectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        viewerCanManage: {
+            type: 'boolean'
         },
         name: {
             type: [
@@ -4328,6 +4551,9 @@ export const SokoBotSchema = {
             ]
         },
         followWholeBoard: {
+            type: 'boolean'
+        },
+        mailAutoRead: {
             type: 'boolean'
         },
         ingestTimezone: {
@@ -5604,50 +5830,34 @@ export const AdminTaskListItemSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         owner: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            example: 'user_123'
+                        },
+                        name: {
+                            type: 'string',
+                            example: 'Ada Lovelace'
+                        },
+                        email: {
+                            type: 'string',
+                            example: 'ada@example.com'
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'email'
+                    ]
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
-            ]
-        },
-        user: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
-                },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
-                }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
             ],
-            deprecated: true,
-            description: 'Deprecated. Use owner instead.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         organization: {
             type: [
@@ -5681,7 +5891,6 @@ export const AdminTaskListItemSchema = {
         'status',
         'createdAt',
         'owner',
-        'user',
         'organization'
     ]
 } as const;
@@ -5714,50 +5923,34 @@ export const AdminTaskDetailSchema = {
             $ref: '#/components/schemas/Task'
         },
         owner: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            example: 'user_123'
+                        },
+                        name: {
+                            type: 'string',
+                            example: 'Ada Lovelace'
+                        },
+                        email: {
+                            type: 'string',
+                            example: 'ada@example.com'
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'email'
+                    ]
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
-            ]
-        },
-        user: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
-                },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
-                }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
             ],
-            deprecated: true,
-            description: 'Deprecated. Use owner instead.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         organization: {
             type: [
@@ -5788,7 +5981,6 @@ export const AdminTaskDetailSchema = {
     required: [
         'task',
         'owner',
-        'user',
         'organization'
     ]
 } as const;
@@ -5811,29 +6003,52 @@ export const TaskSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         ownerId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
-            description: 'Task owner. Always a user.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         owner: {
-            $ref: '#/components/schemas/UserSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         userId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
             deprecated: true,
             description: 'Deprecated. Use ownerId instead.'
         },
         user: {
-            allOf: [
+            anyOf: [
                 {
                     $ref: '#/components/schemas/UserSummary'
                 },
                 {
-                    deprecated: true,
-                    description: 'Deprecated. Use owner instead.'
+                    type: 'null'
                 }
-            ]
+            ],
+            deprecated: true,
+            description: 'Deprecated. Use owner instead.'
         },
         organizationId: {
             type: [
@@ -5938,7 +6153,21 @@ export const TaskSchema = {
             description: 'Deprecated marketplace coworker summary. Null when the assignee is a Soko Bot.'
         },
         creator: {
-            $ref: '#/components/schemas/TaskCreator'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/WorkCreatorUser'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Who made it: a person, a Coworker or a Soko Bot. Null when the person who made it deleted their account.'
         },
         sokoBotId: {
             type: [
@@ -6375,7 +6604,14 @@ export const SokoBotSummarySchema = {
             example: 'https://blob.example/mascot.png'
         },
         owner: {
-            $ref: '#/components/schemas/UserSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         }
     },
     required: [
@@ -6406,30 +6642,7 @@ export const TaskParticipantSchema = {
     ]
 } as const;
 
-export const TaskCreatorSchema = {
-    oneOf: [
-        {
-            $ref: '#/components/schemas/TaskCreatorUser'
-        },
-        {
-            $ref: '#/components/schemas/TaskCreatorCoworker'
-        },
-        {
-            $ref: '#/components/schemas/TaskCreatorSokoBot'
-        }
-    ],
-    discriminator: {
-        propertyName: 'type',
-        mapping: {
-            user: '#/components/schemas/TaskCreatorUser',
-            coworker: '#/components/schemas/TaskCreatorCoworker',
-            sokoBot: '#/components/schemas/TaskCreatorSokoBot'
-        }
-    },
-    description: 'Actor that created the task. Exactly one of user, coworker, or sokoBot.'
-} as const;
-
-export const TaskCreatorUserSchema = {
+export const WorkCreatorUserSchema = {
     type: 'object',
     properties: {
         type: {
@@ -6453,7 +6666,7 @@ export const TaskCreatorUserSchema = {
     ]
 } as const;
 
-export const TaskCreatorCoworkerSchema = {
+export const WorkCreatorCoworkerSchema = {
     type: 'object',
     properties: {
         type: {
@@ -6477,7 +6690,7 @@ export const TaskCreatorCoworkerSchema = {
     ]
 } as const;
 
-export const TaskCreatorSokoBotSchema = {
+export const WorkCreatorSokoBotSchema = {
     type: 'object',
     properties: {
         type: {
@@ -6543,7 +6756,14 @@ export const TaskTagIdSchema = {
         'marketing',
         'social',
         'seo',
-        'operations'
+        'operations',
+        'presentations',
+        'dashboards',
+        'monitoring',
+        'media',
+        'communication',
+        'finance',
+        'qa'
     ]
 } as const;
 
@@ -6718,7 +6938,14 @@ export const TaskEventSchema = {
                     example: 'https://blob.example/mascot.png'
                 },
                 owner: {
-                    $ref: '#/components/schemas/UserSummary'
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/UserSummary'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
                 }
             },
             required: [
@@ -6959,29 +7186,69 @@ export const JobSummarySchema = {
             example: 'agent_123'
         },
         ownerId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
-            description: 'Job owner. Always a user.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         owner: {
-            $ref: '#/components/schemas/UserSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
+        },
+        creator: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/WorkCreatorUser'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Who made it: a person, a Coworker or a Soko Bot. Null when the person who made it deleted their account.'
         },
         userId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
             deprecated: true,
             description: 'Deprecated. Use ownerId instead.'
         },
         user: {
-            allOf: [
+            anyOf: [
                 {
                     $ref: '#/components/schemas/UserSummary'
                 },
                 {
-                    deprecated: true,
-                    description: 'Deprecated. Use owner instead.'
+                    type: 'null'
                 }
-            ]
+            ],
+            deprecated: true,
+            description: 'Deprecated. Use owner instead.'
         },
         organizationId: {
             type: [
@@ -7118,6 +7385,7 @@ export const JobSummarySchema = {
         'agentId',
         'ownerId',
         'owner',
+        'creator',
         'userId',
         'user',
         'workspace',
@@ -9772,6 +10040,37 @@ export const ChatRoomInvitationStatusSchema = {
     ]
 } as const;
 
+export const ChatPersonSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            example: 'user_123'
+        },
+        name: {
+            type: 'string',
+            example: 'Jane Doe'
+        },
+        email: {
+            type: 'string',
+            example: 'jane@example.com'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'https://example.com/avatar.png'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'email',
+        'image'
+    ]
+} as const;
+
 export const ChatRoomSchema = {
     type: 'object',
     properties: {
@@ -9837,7 +10136,7 @@ export const ChatRoomSchema = {
         },
         isReadOnly: {
             type: 'boolean',
-            description: 'Whether this Direct takes no new messages, uploads or Reactions because every other participant has left it (for example through Organization exit). Its history stays readable, and members can still edit or delete their own messages. Always false for Channels.',
+            description: 'Whether this room takes no new messages, uploads or Reactions: a Direct whose every other participant has left it (for example through Organization exit), or the Channel of an archived or deleted shared Soko Bot. Its history stays readable, and members can still edit or delete their own messages. False for every other Channel.',
             example: false
         },
         groupName: {
@@ -9962,6 +10261,13 @@ export const ChatRoomSchema = {
             type: 'integer',
             minimum: 0,
             description: 'Unread @mention attentions for the current user in this room (CHAT notifications with referenceId=roomId). Cleared on mark-read.',
+            example: 1
+        },
+        unreadNeedsYouCount: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Unread messages that ask something of the viewer: a question or a decision Jev read as addressed to them (chat signals). Cleared by reading, like unread.',
             example: 1
         },
         starredAt: {
@@ -10241,7 +10547,7 @@ export const CreateChatRoomRequestSchema = {
                     enum: [
                         'direct'
                     ],
-                    description: 'Creates or returns a direct room: one or more humans (1:1 or multi-human group), exactly one marketplace coworker, or exactly one personal assistant (Soko Bot). Human, coworker, and Soko Bot targets cannot be mixed. Human 1:1 is an Org Direct when both are Members of the active organization; otherwise a Personal Direct when they share an External channel. Multi-human groups and coworker/Soko Bot DMs with an active org are org-scoped. Coworker and Soko Bot DMs may be personal with no active org. Coworker API keys may create-or-get an org-scoped coworker 1:1 with memberUserIds: [target] and no coworkerIds (the actor is the coworker). Discoverability is not allowed on directs.'
+                    description: 'Creates or returns a direct room: one or more humans (1:1 or multi-human group), exactly one marketplace coworker, or exactly one personal assistant (Soko Bot). Human, coworker, and Soko Bot targets cannot be mixed. Human 1:1s and groups are Personal Directs in any workspace when every target shares an Organization or an External channel with the caller. Coworker/Soko Bot DMs with an active org are org-scoped. Coworker and Soko Bot DMs may be personal with no active org. Coworker API keys may create-or-get an org-scoped coworker 1:1 with memberUserIds: [target] and no coworkerIds (the actor is the coworker). Discoverability is not allowed on directs.'
                 },
                 memberUserIds: {
                     type: 'array',
@@ -10739,6 +11045,17 @@ export const ChatRoomPinnedMessageListItemSchema = {
                     },
                     maxItems: 3,
                     description: 'Skills the sender attached. The skill content is delivered to the coworkers and Soko Bots the message reaches, never to readers.'
+                },
+                signal: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/ChatMessageSignal'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ],
+                    description: 'Jev\'s reading of the message (chat signals). Null until it is tagged, and for messages that are never tagged: those from coworkers and Soko Bots, very short ones, and Directs whose people did not all opt in.'
                 }
             },
             required: [
@@ -11147,6 +11464,55 @@ export const ChatRoomThreadReadStateSchema = {
     ]
 } as const;
 
+export const ChatRoomMessagesPaginationMetadataSchema = {
+    type: 'object',
+    properties: {
+        cursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'cmg4zknxt0000l404yn4li0kp',
+            description: 'Cursor for the current page'
+        },
+        limit: {
+            type: 'integer',
+            minimum: 1,
+            example: 20,
+            description: 'Number of items returned'
+        },
+        total: {
+            type: 'integer',
+            minimum: 0,
+            example: 100,
+            description: 'Total number of items'
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'cmi4gmksz000104l8wps8p7fp',
+            description: 'Cursor for the next page'
+        },
+        firstUnreadMessageId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'The top-level message the viewer\'s Unread divider sits above, or null when the room has no Room unread. Present on every response without cursor or q.',
+            example: '550e8400-e29b-41d4-a716-446655440001'
+        }
+    },
+    required: [
+        'cursor',
+        'limit',
+        'total',
+        'nextCursor'
+    ]
+} as const;
+
 export const ChatResultPreviewSchema = {
     oneOf: [
         {
@@ -11278,6 +11644,28 @@ export const ChatResultAvailableSchema = {
             maxLength: 4000,
             default: null
         },
+        details: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    label: {
+                        type: 'string',
+                        maxLength: 200
+                    },
+                    value: {
+                        type: 'string',
+                        maxLength: 500
+                    }
+                },
+                required: [
+                    'label',
+                    'value'
+                ]
+            },
+            maxItems: 8,
+            default: []
+        },
         outputs: {
             type: 'array',
             items: {
@@ -11287,31 +11675,91 @@ export const ChatResultAvailableSchema = {
             default: []
         },
         task: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/ChatResultTask'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'object',
+                'null'
             ],
-            default: null
-        },
-        social: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/ChatResultSocial'
+            properties: {
+                id: {
+                    type: 'string',
+                    maxLength: 200
                 },
-                {
-                    type: 'null'
-                }
-            ],
-            default: null
-        },
-        actor: {
-            anyOf: [
-                {
-                    type: 'object',
+                name: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                identifier: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 200
+                },
+                status: {
+                    $ref: '#/components/schemas/TaskStatus'
+                },
+                priority: {
+                    $ref: '#/components/schemas/TaskPriority'
+                },
+                visibility: {
+                    $ref: '#/components/schemas/TaskVisibility'
+                },
+                createdAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                runAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                project: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        id: {
+                            type: 'string',
+                            maxLength: 200
+                        },
+                        name: {
+                            type: 'string',
+                            maxLength: 500
+                        },
+                        identifier: {
+                            type: [
+                                'string',
+                                'null'
+                            ]
+                        },
+                        logo: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 2000
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'identifier',
+                        'logo'
+                    ]
+                },
+                assignee: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
                     properties: {
                         id: {
                             type: 'string',
@@ -11356,11 +11804,197 @@ export const ChatResultAvailableSchema = {
                         'kind'
                     ]
                 },
-                {
-                    type: 'null'
+                participants: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string',
+                                maxLength: 200
+                            },
+                            name: {
+                                type: 'string',
+                                maxLength: 500
+                            },
+                            image: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 2000,
+                                default: null
+                            },
+                            kind: {
+                                type: 'string',
+                                enum: [
+                                    'user',
+                                    'coworker',
+                                    'sokoBot'
+                                ]
+                            },
+                            slug: {
+                                type: 'string',
+                                maxLength: 200
+                            },
+                            avatarSeed: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 200,
+                                default: null
+                            }
+                        },
+                        required: [
+                            'id',
+                            'name',
+                            'kind'
+                        ]
+                    },
+                    maxItems: 6
+                },
+                commentsCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                tags: {
+                    $ref: '#/components/schemas/TaskTags'
                 }
+            },
+            default: null,
+            required: [
+                'id',
+                'name',
+                'identifier',
+                'status',
+                'priority',
+                'visibility',
+                'createdAt',
+                'runAt',
+                'project',
+                'assignee',
+                'participants',
+                'commentsCount',
+                'tags'
+            ]
+        },
+        social: {
+            type: [
+                'object',
+                'null'
             ],
-            default: null
+            properties: {
+                provider: {
+                    type: 'string',
+                    enum: [
+                        'x',
+                        'linkedin',
+                        'facebook',
+                        'instagram',
+                        'tiktok',
+                        'youtube'
+                    ]
+                },
+                account: {
+                    type: [
+                        'object',
+                        'null'
+                    ],
+                    properties: {
+                        handle: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 500
+                        },
+                        displayName: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 500
+                        },
+                        avatarUrl: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 2000
+                        }
+                    },
+                    required: [
+                        'handle',
+                        'displayName',
+                        'avatarUrl'
+                    ]
+                },
+                timestamp: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            default: null,
+            required: [
+                'provider',
+                'account',
+                'timestamp'
+            ]
+        },
+        actor: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                name: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                image: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2000,
+                    default: null
+                },
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'user',
+                        'coworker',
+                        'sokoBot'
+                    ]
+                },
+                slug: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                avatarSeed: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 200,
+                    default: null
+                }
+            },
+            default: null,
+            required: [
+                'id',
+                'name',
+                'kind'
+            ]
         },
         agent: {
             type: [
@@ -11424,55 +12058,119 @@ export const ChatResultAvailableSchema = {
             default: []
         },
         projectInfo: {
-            anyOf: [
-                {
-                    type: 'object',
-                    properties: {
-                        id: {
-                            type: 'string',
-                            maxLength: 200
-                        },
-                        name: {
-                            type: 'string',
-                            maxLength: 500
-                        },
-                        identifier: {
-                            type: [
-                                'string',
-                                'null'
-                            ]
-                        },
-                        logo: {
-                            type: [
-                                'string',
-                                'null'
-                            ],
-                            maxLength: 2000
-                        }
-                    },
-                    required: [
-                        'id',
-                        'name',
-                        'identifier',
-                        'logo'
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                id: {
+                    type: 'string',
+                    maxLength: 200
+                },
+                name: {
+                    type: 'string',
+                    maxLength: 500
+                },
+                identifier: {
+                    type: [
+                        'string',
+                        'null'
                     ]
                 },
-                {
-                    type: 'null'
+                logo: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 2000
                 }
-            ],
-            default: null
+            },
+            default: null,
+            required: [
+                'id',
+                'name',
+                'identifier',
+                'logo'
+            ]
         },
         decision: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/SokoBotPendingDecision'
-                },
-                {
-                    type: 'null'
-                }
+            type: [
+                'object',
+                'null'
             ],
-            default: null
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                turnId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                toolName: {
+                    type: 'string'
+                },
+                proposal: {
+                    type: 'object',
+                    additionalProperties: {}
+                },
+                reason: {
+                    type: 'string'
+                },
+                status: {
+                    type: 'string',
+                    enum: [
+                        'PENDING',
+                        'PROCESSING',
+                        'ACCEPTED',
+                        'REJECTED',
+                        'EXPIRED'
+                    ]
+                },
+                expiresAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                resolvedAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                resultingEntityId: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                createdAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                updatedAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            default: null,
+            required: [
+                'id',
+                'turnId',
+                'toolName',
+                'proposal',
+                'reason',
+                'status',
+                'expiresAt',
+                'resolvedAt',
+                'resultingEntityId',
+                'createdAt',
+                'updatedAt'
+            ]
         }
     },
     required: [
@@ -11539,272 +12237,6 @@ export const ChatResultOutputSchema = {
     ]
 } as const;
 
-export const ChatResultTaskSchema = {
-    type: 'object',
-    properties: {
-        id: {
-            type: 'string',
-            maxLength: 200
-        },
-        name: {
-            type: 'string',
-            maxLength: 500
-        },
-        identifier: {
-            type: [
-                'string',
-                'null'
-            ],
-            maxLength: 200
-        },
-        status: {
-            $ref: '#/components/schemas/TaskStatus'
-        },
-        priority: {
-            $ref: '#/components/schemas/TaskPriority'
-        },
-        visibility: {
-            $ref: '#/components/schemas/TaskVisibility'
-        },
-        createdAt: {
-            type: [
-                'string',
-                'null'
-            ],
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
-        },
-        runAt: {
-            type: [
-                'string',
-                'null'
-            ],
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
-        },
-        project: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    maxLength: 200
-                },
-                name: {
-                    type: 'string',
-                    maxLength: 500
-                },
-                identifier: {
-                    type: [
-                        'string',
-                        'null'
-                    ]
-                },
-                logo: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 2000
-                }
-            },
-            required: [
-                'id',
-                'name',
-                'identifier',
-                'logo'
-            ]
-        },
-        assignee: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                id: {
-                    type: 'string',
-                    maxLength: 200
-                },
-                name: {
-                    type: 'string',
-                    maxLength: 500
-                },
-                image: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 2000,
-                    default: null
-                },
-                kind: {
-                    type: 'string',
-                    enum: [
-                        'user',
-                        'coworker',
-                        'sokoBot'
-                    ]
-                },
-                slug: {
-                    type: 'string',
-                    maxLength: 200
-                },
-                avatarSeed: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 200,
-                    default: null
-                }
-            },
-            required: [
-                'id',
-                'name',
-                'kind'
-            ]
-        },
-        participants: {
-            type: 'array',
-            items: {
-                type: 'object',
-                properties: {
-                    id: {
-                        type: 'string',
-                        maxLength: 200
-                    },
-                    name: {
-                        type: 'string',
-                        maxLength: 500
-                    },
-                    image: {
-                        type: [
-                            'string',
-                            'null'
-                        ],
-                        maxLength: 2000,
-                        default: null
-                    },
-                    kind: {
-                        type: 'string',
-                        enum: [
-                            'user',
-                            'coworker',
-                            'sokoBot'
-                        ]
-                    },
-                    slug: {
-                        type: 'string',
-                        maxLength: 200
-                    },
-                    avatarSeed: {
-                        type: [
-                            'string',
-                            'null'
-                        ],
-                        maxLength: 200,
-                        default: null
-                    }
-                },
-                required: [
-                    'id',
-                    'name',
-                    'kind'
-                ]
-            },
-            maxItems: 6
-        },
-        commentsCount: {
-            type: 'integer',
-            minimum: 0
-        },
-        tags: {
-            $ref: '#/components/schemas/TaskTags'
-        }
-    },
-    required: [
-        'id',
-        'name',
-        'identifier',
-        'status',
-        'priority',
-        'visibility',
-        'createdAt',
-        'runAt',
-        'project',
-        'assignee',
-        'participants',
-        'commentsCount',
-        'tags'
-    ]
-} as const;
-
-export const ChatResultSocialSchema = {
-    type: 'object',
-    properties: {
-        provider: {
-            type: 'string',
-            enum: [
-                'x',
-                'linkedin',
-                'facebook',
-                'instagram',
-                'tiktok',
-                'youtube'
-            ]
-        },
-        account: {
-            type: [
-                'object',
-                'null'
-            ],
-            properties: {
-                handle: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 500
-                },
-                displayName: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 500
-                },
-                avatarUrl: {
-                    type: [
-                        'string',
-                        'null'
-                    ],
-                    maxLength: 2000
-                }
-            },
-            required: [
-                'handle',
-                'displayName',
-                'avatarUrl'
-            ]
-        },
-        timestamp: {
-            type: [
-                'string',
-                'null'
-            ],
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
-        }
-    },
-    required: [
-        'provider',
-        'account',
-        'timestamp'
-    ]
-} as const;
-
 export const ChatResultUnavailableSchema = {
     type: 'object',
     properties: {
@@ -11822,6 +12254,26 @@ export const ChatResultUnavailableSchema = {
     required: [
         'id',
         'state'
+    ]
+} as const;
+
+export const ChatRoomMessageResultsSchema = {
+    type: 'object',
+    properties: {
+        messageId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        results: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatResultPreview'
+            }
+        }
+    },
+    required: [
+        'messageId',
+        'results'
     ]
 } as const;
 
@@ -12073,6 +12525,371 @@ export const CreateChatRoomFileUploadSessionRequestSchema = {
     ]
 } as const;
 
+export const ChatSignalListItemSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'needsYou',
+                'question',
+                'decision',
+                'commitment'
+            ],
+            description: '`needsYou`: unread and asks the viewer something. Open loops: `question` / `decision` asked of the viewer and unanswered for a few hours, `commitment` the viewer made whose date passed.'
+        },
+        room: {
+            type: 'object',
+            properties: {
+                id: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                name: {
+                    type: 'string'
+                },
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'channel',
+                        'direct'
+                    ]
+                }
+            },
+            required: [
+                'id',
+                'name',
+                'kind'
+            ]
+        },
+        message: {
+            $ref: '#/components/schemas/ChatRoomMessage'
+        },
+        dueAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'kind',
+        'room',
+        'message',
+        'dueAt'
+    ]
+} as const;
+
+export const ChatCatchUpSummarySchema = {
+    type: 'object',
+    properties: {
+        scope: {
+            type: 'string',
+            description: '`all` or the room id.'
+        },
+        unreadTaggedCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        counts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    bucket: {
+                        $ref: '#/components/schemas/ChatCatchUpBucket'
+                    },
+                    count: {
+                        type: 'integer',
+                        minimum: 1
+                    }
+                },
+                required: [
+                    'bucket',
+                    'count'
+                ]
+            }
+        },
+        headline: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'A short written summary, cached until a tagged message arrives that it has not read. Null when nothing is unread or the model was unavailable.'
+        },
+        rooms: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    roomId: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    roomName: {
+                        type: 'string'
+                    },
+                    line: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'roomId',
+                    'roomName',
+                    'line'
+                ]
+            }
+        },
+        generatedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        needsYou: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatCatchUpItem'
+            }
+        },
+        decisions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatCatchUpItem'
+            }
+        },
+        openLoops: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatCatchUpItem'
+            }
+        },
+        highlights: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ChatCatchUpItem'
+            }
+        }
+    },
+    required: [
+        'scope',
+        'unreadTaggedCount',
+        'counts',
+        'headline',
+        'rooms',
+        'generatedAt',
+        'needsYou',
+        'decisions',
+        'openLoops',
+        'highlights'
+    ]
+} as const;
+
+export const ChatCatchUpBucketSchema = {
+    type: 'string',
+    enum: [
+        'needsYou',
+        'escalation',
+        'urgent',
+        'blocker',
+        'decisionMade',
+        'announcement',
+        'needsDecision',
+        'commitment',
+        'workRequest',
+        'question',
+        'fyi',
+        'chitChat'
+    ],
+    description: 'The one bucket an unread message counts in, the most pressing first: `needsYou` (a question or decision addressed to the viewer) outranks every tag.'
+} as const;
+
+export const ChatCatchUpItemSchema = {
+    type: 'object',
+    properties: {
+        messageId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        roomId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        roomName: {
+            type: 'string'
+        },
+        roomKind: {
+            type: 'string',
+            enum: [
+                'channel',
+                'direct'
+            ]
+        },
+        parentMessageId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        senderName: {
+            type: 'string'
+        },
+        excerpt: {
+            type: 'string'
+        },
+        bucket: {
+            $ref: '#/components/schemas/ChatCatchUpBucket'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        dueAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'messageId',
+        'roomId',
+        'roomName',
+        'roomKind',
+        'parentMessageId',
+        'senderName',
+        'excerpt',
+        'bucket',
+        'createdAt',
+        'dueAt'
+    ]
+} as const;
+
+export const ChatRoomCatchUpSchema = {
+    type: 'object',
+    properties: {
+        unreadCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Unread top-level messages from others, tagged or not.'
+        },
+        taggedCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'How many of those Jev has read; the rest are too short or still waiting.'
+        },
+        buckets: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    bucket: {
+                        $ref: '#/components/schemas/ChatCatchUpBucket'
+                    },
+                    count: {
+                        type: 'integer',
+                        minimum: 1
+                    },
+                    messageIds: {
+                        type: 'array',
+                        items: {
+                            type: 'string',
+                            format: 'uuid'
+                        },
+                        description: 'Oldest first, so a jump lands on the first one.'
+                    }
+                },
+                required: [
+                    'bucket',
+                    'count',
+                    'messageIds'
+                ]
+            }
+        }
+    },
+    required: [
+        'unreadCount',
+        'taggedCount',
+        'buckets'
+    ]
+} as const;
+
+export const ChatSignalCorrectionRequestSchema = {
+    type: 'object',
+    properties: {
+        tag: {
+            $ref: '#/components/schemas/ChatSignalTag'
+        },
+        applies: {
+            type: 'boolean',
+            description: 'Whether the tag applies to the message, as the reader sees it.'
+        }
+    },
+    required: [
+        'tag',
+        'applies'
+    ]
+} as const;
+
+export const ChatSignalLoopRequestSchema = {
+    type: 'object',
+    properties: {
+        closed: {
+            type: 'boolean',
+            description: 'True closes the open loop; false reopens it.'
+        },
+        taskId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'The Task the loop was made into, when closing it so.'
+        }
+    },
+    required: [
+        'closed'
+    ]
+} as const;
+
+export const ChatSignalRoutingSuggestionSchema = {
+    type: 'object',
+    properties: {
+        coworkerId: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        caption: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        fit: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Jev\'s probability that this Coworker can do the request.'
+        }
+    },
+    required: [
+        'coworkerId',
+        'name',
+        'caption',
+        'fit'
+    ]
+} as const;
+
 export const ChatSkillCatalogItemSchema = {
     type: 'object',
     properties: {
@@ -12107,6 +12924,23 @@ export const ChatSkillCatalogItemSchema = {
         'source',
         'description',
         'installs'
+    ]
+} as const;
+
+export const ChatStickerSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string',
+            format: 'uri'
+        },
+        name: {
+            type: 'string'
+        }
+    },
+    required: [
+        'url',
+        'name'
     ]
 } as const;
 
@@ -12334,6 +13168,1053 @@ export const CompleteComposioCallbackRequestSchema = {
     ]
 } as const;
 
+export const ContactListSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string'
+        },
+        color: {
+            $ref: '#/components/schemas/ContactListColor'
+        },
+        description: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'manual',
+                'smart'
+            ]
+        },
+        smartFilter: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        search: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 200
+                        },
+                        stages: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                enum: [
+                                    'CONTACT',
+                                    'PROSPECT',
+                                    'LEAD',
+                                    'ACTIVE',
+                                    'CUSTOMER',
+                                    'PARTNER',
+                                    'INVESTOR',
+                                    'VENDOR',
+                                    'ADVISOR',
+                                    'COMMUNITY',
+                                    'PRESS',
+                                    'FRIEND',
+                                    'DORMANT'
+                                ]
+                            },
+                            minItems: 1,
+                            maxItems: 13
+                        },
+                        kind: {
+                            type: 'string',
+                            enum: [
+                                'PERSON',
+                                'ORGANIZATION'
+                            ]
+                        },
+                        replyStates: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                enum: [
+                                    'AWAITING_REPLY',
+                                    'NO_REPLY',
+                                    'IN_CONVERSATION',
+                                    'REPLIED'
+                                ]
+                            },
+                            minItems: 1,
+                            maxItems: 4
+                        },
+                        listIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                format: 'uuid'
+                            },
+                            minItems: 1,
+                            maxItems: 20
+                        },
+                        knownByUserId: {
+                            type: 'string',
+                            minLength: 1,
+                            maxLength: 200
+                        },
+                        knownByMe: {
+                            type: 'boolean'
+                        },
+                        lastContactAfter: {
+                            type: 'string',
+                            format: 'date-time'
+                        },
+                        lastContactBefore: {
+                            type: 'string',
+                            format: 'date-time'
+                        },
+                        lastContactOlderThanDays: {
+                            type: 'integer',
+                            minimum: 1,
+                            maximum: 3650
+                        },
+                        createdWithinDays: {
+                            type: 'integer',
+                            minimum: 1,
+                            maximum: 3650
+                        },
+                        followUpDue: {
+                            type: 'boolean'
+                        },
+                        hasChannel: {
+                            type: 'string',
+                            enum: [
+                                'EMAIL',
+                                'PHONE',
+                                'SLACK',
+                                'LINKEDIN',
+                                'X',
+                                'WEBSITE',
+                                'TELEGRAM',
+                                'WHATSAPP',
+                                'GITHUB',
+                                'OTHER'
+                            ]
+                        },
+                        hasInteractions: {
+                            type: 'boolean'
+                        }
+                    },
+                    additionalProperties: false
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        count: {
+            type: 'integer'
+        },
+        createdByUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdBySokoBotId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAutomatically: {
+            type: 'boolean'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'color',
+        'description',
+        'kind',
+        'smartFilter',
+        'count',
+        'createdByUserId',
+        'createdBySokoBotId',
+        'createdAutomatically',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const ContactListColorSchema = {
+    type: 'string',
+    enum: [
+        'gray',
+        'red',
+        'orange',
+        'amber',
+        'green',
+        'teal',
+        'blue',
+        'indigo',
+        'violet',
+        'pink'
+    ]
+} as const;
+
+export const ContactSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        score: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactScore'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        name: {
+            type: 'string'
+        },
+        organization: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        role: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        location: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        summary: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        whyInteresting: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        stage: {
+            $ref: '#/components/schemas/ContactStage'
+        },
+        kind: {
+            $ref: '#/components/schemas/ContactKind'
+        },
+        nextStep: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        followUpAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-02'
+        },
+        avatarUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        customFields: {
+            type: 'object',
+            additionalProperties: {}
+        },
+        firstContactAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        lastContactAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        interactionCount: {
+            type: 'integer'
+        },
+        lastInboundAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        awaitingReplySince: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        replyState: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactReplyState'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Where the latest outreach stands: AWAITING_REPLY for a week, then NO_REPLY; IN_CONVERSATION when they wrote or met within 30 days, REPLIED before that; null without directed interactions.'
+        },
+        createdByUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdBySokoBotId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        mergedIntoId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        version: {
+            type: 'integer'
+        },
+        archivedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        channels: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ContactChannel'
+            }
+        },
+        lists: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ContactListRef'
+            }
+        },
+        knownBy: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ContactKnownBy'
+            }
+        }
+    },
+    required: [
+        'id',
+        'score',
+        'name',
+        'organization',
+        'role',
+        'location',
+        'summary',
+        'whyInteresting',
+        'stage',
+        'kind',
+        'nextStep',
+        'followUpAt',
+        'avatarUrl',
+        'customFields',
+        'firstContactAt',
+        'lastContactAt',
+        'interactionCount',
+        'lastInboundAt',
+        'awaitingReplySince',
+        'replyState',
+        'createdByUserId',
+        'createdBySokoBotId',
+        'mergedIntoId',
+        'version',
+        'archivedAt',
+        'createdAt',
+        'updatedAt',
+        'channels',
+        'lists',
+        'knownBy'
+    ]
+} as const;
+
+export const ContactScoreSchema = {
+    type: 'object',
+    properties: {
+        familiarity: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 100,
+            description: 'How well the reader knows them, 0–100, from the reader\'s own interactions: how many, whether they answer, meetings, how recent.'
+        },
+        importance: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 100,
+            description: 'How much they matter to the reader, 0–100; null until judged.'
+        },
+        importanceSource: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'JEV',
+                'SOKO_BOT',
+                'MANUAL',
+                null
+            ]
+        },
+        importanceReason: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Why Jev judged it so, as comma-separated keys: decides, value, active, close, or noise.'
+        }
+    },
+    required: [
+        'familiarity',
+        'importance',
+        'importanceSource',
+        'importanceReason'
+    ]
+} as const;
+
+export const ContactStageSchema = {
+    type: 'string',
+    enum: [
+        'CONTACT',
+        'PROSPECT',
+        'LEAD',
+        'ACTIVE',
+        'CUSTOMER',
+        'PARTNER',
+        'INVESTOR',
+        'VENDOR',
+        'ADVISOR',
+        'COMMUNITY',
+        'PRESS',
+        'FRIEND',
+        'DORMANT'
+    ]
+} as const;
+
+export const ContactKindSchema = {
+    type: 'string',
+    enum: [
+        'PERSON',
+        'ORGANIZATION'
+    ]
+} as const;
+
+export const ContactReplyStateSchema = {
+    type: 'string',
+    enum: [
+        'AWAITING_REPLY',
+        'NO_REPLY',
+        'IN_CONVERSATION',
+        'REPLIED'
+    ]
+} as const;
+
+export const ContactChannelSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        type: {
+            $ref: '#/components/schemas/ContactChannelType'
+        },
+        value: {
+            type: 'string'
+        },
+        label: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        isPrimary: {
+            type: 'boolean'
+        },
+        source: {
+            $ref: '#/components/schemas/ContactChannelSource'
+        },
+        sourceUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        verified: {
+            type: 'boolean'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'type',
+        'value',
+        'label',
+        'isPrimary',
+        'source',
+        'sourceUrl',
+        'verified',
+        'createdAt'
+    ]
+} as const;
+
+export const ContactChannelTypeSchema = {
+    type: 'string',
+    enum: [
+        'EMAIL',
+        'PHONE',
+        'SLACK',
+        'LINKEDIN',
+        'X',
+        'WEBSITE',
+        'TELEGRAM',
+        'WHATSAPP',
+        'GITHUB',
+        'OTHER'
+    ]
+} as const;
+
+export const ContactChannelSourceSchema = {
+    type: 'string',
+    enum: [
+        'MANUAL',
+        'EMAIL',
+        'CALENDAR',
+        'SLACK',
+        'WEB_RESEARCH',
+        'IMPORT',
+        'OTHER'
+    ]
+} as const;
+
+export const ContactListRefSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string'
+        },
+        color: {
+            $ref: '#/components/schemas/ContactListColor'
+        },
+        addedAutomatically: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'color',
+        'addedAutomatically'
+    ]
+} as const;
+
+export const ContactKnownBySchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ContactPerson'
+        },
+        {
+            type: 'object',
+            properties: {
+                interactionCount: {
+                    type: 'integer'
+                },
+                lastInteractionAt: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                }
+            },
+            required: [
+                'interactionCount',
+                'lastInteractionAt'
+            ]
+        }
+    ]
+} as const;
+
+export const ContactPersonSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        image: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'image'
+    ]
+} as const;
+
+export const ContactUpsertResultSchema = {
+    type: 'object',
+    properties: {
+        contact: {
+            $ref: '#/components/schemas/Contact'
+        },
+        created: {
+            type: 'boolean'
+        },
+        changed: {
+            type: 'boolean'
+        },
+        mergeSuggestion: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactMergeSuggestion'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'contact',
+        'created',
+        'changed',
+        'mergeSuggestion'
+    ]
+} as const;
+
+export const ContactMergeSuggestionSchema = {
+    type: 'object',
+    properties: {
+        reason: {
+            type: 'string',
+            enum: [
+                'shared_channel',
+                'same_name'
+            ]
+        },
+        contactIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            }
+        }
+    },
+    required: [
+        'reason',
+        'contactIds'
+    ]
+} as const;
+
+export const ContactDuplicateGroupSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string'
+        },
+        contacts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/Contact'
+            }
+        }
+    },
+    required: [
+        'name',
+        'contacts'
+    ]
+} as const;
+
+export const ContactImportResultSchema = {
+    type: 'object',
+    properties: {
+        rows: {
+            type: 'integer'
+        },
+        created: {
+            type: 'integer'
+        },
+        updated: {
+            type: 'integer'
+        },
+        unchanged: {
+            type: 'integer'
+        },
+        skipped: {
+            type: 'integer'
+        },
+        listsCreated: {
+            type: 'integer'
+        },
+        mergeSuggestions: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ContactMergeSuggestion'
+            }
+        }
+    },
+    required: [
+        'rows',
+        'created',
+        'updated',
+        'unchanged',
+        'skipped',
+        'listsCreated',
+        'mergeSuggestions'
+    ]
+} as const;
+
+export const ContactOrganizationSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            example: 'Cardano Foundation'
+        },
+        count: {
+            type: 'integer',
+            example: 61,
+            description: 'Live contacts'
+        }
+    },
+    required: [
+        'name',
+        'count'
+    ]
+} as const;
+
+export const ContactDetailSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/Contact'
+        },
+        {
+            type: 'object',
+            properties: {
+                recentInteractions: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/ContactInteraction'
+                    }
+                },
+                mergeSuggestions: {
+                    type: 'array',
+                    items: {
+                        $ref: '#/components/schemas/ContactMergeSuggestion'
+                    }
+                }
+            },
+            required: [
+                'recentInteractions',
+                'mergeSuggestions'
+            ]
+        }
+    ]
+} as const;
+
+export const ContactInteractionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        contactId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        occurredAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        channel: {
+            $ref: '#/components/schemas/ContactInteractionChannel'
+        },
+        direction: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactInteractionDirection'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        summary: {
+            type: 'string'
+        },
+        sourceRef: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sourceUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        user: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        sokoBot: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'contactId',
+        'occurredAt',
+        'channel',
+        'direction',
+        'summary',
+        'sourceRef',
+        'sourceUrl',
+        'user',
+        'sokoBot',
+        'createdAt'
+    ]
+} as const;
+
+export const ContactInteractionChannelSchema = {
+    type: 'string',
+    enum: [
+        'EMAIL',
+        'MEETING',
+        'SLACK',
+        'CALL',
+        'MANUAL',
+        'OTHER'
+    ]
+} as const;
+
+export const ContactInteractionDirectionSchema = {
+    type: 'string',
+    enum: [
+        'IN',
+        'OUT',
+        'BOTH'
+    ]
+} as const;
+
+export const ContactSokoBotSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name'
+    ]
+} as const;
+
+export const ContactInteractionResultSchema = {
+    type: 'object',
+    properties: {
+        interaction: {
+            $ref: '#/components/schemas/ContactInteraction'
+        },
+        created: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'interaction',
+        'created'
+    ]
+} as const;
+
+export const ContactActivitySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        kind: {
+            $ref: '#/components/schemas/ContactActivityKind'
+        },
+        changes: {
+            type: 'object',
+            additionalProperties: {}
+        },
+        user: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ContactPerson'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        sokoBot: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            format: 'uuid'
+                        },
+                        name: {
+                            type: [
+                                'string',
+                                'null'
+                            ]
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'kind',
+        'changes',
+        'user',
+        'sokoBot',
+        'createdAt'
+    ]
+} as const;
+
+export const ContactActivityKindSchema = {
+    type: 'string',
+    enum: [
+        'CREATED',
+        'UPDATED',
+        'CHANNEL_ADDED',
+        'CHANNEL_REMOVED',
+        'MERGED',
+        'ARCHIVED',
+        'UNARCHIVED'
+    ]
+} as const;
+
 export const CouponDetailsSchema = {
     type: 'object',
     properties: {
@@ -12500,26 +14381,34 @@ export const DeveloperTaskListItemSchema = {
             $ref: '#/components/schemas/DeveloperCoworkerRef'
         },
         owner: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            example: 'user_123'
+                        },
+                        name: {
+                            type: 'string',
+                            example: 'Ada Lovelace'
+                        },
+                        email: {
+                            type: 'string',
+                            example: 'ada@example.com'
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'email'
+                    ]
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
-            ]
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         organization: {
             type: [
@@ -12593,26 +14482,34 @@ export const DeveloperTaskDetailSchema = {
             $ref: '#/components/schemas/Task'
         },
         owner: {
-            type: 'object',
-            properties: {
-                id: {
-                    type: 'string',
-                    example: 'user_123'
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            example: 'user_123'
+                        },
+                        name: {
+                            type: 'string',
+                            example: 'Ada Lovelace'
+                        },
+                        email: {
+                            type: 'string',
+                            example: 'ada@example.com'
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name',
+                        'email'
+                    ]
                 },
-                name: {
-                    type: 'string',
-                    example: 'Ada Lovelace'
-                },
-                email: {
-                    type: 'string',
-                    example: 'ada@example.com'
+                {
+                    type: 'null'
                 }
-            },
-            required: [
-                'id',
-                'name',
-                'email'
-            ]
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         organization: {
             type: [
@@ -13205,13 +15102,17 @@ export const DriveRecentsItemSchema = {
         },
         {
             $ref: '#/components/schemas/DriveRecentsTaskOutputItem'
+        },
+        {
+            $ref: '#/components/schemas/DriveRecentsTableItem'
         }
     ],
     discriminator: {
         propertyName: 'kind',
         mapping: {
             'drive-file': '#/components/schemas/DriveRecentsDriveFileItem',
-            'task-output': '#/components/schemas/DriveRecentsTaskOutputItem'
+            'task-output': '#/components/schemas/DriveRecentsTaskOutputItem',
+            table: '#/components/schemas/DriveRecentsTableItem'
         }
     }
 } as const;
@@ -13253,6 +15154,55 @@ export const DriveRecentsDriveFileItemSchema = {
             format: 'date-time',
             example: '2026-08-18T10:00:00.000Z',
             description: 'Latest activity timestamp (blob uploadedAt)'
+        },
+        resourceId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Files catalog id, for the file detail view. Null until the catalog has adopted this blob.'
+        },
+        category: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                labelId: {
+                    type: 'string',
+                    example: '0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e8f'
+                },
+                displayName: {
+                    type: 'string',
+                    example: 'Marketing'
+                }
+            },
+            required: [
+                'labelId',
+                'displayName'
+            ],
+            description: 'What kind of document this is, when one is known.'
+        },
+        tags: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    labelId: {
+                        type: 'string',
+                        example: '0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e8f'
+                    },
+                    displayName: {
+                        type: 'string',
+                        example: 'Marketing'
+                    }
+                },
+                required: [
+                    'labelId',
+                    'displayName'
+                ]
+            },
+            description: 'Tags on this file, automatic or confirmed. Labels a person removed are never listed.'
         }
     },
     required: [
@@ -13261,7 +15211,10 @@ export const DriveRecentsDriveFileItemSchema = {
         'fileUrl',
         'pathname',
         'size',
-        'activityAt'
+        'activityAt',
+        'resourceId',
+        'category',
+        'tags'
     ]
 } as const;
 
@@ -13344,6 +15297,51 @@ export const DriveRecentsTaskOutputItemSchema = {
         'taskName',
         'projectId',
         'projectName'
+    ]
+} as const;
+
+export const DriveRecentsTableItemSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'table'
+            ],
+            example: 'table',
+            description: 'Live Files table'
+        },
+        tableId: {
+            type: 'string',
+            example: '0199f1c2-7a3b-7c1d-9e2f-3a4b5c6d7e8f',
+            description: 'Table ID'
+        },
+        name: {
+            type: 'string',
+            example: 'Leads',
+            description: 'Table title'
+        },
+        activityAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2026-08-18T10:00:00.000Z',
+            description: 'Latest activity timestamp (table updatedAt)'
+        },
+        projectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'prj_abc123',
+            description: 'Parent project ID, or null'
+        }
+    },
+    required: [
+        'kind',
+        'tableId',
+        'name',
+        'activityAt',
+        'projectId'
     ]
 } as const;
 
@@ -13511,6 +15509,14 @@ export const FileResourceSchema = {
                 'STUDIO_ASSET'
             ],
             description: 'Canonical source this document comes from'
+        },
+        pathname: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The Drive pathname of an uploaded file, for `DELETE /v1/drive/files/delete`. Null for every other source.',
+            example: 'drive/organizations/org_123/report.pdf'
         },
         sourceTaskId: {
             type: [
@@ -13916,6 +15922,7 @@ export const FileResourceSchema = {
         'mimeType',
         'sizeBytes',
         'sourceKind',
+        'pathname',
         'sourceTaskId',
         'sourceProjectId',
         'updatedAt',
@@ -14161,6 +16168,102 @@ export const FileSearchMetaSchema = {
     ]
 } as const;
 
+export const DriveShareResponseSchema = {
+    type: 'object',
+    properties: {
+        share: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/DriveShare'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        }
+    },
+    required: [
+        'share'
+    ]
+} as const;
+
+export const DriveShareSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        token: {
+            type: 'string'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'file',
+                'folder'
+            ]
+        },
+        hasPassword: {
+            type: 'boolean'
+        },
+        createdAt: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'token',
+        'kind',
+        'hasPassword',
+        'createdAt'
+    ]
+} as const;
+
+export const UpsertDriveShareRequestSchema = {
+    type: 'object',
+    properties: {
+        scope: {
+            type: 'string',
+            enum: [
+                'me',
+                'org'
+            ],
+            example: 'me',
+            description: 'Drive file owner scope: \'me\' for personal, \'org\' for organization'
+        },
+        organizationId: {
+            type: 'string'
+        },
+        resourceId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Catalog id of the uploaded file to share.'
+        },
+        folderPath: {
+            type: 'string',
+            maxLength: 1000,
+            description: 'Folder to share, e.g. "Masumi Fundraising".',
+            example: 'Masumi Fundraising'
+        },
+        password: {
+            anyOf: [
+                {
+                    type: 'string',
+                    minLength: 4,
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Set or change the password; null removes it; omit to keep the current one.'
+        }
+    },
+    required: [
+        'scope'
+    ]
+} as const;
+
 export const DataTableSchema = {
     type: 'object',
     properties: {
@@ -14266,7 +16369,8 @@ export const TableColumnSchema = {
                 'url',
                 'email',
                 'single_select',
-                'multiple_select'
+                'multiple_select',
+                'last_updated'
             ]
         },
         options: {
@@ -14278,6 +16382,18 @@ export const TableColumnSchema = {
             },
             maxItems: 100,
             default: []
+        },
+        width: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        wrap: {
+            type: [
+                'boolean',
+                'null'
+            ]
         },
         tableId: {
             type: 'string',
@@ -14294,6 +16410,8 @@ export const TableColumnSchema = {
         'id',
         'name',
         'type',
+        'width',
+        'wrap',
         'tableId',
         'position',
         'version'
@@ -14413,6 +16531,73 @@ export const TableViewSchema = {
         'name',
         'version',
         'definition'
+    ]
+} as const;
+
+export const DataTableSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        title: {
+            type: 'string'
+        },
+        description: {
+            type: 'string'
+        },
+        createdBy: {
+            type: 'string'
+        },
+        version: {
+            type: 'integer'
+        },
+        archivedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        columnCount: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'id',
+        'workspaceId',
+        'projectId',
+        'title',
+        'description',
+        'createdBy',
+        'version',
+        'archivedAt',
+        'createdAt',
+        'updatedAt',
+        'columnCount'
     ]
 } as const;
 
@@ -15822,6 +18007,18 @@ export const ProjectImageStudioCatalogSchema = {
                 $ref: '#/components/schemas/ProjectImageStudioCatalogModel'
             }
         },
+        defaultVideoModelId: {
+            type: 'string'
+        },
+        defaultAnimateModelId: {
+            type: 'string'
+        },
+        videoModels: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectImageStudioVideoCatalogModel'
+            }
+        },
         snapshotDate: {
             type: 'string'
         },
@@ -15835,6 +18032,9 @@ export const ProjectImageStudioCatalogSchema = {
     required: [
         'defaultModelId',
         'models',
+        'defaultVideoModelId',
+        'defaultAnimateModelId',
+        'videoModels',
         'snapshotDate',
         'refreshedAt'
     ]
@@ -15989,6 +18189,105 @@ export const ProjectImageStudioCatalogModelSchema = {
     ]
 } as const;
 
+export const ProjectImageStudioVideoCatalogModelSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        label: {
+            type: 'string'
+        },
+        description: {
+            type: 'string'
+        },
+        endpoint: {
+            type: 'string'
+        },
+        input: {
+            type: 'string',
+            enum: [
+                'text',
+                'image'
+            ]
+        },
+        aspectRatios: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        durations: {
+            type: 'array',
+            items: {
+                type: 'integer'
+            }
+        },
+        resolutions: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        curatedRank: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        notes: {
+            type: 'string'
+        },
+        price: {
+            type: 'object',
+            properties: {
+                unit: {
+                    type: 'string'
+                },
+                unitPriceUsd: {
+                    type: 'number'
+                },
+                perSecondUsd: {
+                    type: 'object',
+                    additionalProperties: {
+                        type: 'number'
+                    }
+                },
+                basis: {
+                    type: 'string'
+                },
+                sourceUrl: {
+                    type: 'string'
+                },
+                verifiedAt: {
+                    type: 'string'
+                }
+            },
+            required: [
+                'unit',
+                'unitPriceUsd',
+                'perSecondUsd',
+                'basis',
+                'sourceUrl',
+                'verifiedAt'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'label',
+        'description',
+        'endpoint',
+        'input',
+        'aspectRatios',
+        'durations',
+        'resolutions',
+        'curatedRank',
+        'notes',
+        'price'
+    ]
+} as const;
+
 export const ImageStudioWorkspaceStateSchema = {
     type: 'object',
     properties: {
@@ -16083,6 +18382,23 @@ export const ProjectImageAssetSchema = {
         contentType: {
             type: 'string'
         },
+        mediaType: {
+            type: 'string',
+            enum: [
+                'IMAGE',
+                'VIDEO'
+            ]
+        },
+        video: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectVideoSettings'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -16112,10 +18428,33 @@ export const ProjectImageAssetSchema = {
         'height',
         'bytes',
         'contentType',
+        'mediaType',
+        'video',
         'createdAt',
         'jobId',
         'settings',
         'contentPath'
+    ]
+} as const;
+
+export const ProjectVideoSettingsSchema = {
+    type: 'object',
+    properties: {
+        aspectRatio: {
+            type: 'string'
+        },
+        durationSeconds: {
+            type: 'integer',
+            minimum: 1
+        },
+        resolution: {
+            type: 'string'
+        }
+    },
+    required: [
+        'aspectRatio',
+        'durationSeconds',
+        'resolution'
     ]
 } as const;
 
@@ -16196,7 +18535,9 @@ export const ProjectImageJobSchema = {
             type: 'string',
             enum: [
                 'GENERATE',
-                'EDIT'
+                'EDIT',
+                'TEXT_TO_VIDEO',
+                'IMAGE_TO_VIDEO'
             ]
         },
         model: {
@@ -16207,6 +18548,16 @@ export const ProjectImageJobSchema = {
         },
         settings: {
             $ref: '#/components/schemas/ProjectImageSettings'
+        },
+        video: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectVideoSettings'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         referenceAssetIds: {
             type: 'array',
@@ -16306,6 +18657,7 @@ export const ProjectImageJobSchema = {
         'model',
         'prompt',
         'settings',
+        'video',
         'referenceAssetIds',
         'error',
         'failureReason',
@@ -16318,6 +18670,196 @@ export const ProjectImageJobSchema = {
         'retryMayDuplicateCharge',
         'credits',
         'refunded'
+    ]
+} as const;
+
+export const NewsletterAvailabilitySchema = {
+    type: 'object',
+    properties: {
+        enabled: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'enabled'
+    ]
+} as const;
+
+export const NewsletterSendingDomainStateSchema = {
+    type: 'object',
+    properties: {
+        sendingDomain: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/NewsletterSendingDomain'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null until a workspace owner or admin adds one.'
+        },
+        canManage: {
+            type: 'boolean'
+        },
+        fallbackAvailable: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sendingDomain',
+        'canManage',
+        'fallbackAvailable'
+    ]
+} as const;
+
+export const NewsletterSendingDomainSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        domain: {
+            type: 'string'
+        },
+        fromAddress: {
+            type: 'string'
+        },
+        status: {
+            $ref: '#/components/schemas/NewsletterSendingDomainStatus'
+        },
+        dnsRecords: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/NewsletterDnsRecord'
+            }
+        },
+        lastCheckedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        failureReason: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'domain',
+        'fromAddress',
+        'status',
+        'dnsRecords',
+        'lastCheckedAt',
+        'failureReason',
+        'createdAt'
+    ]
+} as const;
+
+export const NewsletterSendingDomainStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'VERIFIED',
+        'FAILED'
+    ]
+} as const;
+
+export const NewsletterDnsRecordSchema = {
+    type: 'object',
+    properties: {
+        record: {
+            type: 'string'
+        },
+        type: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        value: {
+            type: 'string'
+        },
+        ttl: {
+            type: 'string'
+        },
+        priority: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        status: {
+            type: 'string'
+        }
+    },
+    required: [
+        'record',
+        'type',
+        'name',
+        'value',
+        'ttl',
+        'priority',
+        'status'
+    ]
+} as const;
+
+export const PutNewsletterSendingDomainRequestSchema = {
+    type: 'object',
+    properties: {
+        fromAddress: {
+            type: 'string',
+            maxLength: 254,
+            format: 'email'
+        }
+    },
+    required: [
+        'fromAddress'
+    ]
+} as const;
+
+export const ConnectNewsletterSendingDomainCloudflareRequestSchema = {
+    type: 'object',
+    properties: {
+        apiToken: {
+            type: 'string',
+            minLength: 20,
+            maxLength: 256
+        }
+    },
+    required: [
+        'apiToken'
+    ]
+} as const;
+
+export const NewsletterSendingDomainConnectSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        providerName: {
+            type: 'string'
+        },
+        applyUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'providerName',
+        'applyUrl'
     ]
 } as const;
 
@@ -16781,94 +19323,6 @@ export const NotificationPreferenceSchema = {
     ]
 } as const;
 
-export const PreferredOrganizationSchema = {
-    type: 'object',
-    properties: {
-        organizationId: {
-            type: [
-                'string',
-                'null'
-            ],
-            example: 'org_123',
-            description: 'Organization id of the preferred workspace, or null for personal. GET resolves sign-in fallbacks and also returns null when no workspace exists; check workspace-access first. The key is required: send {"organizationId":null} for personal. Omitting it (`{}`) is 422.'
-        }
-    },
-    required: [
-        'organizationId'
-    ]
-} as const;
-
-export const PersonalWorkspaceCreatedSchema = {
-    type: 'object',
-    properties: {
-        workspaceId: {
-            type: 'string',
-            format: 'uuid',
-            description: 'Id of the newly created personal workspace',
-            example: '11111111-1111-7111-8111-111111111111'
-        }
-    },
-    required: [
-        'workspaceId'
-    ]
-} as const;
-
-export const PersonalWorkspaceDeletedSchema = {
-    type: 'object',
-    properties: {
-        workspaceId: {
-            type: 'string',
-            format: 'uuid',
-            description: 'Id of the deleted personal workspace',
-            example: '11111111-1111-7111-8111-111111111111'
-        }
-    },
-    required: [
-        'workspaceId'
-    ]
-} as const;
-
-export const WorkspaceAccessSchema = {
-    type: 'object',
-    properties: {
-        gate: {
-            $ref: '#/components/schemas/WorkspaceGateStatus'
-        },
-        hasPersonalWorkspace: {
-            type: 'boolean',
-            description: 'Whether the user owns a personal workspace row',
-            example: true
-        },
-        hasOrganizationMembership: {
-            type: 'boolean',
-            description: 'Whether the user is a member of at least one organization',
-            example: false
-        },
-        hasPendingOrganizationInvites: {
-            type: 'boolean',
-            description: 'Whether the user has at least one non-expired pending organization invitation by email',
-            example: false
-        }
-    },
-    required: [
-        'gate',
-        'hasPersonalWorkspace',
-        'hasOrganizationMembership',
-        'hasPendingOrganizationInvites'
-    ]
-} as const;
-
-export const WorkspaceGateStatusSchema = {
-    type: 'string',
-    enum: [
-        'ready',
-        'pending-invites',
-        'identity-onboarding'
-    ],
-    description: 'Derived workspace gate: ready when the user has a personal workspace or any organization membership; pending-invites when they have neither but have non-expired pending organization invitations; identity-onboarding when they have neither and no pending org entry',
-    example: 'ready'
-} as const;
-
 export const UserWorkspacesSchema = {
     type: 'object',
     properties: {
@@ -16877,7 +19331,7 @@ export const UserWorkspacesSchema = {
             items: {
                 $ref: '#/components/schemas/UserWorkspace'
             },
-            description: 'Workspaces the person can act in: their personal workspace first, then their organizations. Empty means the person still needs identity onboarding'
+            description: 'Workspaces the person can act in: their personal workspace first, then their organizations. Exactly one is `preferred` whenever the list is non-empty. Empty means the person still needs identity onboarding'
         },
         pendingInvitationCount: {
             type: 'integer',
@@ -16947,6 +19401,34 @@ export const UserWorkspaceSchema = {
             description: 'Organization website from its metadata, or null for none and for a personal workspace',
             example: 'https://acme.com'
         },
+        role: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/MemberRole'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            example: 'member',
+            description: 'The person\'s role in the organization, or null for a personal workspace or a role this API does not know'
+        },
+        memberCount: {
+            type: [
+                'integer',
+                'null'
+            ],
+            exclusiveMinimum: 0,
+            description: 'How many people are members of the organization, or null for a personal workspace',
+            example: 14
+        },
+        enabledSocialProviders: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSocialProvider'
+            },
+            description: 'Social providers enabled for projects owned by this workspace'
+        },
         preferred: {
             type: 'boolean',
             description: 'Whether a new session opens this workspace',
@@ -16961,8 +19443,24 @@ export const UserWorkspaceSchema = {
         'slug',
         'logo',
         'websiteUrl',
+        'role',
+        'memberCount',
+        'enabledSocialProviders',
         'preferred'
     ]
+} as const;
+
+export const ProjectSocialProviderSchema = {
+    type: 'string',
+    enum: [
+        'x',
+        'tiktok',
+        'instagram',
+        'linkedin',
+        'facebook',
+        'youtube'
+    ],
+    example: 'x'
 } as const;
 
 export const CreateUserWorkspaceSchema = {
@@ -17019,6 +19517,21 @@ export const SetPreferredUserWorkspaceSchema = {
             type: 'string',
             format: 'uuid',
             description: 'Id of a workspace the person can act in',
+            example: '11111111-1111-7111-8111-111111111111'
+        }
+    },
+    required: [
+        'workspaceId'
+    ]
+} as const;
+
+export const PersonalWorkspaceDeletedSchema = {
+    type: 'object',
+    properties: {
+        workspaceId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Id of the deleted personal workspace',
             example: '11111111-1111-7111-8111-111111111111'
         }
     },
@@ -17502,6 +20015,48 @@ export const SignUpConversionRequestSchema = {
             $ref: '#/components/schemas/UtmAttributionRequest'
         }
     }
+} as const;
+
+export const SignUpContextSchema = {
+    type: 'object',
+    properties: {
+        origin: {
+            type: 'string',
+            description: 'The product the account was created through: `sokosumi`, a first-party client\'s sign-up origin such as `cmo`, or `unknown` for a client without one.',
+            example: 'cmo'
+        },
+        context: {
+            type: 'object',
+            additionalProperties: {
+                anyOf: [
+                    {
+                        type: 'string'
+                    },
+                    {
+                        type: 'number'
+                    },
+                    {
+                        type: 'boolean'
+                    }
+                ]
+            },
+            description: 'The values the sign-up origin handed over, as untrusted text, numbers or booleans.',
+            example: {
+                url: 'nmkr.io'
+            }
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the sign-up was recorded'
+        }
+    },
+    required: [
+        'origin',
+        'context',
+        'createdAt'
+    ]
 } as const;
 
 export const CoworkerWorkspaceAccessSchema = {
@@ -18791,7 +21346,7 @@ export const ProjectListItemSchema = {
                     ],
                     format: 'date-time',
                     example: '2021-01-01T00:00:00.000Z',
-                    description: 'When the reader Pinned this project, or null when they have not. Always resolved for the acting user, so null means unpinned rather than unknown; it is null for every non-user actor, since a Pin belongs to a person. Never an ordering key here — the list stays in activity order and the sidebar flyout is what puts Pins first.'
+                    description: 'When the reader Pinned this project, or null when they have not. Always resolved for the acting user, so null means unpinned rather than unknown; it is null for every non-user actor, since a Pin belongs to a person. An ordering key only when the list is asked for pinnedFirst; otherwise the list stays in activity order.'
                 }
             },
             required: [
@@ -19016,6 +21571,13 @@ export const ProjectSchema = {
             description: 'Revision used for optimistic Project mutations',
             example: 0
         },
+        scheduledSocialPostCount: {
+            type: 'integer',
+            minimum: 0,
+            default: 0,
+            description: 'Social posts canceled on close: scheduled posts and posts awaiting approval with a scheduled time.',
+            example: 0
+        },
         closingAt: {
             type: [
                 'string',
@@ -19230,6 +21792,196 @@ export const ProjectJobStatusCountSchema = {
     ]
 } as const;
 
+export const ProjectActivityItemSchema = {
+    oneOf: [
+        {
+            $ref: '#/components/schemas/ProjectTaskActivity'
+        },
+        {
+            $ref: '#/components/schemas/ProjectJobActivity'
+        },
+        {
+            $ref: '#/components/schemas/ProjectLifecycleActivity'
+        }
+    ],
+    discriminator: {
+        propertyName: 'kind',
+        mapping: {
+            task: '#/components/schemas/ProjectTaskActivity',
+            job: '#/components/schemas/ProjectJobActivity',
+            project: '#/components/schemas/ProjectLifecycleActivity'
+        }
+    }
+} as const;
+
+export const ProjectTaskActivitySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'ID of the event this row is about',
+            example: '01960001-0001-7001-8001-000000000001'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the event happened'
+        },
+        project: {
+            $ref: '#/components/schemas/ProjectSummary'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'task'
+            ]
+        },
+        taskId: {
+            type: 'string',
+            example: 'cmi4gmksz000104l8wps8p7fp'
+        },
+        title: {
+            type: 'string',
+            example: 'Draft the launch post'
+        },
+        status: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskEventStatus'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The status the event set. Null for an event that only added a comment.'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'project',
+        'kind',
+        'taskId',
+        'title',
+        'status'
+    ]
+} as const;
+
+export const ProjectJobActivitySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'ID of the event this row is about',
+            example: '01960001-0001-7001-8001-000000000001'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the event happened'
+        },
+        project: {
+            $ref: '#/components/schemas/ProjectSummary'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'job'
+            ]
+        },
+        jobId: {
+            type: 'string',
+            example: 'cmi4gmksz000104l8wps8p7fq'
+        },
+        agentId: {
+            type: 'string',
+            example: 'agent_123'
+        },
+        title: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The job\'s name, else its agent\'s display name. Null when neither resolves.',
+            example: 'Research Agent'
+        },
+        status: {
+            $ref: '#/components/schemas/AgentJobStatus'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'project',
+        'kind',
+        'jobId',
+        'agentId',
+        'title',
+        'status'
+    ]
+} as const;
+
+export const AgentJobStatusSchema = {
+    type: 'string',
+    enum: [
+        'INITIATED',
+        'AWAITING_PAYMENT',
+        'AWAITING_INPUT',
+        'RUNNING',
+        'COMPLETED',
+        'FAILED'
+    ]
+} as const;
+
+export const ProjectLifecycleActivitySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'ID of the event this row is about',
+            example: '01960001-0001-7001-8001-000000000001'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When the event happened'
+        },
+        project: {
+            $ref: '#/components/schemas/ProjectSummary'
+        },
+        kind: {
+            type: 'string',
+            enum: [
+                'project'
+            ]
+        },
+        event: {
+            $ref: '#/components/schemas/ProjectEventKind'
+        }
+    },
+    required: [
+        'id',
+        'createdAt',
+        'project',
+        'kind',
+        'event'
+    ]
+} as const;
+
+export const ProjectEventKindSchema = {
+    type: 'string',
+    enum: [
+        'CLOSE_REQUESTED',
+        'BATCH_FAILED',
+        'RETRY_REQUESTED',
+        'SERIES_RESOLVED',
+        'CLOSE_FINALIZED'
+    ]
+} as const;
+
 export const StarredProjectSchema = {
     allOf: [
         {
@@ -19436,8 +22188,15 @@ export const WorkspaceCalendarItemSchema = {
             example: 'user_123'
         },
         taskOwnerId: {
-            type: 'string',
-            description: 'User who owns the Task Schedule and the Tasks it creates',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Owner of the Task Schedule and the Tasks it creates; null when it has none',
             example: 'user_123'
         },
         scheduledAt: {
@@ -19528,6 +22287,44 @@ export const SocialPostCalendarItemSchema = {
             type: 'string',
             format: 'uuid'
         },
+        quotedPostId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        waitingForQuotedPost: {
+            type: 'boolean',
+            description: 'A due quote waiting without a time limit for its quoted post to publish. Derived from its schedule and the quoted post\'s state; no publish attempt is consumed.'
+        },
+        needsAttentionReason: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Quote dependency failure. A queued post becomes FAILED; drafts retain approval requirements. Pick another post, remove the quote, or retry after a failed target recovers.'
+        },
+        threadPartCount: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Total posts including the main text/media (1 for a single post).'
+        },
+        publishedThreadPartCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        failedThreadPartPosition: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 1
+        },
+        partiallyPublished: {
+            type: 'boolean',
+            description: 'Some but not all thread parts have confirmed X ids. Terminal failures retain FAILED; retry resumes unpublished parts.'
+        },
         provider: {
             type: 'string',
             enum: [
@@ -19546,6 +22343,7 @@ export const SocialPostCalendarItemSchema = {
             type: 'string',
             enum: [
                 'DRAFT',
+                'NEEDS_APPROVAL',
                 'SCHEDULED',
                 'PUBLISHING',
                 'PUBLISHED',
@@ -19554,11 +22352,24 @@ export const SocialPostCalendarItemSchema = {
                 'CANCELED'
             ]
         },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
         externalHandle: {
             type: [
                 'string',
                 'null'
             ]
+        },
+        avatarUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uri',
+            description: 'Profile picture copy in Sokosumi storage',
+            example: 'https://abc.public.blob.vercel-storage.com/social-avatars/p/image-x-1.jpg'
         },
         projectName: {
             type: 'string'
@@ -19608,6 +22419,31 @@ export const SocialPostCalendarItemSchema = {
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
         },
+        lastAttempt: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                outcome: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                errorKind: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'outcome',
+                'errorKind'
+            ],
+            description: 'Latest publish attempt outcome and error kind for Failed and Missed chips. Never the raw provider error.'
+        },
         sourceId: {
             type: 'string'
         },
@@ -19630,16 +22466,25 @@ export const SocialPostCalendarItemSchema = {
         'kind',
         'id',
         'postId',
+        'quotedPostId',
+        'needsAttentionReason',
+        'threadPartCount',
+        'publishedThreadPartCount',
+        'failedThreadPartPosition',
+        'partiallyPublished',
         'provider',
         'text',
         'status',
+        'revision',
         'externalHandle',
+        'avatarUrl',
         'projectName',
         'scheduledByName',
         'scheduledByImage',
         'attachmentCount',
         'previewMedia',
         'scheduledAt',
+        'lastAttempt',
         'sourceId',
         'sourceProjectId',
         'sourceWorkspaceId',
@@ -19822,6 +22667,1199 @@ export const ProjectNeedsAttentionSchema = {
     ]
 } as const;
 
+export const NewsletterSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        contactListId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        name: {
+            type: 'string'
+        },
+        senderName: {
+            type: 'string'
+        },
+        replyTo: {
+            type: 'string',
+            format: 'email'
+        },
+        brand: {
+            $ref: '#/components/schemas/NewsletterBrand'
+        },
+        welcomeEmailEnabled: {
+            type: 'boolean'
+        },
+        welcomeSubject: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        welcomeBody: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        publicSlug: {
+            type: 'string'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'projectId',
+        'workspaceId',
+        'contactListId',
+        'name',
+        'senderName',
+        'replyTo',
+        'brand',
+        'welcomeEmailEnabled',
+        'welcomeSubject',
+        'welcomeBody',
+        'publicSlug',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const NewsletterBrandSchema = {
+    type: 'object',
+    properties: {
+        logoUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        primaryColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        accentColor: {
+            type: 'string',
+            pattern: '^#(?:[\\da-f]{3}|[\\da-f]{6})$/i'
+        },
+        fontFamily: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        footerText: {
+            type: 'string',
+            maxLength: 5000
+        }
+    }
+} as const;
+
+export const NewsletterAnalyticsSchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        to: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+        },
+        totals: {
+            $ref: '#/components/schemas/NewsletterAnalyticsTotals'
+        },
+        subscriberGrowth: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    newActive: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    unsubscribed: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    bounced: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    net: {
+                        type: 'integer'
+                    },
+                    runningTotal: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'date',
+                    'newActive',
+                    'unsubscribed',
+                    'bounced',
+                    'net',
+                    'runningTotal'
+                ]
+            }
+        },
+        engagement: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                    },
+                    uniqueOpens: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    uniqueClicks: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'date',
+                    'uniqueOpens',
+                    'uniqueClicks'
+                ]
+            }
+        },
+        issuesPagination: {
+            $ref: '#/components/schemas/PaginationMetadata'
+        },
+        issues: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    subject: {
+                        type: 'string'
+                    },
+                    sentAt: {
+                        type: [
+                            'string',
+                            'null'
+                        ],
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    sent: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    uniqueOpens: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    uniqueClicks: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    unsubscribes: {
+                        type: [
+                            'integer',
+                            'null'
+                        ],
+                        minimum: 0
+                    },
+                    openRate: {
+                        type: 'number',
+                        minimum: 0
+                    },
+                    clickRate: {
+                        type: 'number',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'id',
+                    'subject',
+                    'sentAt',
+                    'sent',
+                    'uniqueOpens',
+                    'uniqueClicks',
+                    'unsubscribes',
+                    'openRate',
+                    'clickRate'
+                ]
+            }
+        }
+    },
+    required: [
+        'from',
+        'to',
+        'totals',
+        'subscriberGrowth',
+        'engagement',
+        'issuesPagination',
+        'issues'
+    ]
+} as const;
+
+export const NewsletterAnalyticsTotalsSchema = {
+    type: 'object',
+    properties: {
+        sent: {
+            type: 'integer',
+            minimum: 0
+        },
+        delivered: {
+            type: 'integer',
+            minimum: 0
+        },
+        uniqueOpens: {
+            type: 'integer',
+            minimum: 0
+        },
+        uniqueClicks: {
+            type: 'integer',
+            minimum: 0
+        },
+        unsubscribes: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            description: 'Distinct newsletter unsubscribers, including manual changes. Null for an individual issue because unsubscribe links do not identify an issue.'
+        },
+        bounces: {
+            type: 'integer',
+            minimum: 0
+        },
+        complaints: {
+            type: 'integer',
+            minimum: 0
+        },
+        openRate: {
+            type: 'number',
+            minimum: 0,
+            description: 'Unique subscribers who opened / delivered sends; falls back to sent when delivered is zero. Fraction, not percentage.'
+        },
+        clickRate: {
+            type: 'number',
+            minimum: 0,
+            description: 'Unique subscribers who clicked / delivered sends; falls back to sent when delivered is zero. Fraction, not percentage.'
+        },
+        activeSubscribers: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Current active subscribers in this newsletter, independent of date range or issue.'
+        }
+    },
+    required: [
+        'sent',
+        'delivered',
+        'uniqueOpens',
+        'uniqueClicks',
+        'unsubscribes',
+        'bounces',
+        'complaints',
+        'openRate',
+        'clickRate',
+        'activeSubscribers'
+    ]
+} as const;
+
+export const NewsletterIssueAnalyticsSchema = {
+    type: 'object',
+    properties: {
+        totals: {
+            $ref: '#/components/schemas/NewsletterAnalyticsTotals'
+        },
+        topLinks: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string'
+                    },
+                    uniqueClicks: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'url',
+                    'uniqueClicks'
+                ]
+            }
+        }
+    },
+    required: [
+        'totals',
+        'topLinks'
+    ]
+} as const;
+
+export const NewsletterIssueSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        newsletterId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        projectId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        workspaceId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        subject: {
+            type: 'string'
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/NewsletterContent'
+        },
+        status: {
+            $ref: '#/components/schemas/NewsletterIssueStatus'
+        },
+        publicSlug: {
+            type: 'string'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        },
+        scheduledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        timezone: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        approvedByUserId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        approvedByName: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        approvedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        taskId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        lastError: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'newsletterId',
+        'projectId',
+        'workspaceId',
+        'subject',
+        'previewText',
+        'template',
+        'content',
+        'status',
+        'publicSlug',
+        'revision',
+        'scheduledAt',
+        'timezone',
+        'sentAt',
+        'approvedByUserId',
+        'approvedAt',
+        'taskId',
+        'lastError',
+        'createdAt',
+        'updatedAt'
+    ]
+} as const;
+
+export const NewsletterTemplateSchema = {
+    type: 'string',
+    enum: [
+        'TEXT',
+        'IMAGES',
+        'BUTTONS'
+    ]
+} as const;
+
+export const NewsletterContentSchema = {
+    type: 'array',
+    items: {
+        oneOf: [
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'heading'
+                        ]
+                    },
+                    text: {
+                        type: 'string',
+                        maxLength: 1000
+                    },
+                    level: {
+                        anyOf: [
+                            {
+                                type: 'number',
+                                enum: [
+                                    1
+                                ]
+                            },
+                            {
+                                type: 'number',
+                                enum: [
+                                    2
+                                ]
+                            }
+                        ]
+                    }
+                },
+                required: [
+                    'type',
+                    'text',
+                    'level'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'text'
+                        ]
+                    },
+                    text: {
+                        type: 'string',
+                        maxLength: 100000
+                    }
+                },
+                required: [
+                    'type',
+                    'text'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'image'
+                        ]
+                    },
+                    url: {
+                        type: 'string',
+                        maxLength: 2048,
+                        format: 'uri'
+                    },
+                    alt: {
+                        type: 'string',
+                        maxLength: 1000
+                    },
+                    href: {
+                        type: 'string',
+                        maxLength: 2048,
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'type',
+                    'url',
+                    'alt'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'button'
+                        ]
+                    },
+                    label: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200
+                    },
+                    url: {
+                        type: 'string',
+                        maxLength: 2048,
+                        format: 'uri'
+                    }
+                },
+                required: [
+                    'type',
+                    'label',
+                    'url'
+                ]
+            },
+            {
+                type: 'object',
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: [
+                            'divider'
+                        ]
+                    }
+                },
+                required: [
+                    'type'
+                ]
+            }
+        ]
+    },
+    maxItems: 200
+} as const;
+
+export const NewsletterIssueStatusSchema = {
+    type: 'string',
+    enum: [
+        'DRAFT',
+        'NEEDS_APPROVAL',
+        'SCHEDULED',
+        'SENDING',
+        'SENT',
+        'FAILED',
+        'CANCELED'
+    ]
+} as const;
+
+export const DraftNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        brief: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 10000
+        },
+        useProjectMemory: {
+            type: 'boolean',
+            default: false
+        },
+        useRecentSocialPosts: {
+            type: 'boolean',
+            default: false
+        },
+        template: {
+            type: 'string',
+            enum: [
+                'TEXT',
+                'IMAGES',
+                'BUTTONS'
+            ],
+            default: 'TEXT'
+        },
+        imageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 10,
+            default: []
+        }
+    },
+    required: [
+        'brief'
+    ],
+    additionalProperties: false
+} as const;
+
+export const NewsletterIssueRevisionRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const ScheduleNewsletterIssueRequestSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/NewsletterIssueRevisionRequest'
+        },
+        {
+            type: 'object',
+            properties: {
+                scheduledAt: {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                timezone: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 100
+                }
+            },
+            required: [
+                'scheduledAt',
+                'timezone'
+            ]
+        }
+    ]
+} as const;
+
+export const CreateNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/NewsletterContent'
+        }
+    },
+    required: [
+        'subject',
+        'template',
+        'content'
+    ]
+} as const;
+
+export const PatchNewsletterIssueRequestSchema = {
+    type: 'object',
+    properties: {
+        subject: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 500
+        },
+        template: {
+            $ref: '#/components/schemas/NewsletterTemplate'
+        },
+        content: {
+            $ref: '#/components/schemas/NewsletterContent'
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const PutNewsletterRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        senderName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        replyTo: {
+            type: 'string'
+        },
+        brand: {
+            $ref: '#/components/schemas/NewsletterBrand'
+        },
+        welcomeEmailEnabled: {
+            type: 'boolean'
+        },
+        welcomeSubject: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        welcomeBody: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 100000
+        }
+    },
+    required: [
+        'name',
+        'senderName',
+        'replyTo',
+        'brand',
+        'welcomeEmailEnabled'
+    ]
+} as const;
+
+export const NewsletterSubscriberListSchema = {
+    type: 'object',
+    properties: {
+        subscribers: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/NewsletterSubscriber'
+            }
+        },
+        counts: {
+            type: 'object',
+            properties: {
+                PENDING: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                ACTIVE: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                UNSUBSCRIBED: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                BOUNCED: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'PENDING',
+                'ACTIVE',
+                'UNSUBSCRIBED',
+                'BOUNCED'
+            ]
+        }
+    },
+    required: [
+        'subscribers',
+        'counts'
+    ]
+} as const;
+
+export const NewsletterSubscriberSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        newsletterId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        email: {
+            type: 'string',
+            format: 'email'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        contact: {
+            anyOf: [
+                {
+                    type: 'object',
+                    properties: {
+                        id: {
+                            type: 'string',
+                            format: 'uuid'
+                        },
+                        name: {
+                            type: 'string'
+                        }
+                    },
+                    required: [
+                        'id',
+                        'name'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/NewsletterSubscriberStatus'
+        },
+        source: {
+            $ref: '#/components/schemas/NewsletterSubscriberSource'
+        },
+        consentAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        confirmedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        unsubscribedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        bouncedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'newsletterId',
+        'email',
+        'name',
+        'contact',
+        'status',
+        'source',
+        'consentAt',
+        'confirmedAt',
+        'unsubscribedAt',
+        'bouncedAt',
+        'createdAt'
+    ]
+} as const;
+
+export const NewsletterSubscriberStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'ACTIVE',
+        'UNSUBSCRIBED',
+        'BOUNCED'
+    ]
+} as const;
+
+export const NewsletterSubscriberSourceSchema = {
+    type: 'string',
+    enum: [
+        'MANUAL',
+        'CSV_IMPORT',
+        'SIGNUP_FORM',
+        'API',
+        'CONTACTS'
+    ]
+} as const;
+
+export const AddNewsletterSubscriberRequestSchema = {
+    type: 'object',
+    properties: {
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        consent: {
+            $ref: '#/components/schemas/NewsletterConsent'
+        }
+    },
+    required: [
+        'email',
+        'consent'
+    ]
+} as const;
+
+export const NewsletterConsentSchema = {
+    type: 'string',
+    enum: [
+        'CONFIRMED',
+        'ASK'
+    ]
+} as const;
+
+export const NewsletterImportResultSchema = {
+    type: 'object',
+    properties: {
+        imported: {
+            type: 'integer',
+            minimum: 0
+        },
+        skippedExisting: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Valid rows skipped because the email already exists in the newsletter or CSV.'
+        },
+        skippedUnsubscribed: {
+            type: 'integer',
+            minimum: 0
+        },
+        skippedBounced: {
+            type: 'integer',
+            minimum: 0
+        },
+        pendingConfirmation: {
+            type: 'integer',
+            minimum: 0
+        },
+        invalid: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    row: {
+                        type: 'integer',
+                        minimum: 2
+                    },
+                    value: {
+                        type: 'string'
+                    }
+                },
+                required: [
+                    'row',
+                    'value'
+                ]
+            },
+            maxItems: 100
+        }
+    },
+    required: [
+        'imported',
+        'skippedExisting',
+        'skippedUnsubscribed',
+        'skippedBounced',
+        'pendingConfirmation',
+        'invalid'
+    ]
+} as const;
+
+export const ImportNewsletterSubscribersRequestSchema = {
+    type: 'object',
+    properties: {
+        csv: {
+            type: 'string',
+            maxLength: 5000000
+        },
+        consent: {
+            $ref: '#/components/schemas/NewsletterConsent'
+        }
+    },
+    required: [
+        'csv',
+        'consent'
+    ]
+} as const;
+
+export const NewsletterAddFromContactsResultSchema = {
+    type: 'object',
+    properties: {
+        added: {
+            type: 'integer',
+            minimum: 0
+        },
+        alreadySubscribed: {
+            type: 'integer',
+            minimum: 0
+        },
+        skippedUnsubscribed: {
+            type: 'integer',
+            minimum: 0
+        },
+        skippedBounced: {
+            type: 'integer',
+            minimum: 0
+        },
+        skippedNoEmail: {
+            type: 'integer',
+            minimum: 0
+        },
+        pendingConfirmation: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'added',
+        'alreadySubscribed',
+        'skippedUnsubscribed',
+        'skippedBounced',
+        'skippedNoEmail',
+        'pendingConfirmation'
+    ]
+} as const;
+
+export const AddNewsletterSubscribersFromContactsRequestSchema = {
+    type: 'object',
+    properties: {
+        contactIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 1000
+        },
+        listIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                format: 'uuid'
+            },
+            maxItems: 20
+        },
+        consent: {
+            $ref: '#/components/schemas/NewsletterConsent'
+        }
+    },
+    required: [
+        'consent'
+    ]
+} as const;
+
+export const PatchNewsletterSubscriberRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'ACTIVE',
+                'UNSUBSCRIBED'
+            ]
+        }
+    }
+} as const;
+
 export const ProjectStarSchema = {
     type: 'object',
     properties: {
@@ -19842,6 +23880,54 @@ export const ProjectStarSchema = {
     required: [
         'projectId',
         'starredAt'
+    ]
+} as const;
+
+export const ProjectHideSchema = {
+    type: 'object',
+    properties: {
+        projectId: {
+            type: 'string',
+            format: 'uuid',
+            example: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'
+        },
+        hiddenAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'projectId',
+        'hiddenAt'
+    ]
+} as const;
+
+export const ProjectHideResultSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectHide'
+        },
+        {
+            type: 'object',
+            properties: {
+                hiddenAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                unpinned: {
+                    type: 'boolean',
+                    description: 'True when the project was Pinned and hiding it removed the Pin.'
+                }
+            },
+            required: [
+                'unpinned'
+            ]
+        }
     ]
 } as const;
 
@@ -19869,6 +23955,14 @@ export const ProjectSocialConnectionSchema = {
                 'null'
             ],
             example: 'Sokosumi'
+        },
+        subscriptionType: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'X subscription tier; null when unknown or not X',
+            example: 'Premium'
         },
         avatarUrl: {
             type: [
@@ -19911,6 +24005,7 @@ export const ProjectSocialConnectionSchema = {
         'provider',
         'externalHandle',
         'displayName',
+        'subscriptionType',
         'avatarUrl',
         'status',
         'connectedAt',
@@ -19918,17 +24013,729 @@ export const ProjectSocialConnectionSchema = {
     ]
 } as const;
 
-export const ProjectSocialProviderSchema = {
+export const ProjectSocialConnectionSubscriptionSchema = {
+    type: 'object',
+    properties: {
+        subscriptionType: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        textLimit: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'subscriptionType',
+        'textLimit'
+    ]
+} as const;
+
+export const SocialAccountStatisticsPageSchema = {
+    type: 'object',
+    properties: {
+        accounts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialAccountStatisticsAccount'
+            }
+        },
+        posts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialAccountPost'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        headline: {
+            $ref: '#/components/schemas/SocialPerformanceHeadline'
+        },
+        consistency: {
+            $ref: '#/components/schemas/SocialPerformanceConsistency'
+        }
+    },
+    required: [
+        'accounts',
+        'posts',
+        'nextCursor',
+        'headline',
+        'consistency'
+    ]
+} as const;
+
+export const SocialAccountStatisticsAccountSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectSocialConnection'
+        },
+        {
+            type: 'object',
+            properties: {
+                statistics: {
+                    $ref: '#/components/schemas/SocialAccountStatistics'
+                },
+                postCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                sync: {
+                    $ref: '#/components/schemas/SocialSyncReadModel'
+                }
+            },
+            required: [
+                'postCount'
+            ]
+        }
+    ]
+} as const;
+
+export const SocialAccountStatisticsSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        metrics: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialAccountMetric'
+            },
+            maxItems: 100
+        },
+        fetchedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        refreshAttemptedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        historyNextCursor: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 10000
+        },
+        historyComplete: {
+            type: 'boolean'
+        },
+        historyFetchedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        historyError: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        metricWarning: {
+            type: [
+                'string',
+                'null'
+            ],
+            default: null
+        },
+        consecutiveFailures: {
+            type: 'integer',
+            minimum: 0,
+            default: 0
+        }
+    },
+    required: [
+        'metrics',
+        'fetchedAt',
+        'refreshAttemptedAt',
+        'error',
+        'historyNextCursor',
+        'historyComplete',
+        'historyFetchedAt',
+        'historyError'
+    ]
+} as const;
+
+export const SocialAccountMetricSchema = {
+    type: 'object',
+    properties: {
+        key: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 100
+        },
+        value: {
+            type: [
+                'number',
+                'null'
+            ],
+            minimum: -9007199254740991,
+            maximum: 9007199254740991
+        },
+        period: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 100
+        },
+        unit: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 100
+        }
+    },
+    required: [
+        'key',
+        'value',
+        'period',
+        'unit'
+    ]
+} as const;
+
+export const SocialSyncReadModelSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'fresh',
+                'stale',
+                'queued',
+                'running',
+                'reauth_required',
+                'partial'
+            ]
+        },
+        dataFetchedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        headFetchedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        dataVersion: {
+            type: 'string'
+        },
+        mayAutoRequest: {
+            type: 'boolean'
+        },
+        lastError: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        partialWarnings: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'status',
+        'dataFetchedAt',
+        'headFetchedAt',
+        'dataVersion',
+        'mayAutoRequest',
+        'lastError',
+        'partialWarnings'
+    ]
+} as const;
+
+export const SocialAccountPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        connectionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        provider: {
+            $ref: '#/components/schemas/ProjectSocialProvider'
+        },
+        externalId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500
+        },
+        text: {
+            type: 'string'
+        },
+        contentType: {
+            $ref: '#/components/schemas/SocialAccountPostContentType'
+        },
+        postKind: {
+            $ref: '#/components/schemas/SocialAccountPostKind'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialAccountPostMedia'
+            },
+            maxItems: 20,
+            default: []
+        },
+        publishedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        url: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uri'
+        },
+        metrics: {
+            $ref: '#/components/schemas/SocialPostMetrics'
+        },
+        additionalMetrics: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialAccountMetric'
+            },
+            maxItems: 100
+        },
+        fetchedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        strong: {
+            type: 'boolean',
+            default: false
+        },
+        canRecycle: {
+            type: 'boolean',
+            default: false
+        }
+    },
+    required: [
+        'id',
+        'connectionId',
+        'provider',
+        'externalId',
+        'text',
+        'publishedAt',
+        'url',
+        'metrics',
+        'additionalMetrics',
+        'fetchedAt'
+    ]
+} as const;
+
+export const SocialAccountPostContentTypeSchema = {
     type: 'string',
     enum: [
-        'x',
-        'tiktok',
-        'instagram',
-        'linkedin',
-        'facebook',
-        'youtube'
+        'text',
+        'image',
+        'video',
+        'carousel',
+        'link',
+        'unknown'
     ],
-    example: 'x'
+    default: 'unknown'
+} as const;
+
+export const SocialAccountPostKindSchema = {
+    type: 'string',
+    enum: [
+        'post',
+        'reply',
+        'quote',
+        'repost',
+        'unknown'
+    ],
+    default: 'unknown'
+} as const;
+
+export const SocialAccountPostMediaSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'image',
+                'gif',
+                'video'
+            ]
+        },
+        url: {
+            type: 'string',
+            format: 'uri'
+        },
+        thumbnailUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uri'
+        }
+    },
+    required: [
+        'kind',
+        'url',
+        'thumbnailUrl'
+    ]
+} as const;
+
+export const SocialPostMetricsSchema = {
+    type: 'object',
+    properties: {
+        views: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        },
+        impressions: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        },
+        likes: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        },
+        comments: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        },
+        shares: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        },
+        saves: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 9007199254740991
+        }
+    },
+    required: [
+        'views',
+        'impressions',
+        'likes',
+        'comments',
+        'shares',
+        'saves'
+    ]
+} as const;
+
+export const SocialPerformanceHeadlineSchema = {
+    type: 'object',
+    properties: {
+        current: {
+            type: 'object',
+            properties: {
+                postCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                views: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                impressions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                interactions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'postCount',
+                'views',
+                'impressions',
+                'interactions'
+            ]
+        },
+        previous: {
+            type: 'object',
+            properties: {
+                postCount: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                views: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                impressions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                interactions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'postCount',
+                'views',
+                'impressions',
+                'interactions'
+            ]
+        },
+        deltas: {
+            type: 'object',
+            properties: {
+                postCount: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                views: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                impressions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                interactions: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'postCount',
+                'views',
+                'impressions',
+                'interactions'
+            ]
+        },
+        daily: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    postCount: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    views: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    impressions: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    interactions: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    },
+                    date: {
+                        type: 'string',
+                        format: 'date'
+                    }
+                },
+                required: [
+                    'postCount',
+                    'views',
+                    'impressions',
+                    'interactions',
+                    'date'
+                ]
+            },
+            maxItems: 366
+        }
+    },
+    required: [
+        'current',
+        'previous',
+        'deltas',
+        'daily'
+    ]
+} as const;
+
+export const SocialPerformanceConsistencySchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date'
+        },
+        until: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date'
+        },
+        daily: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        format: 'date'
+                    },
+                    postCount: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    interactions: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'date',
+                    'postCount',
+                    'interactions'
+                ]
+            },
+            maxItems: 368
+        }
+    },
+    required: [
+        'from',
+        'until',
+        'daily'
+    ]
+} as const;
+
+export const RefreshSocialAccountStatisticsResponseSchema = {
+    type: 'object',
+    properties: {
+        account: {
+            $ref: '#/components/schemas/SocialAccountStatisticsAccount'
+        },
+        importedPostCount: {
+            type: 'integer',
+            minimum: 0
+        }
+    },
+    required: [
+        'account',
+        'importedPostCount'
+    ]
+} as const;
+
+export const RefreshSocialAccountStatisticsRequestSchema = {
+    type: 'object',
+    properties: {
+        continueHistory: {
+            type: 'boolean'
+        }
+    },
+    additionalProperties: false
+} as const;
+
+export const SocialConnectionSuggestedTimesSchema = {
+    type: 'object',
+    properties: {
+        hours: {
+            type: 'array',
+            items: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 23
+            },
+            maxItems: 3
+        }
+    },
+    required: [
+        'hours'
+    ]
 } as const;
 
 export const InitiateProjectSocialConnectionResponseSchema = {
@@ -20050,6 +24857,1925 @@ export const DisconnectProjectSocialConnectionResponseSchema = {
     ]
 } as const;
 
+export const ProjectAdAccountSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        connectionId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        provider: {
+            $ref: '#/components/schemas/ProjectAdProvider'
+        },
+        externalAccountId: {
+            type: 'string',
+            description: 'Google customer id or Meta `act_…` id',
+            example: '1234567890'
+        },
+        name: {
+            type: 'string',
+            example: 'Sokosumi Ads'
+        },
+        currency: {
+            type: 'string',
+            description: 'ISO 4217 code; money is a decimal in this currency',
+            example: 'EUR'
+        },
+        timeZone: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'Europe/Berlin'
+        },
+        loginCustomerId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Google manager account reaching this account, if any'
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'connectionId',
+        'provider',
+        'externalAccountId',
+        'name',
+        'currency',
+        'timeZone',
+        'loginCustomerId',
+        'createdAt'
+    ]
+} as const;
+
+export const ProjectAdProviderSchema = {
+    type: 'string',
+    enum: [
+        'google_ads',
+        'meta_ads'
+    ],
+    example: 'google_ads'
+} as const;
+
+export const InitiateProjectAdConnectionRequestSchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            $ref: '#/components/schemas/ProjectAdProvider'
+        }
+    },
+    required: [
+        'provider'
+    ]
+} as const;
+
+export const FinalizeProjectAdConnectionResponseSchema = {
+    type: 'object',
+    properties: {
+        connection: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectAdConnection'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null when the account reaches no ad accounts: nothing is stored and the authorization is revoked'
+        },
+        availableAccounts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AvailableAdAccount'
+            }
+        }
+    },
+    required: [
+        'connection',
+        'availableAccounts'
+    ]
+} as const;
+
+export const ProjectAdConnectionSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Pass this as `adConnectionId` when attaching accounts',
+            example: 'cccccccc-cccc-4ccc-cccc-cccccccccccc'
+        },
+        provider: {
+            $ref: '#/components/schemas/ProjectAdProvider'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'active',
+                'reauthorization_required',
+                'disconnected'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'status',
+        'createdAt'
+    ]
+} as const;
+
+export const AvailableAdAccountSchema = {
+    type: 'object',
+    properties: {
+        externalAccountId: {
+            type: 'string',
+            description: 'Google customer id or Meta `act_…` id',
+            example: '1234567890'
+        },
+        name: {
+            type: 'string',
+            example: 'Sokosumi Ads'
+        },
+        currency: {
+            type: 'string',
+            description: 'ISO 4217 code; money is a decimal in this currency',
+            example: 'EUR'
+        },
+        timeZone: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'Europe/Berlin'
+        }
+    },
+    required: [
+        'externalAccountId',
+        'name',
+        'currency',
+        'timeZone'
+    ]
+} as const;
+
+export const AttachProjectAdAccountsRequestSchema = {
+    type: 'object',
+    properties: {
+        adConnectionId: {
+            type: 'string',
+            format: 'uuid',
+            description: 'The connection `id` returned by finalize'
+        },
+        externalAccountIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1
+            },
+            minItems: 1,
+            maxItems: 50
+        }
+    },
+    required: [
+        'adConnectionId',
+        'externalAccountIds'
+    ]
+} as const;
+
+export const ListAdCampaignsResponseSchema = {
+    type: 'object',
+    properties: {
+        campaigns: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaign'
+            }
+        },
+        range: {
+            $ref: '#/components/schemas/AdRange'
+        },
+        currency: {
+            type: 'string',
+            description: 'ISO 4217 code of the ad account; money is in this currency',
+            example: 'EUR'
+        }
+    },
+    required: [
+        'campaigns',
+        'range',
+        'currency'
+    ]
+} as const;
+
+export const AdCampaignSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'Provider campaign id'
+        },
+        name: {
+            type: 'string'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'ACTIVE',
+                'PAUSED',
+                'ENDED',
+                'OTHER'
+            ]
+        },
+        objective: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Google channel type or Meta objective',
+            example: 'SEARCH'
+        },
+        dailyBudget: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'Decimal in the account currency',
+            example: 25.5
+        },
+        spend: {
+            type: 'number',
+            description: 'Over the range, decimal'
+        },
+        impressions: {
+            type: 'number'
+        },
+        clicks: {
+            type: 'number'
+        },
+        ctr: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'clicks / impressions; null without impressions'
+        },
+        cpc: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'spend / clicks; null without clicks'
+        },
+        conversions: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'Over the range; null only when the provider omits the metric'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'status',
+        'objective',
+        'dailyBudget',
+        'spend',
+        'impressions',
+        'clicks',
+        'ctr',
+        'cpc',
+        'conversions'
+    ]
+} as const;
+
+export const AdRangeSchema = {
+    type: 'string',
+    enum: [
+        'LAST_7_DAYS',
+        'LAST_30_DAYS'
+    ],
+    example: 'LAST_30_DAYS'
+} as const;
+
+export const AdCampaignDetailsSchema = {
+    type: 'object',
+    properties: {
+        campaign: {
+            $ref: '#/components/schemas/AdCampaignDetailsCampaign'
+        },
+        targeting: {
+            $ref: '#/components/schemas/AdCampaignTargeting'
+        },
+        keywords: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaignKeyword'
+            }
+        },
+        ad: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AdCampaignAd'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The campaign\'s only ad; null when it has none or several'
+        },
+        sitelinks: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaignSitelink'
+            }
+        },
+        callouts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaignCallout'
+            }
+        },
+        performance: {
+            $ref: '#/components/schemas/AdCampaignPerformance'
+        }
+    },
+    required: [
+        'campaign',
+        'targeting',
+        'keywords',
+        'ad',
+        'sitelinks',
+        'callouts',
+        'performance'
+    ]
+} as const;
+
+export const AdCampaignDetailsCampaignSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        status: {
+            type: 'string',
+            enum: [
+                'ACTIVE',
+                'PAUSED',
+                'ENDED',
+                'OTHER'
+            ]
+        },
+        type: {
+            type: 'string',
+            enum: [
+                'SEARCH',
+                'DISPLAY',
+                'OTHER'
+            ]
+        },
+        channelType: {
+            type: 'string',
+            description: 'Google advertising channel type',
+            example: 'SEARCH'
+        },
+        dailyBudget: {
+            type: 'number',
+            description: 'Decimal in the account currency',
+            example: 25.5
+        },
+        currency: {
+            type: 'string',
+            example: 'EUR'
+        },
+        biddingStrategyType: {
+            type: 'string',
+            example: 'MAXIMIZE_CLICKS'
+        },
+        startDate: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'YYYY-MM-DD in the account time zone; null when not set'
+        },
+        endDate: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'YYYY-MM-DD in the account time zone; null when not set'
+        },
+        started: {
+            type: 'boolean',
+            description: 'The start date is today or earlier in the account time zone'
+        },
+        editable: {
+            type: 'boolean',
+            description: 'One ad group with one ad of the campaign type\'s responsive format'
+        },
+        notEditableReason: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'TYPE',
+                'AD_GROUPS',
+                'AD_TYPE',
+                null
+            ]
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'status',
+        'type',
+        'channelType',
+        'dailyBudget',
+        'currency',
+        'biddingStrategyType',
+        'startDate',
+        'endDate',
+        'started',
+        'editable',
+        'notEditableReason'
+    ]
+} as const;
+
+export const AdCampaignTargetingSchema = {
+    type: 'object',
+    properties: {
+        locations: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleLocation'
+            },
+            description: 'Empty targets all countries'
+        },
+        languages: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleLanguage'
+            },
+            description: 'Empty targets all languages'
+        }
+    },
+    required: [
+        'locations',
+        'languages'
+    ]
+} as const;
+
+export const GoogleLocationSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'Geo target constant id; pass it in `google.locationIds`',
+            example: '2276'
+        },
+        name: {
+            type: 'string',
+            example: 'Berlin'
+        },
+        canonicalName: {
+            type: 'string',
+            example: 'Berlin,Berlin,Germany'
+        },
+        targetType: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Null when Google omits it',
+            example: 'City'
+        },
+        countryCode: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Null when Google omits it',
+            example: 'DE'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'canonicalName',
+        'targetType',
+        'countryCode'
+    ]
+} as const;
+
+export const GoogleLanguageSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'Language constant id; pass it in `google.languageIds`',
+            example: '1001'
+        },
+        code: {
+            type: 'string',
+            example: 'de'
+        },
+        name: {
+            type: 'string',
+            example: 'German'
+        }
+    },
+    required: [
+        'id',
+        'code',
+        'name'
+    ]
+} as const;
+
+export const AdCampaignKeywordSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        matchType: {
+            type: 'string',
+            enum: [
+                'BROAD',
+                'PHRASE',
+                'EXACT'
+            ]
+        },
+        status: {
+            type: 'string'
+        },
+        approvalStatus: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'text',
+        'matchType',
+        'status',
+        'approvalStatus'
+    ]
+} as const;
+
+export const AdCampaignAdSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        status: {
+            type: 'string'
+        },
+        approvalStatus: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        reviewStatus: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        adStrength: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        finalUrl: {
+            type: 'string',
+            description: 'The first final URL; empty without one'
+        },
+        search: {
+            $ref: '#/components/schemas/AdCampaignSearchAd'
+        },
+        display: {
+            $ref: '#/components/schemas/AdCampaignDisplayAd'
+        }
+    },
+    required: [
+        'id',
+        'status',
+        'approvalStatus',
+        'reviewStatus',
+        'adStrength',
+        'finalUrl'
+    ]
+} as const;
+
+export const AdCampaignSearchAdSchema = {
+    type: 'object',
+    properties: {
+        headlines: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        descriptions: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        path1: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        path2: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'headlines',
+        'descriptions',
+        'path1',
+        'path2'
+    ],
+    description: 'Set for a responsive search ad'
+} as const;
+
+export const AdCampaignDisplayAdSchema = {
+    type: 'object',
+    properties: {
+        businessName: {
+            type: 'string'
+        },
+        headlines: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        longHeadline: {
+            type: 'string'
+        },
+        descriptions: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        images: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaignDisplayImage'
+            }
+        }
+    },
+    required: [
+        'businessName',
+        'headlines',
+        'longHeadline',
+        'descriptions',
+        'images'
+    ],
+    description: 'Set for a responsive display ad'
+} as const;
+
+export const AdCampaignDisplayImageSchema = {
+    type: 'object',
+    properties: {
+        assetId: {
+            type: 'string'
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'LANDSCAPE',
+                'SQUARE',
+                'LOGO'
+            ]
+        },
+        url: {
+            type: 'string'
+        },
+        width: {
+            type: 'number'
+        },
+        height: {
+            type: 'number'
+        }
+    },
+    required: [
+        'assetId',
+        'role',
+        'url',
+        'width',
+        'height'
+    ]
+} as const;
+
+export const AdCampaignSitelinkSchema = {
+    type: 'object',
+    properties: {
+        assetId: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        finalUrl: {
+            type: 'string'
+        },
+        description1: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        description2: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        approvalStatus: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'assetId',
+        'text',
+        'finalUrl',
+        'description1',
+        'description2',
+        'approvalStatus'
+    ]
+} as const;
+
+export const AdCampaignCalloutSchema = {
+    type: 'object',
+    properties: {
+        assetId: {
+            type: 'string'
+        },
+        text: {
+            type: 'string'
+        },
+        approvalStatus: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'assetId',
+        'text',
+        'approvalStatus'
+    ]
+} as const;
+
+export const AdCampaignPerformanceSchema = {
+    type: 'object',
+    properties: {
+        totals: {
+            $ref: '#/components/schemas/AdCampaignTotals'
+        },
+        daily: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdCampaignDailyMetrics'
+            },
+            description: 'Every day of the range, oldest first; days without data are zero'
+        }
+    },
+    required: [
+        'totals',
+        'daily'
+    ]
+} as const;
+
+export const AdCampaignTotalsSchema = {
+    type: 'object',
+    properties: {
+        spend: {
+            type: 'number',
+            description: 'Over the range, decimal'
+        },
+        impressions: {
+            type: 'number'
+        },
+        clicks: {
+            type: 'number'
+        },
+        ctr: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'clicks / impressions; null without impressions'
+        },
+        cpc: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'spend / clicks; null without clicks'
+        },
+        conversions: {
+            type: [
+                'number',
+                'null'
+            ],
+            description: 'Over the range; null only when the provider omits the metric'
+        }
+    },
+    required: [
+        'spend',
+        'impressions',
+        'clicks',
+        'ctr',
+        'cpc',
+        'conversions'
+    ]
+} as const;
+
+export const AdCampaignDailyMetricsSchema = {
+    type: 'object',
+    properties: {
+        date: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01'
+        },
+        spend: {
+            type: 'number'
+        },
+        impressions: {
+            type: 'number'
+        },
+        clicks: {
+            type: 'number'
+        },
+        conversions: {
+            type: 'number'
+        }
+    },
+    required: [
+        'date',
+        'spend',
+        'impressions',
+        'clicks',
+        'conversions'
+    ]
+} as const;
+
+export const UpdateAdCampaignRequestSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'ACTIVE',
+                'PAUSED'
+            ]
+        },
+        dailyBudget: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description: 'Decimal in the account currency, greater than 0. Core rejects budgets with more fraction digits than the currency allows (JPY 0, USD 2) with 422',
+            example: 25.5
+        }
+    }
+} as const;
+
+export const EditAdCampaignRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255,
+            example: 'Spring sale'
+        },
+        dailyBudget: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description: 'Decimal in the account currency, greater than 0, with at most the currency\'s decimal places (JPY 0, USD 2)',
+            example: 25.5
+        },
+        google: {
+            $ref: '#/components/schemas/GoogleCampaignEditSpec'
+        }
+    },
+    required: [
+        'name',
+        'dailyBudget',
+        'google'
+    ],
+    description: 'Edit of a Google campaign that is editable (see `campaign.editable` of the details). The status is not part of it; use the status/budget update'
+} as const;
+
+export const GoogleCampaignEditSpecSchema = {
+    oneOf: [
+        {
+            $ref: '#/components/schemas/GoogleSearchCampaignSpec'
+        },
+        {
+            $ref: '#/components/schemas/GoogleDisplayCampaignEditSpec'
+        }
+    ],
+    discriminator: {
+        propertyName: 'type',
+        mapping: {
+            SEARCH: '#/components/schemas/GoogleSearchCampaignSpec',
+            DISPLAY: '#/components/schemas/GoogleDisplayCampaignEditSpec'
+        }
+    },
+    description: 'The campaign\'s settings after the edit; it replaces every field, and only what differs from the campaign is changed. `type` must be the campaign\'s type. Omit `startDate` to keep the start date (it cannot change once the campaign started); omit `endDate` to remove the end date'
+} as const;
+
+export const GoogleSearchCampaignSpecSchema = {
+    type: 'object',
+    properties: {
+        type: {
+            type: 'string',
+            enum: [
+                'SEARCH'
+            ]
+        },
+        startDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign starts at 00:00:00 of this day in the account\'s time zone'
+        },
+        endDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign ends at 23:59:59 of this day in the account\'s time zone; not before startDate'
+        },
+        locationIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Geo target constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        languageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Language constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        finalUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri',
+            example: 'https://example.com/spring'
+        },
+        keywords: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleKeyword'
+            },
+            minItems: 1,
+            maxItems: 50,
+            description: 'Repeats of a keyword with the same match type (ignoring case) are dropped'
+        },
+        headlines: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 30
+            },
+            minItems: 3,
+            maxItems: 15
+        },
+        descriptions: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 90
+            },
+            minItems: 2,
+            maxItems: 4
+        },
+        path1: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 15
+        },
+        path2: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 15,
+            description: 'Requires path1'
+        },
+        sitelinks: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleSitelink'
+            },
+            maxItems: 8
+        },
+        callouts: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 25
+            },
+            minItems: 0,
+            maxItems: 10
+        }
+    },
+    required: [
+        'type',
+        'locationIds',
+        'languageIds',
+        'finalUrl',
+        'keywords',
+        'headlines',
+        'descriptions'
+    ]
+} as const;
+
+export const GoogleKeywordSchema = {
+    type: 'object',
+    properties: {
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80,
+            description: 'Plain text, without quotes or brackets',
+            example: 'running shoes'
+        },
+        matchType: {
+            type: 'string',
+            enum: [
+                'BROAD',
+                'PHRASE',
+                'EXACT'
+            ]
+        }
+    },
+    required: [
+        'text',
+        'matchType'
+    ]
+} as const;
+
+export const GoogleSitelinkSchema = {
+    type: 'object',
+    properties: {
+        text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 25
+        },
+        finalUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri'
+        },
+        description1: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 35
+        },
+        description2: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 35
+        }
+    },
+    required: [
+        'text',
+        'finalUrl'
+    ]
+} as const;
+
+export const GoogleDisplayCampaignEditSpecSchema = {
+    type: 'object',
+    properties: {
+        type: {
+            type: 'string',
+            enum: [
+                'DISPLAY'
+            ]
+        },
+        startDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign starts at 00:00:00 of this day in the account\'s time zone'
+        },
+        endDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign ends at 23:59:59 of this day in the account\'s time zone; not before startDate'
+        },
+        locationIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Geo target constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        languageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Language constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        finalUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri',
+            example: 'https://example.com/spring'
+        },
+        businessName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 25
+        },
+        headlines: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 30
+            },
+            minItems: 1,
+            maxItems: 5
+        },
+        longHeadline: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 90
+        },
+        descriptions: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 90
+            },
+            minItems: 1,
+            maxItems: 5
+        },
+        images: {
+            type: 'array',
+            items: {
+                anyOf: [
+                    {
+                        $ref: '#/components/schemas/GoogleDisplayImage'
+                    },
+                    {
+                        $ref: '#/components/schemas/GoogleKeptDisplayImage'
+                    }
+                ]
+            },
+            maxItems: 8,
+            description: 'The ad\'s images after the edit: `{assetId, role}` keeps a current image, a Drive file (as in a create) uploads a new one. 1+ LANDSCAPE and 1+ SQUARE (6 together at most), and 0-2 LOGO. Each image once'
+        }
+    },
+    required: [
+        'type',
+        'locationIds',
+        'languageIds',
+        'finalUrl',
+        'businessName',
+        'headlines',
+        'longHeadline',
+        'descriptions',
+        'images'
+    ]
+} as const;
+
+export const GoogleDisplayImageSchema = {
+    type: 'object',
+    properties: {
+        pathname: {
+            type: 'string',
+            minLength: 1,
+            example: 'drive/users/user_123/launch.png',
+            description: 'Drive blob pathname; must belong to the active workspace'
+        },
+        fileUrl: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/drive/users/user_123/launch.png',
+            description: 'Public Blob URL of the Drive file'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            example: 'launch.png'
+        },
+        size: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 5242880,
+            description: 'Bytes; at most 5120 KB',
+            example: 240000
+        },
+        mimeType: {
+            type: 'string',
+            enum: [
+                'image/jpeg',
+                'image/png',
+                'image/gif'
+            ]
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'LANDSCAPE',
+                'SQUARE',
+                'LOGO'
+            ],
+            description: 'LANDSCAPE (1.91:1) and SQUARE (1:1) are the marketing images, LOGO the optional square (1:1, at least 128x128) logos. Google checks the aspect ratio and size and answers 422 for an image that does not fit'
+        }
+    },
+    required: [
+        'pathname',
+        'fileUrl',
+        'name',
+        'size',
+        'mimeType',
+        'role'
+    ]
+} as const;
+
+export const GoogleKeptDisplayImageSchema = {
+    type: 'object',
+    properties: {
+        assetId: {
+            type: 'string',
+            pattern: '^\\d{1,20}$',
+            description: 'Asset id of one of the ad\'s current images, as the campaign details report it'
+        },
+        role: {
+            type: 'string',
+            enum: [
+                'LANDSCAPE',
+                'SQUARE',
+                'LOGO'
+            ],
+            description: 'The slot the image fills; see GoogleDisplayImage'
+        }
+    },
+    required: [
+        'assetId',
+        'role'
+    ]
+} as const;
+
+export const CreateAdCampaignResponseSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            description: 'Provider campaign id'
+        }
+    },
+    required: [
+        'id'
+    ]
+} as const;
+
+export const CreateAdCampaignRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255,
+            example: 'Spring sale'
+        },
+        dailyBudget: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            description: 'Decimal in the account currency, greater than 0, with at most the currency\'s decimal places (JPY 0, USD 2)',
+            example: 25.5
+        },
+        objective: {
+            type: 'string',
+            enum: [
+                'OUTCOME_TRAFFIC',
+                'OUTCOME_AWARENESS',
+                'OUTCOME_ENGAGEMENT',
+                'OUTCOME_LEADS',
+                'OUTCOME_SALES'
+            ],
+            description: 'Required for Meta ad accounts; 422 for Google'
+        },
+        google: {
+            $ref: '#/components/schemas/GoogleCampaignSpec'
+        }
+    },
+    required: [
+        'name',
+        'dailyBudget'
+    ],
+    description: 'There is no status: a new campaign is always created paused'
+} as const;
+
+export const GoogleCampaignSpecSchema = {
+    oneOf: [
+        {
+            $ref: '#/components/schemas/GoogleSearchCampaignSpec'
+        },
+        {
+            $ref: '#/components/schemas/GoogleDisplayCampaignSpec'
+        }
+    ],
+    discriminator: {
+        propertyName: 'type',
+        mapping: {
+            SEARCH: '#/components/schemas/GoogleSearchCampaignSpec',
+            DISPLAY: '#/components/schemas/GoogleDisplayCampaignSpec'
+        }
+    },
+    description: 'Required for Google ad accounts; 422 for Meta'
+} as const;
+
+export const GoogleDisplayCampaignSpecSchema = {
+    type: 'object',
+    properties: {
+        type: {
+            type: 'string',
+            enum: [
+                'DISPLAY'
+            ]
+        },
+        startDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign starts at 00:00:00 of this day in the account\'s time zone'
+        },
+        endDate: {
+            type: 'string',
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-01',
+            description: 'Campaign ends at 23:59:59 of this day in the account\'s time zone; not before startDate'
+        },
+        locationIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Geo target constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        languageIds: {
+            type: 'array',
+            items: {
+                type: 'string',
+                pattern: '^\\d{1,20}$'
+            },
+            maxItems: 25,
+            description: 'Language constant ids (0-25); none targets all',
+            example: [
+                '2276'
+            ]
+        },
+        finalUrl: {
+            type: 'string',
+            maxLength: 2048,
+            format: 'uri',
+            example: 'https://example.com/spring'
+        },
+        businessName: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 25
+        },
+        headlines: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 30
+            },
+            minItems: 1,
+            maxItems: 5
+        },
+        longHeadline: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 90
+        },
+        descriptions: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 90
+            },
+            minItems: 1,
+            maxItems: 5
+        },
+        images: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleDisplayImage'
+            },
+            maxItems: 8,
+            description: 'Drive images: 1+ LANDSCAPE and 1+ SQUARE (6 together at most), and 0-2 LOGO. Each file once'
+        }
+    },
+    required: [
+        'type',
+        'locationIds',
+        'languageIds',
+        'finalUrl',
+        'businessName',
+        'headlines',
+        'longHeadline',
+        'descriptions',
+        'images'
+    ]
+} as const;
+
+export const ListGoogleLocationsResponseSchema = {
+    type: 'object',
+    properties: {
+        locations: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleLocation'
+            },
+            maxItems: 25
+        }
+    },
+    required: [
+        'locations'
+    ]
+} as const;
+
+export const ListGoogleLanguagesResponseSchema = {
+    type: 'object',
+    properties: {
+        languages: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/GoogleLanguage'
+            }
+        }
+    },
+    required: [
+        'languages'
+    ]
+} as const;
+
+export const GetAdMarketProfileResponseSchema = {
+    type: 'object',
+    properties: {
+        profile: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/AdMarketProfile'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null until a market profile is saved'
+        }
+    },
+    required: [
+        'profile'
+    ]
+} as const;
+
+export const AdMarketProfileSchema = {
+    type: 'object',
+    properties: {
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        countryCode: {
+            $ref: '#/components/schemas/AdMarketCountryCode'
+        },
+        locationId: {
+            type: 'string',
+            description: 'Google geo target constant id of the country, for campaign targeting',
+            example: '2840'
+        },
+        languageCode: {
+            $ref: '#/components/schemas/AdMarketLanguageCode'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'keywords',
+        'countryCode',
+        'locationId',
+        'languageCode',
+        'updatedAt'
+    ]
+} as const;
+
+export const AdMarketCountryCodeSchema = {
+    type: 'string',
+    enum: [
+        'US',
+        'GB',
+        'DE',
+        'FR',
+        'ES',
+        'IT',
+        'NL',
+        'CH',
+        'AT',
+        'BE',
+        'IE',
+        'CA',
+        'AU',
+        'BR',
+        'MX',
+        'IN',
+        'JP'
+    ],
+    description: 'ISO 3166-1 alpha-2 code of a supported market',
+    example: 'DE'
+} as const;
+
+export const AdMarketLanguageCodeSchema = {
+    type: 'string',
+    enum: [
+        'en',
+        'de',
+        'fr',
+        'es',
+        'it',
+        'nl',
+        'pt',
+        'ja'
+    ],
+    example: 'de'
+} as const;
+
+export const PutAdMarketProfileResponseSchema = {
+    type: 'object',
+    properties: {
+        profile: {
+            $ref: '#/components/schemas/AdMarketProfile'
+        }
+    },
+    required: [
+        'profile'
+    ]
+} as const;
+
+export const PutAdMarketProfileRequestSchema = {
+    type: 'object',
+    properties: {
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'string',
+                minLength: 1,
+                maxLength: 80
+            },
+            minItems: 1,
+            maxItems: 10,
+            description: '1 to 10 keywords of at most 80 characters; duplicates (ignoring case) are dropped',
+            example: [
+                'running shoes'
+            ]
+        },
+        countryCode: {
+            $ref: '#/components/schemas/AdMarketCountryCode'
+        },
+        languageCode: {
+            $ref: '#/components/schemas/AdMarketLanguageCode'
+        }
+    },
+    required: [
+        'keywords',
+        'countryCode',
+        'languageCode'
+    ]
+} as const;
+
+export const ListAdMarketKeywordsResponseSchema = {
+    type: 'object',
+    properties: {
+        keywords: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdMarketKeyword'
+            },
+            description: 'At most 50, by search volume descending, nulls last'
+        },
+        fetchedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'When DataForSEO was last asked; results are cached for 24h'
+        }
+    },
+    required: [
+        'keywords',
+        'fetchedAt'
+    ]
+} as const;
+
+export const AdMarketKeywordSchema = {
+    type: 'object',
+    properties: {
+        keyword: {
+            type: 'string'
+        },
+        searchVolume: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        trend: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    year: {
+                        type: 'number'
+                    },
+                    month: {
+                        type: 'number'
+                    },
+                    searchVolume: {
+                        type: [
+                            'number',
+                            'null'
+                        ]
+                    }
+                },
+                required: [
+                    'year',
+                    'month',
+                    'searchVolume'
+                ]
+            }
+        },
+        competition: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'LOW',
+                'MEDIUM',
+                'HIGH',
+                null
+            ]
+        },
+        competitionIndex: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        cpc: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        lowTopOfPageBid: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        highTopOfPageBid: {
+            type: [
+                'number',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'keyword',
+        'searchVolume',
+        'trend',
+        'competition',
+        'competitionIndex',
+        'cpc',
+        'lowTopOfPageBid',
+        'highTopOfPageBid'
+    ],
+    description: 'Money is USD. Fields DataForSEO does not report are null. trend is the 12 most recent months, oldest to newest, with null volume for months without data.'
+} as const;
+
+export const ListAdMarketAdsResponseSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'ready',
+                'gathering',
+                'failed'
+            ],
+            description: 'ready: the ads are current. gathering: DataForSEO is still working on them; ask again in about 20s. failed: the lookup failed and is not retried for an hour. While gathering or failed, ads are the previous snapshot\'s, if any.'
+        },
+        ads: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/AdMarketAd'
+            },
+            description: 'At most 40 ads of the last 30 days: the 4 most recent of each of the 10 strongest search competitors, last shown first'
+        },
+        fetchedAt: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2021-01-01T00:00:00.000Z'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'When the ads were taken; ready ads are cached for 24h. Null while there is no snapshot yet'
+        }
+    },
+    required: [
+        'status',
+        'ads',
+        'fetchedAt'
+    ]
+} as const;
+
+export const AdMarketAdSchema = {
+    type: 'object',
+    properties: {
+        creativeId: {
+            type: 'string'
+        },
+        advertiserId: {
+            type: 'string'
+        },
+        advertiserName: {
+            type: 'string'
+        },
+        format: {
+            type: 'string',
+            enum: [
+                'text',
+                'image',
+                'video',
+                'other'
+            ]
+        },
+        previewImage: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                url: {
+                    type: 'string'
+                },
+                width: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                },
+                height: {
+                    type: [
+                        'number',
+                        'null'
+                    ]
+                }
+            },
+            required: [
+                'url',
+                'width',
+                'height'
+            ]
+        },
+        previewUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        firstShown: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        lastShown: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        verified: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'creativeId',
+        'advertiserId',
+        'advertiserName',
+        'format',
+        'previewImage',
+        'previewUrl',
+        'firstShown',
+        'lastShown',
+        'verified'
+    ],
+    description: 'A recent Google ad of a search competitor (a domain ranking organically for the profile keywords). previewImage is a Google-hosted https URL (render it with referrerPolicy no-referrer); previewUrl is the ad on Google\'s Ads Transparency Center. Both are null when DataForSEO gives none or a non-https URL. Dates are UTC.'
+} as const;
+
 export const SocialPostSchema = {
     type: 'object',
     properties: {
@@ -20077,11 +26803,101 @@ export const SocialPostSchema = {
         text: {
             type: 'string'
         },
+        firstComment: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         media: {
             type: 'array',
             items: {
                 $ref: '#/components/schemas/SocialPostMediaRef'
             }
+        },
+        quotedPostId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        quotedPost: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SocialPostQuotedPost'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        needsAttentionReason: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Quote dependency failure. A queued post becomes FAILED; drafts retain approval requirements. Pick another post, remove the quote, or retry after a failed target recovers.'
+        },
+        waitingForQuotedPost: {
+            type: 'boolean',
+            description: 'A due quote waiting without a time limit for its quoted post to publish. Derived from its schedule and the quoted post\'s state; no publish attempt is consumed.'
+        },
+        movedQuotes: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    scheduledAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    }
+                },
+                required: [
+                    'id',
+                    'scheduledAt'
+                ]
+            },
+            description: 'Quotes moved by this mutation, including chained quotes. Each keeps its positive gap after its quoted post, or falls back to one minute after it. Status and timezone are preserved.'
+        },
+        threadParts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialPostThreadPart'
+            }
+        },
+        publishingThreadPartPosition: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 1,
+            maximum: 25
+        },
+        threadPartCount: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Total posts including the main text/media (1 for a single post).'
+        },
+        publishedThreadPartCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        failedThreadPartPosition: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 1
+        },
+        partiallyPublished: {
+            type: 'boolean',
+            description: 'Some but not all thread parts have confirmed X ids. Terminal failures retain FAILED; retry resumes unpublished parts.'
         },
         status: {
             $ref: '#/components/schemas/SocialPostStatus'
@@ -20102,7 +26918,14 @@ export const SocialPostSchema = {
             example: 'Europe/Zurich'
         },
         socialConnection: {
-            $ref: '#/components/schemas/SocialPostSocialConnection'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SocialPostSocialConnection'
+                },
+                {
+                    type: 'null'
+                }
+            ]
         },
         creator: {
             $ref: '#/components/schemas/SocialPostCreator'
@@ -20147,6 +26970,9 @@ export const SocialPostSchema = {
                 'string',
                 'null'
             ]
+        },
+        statistics: {
+            $ref: '#/components/schemas/SocialPostStatistics'
         },
         lastError: {
             type: [
@@ -20212,6 +27038,16 @@ export const SocialPostSchema = {
         canPublishNow: {
             type: 'boolean'
         },
+        canApprove: {
+            type: 'boolean'
+        },
+        canReject: {
+            type: 'boolean'
+        },
+        canDuplicate: {
+            type: 'boolean',
+            description: 'True when the post can be copied into a new draft (published, failed, or missed)'
+        },
         connectionNeedsReconnect: {
             type: 'boolean',
             description: 'The linked connection exists but is not active, so the post cannot go out until someone reconnects'
@@ -20222,7 +27058,17 @@ export const SocialPostSchema = {
         'projectId',
         'provider',
         'text',
+        'firstComment',
         'media',
+        'quotedPostId',
+        'quotedPost',
+        'needsAttentionReason',
+        'threadParts',
+        'publishingThreadPartPosition',
+        'threadPartCount',
+        'publishedThreadPartCount',
+        'failedThreadPartPosition',
+        'partiallyPublished',
         'status',
         'scheduledAt',
         'timezone',
@@ -20245,6 +27091,9 @@ export const SocialPostSchema = {
         'canSchedule',
         'canCancel',
         'canPublishNow',
+        'canApprove',
+        'canReject',
+        'canDuplicate',
         'connectionNeedsReconnect'
     ]
 } as const;
@@ -20299,10 +27148,88 @@ export const SocialPostMediaRefSchema = {
     ]
 } as const;
 
+export const SocialPostQuotedPostSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        provider: {
+            type: 'string',
+            enum: [
+                'x'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/SocialPostStatus'
+        },
+        scheduledAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        timezone: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        publishedExternalId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        publishedUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        account: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SocialPostSocialConnection'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        text: {
+            type: 'string'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialPostMediaRef'
+            },
+            maxItems: 1
+        }
+    },
+    required: [
+        'id',
+        'provider',
+        'status',
+        'scheduledAt',
+        'timezone',
+        'publishedExternalId',
+        'publishedUrl',
+        'account',
+        'text',
+        'media'
+    ]
+} as const;
+
 export const SocialPostStatusSchema = {
     type: 'string',
     enum: [
         'DRAFT',
+        'NEEDS_APPROVAL',
         'SCHEDULED',
         'PUBLISHING',
         'PUBLISHED',
@@ -20313,10 +27240,7 @@ export const SocialPostStatusSchema = {
 } as const;
 
 export const SocialPostSocialConnectionSchema = {
-    type: [
-        'object',
-        'null'
-    ],
+    type: 'object',
     properties: {
         id: {
             type: 'string',
@@ -20346,6 +27270,14 @@ export const SocialPostSocialConnectionSchema = {
             description: 'Profile picture copy in Sokosumi storage',
             example: 'https://abc.public.blob.vercel-storage.com/social-avatars/p/image-x-1.jpg'
         },
+        subscriptionType: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'X subscription tier; null when unknown or not X',
+            example: 'Premium'
+        },
         status: {
             type: 'string',
             enum: [
@@ -20362,7 +27294,61 @@ export const SocialPostSocialConnectionSchema = {
         'externalHandle',
         'displayName',
         'avatarUrl',
+        'subscriptionType',
         'status'
+    ]
+} as const;
+
+export const SocialPostThreadPartSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        position: {
+            type: 'integer',
+            minimum: 2,
+            maximum: 25
+        },
+        text: {
+            type: 'string'
+        },
+        media: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialPostMediaRef'
+            }
+        },
+        externalPostId: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        publishedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'id',
+        'position',
+        'text',
+        'media',
+        'externalPostId',
+        'publishedAt',
+        'error'
     ]
 } as const;
 
@@ -20397,6 +27383,46 @@ export const SocialPostCreatorSchema = {
     ]
 } as const;
 
+export const SocialPostStatisticsSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        metrics: {
+            $ref: '#/components/schemas/SocialPostMetrics'
+        },
+        fetchedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        refreshAttemptedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        error: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'metrics',
+        'fetchedAt',
+        'refreshAttemptedAt',
+        'error'
+    ]
+} as const;
+
 export const SocialPostLastAttemptSchema = {
     type: 'object',
     properties: {
@@ -20424,6 +27450,7 @@ export const SocialPostLastAttemptSchema = {
                 'missed',
                 'connection_inactive',
                 'authorization_revoked',
+                'project_closed',
                 null
             ]
         },
@@ -20479,8 +27506,12 @@ export const CreateSocialPostRequestSchema = {
     properties: {
         text: {
             type: 'string',
-            maxLength: 63206,
             example: 'Shipping the new Calendar today.'
+        },
+        firstComment: {
+            type: 'string',
+            example: '#launch',
+            description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
         },
         media: {
             type: 'array',
@@ -20489,6 +27520,39 @@ export const CreateSocialPostRequestSchema = {
             },
             maxItems: 4,
             description: 'Drive files to attach: up to four images, or one video, according to the provider\'s rules. Never mixed.'
+        },
+        threadParts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    text: {
+                        type: 'string',
+                        example: 'Shipping the new Calendar today.'
+                    },
+                    media: {
+                        type: 'array',
+                        items: {
+                            $ref: '#/components/schemas/SocialPostMediaRef'
+                        },
+                        maxItems: 4,
+                        description: 'Drive files to attach: up to four images, or one video, according to the provider\'s rules. Never mixed.'
+                    }
+                },
+                required: [
+                    'text'
+                ]
+            },
+            maxItems: 24,
+            description: 'Additional X-only parts in order. At most 25 posts including the main text/media. Every part uses the main post\'s text and media rules. Posts target exactly one account; non-X targets return 400. An empty list removes the parts. Editing is blocked once any part has been published or its outcome is unconfirmed.'
+        },
+        quotedPostId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'Another X post in the same project. Only the thread\'s first part quotes it. Until its X id is confirmed, schedule strictly after its scheduledAt; publish now is unavailable.'
         },
         socialConnectionId: {
             type: 'string',
@@ -20509,13 +27573,72 @@ export const CreateSocialPostRequestSchema = {
     ]
 } as const;
 
+export const SocialPostStatisticsPageSchema = {
+    type: 'object',
+    properties: {
+        posts: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialPost'
+            }
+        },
+        summary: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SocialPostStatisticsSummary'
+            }
+        },
+        nextCursor: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'posts',
+        'summary',
+        'nextCursor'
+    ]
+} as const;
+
+export const SocialPostStatisticsSummarySchema = {
+    type: 'object',
+    properties: {
+        provider: {
+            type: 'string'
+        },
+        postCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        measuredPostCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        metrics: {
+            $ref: '#/components/schemas/SocialPostMetrics'
+        }
+    },
+    required: [
+        'provider',
+        'postCount',
+        'measuredPostCount',
+        'metrics'
+    ]
+} as const;
+
 export const UpdateSocialPostRequestSchema = {
     type: 'object',
     properties: {
         text: {
             type: 'string',
-            maxLength: 63206,
             example: 'Shipping the new Calendar today.'
+        },
+        firstComment: {
+            type: 'string',
+            example: '#launch',
+            description: 'Posted after publishing succeeds. For X threads, replies to the last thread part.'
         },
         media: {
             type: 'array',
@@ -20525,12 +27648,54 @@ export const UpdateSocialPostRequestSchema = {
             maxItems: 4,
             description: 'Drive files to attach: up to four images, or one video, according to the provider\'s rules. Never mixed.'
         },
+        threadParts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    text: {
+                        type: 'string',
+                        example: 'Shipping the new Calendar today.'
+                    },
+                    media: {
+                        type: 'array',
+                        items: {
+                            $ref: '#/components/schemas/SocialPostMediaRef'
+                        },
+                        maxItems: 4,
+                        description: 'Drive files to attach: up to four images, or one video, according to the provider\'s rules. Never mixed.'
+                    }
+                },
+                required: [
+                    'text'
+                ]
+            },
+            maxItems: 24,
+            description: 'Additional X-only parts in order. At most 25 posts including the main text/media. Every part uses the main post\'s text and media rules. Posts target exactly one account; non-X targets return 400. An empty list removes the parts. Editing is blocked once any part has been published or its outcome is unconfirmed.'
+        },
+        quotedPostId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            description: 'Set a quote target, or null to remove the quote and its attention reason. Also editable on a FAILED quote before any thread part has published.'
+        },
         socialConnectionId: {
             type: [
                 'string',
                 'null'
             ],
             format: 'uuid'
+        },
+        scheduledAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        timezone: {
+            type: 'string',
+            example: 'Europe/Zurich'
         },
         revision: {
             type: 'integer',
@@ -20573,6 +27738,58 @@ export const ScheduleSocialPostRequestSchema = {
     ]
 } as const;
 
+export const ApproveSocialPostRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Revision the client last observed; mismatches return 409',
+            example: 2
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
+export const ResumeSocialPostThreadRequestSchema = {
+    type: 'object',
+    properties: {
+        confirmedNotPosted: {
+            type: 'boolean',
+            enum: [
+                true
+            ]
+        },
+        revision: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Revision the client last observed; mismatches return 409',
+            example: 2
+        }
+    },
+    required: [
+        'confirmedNotPosted',
+        'revision'
+    ]
+} as const;
+
+export const RejectSocialPostRequestSchema = {
+    type: 'object',
+    properties: {
+        revision: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Revision the client last observed; mismatches return 409',
+            example: 2
+        }
+    },
+    required: [
+        'revision'
+    ]
+} as const;
+
 export const CancelSocialPostRequestSchema = {
     type: 'object',
     properties: {
@@ -20586,6 +27803,39 @@ export const CancelSocialPostRequestSchema = {
     required: [
         'revision'
     ]
+} as const;
+
+export const RecycleSocialAccountPostRequestSchema = {
+    type: 'object',
+    properties: {
+        delayDays: {
+            anyOf: [
+                {
+                    type: 'number',
+                    enum: [
+                        7
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        14
+                    ]
+                },
+                {
+                    type: 'number',
+                    enum: [
+                        30
+                    ]
+                }
+            ],
+            example: 7
+        },
+        timezone: {
+            type: 'string',
+            example: 'Europe/Zurich'
+        }
+    }
 } as const;
 
 export const ProjectImageStudioStateSchema = {
@@ -20733,6 +27983,71 @@ export const CreateProjectImageJobRequestSchema = {
     ]
 } as const;
 
+export const CreateProjectVideoJobRequestSchema = {
+    type: 'object',
+    properties: {
+        modelId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        prompt: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 4000
+        },
+        settings: {
+            type: 'object',
+            properties: {
+                aspectRatio: {
+                    type: 'string',
+                    enum: [
+                        '9:16',
+                        '16:9',
+                        '1:1',
+                        '4:3',
+                        '3:4'
+                    ]
+                },
+                durationSeconds: {
+                    type: 'integer'
+                },
+                resolution: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 20
+                }
+            },
+            default: {}
+        },
+        sourceAssetId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            default: null
+        },
+        sessionId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid',
+            default: null
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 200
+        }
+    },
+    required: [
+        'prompt',
+        'idempotencyKey'
+    ]
+} as const;
+
 export const CancelProjectImageJobResponseSchema = {
     type: 'object',
     properties: {
@@ -20793,6 +28108,134 @@ export const PatchProjectRequestSchema = {
     }
 } as const;
 
+export const PublicNewsletterSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string'
+        },
+        senderName: {
+            type: 'string'
+        },
+        brand: {
+            $ref: '#/components/schemas/NewsletterBrand'
+        }
+    },
+    required: [
+        'name',
+        'senderName',
+        'brand'
+    ]
+} as const;
+
+export const PublicNewsletterIssueSummarySchema = {
+    type: 'object',
+    properties: {
+        publicSlug: {
+            type: 'string'
+        },
+        subject: {
+            type: 'string'
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'publicSlug',
+        'subject',
+        'previewText',
+        'sentAt'
+    ]
+} as const;
+
+export const PublicNewsletterIssueSchema = {
+    type: 'object',
+    properties: {
+        subject: {
+            type: 'string'
+        },
+        previewText: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        sentAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        html: {
+            type: 'string'
+        }
+    },
+    required: [
+        'subject',
+        'previewText',
+        'sentAt',
+        'html'
+    ]
+} as const;
+
+export const NewsletterSignupAcceptedSchema = {
+    type: 'object',
+    properties: {
+        status: {
+            type: 'string',
+            enum: [
+                'check_your_inbox'
+            ]
+        }
+    },
+    required: [
+        'status'
+    ]
+} as const;
+
+export const SubscribeNewsletterRequestSchema = {
+    type: 'object',
+    properties: {
+        email: {
+            type: 'string'
+        },
+        name: {
+            type: 'string',
+            maxLength: 200
+        },
+        source: {
+            type: 'string',
+            enum: [
+                'SIGNUP_FORM'
+            ]
+        },
+        website: {
+            type: 'string',
+            maxLength: 2048
+        },
+        locale: {
+            type: 'string',
+            enum: [
+                'en',
+                'de',
+                'es'
+            ],
+            default: 'en'
+        }
+    },
+    required: [
+        'email'
+    ]
+} as const;
+
 export const JobSchema = {
     type: 'object',
     properties: {
@@ -20823,29 +28266,69 @@ export const JobSchema = {
             example: 'agent_123'
         },
         ownerId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
-            description: 'Job owner. Always a user.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         owner: {
-            $ref: '#/components/schemas/UserSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
+        },
+        creator: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/WorkCreatorUser'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Who made it: a person, a Coworker or a Soko Bot. Null when the person who made it deleted their account.'
         },
         userId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
             deprecated: true,
             description: 'Deprecated. Use ownerId instead.'
         },
         user: {
-            allOf: [
+            anyOf: [
                 {
                     $ref: '#/components/schemas/UserSummary'
                 },
                 {
-                    deprecated: true,
-                    description: 'Deprecated. Use owner instead.'
+                    type: 'null'
                 }
-            ]
+            ],
+            deprecated: true,
+            description: 'Deprecated. Use owner instead.'
         },
         organizationId: {
             type: [
@@ -21135,7 +28618,14 @@ export const JobSchema = {
                         example: '2021-01-01T00:00:00.000Z'
                     },
                     status: {
-                        $ref: '#/components/schemas/AgentJobStatus'
+                        allOf: [
+                            {
+                                $ref: '#/components/schemas/AgentJobStatus'
+                            },
+                            {
+                                example: 'COMPLETED'
+                            }
+                        ]
                     },
                     inputSchema: {
                         type: [
@@ -21229,6 +28719,7 @@ export const JobSchema = {
         'agentId',
         'ownerId',
         'owner',
+        'creator',
         'userId',
         'user',
         'projectId',
@@ -21242,19 +28733,6 @@ export const JobSchema = {
         'events',
         'share'
     ]
-} as const;
-
-export const AgentJobStatusSchema = {
-    type: 'string',
-    enum: [
-        'INITIATED',
-        'AWAITING_PAYMENT',
-        'AWAITING_INPUT',
-        'RUNNING',
-        'COMPLETED',
-        'FAILED'
-    ],
-    example: 'COMPLETED'
 } as const;
 
 export const FileSchema = {
@@ -22067,6 +29545,98 @@ export const GetInvitationResultSchema = {
     ]
 } as const;
 
+export const PublicDriveShareSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'file',
+                'folder'
+            ]
+        },
+        name: {
+            type: 'string'
+        },
+        locked: {
+            type: 'boolean'
+        },
+        items: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/PublicDriveShareItem'
+            }
+        },
+        truncated: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'kind',
+        'name',
+        'locked'
+    ]
+} as const;
+
+export const PublicDriveShareItemSchema = {
+    type: 'object',
+    properties: {
+        path: {
+            type: 'string'
+        },
+        size: {
+            type: 'integer'
+        },
+        uploadedAt: {
+            type: 'string'
+        }
+    },
+    required: [
+        'path',
+        'size',
+        'uploadedAt'
+    ]
+} as const;
+
+export const UnlockDriveShareResponseSchema = {
+    type: 'object',
+    properties: {
+        proof: {
+            type: 'string'
+        }
+    },
+    required: [
+        'proof'
+    ]
+} as const;
+
+export const UnlockDriveShareRequestSchema = {
+    type: 'object',
+    properties: {
+        password: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        }
+    },
+    required: [
+        'password'
+    ]
+} as const;
+
+export const DriveShareDownloadSchema = {
+    type: 'object',
+    properties: {
+        url: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'url'
+    ]
+} as const;
+
 export const PublicSharedResourceResponseSchema = {
     oneOf: [
         {
@@ -22617,7 +30187,20 @@ export const SokoBotStateSchema = {
                     format: 'uuid'
                 },
                 userId: {
-                    type: 'string'
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                projectId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    format: 'uuid'
+                },
+                viewerCanManage: {
+                    type: 'boolean'
                 },
                 name: {
                     type: [
@@ -22746,6 +30329,9 @@ export const SokoBotStateSchema = {
                 followWholeBoard: {
                     type: 'boolean'
                 },
+                mailAutoRead: {
+                    type: 'boolean'
+                },
                 ingestTimezone: {
                     type: 'string'
                 },
@@ -22787,10 +30373,91 @@ export const SokoBotStateSchema = {
                 'createdAt',
                 'updatedAt'
             ]
+        },
+        sharedBots: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/SharedSokoBotSummary'
+            }
         }
     },
     required: [
         'sokoBot'
+    ]
+} as const;
+
+export const SharedSokoBotSummarySchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        scope: {
+            type: 'string',
+            enum: [
+                'project',
+                'workspace'
+            ]
+        },
+        projectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        avatarSeed: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        avatarImageUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        status: {
+            $ref: '#/components/schemas/SokoBotStatus'
+        },
+        archivedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        sharedRoomId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        viewerCanManage: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'scope',
+        'projectId',
+        'avatarSeed',
+        'avatarImageUrl',
+        'status',
+        'archivedAt',
+        'sharedRoomId',
+        'viewerCanManage'
     ]
 } as const;
 
@@ -23340,6 +31007,9 @@ export const UpdateSokoBotProactiveRequestSchema = {
             type: 'string',
             minLength: 1,
             maxLength: 64
+        },
+        mailAutoRead: {
+            type: 'boolean'
         }
     },
     additionalProperties: false
@@ -24177,6 +31847,84 @@ export const JudgeSokoBotLabTurnRequestSchema = {
     additionalProperties: false
 } as const;
 
+export const CreateScopedSokoBotRequestSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 80
+        },
+        avatarSeed: {
+            type: [
+                'string',
+                'null'
+            ],
+            maxLength: 200
+        },
+        avatarId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        personalityTone: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 100
+        },
+        personalityDetail: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 100
+        },
+        personalityStyle: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0,
+            maximum: 100
+        },
+        scope: {
+            $ref: '#/components/schemas/SokoBotScope'
+        },
+        projectId: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'uuid'
+        },
+        timezone: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 64
+        }
+    },
+    required: [
+        'name',
+        'scope'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SokoBotScopeSchema = {
+    type: 'string',
+    enum: [
+        'personal',
+        'project',
+        'workspace'
+    ]
+} as const;
+
 export const CoworkerSchema = {
     type: 'object',
     properties: {
@@ -24647,29 +32395,52 @@ export const TaskListItemSchema = {
             example: '2021-01-01T00:00:00.000Z'
         },
         ownerId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
-            description: 'Task owner. Always a user.'
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         owner: {
-            $ref: '#/components/schemas/UserSummary'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/UserSummary'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         userId: {
-            type: 'string',
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             example: 'user_123',
             deprecated: true,
             description: 'Deprecated. Use ownerId instead.'
         },
         user: {
-            allOf: [
+            anyOf: [
                 {
                     $ref: '#/components/schemas/UserSummary'
                 },
                 {
-                    deprecated: true,
-                    description: 'Deprecated. Use owner instead.'
+                    type: 'null'
                 }
-            ]
+            ],
+            deprecated: true,
+            description: 'Deprecated. Use owner instead.'
         },
         organizationId: {
             type: [
@@ -24774,7 +32545,21 @@ export const TaskListItemSchema = {
             description: 'Deprecated marketplace coworker summary. Null when the assignee is a Soko Bot.'
         },
         creator: {
-            $ref: '#/components/schemas/TaskCreator'
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/WorkCreatorUser'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Who made it: a person, a Coworker or a Soko Bot. Null when the person who made it deleted their account.'
         },
         sokoBotId: {
             type: [
@@ -25044,7 +32829,16 @@ export const TaskScheduleSchema = {
             ]
         },
         ownerId: {
-            type: 'string'
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            example: 'user_123',
+            description: 'The Owner: the person who answers for the work, and the only reader of private work. Null when it has none: a Soko Bot started it on its own, or its Owner deleted their account.'
         },
         creatorUserId: {
             type: [
@@ -25064,6 +32858,23 @@ export const TaskScheduleSchema = {
                 'null'
             ],
             format: 'uuid'
+        },
+        creator: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/WorkCreatorUser'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorCoworker'
+                },
+                {
+                    $ref: '#/components/schemas/WorkCreatorSokoBot'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Who made it: a person, a Coworker or a Soko Bot. Null when the person who made it deleted their account.'
         },
         state: {
             $ref: '#/components/schemas/TaskScheduleState'
@@ -25196,6 +33007,7 @@ export const TaskScheduleSchema = {
         'creatorUserId',
         'creatorCoworkerId',
         'creatorSokoBotId',
+        'creator',
         'state',
         'rule',
         'ruleEffectiveFrom',
@@ -26696,6 +34508,11 @@ export const TransactionHistoryTaskItemSchema = {
             type: 'string',
             description: 'Task event that carries the charge',
             example: 'evt_123'
+        },
+        taskArchived: {
+            type: 'boolean',
+            description: 'Whether the task is archived. An archived task cannot be opened, so clients should not link to it.',
+            example: false
         }
     },
     required: [
@@ -26708,7 +34525,8 @@ export const TransactionHistoryTaskItemSchema = {
         'owner',
         'kind',
         'taskId',
-        'taskEventId'
+        'taskEventId',
+        'taskArchived'
     ]
 } as const;
 
@@ -26935,6 +34753,30 @@ export const TransactionHistoryTopUpItemSchema = {
             ],
             description: '`CreditBucketReferenceType` of the bucket this top up created (STRIPE_TOPUP, STRIPE_FREE, STRIPE_SUBSCRIPTION_PERIOD, REFUND, ENTERPRISE_PERIOD, ENTERPRISE_TOP_UP, SIGNUP_BONUS, FREE). Null when no bucket records one.',
             example: 'STRIPE_TOPUP'
+        },
+        refundedJobId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Job this refund top up refunded, for deep-linking. Null for any other top up, or when the job no longer exists.',
+            example: 'job_123'
+        },
+        refundedAgentId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Agent that ran the refunded job, for deep-linking. Null when `refundedJobId` is null.',
+            example: 'agent_123'
+        },
+        refundedTaskId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Task whose payment this refund top up refunded, for deep-linking. Null for any other top up, or when the task no longer exists or is archived.',
+            example: 'tsk_123'
         }
     },
     required: [
@@ -26946,7 +34788,10 @@ export const TransactionHistoryTopUpItemSchema = {
         'projectId',
         'owner',
         'kind',
-        'bucketSource'
+        'bucketSource',
+        'refundedJobId',
+        'refundedAgentId',
+        'refundedTaskId'
     ]
 } as const;
 
@@ -27859,6 +35704,15 @@ export const WorkspaceCalendarSourceSchema = {
             type: 'boolean',
             description: 'Whether this source may be selected as the project of a Task Schedule created through POST /v1/tasks/schedules. Unschedulable sources remain available for Calendar event display and filtering.',
             example: true
+        },
+        latestScheduledSocialPostAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z',
+            description: 'Latest SCHEDULED or PUBLISHING Social post in this Project and requested scope. Present only when Social posts are included.'
         }
     },
     required: [

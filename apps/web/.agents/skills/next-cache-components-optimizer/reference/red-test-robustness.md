@@ -8,7 +8,6 @@ spend a few minutes verifying the RED is trustworthy first.
 ## The deciding question
 
 > **Does the marker render WITHOUT the lock, as the test user?**
-
 - **No**: the test is red because the marker or page is not there for that user or environment. A
   marker bug, not an instant-navigation bug. Fix the marker. (This is the most common case.)
 - **Yes**: the marker exists and is reachable; a red under the lock is a genuine "not instant".
@@ -44,9 +43,11 @@ self-validating test variant when deferred content exists.
 7. **Renders for the test user**: under that user's flags, plan, role, and data.
 8. **Conditional redirects accounted for**: assert at the route's real destination for that user.
 9. **Real selector**: a `data-testid` on a known static-shell node, not a guessed `role`/`name`.
-10. **Visible marker**: not `display:none`, off-screen, or inside a hover overlay; for lists,
-    target `.filter({ visible: true }).first()`.
-11. **Fresh build under test**: the deployment being measured contains the latest commit, not a
+10. **Committed marker**: assert a DOM node after the client subtree commits, not text searched in
+    the RSC response. Client Component text may not appear in the response bytes.
+11. **Visible marker**: not `display:none`, `display: contents`, a fragment, off-screen, or inside a
+    hover overlay; for lists, target `.filter({ visible: true }).first()`.
+12. **Fresh build under test**: the deployment being measured contains the latest commit, not a
     build URL still serving the previous deploy.
 
 ## Taxonomy: red for the wrong reason
@@ -76,7 +77,7 @@ reason; the rig file's DRIFT list says which rows apply to your app.
   that no element actually had, on a list page whose CI account had no rows. → checks 7, 9. Fix: a
   `data-testid` on a real static-shell node.
 - **Hidden marker**: the testid sat first on a `hidden sm:block` hover-overlay link, then on an
-  off-screen carousel card; Playwright resolved the element but reported it hidden. → check 10.
+  off-screen carousel card; Playwright resolved the element but reported it hidden. → check 11.
   Fix: an always-visible node; for lists, `.filter({ visible: true }).first()`.
 
 ## Differential check (capture in the PR)
@@ -128,9 +129,9 @@ the marker; a retry masks the regression the guard exists to catch. The only leg
 `instant()` works by setting a cookie (`next-instant-navigation-testing`) that lock code inside the
 build reads. It does not throw when that lock code is absent; it only throws on nested calls or an
 unknown base URL. If the build was produced without the testing API
-(`experimental.exposeTestingApiInProductionBuild`), the cookie is ignored, the navigation runs
-normally, and the `instant()` test passes vacuously. A green `instant()` test is only meaningful if
-the lock engaged.
+([`experimental.exposeTestingApiInProductionBuild`](https://nextjs.org/docs/app/api-reference/config/next-config-js/exposeTestingApiInProductionBuild)),
+the cookie is ignored, the navigation runs normally, and the `instant()` test passes vacuously. A
+green `instant()` test is only meaningful if the lock engaged.
 
 Two defenses; use both:
 

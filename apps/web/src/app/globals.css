@@ -7,6 +7,15 @@
 /* Set before paint while a returning reader's Unreads filter is not yet
    rendered; see `CHAT_UNREADS_FILTER_BOOT_ATTRIBUTE`. */
 @custom-variant chat-unreads-boot (html[data-chat-unreads-boot] &);
+/* While the sidebar is hidden, from anywhere inside the sidebar wrapper. CSS
+   rather than state: the boot script hides the sidebar before React hydrates,
+   and what follows its `data-state` must already be right on that frame. */
+@custom-variant sidebar-hidden (
+  :where(
+      .group\/sidebar-wrapper:has([data-slot="sidebar"][data-state="collapsed"])
+    )
+    &
+);
 
 @theme inline {
   /* Tailwind's own default is 150ms. The hover steps in this stack travel a
@@ -16,6 +25,11 @@
      old hovers ran at. Every transition utility that names no duration of its
      own follows this. */
   --default-transition-duration: 310ms;
+
+  /* Entrances: fast out of the gate, then a long settle, so a dialog is
+     already moving on the first frame. The browser's `ease` starts slow,
+     which reads as lag on something that should answer a click. */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* The one step below Tailwind's `text-xs`, for dense meta and badges only.
      rem, so it follows the root size with Dynamic Type like the rest of the
@@ -42,8 +56,6 @@
   --color-scrim-strong: var(--scrim-strong);
   --color-on-media: var(--on-media);
   --color-media-ground: var(--media-ground);
-  --color-hero-wash: var(--hero-wash);
-  --color-hero-ground: var(--hero-ground);
   --color-on-media-muted: var(--on-media-muted);
   --color-on-media-tertiary: var(--on-media-tertiary);
   --color-on-media-quaternary: var(--on-media-quaternary);
@@ -77,6 +89,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-control-border: var(--control-border);
   --color-ring: var(--ring);
   --color-ring-halo: var(--ring-halo);
   --color-primary-hover: var(--primary-hover);
@@ -154,6 +167,8 @@
   --color-social-x-link: var(--social-x-link);
   --color-social-linkedin-link: var(--social-linkedin-link);
   --color-social-instagram-link: var(--social-instagram-link);
+  --color-social-facebook-link: var(--social-facebook-link);
+  --color-social-youtube-link: var(--social-youtube-link);
 
   --animate-reasoning-text-shine: reasoning-text-shine 2.5s ease-in-out infinite;
   /* Beautiful UI shimmer — register like reasoning-text-shine so Tailwind emits it. */
@@ -161,6 +176,8 @@
   /* Classic outbound pending: slow dual-arc ring in the timestamp slot. */
   --animate-outbound-pending-spin: outbound-pending-spin 1.4s linear infinite;
   --animate-auth-logo-marquee: auth-logo-marquee 40s linear infinite;
+  /* Same -50% loop as the auth logos; Social's empty Accounts row reuses it. */
+  --animate-social-platform-marquee: auth-logo-marquee 40s linear infinite;
   /* The drawn caret in an InputOTP slot. */
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
   /* A loading Button's bar: sweeps out past one edge, then back out past the other. */
@@ -273,38 +290,9 @@
     }
   }
 
-  @keyframes reasoning-step-in {
-    from {
-      opacity: 0;
-      transform: translateY(0.25rem);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes reasoning-cursor-blink {
-    0%,
-    50% {
-      opacity: 1;
-    }
-    51%,
-    100% {
-      opacity: 0;
-    }
-  }
-
-  --animate-reasoning-step-in: reasoning-step-in 0.25s ease-out both;
-  --animate-reasoning-cursor-blink: reasoning-cursor-blink 1s step-end infinite;
-
   --animate-rotate-once: rotate-once 0.6s ease-in-out;
   --animate-roll-up: roll-up 0.2s ease-out forwards;
   --animate-roll-down: roll-down 0.2s ease-out forwards;
-  --animate-chat-input-border-spin: chat-input-border-angle-spin 1.2s linear
-    forwards;
-  --animate-chat-input-border-rest: chat-input-border-rest-focus 0.25s 1.2s
-    ease-out forwards;
 }
 
 :root {
@@ -353,11 +341,6 @@
   --scrim: hsla(0, 0%, 0%, 0.5);
   --scrim-strong: hsla(0, 0%, 0%, 0.8);
   --media-ground: hsla(0, 0%, 0%, 1);
-  /* The landing hero is a photograph with a wash over it. The wash hue and
-     the stop under it differ per theme, so they are tokens, not a dark
-     variant on the utility. */
-  --hero-wash: hsla(200.6, 100%, 49%, 0.39);
-  --hero-ground: hsla(0, 0%, 100%, 1);
   --on-media: hsla(0, 0%, 100%, 1);
   --on-media-muted: hsla(0, 0%, 100%, 0.85);
   --on-media-tertiary: hsla(0, 0%, 100%, 0.15);
@@ -412,6 +395,13 @@
   --destructive-foreground: hsla(0, 86%, 97%, 1);
   --border: hsla(0, 0.0%, 88.6%, 1);
   --input: hsla(0, 0.0%, 58.4%, 1);
+  /* The edge of a labelled control: outline buttons, toggles, triggers and
+     option cards. Their label or icon already names them, so the edge is not
+     the thing SC 1.4.11 measures and it can sit with the brand's soft
+     outlines instead of at --input's 3:1. Light matches the Draft status
+     outline (--status-done-tertiary). Fields keep --input: an empty text box
+     has nothing but its edge. */
+  --control-border: hsla(0, 0.0%, 84.6%, 1);
   /* Focus is two-tone: --ring is the 1px solid core that carries the 3:1
      (SC 1.4.11) at 7.23:1, --ring-halo is the wide soft glow the eye actually
      reads. The halo is decorative, so its alpha is free. A uniformly
@@ -515,6 +505,8 @@
   --social-x-link: #1d9bf0;
   --social-linkedin-link: #0a66c2;
   --social-instagram-link: #00376b;
+  --social-facebook-link: #0866ff;
+  --social-youtube-link: #065fd4;
   --semantic-success-tertiary: hsla(142, 26.6%, 79.6%, 1);
   --semantic-success-quaternary: hsla(142, 100.0%, 90.0%, 1);
   --semantic-success-quinary: hsla(142, 26.6%, 93.4%, 1);
@@ -623,8 +615,6 @@
   --scrim: hsla(0, 0%, 0%, 0.5);
   --scrim-strong: hsla(0, 0%, 0%, 0.8);
   --media-ground: hsla(0, 0%, 0%, 1);
-  --hero-wash: hsla(201.9, 100%, 38.6%, 0.62);
-  --hero-ground: hsla(0, 0%, 0%, 1);
   --on-media: hsla(0, 0%, 100%, 1);
   --on-media-muted: hsla(0, 0%, 100%, 0.85);
   --on-media-tertiary: hsla(0, 0%, 100%, 0.15);
@@ -679,6 +669,7 @@
   --border: hsla(0, 0.0%, 20.4%, 1);
   /* Control edges clear 3:1 on both the base and raised panels. */
   --input: hsla(0, 0%, 40%, 1);
+  --control-border: hsla(0, 0%, 40%, 1);
   --ring: hsla(201.9, 46.9%, 48.0%, 1);
   --ring-halo: hsla(201.9, 46.9%, 48.0%, 0.26);
   --primary-hover: hsla(201.8, 47.3%, 53.1%, 1);
@@ -742,7 +733,10 @@
   --semantic-success: hsla(142, 71%, 45%, 1);
   --social-x-link: #1d9bf0;
   --social-linkedin-link: #71b7fb;
-  --social-instagram-link: #e0f1ff;
+  /* Distinct from --foreground so tags stay visible as links. */
+  --social-instagram-link: #80c4ff;
+  --social-facebook-link: #6ba4ff;
+  --social-youtube-link: #3ea6ff;
   --semantic-success-tertiary: hsla(142, 62.6%, 20.4%, 1);
   --semantic-success-quaternary: hsla(142, 56.7%, 14.7%, 1);
   --semantic-success-quinary: hsla(142, 45.9%, 9.7%, 1);
@@ -821,9 +815,13 @@
    taskboard's drag and drop and drag-to-scroll, the chat list's reverse
    column) keep working because nothing here swaps in a widget.
 
+   The sidebar is the exception: `SidebarContent` uses Radix's overlay
+   scrollbar, drawn to the same geometry and colors, so its rows keep their
+   width when the list stops overflowing and the scrollbar goes away.
+
    A utility, not a plain class, so Tailwind puts it in the utilities layer and
    a port that has to hide its scrollbar in one state can still win on
-   specificity (the sidebar's collapsed icon rail does exactly that).
+   specificity.
 
    High-contrast and forced-colors modes keep the platform's own scrollbar
    colors and geometry. */
@@ -877,6 +875,14 @@
   --fc-classic-muted-foreground: var(--muted-foreground);
   --fc-classic-background: var(--card-background);
   --fc-classic-today: var(--primary-quinary);
+}
+
+/*
+ * Week chips must not grow past the day column. FullCalendar's event host
+ * sizes to content; clip here so the thumb stays inside the chip.
+ */
+.workspace-calendar-theme [data-testid="calendar-social-post"] {
+  max-width: 100%;
 }
 
 /*
@@ -941,35 +947,6 @@ body[data-agent-fullbleed="true"] main[data-app-main] [data-app-main-inner] {
  */
 @utility markdown-compose-surface {
   font-variant-ligatures: no-contextual;
-}
-
-@utility landing-hero-bg {
-  background-image:
-    linear-gradient(var(--hero-wash), var(--hero-ground)),
-    url("/backgrounds/landing-hero.jpg");
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-@utility landing-join-our-community-bg {
-  background: url("/backgrounds/join-our-community.jpg");
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-@utility agent-card-image-shadow {
-  box-shadow: 0px 0px 8px 2px
-    color-mix(in oklab, var(--muted-foreground) 30%, transparent);
-}
-
-@utility job-table-width {
-  @apply w-full lg:w-[max(480px,32%)];
-}
-
-@utility job-details-width {
-  @apply w-full lg:w-[calc(100%-max(480px,32%))];
 }
 
 @utility press {
@@ -1160,94 +1137,6 @@ time {
   }
 }
 
-@property --chat-input-border-angle {
-  syntax: "<angle>";
-  initial-value: 0deg;
-  inherits: false;
-}
-
-.chat-input-border-anchor {
-  --chat-input-border-angle: 0deg;
-  position: relative;
-  /* Whole pixels. 1.5px is 3 device pixels on a 2x Mac and an ambiguous
-     round on a 1x display, where the ring lands at 1px on one edge and 2px
-     on another. 2px keeps the author's intent of a ring heavier than a
-     hairline and renders the same everywhere. */
-  padding: 2px;
-  border: 2px solid transparent;
-  background:
-    linear-gradient(var(--background), var(--background)) padding-box,
-    linear-gradient(
-      to right,
-      color-mix(in oklch, var(--primary) 50%, transparent),
-      color-mix(in oklch, var(--chart-1) 50%, transparent)
-    )
-    border-box;
-}
-
-.chat-input-border-anchor:focus-within {
-  --chat-input-border-angle: 0deg;
-  background:
-    linear-gradient(var(--background), var(--background)) padding-box,
-    conic-gradient(
-      from var(--chat-input-border-angle),
-      var(--primary) 0deg,
-      color-mix(in oklch, var(--primary) 70%, var(--chart-1)) 45deg,
-      color-mix(in oklch, var(--primary) 40%, var(--chart-1)) 90deg,
-      color-mix(in oklch, var(--primary) 15%, var(--chart-1)) 135deg,
-      var(--chart-1) 180deg,
-      color-mix(in oklch, var(--primary) 15%, var(--chart-1)) 225deg,
-      color-mix(in oklch, var(--primary) 40%, var(--chart-1)) 270deg,
-      color-mix(in oklch, var(--primary) 70%, var(--chart-1)) 315deg,
-      var(--primary) 360deg
-    )
-    border-box;
-  animation:
-    var(--animate-chat-input-border-spin), var(--animate-chat-input-border-rest);
-}
-
-@keyframes chat-input-border-angle-spin {
-  from {
-    --chat-input-border-angle: 0deg;
-  }
-
-  to {
-    --chat-input-border-angle: 360deg;
-  }
-}
-
-@keyframes chat-input-border-rest-focus {
-  to {
-    background:
-      linear-gradient(var(--background), var(--background)) padding-box,
-      linear-gradient(to right, var(--primary), var(--chart-1)) border-box;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chat-input-border-anchor:focus-within {
-    animation: none;
-    background:
-      linear-gradient(var(--background), var(--background)) padding-box,
-      linear-gradient(to right, var(--primary), var(--chart-1)) border-box;
-  }
-}
-
-@keyframes welcome-suggestion-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.5rem);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.welcome-suggestion-item {
-  animation: welcome-suggestion-in 0.3s ease-out both;
-}
-
 @utility reasoning-text-shine {
   background: linear-gradient(
     90deg,
@@ -1277,26 +1166,6 @@ time {
   background-clip: text;
   color: transparent;
   animation: var(--animate-bui-shimmer-text);
-}
-
-@utility reasoning-step-in {
-  animation: var(--animate-reasoning-step-in);
-}
-
-.reasoning-step-typing {
-  position: relative;
-}
-.reasoning-step-typing::after {
-  content: "";
-  position: relative;
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  margin-left: 1px;
-  vertical-align: text-bottom;
-  background-color: currentColor;
-  opacity: 0.7;
-  animation: var(--animate-reasoning-cursor-blink);
 }
 
 /* Respect reduced-motion for the chat "thinking" indicator: freeze the
@@ -1398,7 +1267,7 @@ time {
 /* Spotlight: the rest of the transcript steps back while the hold lasts. It
    runs on the same timeline as the mark, so the dim never outlives it. */
 [data-chat-message-list]:has([data-search-landed])
-[data-message-id]:not([data-search-landed]) {
+  [data-message-id]:not([data-search-landed]) {
   animation: chat-jump-dim var(--chat-jump-hold) ease-out forwards;
 }
 
@@ -1531,9 +1400,9 @@ time {
    one whose menu or emoji picker is open — that focus sits in a portal, and a
    live message can scroll the transcript out from under an open menu. */
 [data-chat-scrolling]
-[data-message-actions="hover"]:not(:focus-within):not(
-  :has([aria-expanded="true"])
-) {
+  [data-message-actions="hover"]:not(:focus-within):not(
+    :has([aria-expanded="true"])
+  ) {
   opacity: 0;
   pointer-events: none;
   transition-delay: 0ms;

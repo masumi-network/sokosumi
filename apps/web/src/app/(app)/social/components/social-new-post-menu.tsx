@@ -12,7 +12,6 @@ import {
   getComposeDraft,
   setComposeDraft,
 } from "@/app/chat/utils/compose-draft-storage";
-import { mobileCreateFabBottom } from "@/app/components/mobile-create-fab-geometry";
 import { ProjectScopeMenu } from "@/app/components/project-scope/project-scope-menu";
 import { openScopeCreate } from "@/app/components/project-scope/sidebar-project-scope-state";
 import { useSocialCompose } from "@/app/social/components/social-compose-context";
@@ -30,9 +29,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import useIsApplePlatform from "@/hooks/use-is-apple-platform";
 import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
-import { cn } from "@/lib/utils";
 
 interface SocialNewPostMenuProps {
   /** The scoped project, or null on the all-projects view. */
@@ -58,8 +55,16 @@ export function SocialNewPostMenu({
   const t = useTranslations("App.Social.newPost");
   const router = useRouter();
   const compose = useSocialCompose();
-  const isApple = useIsApplePlatform();
-  const [choosingProject, setChoosingProject] = useState(false);
+  const [choosingProjectHere, setChoosingProjectHere] = useState(false);
+  // The calendar's day "+" asks for the composer through the same context;
+  // with no project in scope that request becomes this project pick.
+  const choosingProject =
+    choosingProjectHere || (!project && Boolean(compose?.open));
+
+  function setChoosingProject(open: boolean) {
+    setChoosingProjectHere(open);
+    if (!open && !project) compose?.setOpen(false);
+  }
   const [isOpeningChat, startOpeningChat] = useTransition();
 
   function writeManually() {
@@ -106,19 +111,19 @@ export function SocialNewPostMenu({
           <Button
             type="button"
             size="sm"
-            className={cn(
-              "fixed end-4 z-50 size-14 rounded-full shadow-lg md:static md:z-auto md:h-8 md:w-auto md:rounded-md md:shadow-none",
-              mobileCreateFabBottom(isApple),
-            )}
+            className="h-11 shrink-0 md:h-10"
             loading={isOpeningChat}
           >
-            <Plus className="size-6 md:size-4" aria-hidden />
+            <Plus className="size-4" aria-hidden />
             <span className="sr-only md:not-sr-only">{t("label")}</span>
             <ChevronDown className="hidden size-4 md:block" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">
-          <DropdownMenuItem className="items-start" onSelect={writeManually}>
+          <DropdownMenuItem
+            className="min-h-11 items-start"
+            onSelect={writeManually}
+          >
             <PenLine className="mt-0.5 size-4" aria-hidden />
             <span className="flex flex-col gap-0.5">
               <span>{t("manual")}</span>
@@ -127,7 +132,10 @@ export function SocialNewPostMenu({
               </span>
             </span>
           </DropdownMenuItem>
-          <DropdownMenuItem className="items-start" onSelect={postWithSokoBot}>
+          <DropdownMenuItem
+            className="min-h-11 items-start"
+            onSelect={postWithSokoBot}
+          >
             <Bot className="mt-0.5 size-4" aria-hidden />
             <span className="flex flex-col gap-0.5">
               <span>{t("sokoBot")}</span>
@@ -149,10 +157,14 @@ export function SocialNewPostMenu({
             className="max-h-96"
             selectedProjectId={project?.id ?? null}
             onSelect={(projectId) => {
-              if (!projectId) return;
-              router.push(
-                `/social?projectId=${encodeURIComponent(projectId)}&compose=new`,
-              );
+              const query = new URLSearchParams({
+                projectId,
+                compose: "new",
+              });
+              if (compose?.scheduledAt) {
+                query.set("composeAt", compose.scheduledAt);
+              }
+              router.push(`/social?${query}`);
             }}
             onCreate={openScopeCreate}
             onDone={() => setChoosingProject(false)}

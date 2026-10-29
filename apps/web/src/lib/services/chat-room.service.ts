@@ -5,6 +5,7 @@ import type {
   AddChatRoomMembersRequest,
   ChannelSlugAvailability,
   ChatEarlierThread,
+  ChatPerson,
   ChatRoom,
   ChatRoomGuestInviteLink,
   ChatRoomInvitation,
@@ -41,6 +42,8 @@ const ROOM_LIST_MAX_PAGES = 50;
 export interface ChatRoomMessagesPage {
   messages: ChatRoomMessage[];
   nextCursor: string | null;
+  /** Where the Unread divider belongs; absent on older pages (SOK-1481). */
+  firstUnreadMessageId?: string | null;
 }
 
 export interface ChatRoomsPage {
@@ -243,6 +246,18 @@ export const chatRoomService = (() => {
     return response.data;
   }
 
+  /** Everyone the user may start a Personal Direct with, in any workspace. */
+  async function listPeople(): Promise<ChatPerson[]> {
+    const people: ChatPerson[] = [];
+    let cursor: string | undefined;
+    do {
+      const response = await coreClient.listChatPeople({ cursor, limit: 100 });
+      people.push(...response.data);
+      cursor = response.meta?.pagination?.nextCursor ?? undefined;
+    } while (cursor);
+    return people;
+  }
+
   const getRoom = cache(async function getRoom(
     id: string,
   ): Promise<ChatRoom | null> {
@@ -262,9 +277,12 @@ export const chatRoomService = (() => {
     }
   });
 
-  async function createRoom(body: CreateChatRoomRequest): Promise<ChatRoom> {
-    const response = await coreClient.createChatRoom(body);
-    return response.data;
+  /** `created` is false when a direct create-or-get returned an existing room. */
+  async function createRoom(
+    body: CreateChatRoomRequest,
+  ): Promise<{ room: ChatRoom; created: boolean }> {
+    const { data, response } = await coreClient.createChatRoom(body);
+    return { room: data.data, created: response?.status === 201 };
   }
 
   async function getChannelSlugAvailability(
@@ -423,16 +441,23 @@ export const chatRoomService = (() => {
 
   const listMessages = cache(async function listMessages(
     roomId: string,
-    options?: { cursor?: string; limit?: number; around?: string },
+    options?: {
+      cursor?: string;
+      limit?: number;
+      around?: string;
+      openAtUnread?: boolean;
+    },
   ): Promise<ChatRoomMessagesPage> {
     const response = await coreClient.getChatRoomMessages(roomId, {
       limit: options?.limit ?? ROOM_MESSAGE_LIMIT,
       cursor: options?.around ? undefined : options?.cursor,
       around: options?.around,
+      openAtUnread: options?.openAtUnread ? "true" : undefined,
     });
     return {
       messages: response.data,
       nextCursor: response.meta?.pagination?.nextCursor ?? null,
+      firstUnreadMessageId: response.meta?.pagination?.firstUnreadMessageId,
     };
   });
 
@@ -682,6 +707,7 @@ export const chatRoomService = (() => {
   }
 
   return {
+    listPeople,
     acceptInvitation,
     acceptRoomGuestInviteLink,
     archiveRoom,

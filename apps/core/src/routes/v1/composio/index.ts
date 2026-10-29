@@ -5,11 +5,13 @@ import {
   ComposioApiError,
   ComposioConfigError,
 } from "@/clients/composio.client";
-import { badRequest, serviceUnavailable } from "@/helpers/error";
+import {
+  badRequest,
+  integrationNotConfigured,
+  serviceUnavailable,
+} from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import { requireSocialBetaAccess } from "@/helpers/social-beta-access";
-import prisma from "@/lib/db/prisma";
 import {
   OpenAPIHonoWithAuth,
   withOrganizationSlugHeaderParameter,
@@ -60,7 +62,7 @@ export function mountComposioCallback(
 ): void {
   app.openapi(route, async (c) => {
     const userContext = requireInteractiveUserAuthContext(c.var.authContext);
-    await requireSocialBetaAccess(userContext.userId, prisma);
+
     const { connectionId, sessionUri } = c.req.valid("json");
 
     try {
@@ -72,9 +74,7 @@ export function mountComposioCallback(
     } catch (error) {
       if (error instanceof HTTPException) throw error;
       if (error instanceof ComposioConfigError) {
-        throw serviceUnavailable(
-          "Integrations are not configured on this server.",
-        );
+        throw integrationNotConfigured();
       }
       if (error instanceof ComposioApiError) {
         if (

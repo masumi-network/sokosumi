@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { ComposioApiError } from "@/clients/composio.client";
 import { ComposioToolError } from "@/clients/social-post-providers/tools";
 
-import { classifyPublishError } from "./social-post-publish-errors";
+import {
+  classifyPublishError,
+  shouldRequestReauthorization,
+} from "./social-post-publish-errors";
 
 describe("classifyPublishError", () => {
   it.each([
@@ -113,6 +116,77 @@ describe("classifyPublishError", () => {
     expect(classifyPublishError(error, "x")).toMatchObject(expected);
   });
 
+  it.each([401, 403])(
+    "classifies X media-upload %s as unauthorized",
+    (status) => {
+      for (const message of [
+        "X refused the image upload",
+        "X refused the media upload",
+        "X refused the media status check",
+      ]) {
+        expect(
+          classifyPublishError(
+            new ComposioToolError({ message, providerStatus: status }),
+            "x",
+          ),
+        ).toMatchObject({ kind: "unauthorized", transient: false });
+      }
+    },
+  );
+
+  it.each([401, 403])(
+    "recognizes X upload %s in a tool's text error",
+    (status) => {
+      expect(
+        classifyPublishError(
+          new ComposioToolError({
+            message: "X refused the image upload",
+            providerMessage: `${status} Client Error`,
+          }),
+          "x",
+        ),
+      ).toMatchObject({ kind: "unauthorized", transient: false });
+    },
+  );
+
+  it("keeps X media-upload 400 failures out of unauthorized classification", () => {
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "upload X image failed (400)",
+          providerStatus: 400,
+          providerMessage: "Invalid image",
+        }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "rejected", transient: false });
+  });
+
+  it("keeps a non-authentication 403 rejection from another provider", () => {
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "YouTube refused the upload",
+          providerMessage: "quotaExceeded",
+          providerStatus: 403,
+        }),
+        "youtube",
+      ),
+    ).toMatchObject({ kind: "rejected", transient: false });
+  });
+
+  it("recognizes missing publishing permission without a status", () => {
+    expect(
+      classifyPublishError(
+        new ComposioToolError({
+          message: "X refused the post",
+          providerMessage: "Missing permission to publish",
+        }),
+        "x",
+      ),
+    ).toMatchObject({ kind: "unauthorized", transient: false });
+  });
+
   it("summarizes a tool error with the provider status and message", () => {
     const result = classifyPublishError(
       new ComposioToolError({
@@ -155,5 +229,50 @@ describe("classifyPublishError", () => {
     expect(classifyPublishError(null, "x").summary).toBe(
       "Unexpected error while publishing",
     );
+  });
+});
+
+describe("shouldRequestReauthorization", () => {
+  it.each([
+    [
+      "provider 401",
+      new ComposioToolError({
+        message: "LinkedIn publish failed",
+        providerMessage: "Invalid access token",
+        providerStatus: 401,
+      }),
+      true,
+    ],
+    [
+      "provider token expired",
+      new ComposioToolError({
+        message: "X publish failed",
+        providerMessage: "The token expired",
+      }),
+      true,
+    ],
+    [
+      "provider rejection",
+      new ComposioToolError({
+        message: "X publish failed",
+        providerMessage: "Unprocessable entity",
+        providerStatus: 422,
+      }),
+      false,
+    ],
+    [
+      "Composio 401",
+      new ComposioApiError(401, undefined, "publish X post failed (401)"),
+      false,
+    ],
+    [
+      "Composio 403",
+      new ComposioApiError(403, undefined, "publish X post failed (403)"),
+      false,
+    ],
+  ])("%s -> %s", (_name, error, expected) => {
+    expect(
+      shouldRequestReauthorization(error, classifyPublishError(error, "x")),
+    ).toBe(expected);
   });
 });

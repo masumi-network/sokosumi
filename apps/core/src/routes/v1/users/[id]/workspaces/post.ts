@@ -23,7 +23,7 @@ import {
   createUserWorkspaceSchema,
   userWorkspaceSchema,
 } from "@/schemas/user-workspace.schema";
-import { setPreferredOrganizationId } from "@/services/preferred-organization.service";
+import { setPreferredOrganizationId } from "@/services/preferred-workspace.service";
 
 const params = z.object({
   id: usersRoutePathUserIdSchema,
@@ -53,6 +53,8 @@ const route = createRoute({
         name: "Acme",
         organizationId: "org_123",
         slug: "acme-x1y2z3",
+        role: "owner",
+        memberCount: 14,
         logo: null,
         websiteUrl: "https://acme.com",
         preferred: true,

@@ -51,10 +51,12 @@ func testCreatedMessageBody(
   """
 }
 
-func testMessagesPageBody(messages: [String], nextCursor: String?) -> String {
+/// `firstUnreadMessageId` is sent when given, `.some(nil)` sending null.
+func testMessagesPageBody(messages: [String], nextCursor: String?, firstUnreadMessageId: String?? = .none) -> String {
   let cursorJSON = nextCursor.map { "\"\($0)\"" } ?? "null"
+  let firstUnreadJSON = firstUnreadMessageId.map { id in ",\"firstUnreadMessageId\":" + (id.map { "\"\($0)\"" } ?? "null") } ?? ""
   return """
-  {"data":[\(messages.joined(separator: ","))],"meta":{"timestamp":"\(testTimestamp)","requestId":"req-1","pagination":{"cursor":null,"limit":100,"total":\(messages.count),"nextCursor":\(cursorJSON)}}}
+  {"data":[\(messages.joined(separator: ","))],"meta":{"timestamp":"\(testTimestamp)","requestId":"req-1","pagination":{"cursor":null,"limit":100,"total":\(messages.count),"nextCursor":\(cursorJSON)\(firstUnreadJSON)}}}
   """
 }
 
@@ -108,7 +110,7 @@ func testRequestQuery(_ request: HTTPRequest) -> String {
 }
 
 func makeTestClient(_ transport: TestTransport) throws -> Client {
-  try Client.connecting(to: #require(URL(string: "https://core.example/v1")), transport: transport)
+  try Client.core(baseURL: #require(URL(string: "https://core.example/v1")), transport: transport)
 }
 
 /// Decodes messages through the real generated client so presentation tests
