@@ -82,13 +82,33 @@ vi.mock("@/lib/db/prisma", () => {
           })),
       },
       chatRoomMessage: {
-        findUnique: async () => ({ content: "hello", deletedAt: null }),
+        findUnique: async ({ select }: { select: { room?: unknown } }) =>
+          select.room
+            ? {
+                content: "hello",
+                deletedAt: null,
+                parentMessageId: null,
+                senderCoworker: { name: "Hannah" },
+                senderSokoBot: null,
+                room: {
+                  id: "room",
+                  name: "Hannah",
+                  groupName: null,
+                  organizationId: null,
+                  kind: "direct",
+                  userMembers: [{ userId: "reader" }],
+                  _count: { coworkerMembers: 1, sokoBotMembers: 0 },
+                },
+              }
+            : { content: "hello", deletedAt: null },
       },
       notification,
     },
   };
 });
 
+import { emitChatDirectMessageNotifications } from "../chat-direct-message-notifications";
+import { emitChatMessageNotifications } from "../chat-human-mentions";
 import { emitChatMentionNotifications } from "../chat-mention-notifications";
 import { emitChatRoomMessageCreatedEffects } from "../chat-room-message-created-effects";
 import { publishNotificationRow } from "../notifications";
@@ -116,6 +136,10 @@ async function emit(messageId: string, mentioned = true) {
     roomKind: "channel",
     memberUserIds: ["author", "reader"],
   });
+  await drainPublishes();
+}
+
+async function drainPublishes() {
   // Drain the queued rows through the real payload builder. Delivery claims have separate tests.
   for (const id of scheduled.splice(0)) {
     const notification = rows.find((item) => item.id === id);
@@ -138,6 +162,11 @@ async function emit(messageId: string, mentioned = true) {
 beforeEach(() => {
   rows.length = 0;
   scheduled.length = 0;
+  reader.notificationPreferences.splice(4);
+  const mentionToast = reader.notificationPreferences.find(
+    (row) => row.category === "CHAT_MENTION" && row.channel === "IN_APP",
+  );
+  if (mentionToast) mentionToast.enabled = false;
   published.mockClear();
   const banner = reader.notificationPreferences.find(
     (preference) =>
@@ -172,4 +201,92 @@ it("preserves banner-only mentions without reviving previously silenced mentions
   if (banner) banner.enabled = false;
   await emit("message-3", false);
   expect(published.mock.calls.at(-1)?.[0].notification.groupCount).toBe(3);
+});
+
+it("delivers an ordinary Coworker reply as a Direct without requiring a mention", async () => {
+  reader.notificationPreferences.push({
+    category: "CHAT_DIRECT_MESSAGE",
+    channel: "OS_BANNER",
+    enabled: true,
+  });
+  await emitChatMessageNotifications({
+    messageId: "assistant-message",
+    mentionedUserIds: [],
+  });
+  await drainPublishes();
+  expect(published).toHaveBeenCalledWith(
+    expect.objectContaining({
+      push: true,
+      userId: "reader",
+      notification: expect.objectContaining({
+        messageKey: "Notifications.Chat.directMessage",
+        inApp: true,
+        osBanner: true,
+      }),
+    }),
+  );
+});
+
+it.each([false, true])(
+  "keeps Direct banners when the mention has no banner (mention toast: %s)",
+  async (mentionToast) => {
+    const toast = reader.notificationPreferences.find(
+      (row) => row.category === "CHAT_MENTION" && row.channel === "IN_APP",
+    );
+    if (toast) toast.enabled = mentionToast;
+    reader.notificationPreferences.push({
+      category: "CHAT_DIRECT_MESSAGE",
+      channel: "OS_BANNER",
+      enabled: true,
+    });
+    const message = {
+      roomId: "room",
+      roomName: "Alice",
+      organizationId: null,
+      messageId: "named-message",
+      content: "hello",
+      authorUserId: "author",
+      authorName: "Ada",
+      mentionedUserIds: ["reader"],
+    };
+    await emitChatMentionNotifications({ ...message, roomShape: "pair" });
+    await emitChatDirectMessageNotifications({
+      ...message,
+      recipientUserIds: ["reader"],
+    });
+    await drainPublishes();
+    const direct = published.mock.calls.find(
+      ([event]) =>
+        event.notification.messageKey === "Notifications.Chat.directMessage",
+    )?.[0];
+    expect(direct).toMatchObject({
+      push: true,
+      notification: { inApp: !mentionToast, osBanner: true, groupCount: 1 },
+    });
+  },
+);
+
+it("writes no extra Direct row when its mention already covers every enabled channel", async () => {
+  const mentionToast = reader.notificationPreferences.find(
+    (row) => row.category === "CHAT_MENTION" && row.channel === "IN_APP",
+  );
+  if (mentionToast) mentionToast.enabled = true;
+  const message = {
+    roomId: "room",
+    roomName: "Alice",
+    organizationId: null,
+    messageId: "fully-covered-message",
+    content: "hello",
+    authorUserId: "author",
+    authorName: "Ada",
+    mentionedUserIds: ["reader"],
+  };
+  await emitChatMentionNotifications({ ...message, roomShape: "pair" });
+  await emitChatDirectMessageNotifications({
+    ...message,
+    recipientUserIds: ["reader"],
+  });
+  expect(rows.map((row) => row.messageKey)).toEqual([
+    "Notifications.Chat.mentioned",
+  ]);
 });

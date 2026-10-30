@@ -9,6 +9,7 @@ import {
 } from "@/helpers/calendar-membership-fence";
 import { loadDirectRoomNamesByReader } from "@/helpers/chat-direct-room-names";
 import { loadChatMentionNames } from "@/helpers/chat-mention-names";
+import { previewOf } from "@/helpers/chat-notification-preview";
 import { resendRoomMessageEmail } from "@/helpers/notification-email-dispatch";
 import {
   notificationPublishFields,
@@ -32,6 +33,8 @@ export interface FanOutChatNotificationsParams {
   authorUserId: string | null;
   authorName: string;
   recipientUserIds: readonly string[];
+  /** Direct-message channels already covered by these users' mentions. */
+  mentionedUserIds?: readonly string[];
   /** Decides which preference row the reader reads this under. */
   messageKey: string;
   /** Sentry tag, so a failed emit names which chat notification it was. */
@@ -244,6 +247,12 @@ async function deliverToCurrentRoomMember(
   input: CreateNotificationInput,
   countPerRoom: boolean,
 ): Promise<void> {
+  const delivery = input.suppressMentionDelivery
+    ? await resolveDelivery(input)
+    : undefined;
+  // A fully covered Direct needs no second row or later reminder.
+  if (delivery && !delivery.inApp && !delivery.osBanner && !delivery.email)
+    return;
   await prisma.$transaction(async (tx) => {
     if (organizationId && input.workspaceId) {
       await lockCalendarWorkspaceMembership(tx, input.workspaceId);
@@ -277,72 +286,9 @@ async function deliverToCurrentRoomMember(
     if (countPerRoom) {
       await countOntoUnreadRow(input, tx);
     } else {
-      await createNotification(input, tx);
+      await createNotification(input, tx, delivery);
     }
   });
-}
-
-/**
- * What the reader is shown under the author and the room, or nothing.
- *
- * A mention nothing can name is taken out of the sentence, and what is left
- * reads as a whole sentence saying something else: `ping @Bob not @Carl`
- * becomes `ping not`. So a body carrying one gets no preview at all, which
- * leaves the reader the line naming the author and the room, as a deleted
- * message already does.
- *
- * Asked of the names this call actually holds rather than of whether the read
- * worked. A read that threw and a read that came back without this member
- * cost the reader the same sentence, and the second needs nothing to go
- * wrong: a member who has left the room reads exactly like one nobody could
- * look up. A body whose mentions all carry a readable slug says who either
- * way, and is shown as it is.
- */
-async function previewOf(
-  params: FanOutChatNotificationsParams,
-): Promise<string> {
-  const mentionNames = await readMentionNames(params);
-
-  return buildNamedChatMessagePreview(
-    params.content,
-    mentionNames ?? undefined,
-  );
-}
-
-/**
- * The names this message's mentions stand for, or null when the read failed.
- *
- * A failed read costs the reader the preview, not the notification. It cannot
- * cost only the names: the preview takes an unnamed mention token out of the
- * sentence, so "ping @Bob not @Carl" read with no names becomes "ping not".
- * The reader is better served by the author-and-room line, which is what an
- * empty preview gives them, and which a deleted message already gives them.
- *
- * This read was once unguarded, and a mention key the soko bot column could
- * not parse threw here and cost every recipient of that message both their
- * notification center row and their banner (#4411). The key that did it is
- * filtered now. The shape that let one read speak for every recipient was
- * not, and a pool error or a statement timeout reaches this line the same way.
- */
-async function readMentionNames(
-  params: FanOutChatNotificationsParams,
-): Promise<ReadonlyMap<string, string> | null> {
-  try {
-    return await loadChatMentionNames({
-      roomId: params.roomId,
-      content: params.content,
-    });
-  } catch (error) {
-    Sentry.captureException(error, {
-      extra: {
-        roomId: params.roomId,
-        messageId: params.messageId,
-        notificationType: "chat-mention-name",
-      },
-    });
-
-    return null;
-  }
 }
 
 /**
@@ -466,6 +412,9 @@ export async function fanOutChatNotifications(
     const input: CreateNotificationInput = {
       userId,
       kind: NotificationKind.CHAT,
+      ...(params.mentionedUserIds?.includes(userId)
+        ? { suppressMentionDelivery: true }
+        : {}),
       referenceId: params.roomId,
       eventId: params.messageId,
       messageKey: params.messageKey,
