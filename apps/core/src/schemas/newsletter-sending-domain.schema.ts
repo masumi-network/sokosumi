@@ -17,6 +17,17 @@ export const newsletterDnsRecordSchema = z
 
 export const newsletterDnsRecordsSchema = z.array(newsletterDnsRecordSchema);
 
+export const newsletterSendingDomainWarmupSchema = z
+  .object({
+    startedAt: dateTimeSchema.nullable(),
+    day: z.number().int().min(0).nullable(),
+    dailyCap: z.number().int().min(0).nullable(),
+    sentToday: z.number().int().min(0),
+    pausedAt: dateTimeSchema.nullable(),
+    pauseReason: z.enum(["BOUNCE_RATE", "COMPLAINT_RATE"]).nullable(),
+  })
+  .openapi("NewsletterSendingDomainWarmup");
+
 export const newsletterSendingDomainSchema = z
   .object({
     id: z.uuid(),
@@ -29,6 +40,7 @@ export const newsletterSendingDomainSchema = z
     lastCheckedAt: dateTimeSchema.nullable(),
     failureReason: z.string().nullable(),
     createdAt: dateTimeSchema,
+    warmup: newsletterSendingDomainWarmupSchema,
   })
   .openapi("NewsletterSendingDomain");
 
@@ -36,7 +48,7 @@ export const newsletterSendingDomainStateSchema = z
   .object({
     // A union, not `.nullable()`, so the shared component itself stays non-null.
     sendingDomain: z.union([newsletterSendingDomainSchema, z.null()]).openapi({
-      description: "Null until a workspace owner or admin adds one.",
+      description: "Null until a member adds a sending domain to this Project.",
     }),
     /** Whether the caller may add, verify, connect and remove the domain. */
     canManage: z.boolean(),
@@ -55,10 +67,6 @@ export const connectNewsletterSendingDomainCloudflareRequestSchema = z
     apiToken: z.string().trim().min(20).max(256),
   })
   .openapi("ConnectNewsletterSendingDomainCloudflareRequest");
-
-export const newsletterSendingDomainConnectQuerySchema = z.object({
-  projectId: z.uuid().optional(),
-});
 
 export const newsletterSendingDomainConnectSchema = z
   .object({ providerName: z.string(), applyUrl: z.url() })

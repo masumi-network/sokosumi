@@ -258,7 +258,8 @@
             "changeRole": "Rolle konnte nicht geändert werden",
             "remove": "Mitglied konnte nicht entfernt werden",
             "assignSeat": "Seat konnte nicht zugewiesen werden",
-            "unassignSeat": "Seat konnte nicht entfernt werden"
+            "unassignSeat": "Seat konnte nicht entfernt werden",
+            "manageSeats": "Seats verwalten"
           },
           "Errors": {
             "unauthorizedAction": "Anmelden"
@@ -953,6 +954,26 @@
         "ACCEPTED": "Freigegeben und ausgeführt.",
         "REJECTED": "Abgelehnt. Es wurde nichts erstellt.",
         "EXPIRED": "Ohne Entscheidung abgelaufen. Frage deinen Soko Bot bei Bedarf erneut."
+      },
+      "AvatarState": {
+        "alt": "{name}, {state}",
+        "label": {
+          "idle": "Bereit",
+          "thinking": "Denkt nach",
+          "working": "Arbeitet",
+          "done": "Fertig",
+          "needs_you": "Braucht dich",
+          "offline": "Offline"
+        },
+        "line": {
+          "idle": "Bereit, wenn du es bist",
+          "thinking": "Überlegt sich den nächsten Schritt",
+          "working": "Arbeitet an einer Anfrage",
+          "done": "Hat die letzte Anfrage erledigt",
+          "needs_you": "Eine Entscheidung wartet auf dich",
+          "offline": "Nimmt gerade keine Anfragen an"
+        },
+        "lastActive": "Zuletzt aktiv {time}"
       }
     },
     "Mermaid": {
@@ -3366,16 +3387,11 @@
             "notice": "Von Soko Bot entworfen — vor dem Einreichen zur Freigabe prüfen"
           },
           "emptyTitle": "Noch keine Ausgaben",
-          "emptyDescription": "Wähle eine Vorlage für deine erste Newsletter-Ausgabe.",
+          "emptyDescription": "Beginne mit einer leeren Ausgabe oder wähle eine Vorlage für deinen ersten Newsletter.",
           "subject": "Betreff",
           "previewText": "Vorschautext",
           "status": "Status",
-          "deliveryDate": "Geplant / gesendet",
-          "updatedAt": "Aktualisiert",
-          "actions": "Aktionen",
           "sentAt": "Gesendet am {date}",
-          "scheduledAt": "Geplant für {date}",
-          "noDate": "Nicht geplant",
           "firstPage": "Erste Seite",
           "nextPage": "Nächste Seite",
           "results": "{count, plural, one {# Ausgabe} other {# Ausgaben}}",
@@ -3388,7 +3404,7 @@
             "FAILED": "Fehlgeschlagen",
             "CANCELED": "Abgebrochen"
           },
-          "createError": "Ausgabe konnte nicht erstellt werden. Wähle die Vorlage erneut.",
+          "createError": "Ausgabe konnte nicht erstellt werden. Versuche es erneut.",
           "saveError": "Ausgabe konnte nicht gespeichert werden. Behalte deine Änderungen und versuche es erneut.",
           "conflict": "Diese Ausgabe wurde geändert oder kann nicht mehr bearbeitet werden. Kopiere deine Änderungen, lade die Seite neu und versuche es erneut.",
           "invalid": "Prüfe die markierten Felder und versuche es erneut.",
@@ -3427,8 +3443,8 @@
             "content": "Prüfe diesen Block. Verwende HTTPS-URLs und halte die Zeichenbegrenzungen ein."
           },
           "Templates": {
-            "title": "Vorlage auswählen",
-            "description": "Beginne mit einem Layout und bearbeite anschließend jeden Block.",
+            "title": "Ausgabe beginnen",
+            "description": "Beginne mit einer leeren Ausgabe oder einer anpassbaren Vorlage.",
             "subject": "Unbenannte Ausgabe",
             "heading": "Die Höhepunkte dieser Woche",
             "text": "Teile Neuigkeiten, eine nützliche Idee oder ein Update mit deinen Abonnenten.",
@@ -3447,7 +3463,10 @@
             "BUTTONS": {
               "title": "Schaltflächen",
               "description": "Eine Überschrift, Text, eine Schaltfläche, eine Trennlinie und ein Abschlusstext."
-            }
+            },
+            "blank": "Leer beginnen",
+            "blankDescription": "Verwende deine eigenen Texte und füge nur die benötigten Blöcke hinzu.",
+            "templateHeading": "Oder mit einer Vorlage beginnen"
           },
           "Preview": {
             "title": "Vorschau",
@@ -3481,9 +3500,9 @@
             "when": "Zeitpunkt",
             "timezone": "Zeitzone: {timezone}",
             "scheduleTitle": "Newsletter planen",
-            "scheduleDescription": "Wähle einen Zeitpunkt zwischen einer Minute und einem Jahr ab jetzt.",
+            "scheduleDescription": "Wähle den Versandbeginn zwischen einer Minute und einem Jahr ab jetzt.",
             "sendTitle": "Diesen Newsletter jetzt senden?",
-            "sendDescription": "{count, plural, one {Diese Ausgabe wird an # aktiven Abonnenten gesendet. Der Versand kann nicht rückgängig gemacht werden.} other {Diese Ausgabe wird an # aktive Abonnenten gesendet. Der Versand kann nicht rückgängig gemacht werden.}}",
+            "sendDescription": "{count, plural, one {Den Versand dieser Ausgabe an die aktuelle Zielgruppe mit # aktivem Abonnenten starten? Der Versand kann schrittweise erfolgen und lässt sich nicht rückgängig machen.} other {Den Versand dieser Ausgabe an die aktuelle Zielgruppe mit # aktiven Abonnenten starten? Der Versand kann schrittweise erfolgen und lässt sich nicht rückgängig machen.}}",
             "cancelTitle": "Versandplanung für diesen Newsletter aufheben?",
             "cancelDescription": "Diese Ausgabe wird wieder zum Entwurf. Reiche sie erneut zur Freigabe ein, bevor du sie planst oder sendest.",
             "saveFirst": "Speichere deine Änderungen, bevor du die Ausgabe einreichst, freigibst, planst oder sendest.",
@@ -3496,7 +3515,52 @@
             "noSender": "Verbinde in den Newsletter-Einstellungen unter „Absenderdomain“ eine Domain, bevor du planst oder sendest.",
             "approvalRequired": "Reiche diese Ausgabe ein und lass sie von einer Person freigeben, bevor du sie planst oder sendest."
           },
-          "viewOnWeb": "Im Web ansehen"
+          "viewOnWeb": "Im Web ansehen",
+          "updated": "Aktualisiert am {date}",
+          "nextActions": {
+            "DRAFT": "Weiterschreiben",
+            "NEEDS_APPROVAL": "Prüfen und freigeben",
+            "APPROVED": "Planen oder senden",
+            "SCHEDULED": "Zeitplan ansehen",
+            "SENDING": "Fortschritt ansehen",
+            "SENT": "Ergebnisse ansehen",
+            "FAILED": "Versand prüfen",
+            "CANCELED": "Ausgabe ansehen"
+          },
+          "Readiness": {
+            "title": "Vor dem Versand",
+            "sender": "Absender",
+            "fallbackSender": "{name} via Sokosumi",
+            "fallbackHint": "Versand über die gemeinsame Versanddomain von Sokosumi.",
+            "noSender": "Versanddomain erforderlich",
+            "senderSettings": "Absendereinstellungen prüfen",
+            "audience": "Aktuelle Zielgruppe",
+            "audienceCount": "{count, plural, one {# aktiver Abonnent} other {# aktive Abonnenten}}",
+            "noSubscribers": "Füge mindestens einen aktiven Abonnenten hinzu, bevor du den Versand planst oder startest.",
+            "manageSubscribers": "Abonnenten verwalten",
+            "approval": "Freigabe",
+            "approved": "Freigegeben",
+            "approvalRequired": "Freigabe durch eine Person erforderlich",
+            "timing": "Versandbeginn",
+            "afterConfirmation": "Nach der Bestätigung",
+            "chooseTiming": "Sofort senden oder Termin wählen",
+            "scheduled": "{date} ({timezone})",
+            "deliveryHint": "Während der Aufwärmphase deiner Versanddomain kann der Versand schrittweise erfolgen. Die aktiven Abonnenten werden beim Versandbeginn erneut geprüft.",
+            "selectedTime": "Zum gewählten Zeitpunkt"
+          },
+          "Delivery": {
+            "partial": "Mit Versandproblemen gesendet",
+            "details": "Letzter Fehler:",
+            "partialHelp": "Einige E-Mails konnten nicht gesendet oder bestätigt werden. Prüfe den Fehler, bevor du eine weitere Ausgabe planst. Ein erneuter Versand könnte Personen doppelt erreichen.",
+            "failedHelp": "Der Versand ist fehlgeschlagen. Prüfe den Fehler und die Absendereinstellungen, bevor du eine weitere Ausgabe planst. Einige Versandversuche sind möglicherweise unbestätigt. Ein erneuter Versand könnte Personen doppelt erreichen.",
+            "reviewSettings": "Versandeinstellungen prüfen",
+            "sending": "Der Versand läuft. Die Aufwärmphase der Domain kann den Versand zeitlich verteilen. Schau später nach dem Ergebnis."
+          },
+          "details": "Details der Ausgabe",
+          "saving": "Ausgabe wird gespeichert…",
+          "undo": "Entfernen rückgängig machen",
+          "removedBlocks": "{count, plural, one {# Block entfernt} other {# Blöcke entfernt}}",
+          "undoLimit": "Diese Ausgabe hat 200 Blöcke. Entferne einen Block, um Platz für die Wiederherstellung zu schaffen."
         },
         "publicArchive": "Öffentliches Archiv",
         "SignupForm": {
@@ -3592,8 +3656,7 @@
         },
         "SendingDomain": {
           "title": "Absenderdomain",
-          "description": "Versende Newsletter von deiner eigenen Adresse, etwa news@news.deinemarke.de. Jedes Projekt in diesem Workspace nutzt sie.",
-          "managedByAdmins": "Nur Workspace-Inhaber oder -Admins können eine Absenderdomain verbinden.",
+          "description": "Versende den Newsletter dieses Projekts von deiner eigenen Adresse, etwa news@news.deinemarke.de.",
           "fromAddress": "Absenderadresse",
           "fromAddressPlaceholder": "news@news.deinemarke.de",
           "fromAddressHint": "Nutze eine Subdomain wie news.deinemarke.de. So bleibt die Reputation deiner Newsletter getrennt von deinen alltäglichen E-Mails.",
@@ -3607,7 +3670,7 @@
             "FAILED": "Fehlgeschlagen"
           },
           "lastChecked": "Zuletzt geprüft {time}",
-          "verifiedDescription": "Die Newsletter aller Projekte in diesem Workspace werden jetzt von dieser Adresse versendet.",
+          "verifiedDescription": "Der Newsletter dieses Projekts wird jetzt von dieser Adresse versendet.",
           "verifiedToast": "Domain verifiziert. Newsletter werden jetzt von deiner Adresse versendet.",
           "checked": "Geprüft. Deine DNS-Einträge sind noch nicht sichtbar. DNS-Änderungen können einige Stunden dauern.",
           "checkNow": "Jetzt prüfen",
@@ -3670,13 +3733,26 @@
           "errors": {
             "generic": "Die Absenderdomain konnte nicht aktualisiert werden. Versuche es erneut.",
             "invalidAddress": "Gib eine E-Mail-Adresse ein, etwa news@news.deinemarke.de.",
-            "forbidden": "Nur Workspace-Inhaber oder -Admins können die Absenderdomain ändern.",
+            "forbidden": "Du hast keinen Zugriff auf die Absenderdomain dieses Projekts. Lade die Seite neu.",
             "notFound": "Diese Absenderdomain wurde entfernt. Lade die Seite neu.",
-            "conflict": "Diese Domain ist bereits verbunden. Entferne zuerst die aktuelle Domain oder nutze eine Domain, die kein anderer Workspace nutzt.",
+            "conflict": "Diese Domain ist bereits verbunden. Entferne zuerst die aktuelle Domain oder nutze eine Domain, die kein anderes Projekt nutzt.",
             "domainRejected": "Diese Domain kann nicht genutzt werden. Prüfe die Adresse und versuche es erneut.",
             "providerFailed": "Der E-Mail-Anbieter hat nicht geantwortet. Versuche es in einer Minute erneut.",
             "cloudflareRejected": "Cloudflare hat das Token abgelehnt. Prüfe, ob es Zone · DNS · Bearbeiten für die Zone dieser Domain hat.",
-            "cloudflareFailed": "Cloudflare hat nicht geantwortet. Versuche es in einer Minute erneut."
+            "cloudflareFailed": "Cloudflare hat nicht geantwortet. Versuche es in einer Minute erneut.",
+            "resumeUnavailable": "Verifiziere diese Absenderdomain vor dem Fortsetzen. Prüfe ihre DNS-Einträge und versuche es erneut."
+          },
+          "warmup": {
+            "title": "Aufwärmphase der Domain",
+            "progress": "Tag {day} · Heute {used} von {cap} versendet (UTC)",
+            "unlimited": "Tag {day} · Heute {used} versendet (UTC) · Unbegrenzt",
+            "description": "Empfänger über dem heutigen Limit bleiben in der Warteschlange und werden automatisch angeschrieben, sobald wieder Kapazität verfügbar ist. Das Tageslimit wird um 00:00 UTC zurückgesetzt.",
+            "paused": "Versand pausiert",
+            "bounceReason": "Zu viele E-Mails waren dauerhaft unzustellbar.",
+            "complaintReason": "Zu viele Empfänger haben E-Mails als Spam markiert.",
+            "pausedDescription": "Empfänger bleiben in der Warteschlange, bis ein Projektmitglied den Versand fortsetzt. Prüfe vorher die Abonnentenliste.",
+            "resume": "Versand fortsetzen",
+            "resumed": "Versand fortgesetzt. Empfänger in der Warteschlange werden innerhalb des Tageslimits angeschrieben."
           }
         }
       }
@@ -4541,7 +4617,6 @@
         },
         "SokoBot": {
           "fallbackName": "Soko Bot",
-          "workingNow": "Arbeitet gerade",
           "needsAttention": "Braucht Aufmerksamkeit",
           "activeAgo": "Aktiv {time}",
           "ready": "Bereit",
@@ -4789,7 +4864,8 @@
           "accounts": "Konten",
           "billing": "Abrechnung & Vertrieb",
           "catalog": "Marketplace-Katalog",
-          "operations": "Betrieb"
+          "operations": "Betrieb",
+          "reference": "Referenz"
         },
         "Sections": {
           "enterpriseContracts": {
@@ -4843,6 +4919,10 @@
           "badgeCampaigns": {
             "title": "Feature-Badges",
             "description": "Zeigt bestehenden Nutzern für eine feste Zeit ein Neu-Badge an einer Funktion in der Seitenleiste."
+          },
+          "designSystem": {
+            "title": "Designsystem",
+            "description": "Marken- und UI-Regeln der Masumi Family, dargestellt mit unseren echten Komponenten."
           }
         }
       },
@@ -6155,6 +6235,141 @@
           "deleteFailed": "Kampagne konnte nicht gelöscht werden",
           "started": "Kampagne gestartet"
         }
+      },
+      "DesignSystem": {
+        "title": "Designsystem",
+        "description": "Marken- und UI-Regeln der Masumi Family, dargestellt mit unseren echten Komponenten und den Tokens der App. Für den Dunkelmodus das Theme der App umstellen.",
+        "guideLink": "Markenrichtlinie",
+        "backToAdmin": "Zurück zum Admin",
+        "Theme": {
+          "light": "Hell",
+          "dark": "Dunkel"
+        },
+        "Color": {
+          "title": "Farbe",
+          "lead": "Neutrale Flächen. Ein Pink pro Ansicht.",
+          "primaryName": "Iris Flower · Primärfarbe",
+          "primaryRuleTitle": "Text auf Iris Flower ist immer Neutral 950",
+          "primaryRule": "Weiß auf Iris Flower hat zu wenig Kontrast. Setze Iris Flower nie als Textfarbe auf einer weißen Seite. Nutze sie für Flächen, Akzente und aktive Zustände.",
+          "palette": "Masumi-Palette",
+          "paletteRule": "Für alle Marken gleich. Alles außer Iris Flower ist sekundär. Scarlet und Persimmon nie für Status verwenden.",
+          "neutrals": "Neutraltöne",
+          "roles": "Theme-Rollen",
+          "Roles": {
+            "page": "Seite",
+            "panel": "Panel",
+            "border": "Rahmen",
+            "fieldBorder": "Feldrahmen",
+            "text": "Text",
+            "mutedText": "Gedämpfter Text",
+            "primary": "Primär",
+            "component": "Komponente auf einem Panel",
+            "disabledText": "Deaktivierter Text",
+            "textOnPrimary": "Text auf Primärfarbe",
+            "scrim": "Overlay-Abdunklung"
+          },
+          "darkPrimaryRule": "Im Dark Mode ruht die Primärfarbe auf Dark Iris (#D141D1, Vorschlag). Iris Flower wirkt auf fast Schwarz dreimal so laut. Beim Hover kehrt Iris Flower zurück.",
+          "status": "Status",
+          "Status": {
+            "done": "Positiv",
+            "needsInput": "Warnung",
+            "failed": "Destruktiv"
+          },
+          "statusRule": "Jeder Status kombiniert Farbe mit Symbol und Text. Nie nur Farbe.",
+          "gradients": "Verläufe",
+          "gradientRule": "Noch offen. Nur für Hintergründe und Hero-Bereiche, nie hinter dichter UI.",
+          "alpha": "Alpha-Töne",
+          "alphaRule": "Schwarz mit reduzierter Deckkraft. Nur für Overlays und Abdunklungen über Bildern, nie für UI-Flächen.",
+          "alphaStep": "Alpha {step}"
+        },
+        "Type": {
+          "title": "Typografie",
+          "lead": "Nur Inter. Light ab 20px, für Display.",
+          "sample": "Agenten bei der Arbeit",
+          "Roles": {
+            "display": "Display",
+            "heading": "Überschrift",
+            "subheading": "Zwischenüberschrift",
+            "body": "Fließtext",
+            "label": "Label",
+            "caption": "Bildunterschrift",
+            "micro": "Mikro"
+          },
+          "specimenGlyph": "Aa",
+          "Weights": {
+            "light": "Light",
+            "regular": "Regular",
+            "medium": "Medium",
+            "semibold": "Semibold"
+          }
+        },
+        "Shape": {
+          "title": "Form und Tiefe",
+          "lead": "Zuerst Rahmen. Schatten nur bei schwebenden Overlays. Kein Glow, kein Blur.",
+          "border": "Rahmen",
+          "overlay": "Overlay"
+        },
+        "Components": {
+          "title": "Komponenten",
+          "lead": "Ein gefüllter Primärbutton pro Ansicht. Verb zuerst.",
+          "schedule": "Post planen",
+          "duplicate": "Duplizieren",
+          "cancel": "Abbrechen",
+          "delete": "Löschen",
+          "showAll": "Alle anzeigen",
+          "small": "Klein",
+          "addTask": "Aufgabe hinzufügen",
+          "saving": "Wird gespeichert",
+          "postTitle": "Titel des Posts",
+          "postTitlePlaceholder": "z. B. Drei Erkenntnisse aus unserem Launch",
+          "budget": "Tagesbudget",
+          "budgetError": "Gib einen Betrag über 0 ein, etwa 25.",
+          "notify": "Benachrichtige mich, wenn eine Aufgabe Eingaben braucht",
+          "review": "Posts vor der Veröffentlichung prüfen",
+          "calendar": "Kalender",
+          "drafts": "Entwürfe",
+          "cardTitle": "Wettbewerbsanalyse",
+          "cardBody": "Damit wir besser abgestimmt sind: In welcher Region verkaufst du?",
+          "answer": "Antworten",
+          "openTask": "Aufgabe öffnen",
+          "toast": "Post geplant",
+          "undo": "Rückgängig",
+          "dialogTitle": "3 Entwürfe löschen?",
+          "dialogBody": "Sie werden nicht veröffentlicht und lassen sich nicht wiederherstellen.",
+          "deleteDrafts": "Entwürfe löschen"
+        },
+        "Motion": {
+          "title": "Bewegung",
+          "lead": "Bewegung erklärt eine Änderung. Mehr nicht.",
+          "rules": "Animiere Transform und Deckkraft, nie das Layout. Benenne die animierten Eigenschaften. Keine dekorativen Schleifen. Reduzierte Bewegung entfernt alles Unnötige.",
+          "feedback": {
+            "title": "Feedback",
+            "body": "Drücken und Hovern bei jedem Bedienelement, ease-out."
+          },
+          "enter": {
+            "title": "Einblenden",
+            "body": "Listen, Seiten, Dialoge und Menüs erscheinen."
+          }
+        },
+        "States": {
+          "title": "Zustand",
+          "lead": "Jeder Zustand ist gestaltet, nicht übrig geblieben.",
+          "todo": "Zu erledigen",
+          "inProgress": "In Arbeit",
+          "needsInput": "Eingabe nötig",
+          "done": "Erledigt",
+          "failed": "Fehlgeschlagen",
+          "loading": "Deine Posts werden entworfen",
+          "emptyTitle": "Entwürfe",
+          "emptyBody": "Posts, die du beginnst, aber nicht planst, warten hier.",
+          "emptyAction": "Post schreiben",
+          "errorTitle": "LinkedIn hat den Post nicht angenommen",
+          "errorBody": "Das Bild ist größer als 5 MB. Wähle ein kleineres und versuche es erneut.",
+          "errorAction": "Bild ersetzen",
+          "doneTitle": "5 Posts geplant",
+          "doneBody": "Der erste geht am Donnerstag um 09:00 in deiner Zeitzone raus.",
+          "doneAction": "Kalender öffnen"
+        }
       }
     },
     "Billing": {
@@ -7047,12 +7262,12 @@
           "currentSeatsLabel": "Aktuelle Seats",
           "membersLabel": "Aktive Mitglieder",
           "seatsInputLabel": "Gekaufte Seats",
-          "seatsInputHint": "Das Minimum ist {minimum}, um genutzte bezahlte Seats abzudecken. Die Organisation hat {members, plural, =1 {# Mitglied} other {# Mitglieder}}. Mitglieder ohne bezahlten Seat erhalten kostenlose monatliche Credits.",
+          "seatsInputHint": "Wähle, wie viele Seats du mit einem bezahlten Plan kaufst. Die Organisation hat {members, plural, =1 {# Mitglied} other {# Mitglieder}}. Mitglieder ohne bezahlten Seat erhalten kostenlose monatliche Credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {Keine Credits pro Seat} =1 {# Credit pro Seat} other {# Credits pro Seat}}",
           "noActivePlan": "Kein aktiver Plan",
-          "seatsUpdatedSuccess": "Seats erfolgreich aktualisiert.",
+          "seatsUpdatedSuccess": "Seats aktualisiert.",
+          "seatsScheduledSuccess": "Seat-Entfernung für die nächste Verlängerung geplant.",
           "currentPlanCta": "Aktueller Plan",
-          "updateSeatsCta": "Seats aktualisieren",
           "choosePlanCta": "Plan auswählen",
           "Errors": {
             "unauthenticated": "Bitte melde dich an, um fortzufahren",
@@ -7060,8 +7275,42 @@
             "unauthorized": "Nur Eigentümer und Admins der Organisation können Abonnements verwalten",
             "badInput": "Bitte gültige Plan- und Seat-Werte angeben",
             "general": "Organisations-Abonnement konnte nicht verwaltet werden",
-            "enterpriseContractExclusive": "This organization has an active enterprise contract, so self-serve plans aren't available. Contact support to change your plan."
-          }
+            "enterpriseContractExclusive": "This organization has an active enterprise contract, so self-serve plans aren't available. Contact support to change your plan.",
+            "paymentFailed": "Die Zahlung ist fehlgeschlagen, deine Seats wurden nicht geändert. Aktualisiere deine Zahlungsmethode und versuche es erneut.",
+            "paymentFailedAction": "Zahlungsmethode aktualisieren"
+          },
+          "seatsCard": {
+            "summary": "{assigned} von {purchased, plural, =1 {# Seat} other {# Seats}} zugewiesen, {unused} frei. Hinzugefügte Seats werden sofort abgerechnet. Entfernte Seats enden bei der Verlängerung.",
+            "scheduledNote": "{count, plural, =1 {# Seat wird} other {# Seats werden}} am {date} entfernt. Ein Planwechsel bricht das ab.",
+            "removeBlocked": "Dein Plan endet am {date}, und alle Seats enden damit. Reaktiviere deinen Plan, um Seats zu entfernen.",
+            "keepCta": "{count, plural, =1 {# Seat behalten} other {# Seats behalten}}",
+            "addIdleCta": "Seats hinzufügen",
+            "addCta": "{count, plural, =1 {# Seat hinzufügen} other {# Seats hinzufügen}}",
+            "removeCta": "{count, plural, =1 {# Seat entfernen} other {# Seats entfernen}}",
+            "decrease": "Einen Seat entfernen",
+            "increase": "Einen Seat hinzufügen",
+            "dialog": {
+              "addTitle": "{count, plural, =1 {# Seat hinzufügen?} other {# Seats hinzufügen?}}",
+              "removeTitle": "{count, plural, =1 {# Seat entfernen?} other {# Seats entfernen?}}",
+              "keepTitle": "{count, plural, =1 {# Seat behalten?} other {# Seats behalten?}}",
+              "addDescription": "Diese Änderung gilt sofort.",
+              "removeDescription": "Du behältst alle Seats bis zur nächsten Verlängerung, und es wird nichts erstattet.",
+              "keepDescription": "Damit wird die geplante Seat-Entfernung abgebrochen. Deine Rechnung bleibt gleich.",
+              "addCancelsReduction": "Damit wird auch die geplante Seat-Entfernung abgebrochen.",
+              "loading": "Preis wird abgerufen…",
+              "previewError": "Der Preis konnte nicht abgerufen werden, deine Seats können daher noch nicht geändert werden.",
+              "previewRetry": "Erneut versuchen",
+              "dueNow": "Jetzt fällig",
+              "effectiveAt": "Gilt ab",
+              "approximate": "Etwa {amount}",
+              "newMonthly": "Neuer Monatspreis",
+              "newMonthlyHint": "Inklusive Steuern und Rabatten",
+              "seatsLost": "{count, plural, =1 {Bei der Verlängerung verliert das zuletzt beigetretene Mitglied seinen Seat.} other {Bei der Verlängerung verlieren die # zuletzt beigetretenen Mitglieder ihren Seat.}}",
+              "cancellationNote": "Dein Plan endet am {date}, und diese Seats enden damit.",
+              "cancel": "Abbrechen"
+            }
+          },
+          "seatsCheckoutLabel": "Zu kaufende Seats"
         },
         "Seats": {
           "title": "Seat Übersicht",
@@ -7627,11 +7876,15 @@
       "openDirectMessage": "Nachricht",
       "humanCount": "{count, plural, one {# human} other {# humans}}",
       "coworkerCount": "{count, plural, one {# AI coworker} other {# AI coworkers}}",
+      "headerDirect": "Direktnachricht",
+      "headerSelfDirect": "Nur du",
+      "headerVisitSwitch": "Zu {workspace} wechseln",
       "participantOverflowCount": "{count} weitere Teilnehmer",
       "chats": "Chats",
       "directMessages": "Direktnachrichten",
       "pinned": "Angeheftet",
       "reorderPinned": "Angeheftete Chats sortieren",
+      "inWorkspace": "in {workspace}",
       "reorderPinnedDone": "Sortieren beenden",
       "SectionLimit": {
         "showMore": "{count} weitere anzeigen",
@@ -7644,7 +7897,6 @@
       "composerCharacterCount": "{count}/{max}",
       "composerConvertToFile": "In Datei umwandeln",
       "NoOrganization": {
-        "title": "Channels kommen bald",
         "description": "Channels sind für Organisations-Arbeitsbereiche gerade im Test. Die Unterstützung für persönliche Nutzung folgt bald."
       },
       "Empty": {
@@ -7792,7 +8044,9 @@
         "markAllRead": "Alle als gelesen markieren",
         "markAllReadError": "Nicht alles konnte als gelesen markiert werden.",
         "caughtUp": "Alles gelesen",
-        "justRead": "Gerade gelesen"
+        "justRead": "Gerade gelesen",
+        "elsewhereLabel": "Ungelesen in anderen Arbeitsbereichen",
+        "elsewhereMore": "{count} weitere in anderen Arbeitsbereichen"
       },
       "ThreadsView": {
         "title": "Threads",
@@ -8865,7 +9119,6 @@
       },
       "Console": {
         "tagline": "Dein persönlicher Projektmanager. Delegiert Arbeit, hakt nach und hält dich auf dem Laufenden — sprich im Chat mit ihm.",
-        "lastActivity": "zuletzt aktiv {time}",
         "adminView": "Admin-Ansicht",
         "openChat": "Chat öffnen",
         "openChatError": "Der Chat mit deinem Soko Bot konnte nicht geöffnet werden.",
@@ -8928,7 +9181,65 @@
         "hint": "Wähle eines oder lass dir andere zeigen.",
         "showOthers": "Andere zeigen",
         "loadError": "Bilder konnten nicht geladen werden.",
-        "rateLimited": "Zu viele neue Bilder angefordert. Versuch es später noch einmal."
+        "rateLimited": "Zu viele neue Bilder angefordert. Versuch es später noch einmal.",
+        "edit": "Bild bearbeiten",
+        "Studio": {
+          "metadata": "Bild-Studio",
+          "back": "Zurück zu {name}",
+          "title": "Wie soll {name} aussehen?",
+          "description": "Ändere das Tier oder füge ein Accessoire hinzu. Der Schreibtisch bleibt: Dort arbeitet dein Bot.",
+          "draftAlt": "Neuer Look für {name}, noch nicht gespeichert",
+          "making": "Dein neuer Look entsteht · etwa 10 s",
+          "sizes": "Profil oben · Bild in Chat und Aufgaben",
+          "states": "Zustände",
+          "statesPlay": "Wähle einen Zustand, um ihn einmal abzuspielen",
+          "statesDraft": "Bewegt sich, sobald du ihn behältst",
+          "statesProgress": "Die Animationen entstehen · {ready} von {total} fertig",
+          "creature": "Tier",
+          "accessory": "Accessoire",
+          "creatures": {
+            "owl": "Eule",
+            "frog": "Frosch",
+            "hedgehog": "Igel",
+            "otter": "Otter",
+            "penguin": "Pinguin"
+          },
+          "accessories": {
+            "beanie": "Mütze",
+            "glasses": "Brille",
+            "scarf": "Schal",
+            "headphones": "Kopfhörer",
+            "magnifier": "Lupe"
+          },
+          "describe": "Oder beschreibe eine Änderung",
+          "placeholder": "Gib ihm einen kleinen Zauberhut",
+          "apply": "Anwenden",
+          "ideas": {
+            "wizard": "Ein kleiner Zauberhut",
+            "coffee": "Kaffee auf dem Schreibtisch",
+            "snow": "Lass es schneien",
+            "sleepy": "Lass es müde aussehen",
+            "beach": "Ab an den Strand"
+          },
+          "keep": "Diesen Look behalten",
+          "shuffle": "Zufällig",
+          "cancel": "Abbrechen",
+          "saved": "Gespeichert.",
+          "error": "Der Look konnte nicht geändert werden. Versuch es erneut.",
+          "keepError": "Der Look konnte nicht gespeichert werden. Versuch es erneut.",
+          "cancelError": "Der aktuelle Look konnte nicht wiederhergestellt werden. Versuch es erneut.",
+          "redo": "Animation neu erstellen",
+          "retry": "Erneut versuchen",
+          "redoing": "Wird erstellt…",
+          "drawing": "Wird gezeichnet…",
+          "animating": "Wird animiert…",
+          "redoError": "Die Animation konnte nicht neu erstellt werden. Versuch es erneut.",
+          "redoLimit": "Du hast heute schon viele Animationen neu erstellt. Versuch es morgen wieder.",
+          "redoBusy": "Diese Animation wird noch erstellt.",
+          "empty": "Noch kein Look. Wähle ein Tier oder tippe auf „Zufällig“, um zu starten.",
+          "rateLimited": "Du hast sehr viele neue Looks erstellt. Versuch es später noch einmal.",
+          "unavailable": "Der Look lässt sich gerade nicht ändern."
+        }
       },
       "Skills": {
         "builtIn": "Enthalten",

@@ -262,7 +262,8 @@
             "assignSeat": "Failed to assign seat",
             "changeRole": "Failed to change role",
             "remove": "Failed to remove member",
-            "unassignSeat": "Failed to remove seat"
+            "unassignSeat": "Failed to remove seat",
+            "manageSeats": "Manage seats"
           },
           "Errors": {
             "unauthorizedAction": "Log in"
@@ -953,6 +954,26 @@
         "ACCEPTED": "Approved and carried out.",
         "REJECTED": "Rejected. Nothing was created.",
         "EXPIRED": "Expired without a decision. Ask your Soko Bot again if still needed."
+      },
+      "AvatarState": {
+        "alt": "{name}, {state}",
+        "label": {
+          "idle": "Idle",
+          "thinking": "Thinking",
+          "working": "Working",
+          "done": "Done",
+          "needs_you": "Needs you",
+          "offline": "Offline"
+        },
+        "line": {
+          "idle": "Ready when you are",
+          "thinking": "Working out its next step",
+          "working": "Working on a request",
+          "done": "Finished its last request",
+          "needs_you": "A decision is waiting for you",
+          "offline": "Not taking requests right now"
+        },
+        "lastActive": "Last active {time}"
       }
     },
     "Mermaid": {
@@ -3366,16 +3387,11 @@
             "notice": "Drafted by Soko Bot — review before submitting for approval"
           },
           "emptyTitle": "No issues yet",
-          "emptyDescription": "Choose a template to start your first newsletter issue.",
+          "emptyDescription": "Start blank or choose a template for your first newsletter issue.",
           "subject": "Subject",
           "previewText": "Preview text",
           "status": "Status",
-          "deliveryDate": "Scheduled / sent",
-          "updatedAt": "Updated",
-          "actions": "Actions",
           "sentAt": "Sent {date}",
-          "scheduledAt": "Scheduled {date}",
-          "noDate": "Not scheduled",
           "firstPage": "First page",
           "nextPage": "Next page",
           "results": "{count, plural, one {# issue} other {# issues}}",
@@ -3388,7 +3404,7 @@
             "FAILED": "Failed",
             "CANCELED": "Canceled"
           },
-          "createError": "Failed to create issue. Try choosing the template again.",
+          "createError": "Failed to create issue. Try again.",
           "saveError": "Failed to save issue. Keep your changes and try again.",
           "conflict": "This issue changed or is no longer editable. Copy your changes, reload the page, and try again.",
           "invalid": "Check the highlighted fields and try again.",
@@ -3427,8 +3443,8 @@
             "content": "Check this block. Use HTTPS URLs and keep text within the field limits."
           },
           "Templates": {
-            "title": "Choose a template",
-            "description": "Start with a layout, then edit every block.",
+            "title": "Start an issue",
+            "description": "Write from scratch or use a template you can edit.",
             "subject": "Untitled issue",
             "heading": "This week’s highlights",
             "text": "Share the latest news, a useful idea, or an update with your subscribers.",
@@ -3447,7 +3463,10 @@
             "BUTTONS": {
               "title": "Buttons",
               "description": "A heading, text, a button, divider, and closing text."
-            }
+            },
+            "blank": "Start blank",
+            "blankDescription": "Bring your own copy and add only the blocks you need.",
+            "templateHeading": "Or start with a template"
           },
           "Preview": {
             "title": "Preview",
@@ -3481,9 +3500,9 @@
             "when": "When",
             "timezone": "Time zone: {timezone}",
             "scheduleTitle": "Schedule newsletter",
-            "scheduleDescription": "Choose a time between one minute and one year from now.",
+            "scheduleDescription": "Choose when sending should start, between one minute and one year from now.",
             "sendTitle": "Send this newsletter now?",
-            "sendDescription": "{count, plural, one {This issue will be sent to # active subscriber. Sending cannot be undone.} other {This issue will be sent to # active subscribers. Sending cannot be undone.}}",
+            "sendDescription": "{count, plural, one {Start sending this issue to the current audience of # active subscriber? Delivery may be gradual. Sending cannot be undone.} other {Start sending this issue to the current audience of # active subscribers? Delivery may be gradual. Sending cannot be undone.}}",
             "cancelTitle": "Cancel this newsletter’s schedule?",
             "cancelDescription": "This issue will return to draft. Submit it again for approval before scheduling or sending.",
             "saveFirst": "Save your changes before submitting, approving, scheduling, or sending.",
@@ -3496,7 +3515,52 @@
             "noSender": "Connect a sending domain in Newsletter settings, under Sending domain, before scheduling or sending.",
             "approvalRequired": "Submit this issue and get a person’s approval before scheduling or sending."
           },
-          "viewOnWeb": "View on web"
+          "viewOnWeb": "View on web",
+          "updated": "Updated {date}",
+          "nextActions": {
+            "DRAFT": "Continue writing",
+            "NEEDS_APPROVAL": "Review and approve",
+            "APPROVED": "Schedule or send",
+            "SCHEDULED": "View schedule",
+            "SENDING": "View progress",
+            "SENT": "View results",
+            "FAILED": "Review delivery",
+            "CANCELED": "View issue"
+          },
+          "Readiness": {
+            "title": "Before sending",
+            "sender": "Sender",
+            "fallbackSender": "{name} via Sokosumi",
+            "fallbackHint": "Using Sokosumi’s shared sending domain.",
+            "noSender": "Sending domain required",
+            "senderSettings": "Review sender settings",
+            "audience": "Current audience",
+            "audienceCount": "{count, plural, one {# active subscriber} other {# active subscribers}}",
+            "noSubscribers": "Add at least one active subscriber before scheduling or sending.",
+            "manageSubscribers": "Manage subscribers",
+            "approval": "Approval",
+            "approved": "Approved",
+            "approvalRequired": "Human approval required",
+            "timing": "Delivery starts",
+            "afterConfirmation": "After confirmation",
+            "chooseTiming": "Choose send now or schedule",
+            "scheduled": "{date} ({timezone})",
+            "deliveryHint": "Delivery may be gradual while your sending domain warms up. The active audience is checked again when sending starts.",
+            "selectedTime": "At the selected time"
+          },
+          "Delivery": {
+            "partial": "Sent with delivery issues",
+            "details": "Last error:",
+            "partialHelp": "Some emails could not be sent or confirmed. Review the error before planning another issue; sending again could reach people twice.",
+            "failedHelp": "Delivery failed. Review the error and sender settings before planning another issue. Some attempts may be unconfirmed, so sending again could reach people twice.",
+            "reviewSettings": "Review sending settings",
+            "sending": "Sending is in progress. Domain warm-up may spread delivery over time. Check back for the outcome."
+          },
+          "details": "Issue details",
+          "saving": "Saving issue…",
+          "undo": "Undo removal",
+          "removedBlocks": "{count, plural, one {# block removed} other {# blocks removed}}",
+          "undoLimit": "This issue has 200 blocks. Remove a block to make room before restoring another."
         },
         "publicArchive": "Public archive",
         "SignupForm": {
@@ -3592,8 +3656,7 @@
         },
         "SendingDomain": {
           "title": "Sending domain",
-          "description": "Send newsletters from your own address, like news@news.yourbrand.com. Every project in this workspace uses it.",
-          "managedByAdmins": "Only a workspace owner or admin can connect a sending domain.",
+          "description": "Send this project’s newsletter from your own address, like news@news.yourbrand.com.",
           "fromAddress": "From address",
           "fromAddressPlaceholder": "news@news.yourbrand.com",
           "fromAddressHint": "Use a subdomain, like news.yourbrand.com. It keeps newsletter reputation separate from your everyday email.",
@@ -3607,7 +3670,7 @@
             "FAILED": "Failed"
           },
           "lastChecked": "Last checked {time}",
-          "verifiedDescription": "Every project’s newsletter in this workspace now sends from this address.",
+          "verifiedDescription": "This project’s newsletter now sends from this address.",
           "verifiedToast": "Domain verified. Newsletters now send from your address.",
           "checked": "Checked. Your DNS records aren’t visible yet. DNS changes can take up to a few hours.",
           "checkNow": "Check now",
@@ -3670,13 +3733,26 @@
           "errors": {
             "generic": "Unable to update the sending domain. Try again.",
             "invalidAddress": "Enter an email address, like news@news.yourbrand.com.",
-            "forbidden": "Only a workspace owner or admin can change the sending domain.",
+            "forbidden": "You don’t have access to this project’s sending domain. Refresh the page.",
             "notFound": "This sending domain was removed. Refresh the page.",
-            "conflict": "This domain is already connected. Remove the current domain first, or use a domain no other workspace uses.",
+            "conflict": "This domain is already connected. Remove the current domain first, or use a domain no other project uses.",
             "domainRejected": "This domain can’t be used. Check the address and try again.",
             "providerFailed": "The email provider didn’t respond. Try again in a minute.",
             "cloudflareRejected": "Cloudflare rejected the token. Check it has Zone · DNS · Edit for this domain’s zone.",
-            "cloudflareFailed": "Cloudflare didn’t respond. Try again in a minute."
+            "cloudflareFailed": "Cloudflare didn’t respond. Try again in a minute.",
+            "resumeUnavailable": "Verify this sending domain before resuming. Check its DNS records and try again."
+          },
+          "warmup": {
+            "title": "Domain warm-up",
+            "progress": "Day {day} · {used} of {cap} sent today (UTC)",
+            "unlimited": "Day {day} · {used} sent today (UTC) · Unlimited",
+            "description": "Recipients beyond today’s limit stay queued and send automatically when capacity returns. The daily limit resets at 00:00 UTC.",
+            "paused": "Sending paused",
+            "bounceReason": "Too many emails permanently bounced.",
+            "complaintReason": "Too many recipients marked emails as spam.",
+            "pausedDescription": "Queued recipients stay queued until a project member resumes sending. Review the subscriber list before resuming.",
+            "resume": "Resume sending",
+            "resumed": "Sending resumed. Queued recipients continue within the daily limit."
           }
         }
       }
@@ -4541,7 +4617,6 @@
         },
         "SokoBot": {
           "fallbackName": "Soko Bot",
-          "workingNow": "Working now",
           "needsAttention": "Needs attention",
           "activeAgo": "Active {time}",
           "ready": "Ready",
@@ -4968,7 +5043,8 @@
           "accounts": "Accounts",
           "billing": "Billing & commercial",
           "catalog": "Marketplace catalog",
-          "operations": "Operations"
+          "operations": "Operations",
+          "reference": "Reference"
         },
         "Sections": {
           "enterpriseContracts": {
@@ -5022,6 +5098,10 @@
           "badgeCampaigns": {
             "title": "Feature badges",
             "description": "Show a New badge on a sidebar feature for existing users, for a set time."
+          },
+          "designSystem": {
+            "title": "Design system",
+            "description": "Masumi Family brand and UI rules, rendered with our real components."
           }
         }
       },
@@ -6191,6 +6271,141 @@
           "deleteFailed": "Couldn't delete the campaign",
           "started": "Campaign started"
         }
+      },
+      "DesignSystem": {
+        "title": "Design system",
+        "description": "Masumi Family brand and UI rules, rendered with our real components and the app's own tokens. Switch the app theme to see dark.",
+        "guideLink": "Brand guide",
+        "backToAdmin": "Back to admin",
+        "Theme": {
+          "light": "Light",
+          "dark": "Dark"
+        },
+        "Color": {
+          "title": "Color",
+          "lead": "Neutral surfaces. One pink per view.",
+          "primaryName": "Iris Flower · primary",
+          "primaryRuleTitle": "Text on Iris Flower is always Neutral 950",
+          "primaryRule": "White on Iris Flower fails contrast. Never set Iris Flower text on a white page. Use it for fills, accents and active states.",
+          "palette": "Masumi palette",
+          "paletteRule": "Shared by all brands. Everything but Iris Flower is secondary. Never use Scarlet or Persimmon for status.",
+          "neutrals": "Neutrals",
+          "roles": "Theme roles",
+          "Roles": {
+            "page": "Page",
+            "panel": "Panel",
+            "border": "Border",
+            "fieldBorder": "Field border",
+            "text": "Text",
+            "mutedText": "Muted text",
+            "primary": "Primary",
+            "component": "Component on a panel",
+            "disabledText": "Disabled text",
+            "textOnPrimary": "Text on primary",
+            "scrim": "Overlay scrim"
+          },
+          "darkPrimaryRule": "In dark, the primary rests on Dark Iris (#D141D1, proposed). Iris Flower reads three times louder on near-black. Hover returns to Iris Flower.",
+          "status": "Status",
+          "Status": {
+            "done": "Positive",
+            "needsInput": "Warning",
+            "failed": "Destructive"
+          },
+          "statusRule": "Every status pairs color with a symbol and a label. Never color alone.",
+          "gradients": "Gradients",
+          "gradientRule": "To be decided. Backgrounds and hero areas only, never behind dense UI.",
+          "alpha": "Alpha tones",
+          "alphaRule": "Black at reduced opacity. Overlays and scrims over imagery only, never UI surfaces.",
+          "alphaStep": "Alpha {step}"
+        },
+        "Type": {
+          "title": "Typography",
+          "lead": "Inter only. Light from 20px, for display.",
+          "sample": "Agents at work",
+          "Roles": {
+            "display": "Display",
+            "heading": "Heading",
+            "subheading": "Subheading",
+            "body": "Body",
+            "label": "Label",
+            "caption": "Caption",
+            "micro": "Micro"
+          },
+          "specimenGlyph": "Aa",
+          "Weights": {
+            "light": "Light",
+            "regular": "Regular",
+            "medium": "Medium",
+            "semibold": "Semibold"
+          }
+        },
+        "Shape": {
+          "title": "Shape and depth",
+          "lead": "Borders first. Shadows only on floating overlays. No glow, no blur.",
+          "border": "Border",
+          "overlay": "Overlay"
+        },
+        "Components": {
+          "title": "Components",
+          "lead": "One filled primary per view. Verb first.",
+          "schedule": "Schedule post",
+          "duplicate": "Duplicate",
+          "cancel": "Cancel",
+          "delete": "Delete",
+          "showAll": "Show all",
+          "small": "Small",
+          "addTask": "Add task",
+          "saving": "Saving",
+          "postTitle": "Post title",
+          "postTitlePlaceholder": "e.g. Three lessons from our launch",
+          "budget": "Daily budget",
+          "budgetError": "Enter an amount above 0, like 25.",
+          "notify": "Notify me when a task needs input",
+          "review": "Review posts before they go out",
+          "calendar": "Calendar",
+          "drafts": "Drafts",
+          "cardTitle": "Competitor landscape",
+          "cardBody": "To get better aligned: which region do you sell in?",
+          "answer": "Answer",
+          "openTask": "Open task",
+          "toast": "Post scheduled",
+          "undo": "Undo",
+          "dialogTitle": "Delete 3 drafts?",
+          "dialogBody": "They will not be posted and cannot be restored.",
+          "deleteDrafts": "Delete drafts"
+        },
+        "Motion": {
+          "title": "Motion",
+          "lead": "Motion explains a change. Nothing more.",
+          "rules": "Animate transform and opacity, never layout. Name the properties you transition. No decorative loops. Reduced motion removes non-essential movement.",
+          "feedback": {
+            "title": "Feedback",
+            "body": "Press and hover on every control, ease-out."
+          },
+          "enter": {
+            "title": "Enter",
+            "body": "Lists, pages, dialogs and menus arriving."
+          }
+        },
+        "States": {
+          "title": "State",
+          "lead": "Every state is designed, not left over.",
+          "todo": "To do",
+          "inProgress": "In progress",
+          "needsInput": "Needs input",
+          "done": "Done",
+          "failed": "Failed",
+          "loading": "Drafting your posts",
+          "emptyTitle": "Drafts",
+          "emptyBody": "Posts you start but do not schedule wait here.",
+          "emptyAction": "Write a post",
+          "errorTitle": "LinkedIn did not accept the post",
+          "errorBody": "The image is over 5 MB. Choose a smaller one and try again.",
+          "errorAction": "Replace image",
+          "doneTitle": "5 posts scheduled",
+          "doneBody": "The first one goes out Thursday at 09:00, your time zone.",
+          "doneAction": "Open calendar"
+        }
       }
     },
     "Billing": {
@@ -7083,12 +7298,12 @@
           "currentSeatsLabel": "Current seats",
           "membersLabel": "Active members",
           "seatsInputLabel": "Purchased seats",
-          "seatsInputHint": "Minimum is {minimum} to cover paid seats in use. Organization has {members, plural, =1 {# member} other {# members}}. Members without a paid seat receive free monthly credits.",
+          "seatsInputHint": "Choose how many seats to buy with a paid plan. Organization has {members, plural, =1 {# member} other {# members}}. Members without a paid seat receive free monthly credits.",
           "includedCreditsPerSeat": "{credits, plural, =0 {No credits per seat} =1 {# credit per seat} other {# credits per seat}}",
           "noActivePlan": "No active plan",
-          "seatsUpdatedSuccess": "Seats updated successfully.",
+          "seatsUpdatedSuccess": "Seats updated.",
+          "seatsScheduledSuccess": "Seat removal scheduled for your next renewal.",
           "currentPlanCta": "Current plan",
-          "updateSeatsCta": "Update seats",
           "choosePlanCta": "Choose plan",
           "Errors": {
             "unauthenticated": "Please log in to continue",
@@ -7096,8 +7311,42 @@
             "unauthorized": "Only organization owners and admins can manage subscriptions",
             "badInput": "Please provide valid plan and seat values",
             "enterpriseContractExclusive": "This organization has an active enterprise contract, so self-serve plans aren't available. Contact support to change your plan.",
-            "general": "Failed to manage organization subscription"
-          }
+            "general": "Failed to manage organization subscription",
+            "paymentFailed": "The payment didn't go through, so your seats haven't changed. Update your payment method and try again.",
+            "paymentFailedAction": "Update payment method"
+          },
+          "seatsCard": {
+            "summary": "{assigned} of {purchased, plural, =1 {# seat} other {# seats}} assigned, {unused} unused. Added seats are billed right away. Removed seats end at renewal.",
+            "scheduledNote": "{count, plural, =1 {Removing # seat} other {Removing # seats}} on {date}. Changing plans cancels this.",
+            "removeBlocked": "Your plan ends on {date}, and all seats end with it. Reactivate your plan to remove seats.",
+            "keepCta": "{count, plural, =1 {Keep # seat} other {Keep # seats}}",
+            "addIdleCta": "Add seats",
+            "addCta": "{count, plural, =1 {Add # seat} other {Add # seats}}",
+            "removeCta": "{count, plural, =1 {Remove # seat} other {Remove # seats}}",
+            "decrease": "Remove one seat",
+            "increase": "Add one seat",
+            "dialog": {
+              "addTitle": "{count, plural, =1 {Add # seat?} other {Add # seats?}}",
+              "removeTitle": "{count, plural, =1 {Remove # seat?} other {Remove # seats?}}",
+              "keepTitle": "{count, plural, =1 {Keep # seat?} other {Keep # seats?}}",
+              "addDescription": "This change applies right away.",
+              "removeDescription": "You keep every seat until your next renewal, and nothing is refunded.",
+              "keepDescription": "This cancels the scheduled seat removal. Your bill stays the same.",
+              "addCancelsReduction": "This also cancels the scheduled seat removal.",
+              "loading": "Getting the price…",
+              "previewError": "Unable to get the price, so your seats can't be changed yet.",
+              "previewRetry": "Try again",
+              "dueNow": "Due now",
+              "effectiveAt": "Takes effect",
+              "approximate": "About {amount}",
+              "newMonthly": "New monthly price",
+              "newMonthlyHint": "Including tax and discounts",
+              "seatsLost": "{count, plural, =1 {At renewal, the most recently joined member loses their seat.} other {At renewal, the # most recently joined members lose their seat.}}",
+              "cancellationNote": "Your plan ends on {date}, and these seats end with it.",
+              "cancel": "Cancel"
+            }
+          },
+          "seatsCheckoutLabel": "Seats to purchase"
         },
         "Seats": {
           "title": "Seats overview",
@@ -7627,11 +7876,15 @@
       "openDirectMessage": "Message",
       "humanCount": "{count, plural, one {# human} other {# humans}}",
       "coworkerCount": "{count, plural, one {# AI coworker} other {# AI coworkers}}",
+      "headerDirect": "Direct message",
+      "headerSelfDirect": "Only you",
+      "headerVisitSwitch": "Switch to {workspace}",
       "participantOverflowCount": "{count} more participants",
       "chats": "Chats",
       "directMessages": "Direct messages",
       "pinned": "Pinned",
       "reorderPinned": "Reorder pinned chats",
+      "inWorkspace": "in {workspace}",
       "reorderPinnedDone": "Done reordering",
       "SectionLimit": {
         "showMore": "Show {count} more",
@@ -7644,7 +7897,6 @@
       "composerCharacterCount": "{count}/{max}",
       "composerConvertToFile": "Convert to file",
       "NoOrganization": {
-        "title": "Channels coming soon",
         "description": "Channels are in testing for organization workspaces. Support for personal use is coming soon."
       },
       "Empty": {
@@ -7792,7 +8044,9 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Could not mark everything as read.",
         "caughtUp": "All caught up",
-        "justRead": "Read just now"
+        "justRead": "Read just now",
+        "elsewhereLabel": "Unread in other workspaces",
+        "elsewhereMore": "{count} more in other workspaces"
       },
       "ThreadsView": {
         "title": "Threads",
@@ -8865,7 +9119,6 @@
       },
       "Console": {
         "tagline": "Your personal project manager. It delegates work, follows up, and keeps you posted — talk to it in chat.",
-        "lastActivity": "last active {time}",
         "adminView": "Admin view",
         "openChat": "Open chat",
         "openChatError": "Could not open the chat with your Soko Bot.",
@@ -8928,7 +9181,65 @@
         "hint": "Pick one, or ask for other options.",
         "showOthers": "Show others",
         "loadError": "Could not load pictures.",
-        "rateLimited": "Too many new pictures requested. Try again later."
+        "rateLimited": "Too many new pictures requested. Try again later.",
+        "edit": "Edit avatar",
+        "Studio": {
+          "metadata": "Avatar studio",
+          "back": "Back to {name}",
+          "title": "Choose how {name} looks",
+          "description": "Change the creature or add an accessory. The desk stays: it is where your bot works.",
+          "draftAlt": "New look for {name}, not saved yet",
+          "making": "Making your new look · about 10 s",
+          "sizes": "Profile above · avatar in chat and tasks",
+          "states": "States",
+          "statesPlay": "Pick a state to play it once",
+          "statesDraft": "Animates once you keep it",
+          "statesProgress": "Making its animations · {ready} of {total} ready",
+          "creature": "Creature",
+          "accessory": "Accessory",
+          "creatures": {
+            "owl": "Owl",
+            "frog": "Frog",
+            "hedgehog": "Hedgehog",
+            "otter": "Otter",
+            "penguin": "Penguin"
+          },
+          "accessories": {
+            "beanie": "Beanie",
+            "glasses": "Glasses",
+            "scarf": "Scarf",
+            "headphones": "Headphones",
+            "magnifier": "Magnifier"
+          },
+          "describe": "Or describe a change",
+          "placeholder": "Give it a tiny wizard hat",
+          "apply": "Apply",
+          "ideas": {
+            "wizard": "A tiny wizard hat",
+            "coffee": "Coffee on the desk",
+            "snow": "Let it snow",
+            "sleepy": "Make it sleepy",
+            "beach": "Take it to the beach"
+          },
+          "keep": "Keep this look",
+          "shuffle": "Shuffle",
+          "cancel": "Cancel",
+          "saved": "Saved.",
+          "error": "Could not change the look. Try again.",
+          "keepError": "Could not keep this look. Try again.",
+          "cancelError": "Could not go back to your current look. Try again.",
+          "redo": "Redo animation",
+          "retry": "Try again",
+          "redoing": "Making…",
+          "drawing": "Drawing…",
+          "animating": "Animating…",
+          "redoError": "Could not redo this animation. Try again.",
+          "redoLimit": "You have redone a lot of animations today. Try again tomorrow.",
+          "redoBusy": "That animation is still being made.",
+          "empty": "No look yet. Pick a creature or press Shuffle to start.",
+          "rateLimited": "You have made a lot of new looks. Try again later.",
+          "unavailable": "Changing the look is not available right now."
+        }
       },
       "Skills": {
         "builtIn": "Included",

@@ -1,6 +1,6 @@
 # Sokosumi agent contract
 
-Sokosumi is a pnpm monorepo: Next.js Web, Hono Core, native Apple apps, and shared packages. Use Node.js 24 and the pnpm version in `package.json`.
+Sokosumi is a pnpm monorepo: Next.js Web, Hono Core, native Apple apps, and shared packages. Use Node.js 26 and the pnpm version in `package.json`.
 
 ## Load context for the task
 
@@ -15,6 +15,8 @@ Before working in an app or package, read its `AGENTS.md` and any deeper instruc
 | Running in Cursor Cloud or a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`); provisioning, using, or tearing down a cloud-agent DB                             | [Cloud environment](docs/agents/cloud-environment.md) and [cloud database runbook](docs/agents/cloud-agent-database.md), before running commands |
 | Creating branches, committing, pushing, opening/updating PRs, or modifying CI checks                                                                                  | [Delivery rules](docs/agents/delivery.md)                                                                                                        |
 | Choosing an engineering flow; maintaining skills; working on Next.js, evlog, Sentry, SwiftUI, Sokosumi Tasks, translations, domain docs, coworker access, or Soko Bot | The matching section of [Skill and domain routing](docs/agents/skill-routing.md), then its referenced skill/docs                                 |
+
+Brand and UI direction for every product: the [Masumi Family brand guide](https://github.com/masumi-network/Masumi-Family-Brand-Guide), previewed with our components at `/admin/design-system`. How it applies today: [Web UI conventions](docs/agents/web-ui.md).
 
 Existing scope entry points: [Web](apps/web/AGENTS.md), [Core](apps/core/AGENTS.md), [CMO](apps/cmo/AGENTS.md), [Apple](apps/apple/AGENTS.md), [CLI](apps/cli/AGENTS.md), [Database](packages/database/AGENTS.md), [Masumi](packages/masumi/AGENTS.md), [Email](packages/email/AGENTS.md), [Utils](packages/utils/AGENTS.md), [AI provider](packages/ai-provider/AGENTS.md), [Net](packages/net/AGENTS.md), [Core client](packages/core-client/AGENTS.md), [Soko Bot](packages/soko-bot/AGENTS.md).
 

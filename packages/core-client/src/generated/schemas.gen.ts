@@ -2406,6 +2406,30 @@ export const ChatRoomSokoBotParticipantSchema = {
             ],
             example: 'orb:user_123'
         },
+        avatarStyleId: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The style of the bot\'s claimed avatar, null when it has none. Always sent; optional so clients written before it compile.',
+            example: 'crafted-desk'
+        },
+        idleLoopUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The bot\'s Idle loop (silent MP4), played on its face while its hover card is open. Null for a mascot or before the loop is rendered. Always sent; optional so clients written before it compile.',
+            example: 'https://example.com/idle-480.mp4'
+        },
+        workingLoopUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'The bot\'s Working loop (silent MP4), played on its face while a reply is in progress. Null for a mascot or before the loop is rendered. Always sent; optional so clients written before it compile.',
+            example: 'https://example.com/working-480.mp4'
+        },
         ownerUserId: {
             type: [
                 'string',
@@ -3443,6 +3467,138 @@ export const SokoBotScheduleSchema = {
         'consecutiveFailures',
         'createdAt',
         'updatedAt'
+    ]
+} as const;
+
+export const SokoBotAvatarStateSchema = {
+    type: 'string',
+    enum: [
+        'idle',
+        'thinking',
+        'working',
+        'done',
+        'needs_you',
+        'offline'
+    ]
+} as const;
+
+export const SokoBotAvatarViewSchema = {
+    type: 'object',
+    properties: {
+        styleId: {
+            type: 'string'
+        },
+        styleVersion: {
+            type: 'integer'
+        },
+        stillUrl: {
+            type: 'string'
+        },
+        states: {
+            type: 'object',
+            properties: {
+                idle: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                thinking: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                working: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                done: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                needs_you: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                offline: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarStateAssets'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                }
+            },
+            required: [
+                'idle',
+                'thinking',
+                'working',
+                'done',
+                'needs_you',
+                'offline'
+            ]
+        }
+    },
+    required: [
+        'styleId',
+        'styleVersion',
+        'stillUrl',
+        'states'
+    ]
+} as const;
+
+export const SokoBotAvatarStateAssetsSchema = {
+    type: 'object',
+    properties: {
+        stillUrl: {
+            type: 'string'
+        },
+        loopUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        loopLargeUrl: {
+            type: [
+                'string',
+                'null'
+            ]
+        }
+    },
+    required: [
+        'stillUrl',
+        'loopUrl',
+        'loopLargeUrl'
     ]
 } as const;
 
@@ -4544,6 +4700,19 @@ export const SokoBotSchema = {
                 'null'
             ]
         },
+        avatarState: {
+            $ref: '#/components/schemas/SokoBotAvatarState'
+        },
+        avatar: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarView'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         versionId: {
             type: [
                 'string',
@@ -4654,6 +4823,286 @@ export const ClaimSokoBotAvatarRequestSchema = {
     },
     required: [
         'avatarId'
+    ]
+} as const;
+
+export const SokoBotAvatarStudioSchema = {
+    type: 'object',
+    properties: {
+        avatar: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarView'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        look: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarLook'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        progress: {
+            type: 'object',
+            properties: {
+                ready: {
+                    type: 'integer'
+                },
+                failed: {
+                    type: 'integer'
+                },
+                total: {
+                    type: 'integer'
+                }
+            },
+            required: [
+                'ready',
+                'failed',
+                'total'
+            ]
+        },
+        options: {
+            type: 'object',
+            properties: {
+                creatures: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'id'
+                        ]
+                    }
+                },
+                accessories: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string'
+                            }
+                        },
+                        required: [
+                            'id'
+                        ]
+                    }
+                }
+            },
+            required: [
+                'creatures',
+                'accessories'
+            ]
+        }
+    },
+    required: [
+        'avatar',
+        'look',
+        'draft',
+        'progress',
+        'options'
+    ]
+} as const;
+
+export const SokoBotAvatarLookSchema = {
+    type: 'object',
+    properties: {
+        creature: {
+            type: 'string'
+        },
+        accessories: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        typed: {
+            type: 'array',
+            items: {
+                type: 'string'
+            }
+        },
+        traits: {
+            type: 'object',
+            additionalProperties: {
+                type: 'string'
+            }
+        }
+    },
+    required: [
+        'creature',
+        'accessories',
+        'typed'
+    ]
+} as const;
+
+export const SokoBotAvatarDraftSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        imageUrl: {
+            type: 'string'
+        },
+        look: {
+            $ref: '#/components/schemas/SokoBotAvatarLook'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'imageUrl',
+        'look',
+        'expiresAt'
+    ]
+} as const;
+
+export const SokoBotAvatarDraftResultSchema = {
+    type: 'object',
+    properties: {
+        draft: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarDraft'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        note: {
+            type: 'string'
+        }
+    },
+    required: [
+        'draft',
+        'note'
+    ]
+} as const;
+
+export const CreateSokoBotAvatarDraftRequestSchema = {
+    type: 'object',
+    properties: {
+        change: {
+            $ref: '#/components/schemas/SokoBotAvatarChange'
+        },
+        draftId: {
+            type: 'string',
+            format: 'uuid'
+        }
+    },
+    required: [
+        'change'
+    ]
+} as const;
+
+export const SokoBotAvatarChangeSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'creature'
+                    ]
+                },
+                creature: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 40
+                }
+            },
+            required: [
+                'kind',
+                'creature'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'accessory'
+                    ]
+                },
+                accessory: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 40
+                },
+                enabled: {
+                    type: 'boolean',
+                    default: true
+                }
+            },
+            required: [
+                'kind',
+                'accessory'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'shuffle'
+                    ]
+                }
+            },
+            required: [
+                'kind'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'typed'
+                    ]
+                },
+                text: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 300
+                }
+            },
+            required: [
+                'kind',
+                'text'
+            ]
+        }
     ]
 } as const;
 
@@ -6603,6 +7052,13 @@ export const SokoBotSummarySchema = {
             ],
             example: 'https://blob.example/mascot.png'
         },
+        avatarStyleId: {
+            type: [
+                'string',
+                'null'
+            ],
+            example: 'crafted-desk'
+        },
         owner: {
             anyOf: [
                 {
@@ -6936,6 +7392,13 @@ export const TaskEventSchema = {
                         'null'
                     ],
                     example: 'https://blob.example/mascot.png'
+                },
+                avatarStyleId: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    example: 'crafted-desk'
                 },
                 owner: {
                     anyOf: [
@@ -10096,6 +10559,22 @@ export const ChatRoomSchema = {
             description: 'Host organization display name. Required for guest rows in list; may be null for personal directs.',
             example: 'Acme Corp'
         },
+        organizationLogo: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Host organization logo, on rooms of the sidebar\'s lists only. Null when it has none, and for personal rooms.',
+            example: 'https://example.com/acme.png'
+        },
+        organizationWebsiteUrl: {
+            type: [
+                'string',
+                'null'
+            ],
+            description: 'Host organization website, on rooms of the sidebar\'s lists only. Null when it has none, and for personal rooms.',
+            example: 'https://acme.com'
+        },
         name: {
             type: 'string',
             example: 'Launch Room'
@@ -11796,6 +12275,14 @@ export const ChatResultAvailableSchema = {
                             ],
                             maxLength: 200,
                             default: null
+                        },
+                        avatarStyleId: {
+                            type: [
+                                'string',
+                                'null'
+                            ],
+                            maxLength: 200,
+                            default: null
                         }
                     },
                     required: [
@@ -11838,6 +12325,14 @@ export const ChatResultAvailableSchema = {
                                 maxLength: 200
                             },
                             avatarSeed: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 200,
+                                default: null
+                            },
+                            avatarStyleId: {
                                 type: [
                                     'string',
                                     'null'
@@ -11981,6 +12476,14 @@ export const ChatResultAvailableSchema = {
                     maxLength: 200
                 },
                 avatarSeed: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 200,
+                    default: null
+                },
+                avatarStyleId: {
                     type: [
                         'string',
                         'null'
@@ -18685,184 +19188,6 @@ export const NewsletterAvailabilitySchema = {
     ]
 } as const;
 
-export const NewsletterSendingDomainStateSchema = {
-    type: 'object',
-    properties: {
-        sendingDomain: {
-            anyOf: [
-                {
-                    $ref: '#/components/schemas/NewsletterSendingDomain'
-                },
-                {
-                    type: 'null'
-                }
-            ],
-            description: 'Null until a workspace owner or admin adds one.'
-        },
-        canManage: {
-            type: 'boolean'
-        },
-        fallbackAvailable: {
-            type: 'boolean'
-        }
-    },
-    required: [
-        'sendingDomain',
-        'canManage',
-        'fallbackAvailable'
-    ]
-} as const;
-
-export const NewsletterSendingDomainSchema = {
-    type: 'object',
-    properties: {
-        id: {
-            type: 'string',
-            format: 'uuid'
-        },
-        domain: {
-            type: 'string'
-        },
-        fromAddress: {
-            type: 'string'
-        },
-        status: {
-            $ref: '#/components/schemas/NewsletterSendingDomainStatus'
-        },
-        dnsRecords: {
-            type: 'array',
-            items: {
-                $ref: '#/components/schemas/NewsletterDnsRecord'
-            }
-        },
-        lastCheckedAt: {
-            type: [
-                'string',
-                'null'
-            ],
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
-        },
-        failureReason: {
-            type: [
-                'string',
-                'null'
-            ]
-        },
-        createdAt: {
-            type: 'string',
-            format: 'date-time',
-            example: '2021-01-01T00:00:00.000Z'
-        }
-    },
-    required: [
-        'id',
-        'domain',
-        'fromAddress',
-        'status',
-        'dnsRecords',
-        'lastCheckedAt',
-        'failureReason',
-        'createdAt'
-    ]
-} as const;
-
-export const NewsletterSendingDomainStatusSchema = {
-    type: 'string',
-    enum: [
-        'PENDING',
-        'VERIFIED',
-        'FAILED'
-    ]
-} as const;
-
-export const NewsletterDnsRecordSchema = {
-    type: 'object',
-    properties: {
-        record: {
-            type: 'string'
-        },
-        type: {
-            type: 'string'
-        },
-        name: {
-            type: 'string'
-        },
-        value: {
-            type: 'string'
-        },
-        ttl: {
-            type: 'string'
-        },
-        priority: {
-            type: [
-                'number',
-                'null'
-            ]
-        },
-        status: {
-            type: 'string'
-        }
-    },
-    required: [
-        'record',
-        'type',
-        'name',
-        'value',
-        'ttl',
-        'priority',
-        'status'
-    ]
-} as const;
-
-export const PutNewsletterSendingDomainRequestSchema = {
-    type: 'object',
-    properties: {
-        fromAddress: {
-            type: 'string',
-            maxLength: 254,
-            format: 'email'
-        }
-    },
-    required: [
-        'fromAddress'
-    ]
-} as const;
-
-export const ConnectNewsletterSendingDomainCloudflareRequestSchema = {
-    type: 'object',
-    properties: {
-        apiToken: {
-            type: 'string',
-            minLength: 20,
-            maxLength: 256
-        }
-    },
-    required: [
-        'apiToken'
-    ]
-} as const;
-
-export const NewsletterSendingDomainConnectSchema = {
-    type: [
-        'object',
-        'null'
-    ],
-    properties: {
-        providerName: {
-            type: 'string'
-        },
-        applyUrl: {
-            type: 'string',
-            format: 'uri'
-        }
-    },
-    required: [
-        'providerName',
-        'applyUrl'
-    ]
-} as const;
-
 export const CreditsResponseExtraSchema = {
     type: 'object',
     properties: {
@@ -21010,9 +21335,76 @@ export const OrganizationSubscriptionSeatsSchema = {
             type: 'integer',
             description: 'Purchased seat count on the active subscription',
             example: 3
+        },
+        scheduledReduction: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                effectiveAt: {
+                    type: 'string',
+                    format: 'date-time',
+                    example: '2025-02-01T00:00:00.000Z',
+                    description: 'When the reduction takes effect: the next renewal'
+                },
+                seats: {
+                    type: 'integer',
+                    description: 'Seat count the subscription drops to',
+                    example: 2
+                }
+            },
+            required: [
+                'effectiveAt',
+                'seats'
+            ],
+            description: 'Null when no reduction is pending'
         }
     },
     required: [
+        'seats',
+        'scheduledReduction'
+    ]
+} as const;
+
+export const OrganizationSubscriptionSeatsPreviewSchema = {
+    type: 'object',
+    properties: {
+        amountDue: {
+            type: 'integer',
+            description: 'Charged to the payment method right away, including tax. Zero unless seats are added',
+            example: 1234
+        },
+        currency: {
+            type: 'string',
+            description: 'Lowercase ISO currency code',
+            example: 'eur'
+        },
+        effectiveAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: null,
+            description: 'When a reduction takes effect: the next renewal. Null when the change applies right away'
+        },
+        newMonthlyAmount: {
+            type: 'integer',
+            description: 'Next regular invoice at the new seat count, including tax and discounts',
+            example: 14875
+        },
+        seats: {
+            type: 'integer',
+            description: 'The seat count this preview is for',
+            example: 5
+        }
+    },
+    required: [
+        'amountDue',
+        'currency',
+        'effectiveAt',
+        'newMonthlyAmount',
         'seats'
     ]
 } as const;
@@ -23500,6 +23892,247 @@ export const PutNewsletterRequestSchema = {
         'replyTo',
         'brand',
         'welcomeEmailEnabled'
+    ]
+} as const;
+
+export const NewsletterSendingDomainStateSchema = {
+    type: 'object',
+    properties: {
+        sendingDomain: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/NewsletterSendingDomain'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Null until a member adds a sending domain to this Project.'
+        },
+        canManage: {
+            type: 'boolean'
+        },
+        fallbackAvailable: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'sendingDomain',
+        'canManage',
+        'fallbackAvailable'
+    ]
+} as const;
+
+export const NewsletterSendingDomainSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        domain: {
+            type: 'string'
+        },
+        fromAddress: {
+            type: 'string'
+        },
+        status: {
+            $ref: '#/components/schemas/NewsletterSendingDomainStatus'
+        },
+        dnsRecords: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/NewsletterDnsRecord'
+            }
+        },
+        lastCheckedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        failureReason: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        warmup: {
+            $ref: '#/components/schemas/NewsletterSendingDomainWarmup'
+        }
+    },
+    required: [
+        'id',
+        'domain',
+        'fromAddress',
+        'status',
+        'dnsRecords',
+        'lastCheckedAt',
+        'failureReason',
+        'createdAt',
+        'warmup'
+    ]
+} as const;
+
+export const NewsletterSendingDomainStatusSchema = {
+    type: 'string',
+    enum: [
+        'PENDING',
+        'VERIFIED',
+        'FAILED'
+    ]
+} as const;
+
+export const NewsletterDnsRecordSchema = {
+    type: 'object',
+    properties: {
+        record: {
+            type: 'string'
+        },
+        type: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        value: {
+            type: 'string'
+        },
+        ttl: {
+            type: 'string'
+        },
+        priority: {
+            type: [
+                'number',
+                'null'
+            ]
+        },
+        status: {
+            type: 'string'
+        }
+    },
+    required: [
+        'record',
+        'type',
+        'name',
+        'value',
+        'ttl',
+        'priority',
+        'status'
+    ]
+} as const;
+
+export const NewsletterSendingDomainWarmupSchema = {
+    type: 'object',
+    properties: {
+        startedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        day: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        dailyCap: {
+            type: [
+                'integer',
+                'null'
+            ],
+            minimum: 0
+        },
+        sentToday: {
+            type: 'integer',
+            minimum: 0
+        },
+        pausedAt: {
+            type: [
+                'string',
+                'null'
+            ],
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        pauseReason: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'BOUNCE_RATE',
+                'COMPLAINT_RATE',
+                null
+            ]
+        }
+    },
+    required: [
+        'startedAt',
+        'day',
+        'dailyCap',
+        'sentToday',
+        'pausedAt',
+        'pauseReason'
+    ]
+} as const;
+
+export const PutNewsletterSendingDomainRequestSchema = {
+    type: 'object',
+    properties: {
+        fromAddress: {
+            type: 'string',
+            maxLength: 254,
+            format: 'email'
+        }
+    },
+    required: [
+        'fromAddress'
+    ]
+} as const;
+
+export const ConnectNewsletterSendingDomainCloudflareRequestSchema = {
+    type: 'object',
+    properties: {
+        apiToken: {
+            type: 'string',
+            minLength: 20,
+            maxLength: 256
+        }
+    },
+    required: [
+        'apiToken'
+    ]
+} as const;
+
+export const NewsletterSendingDomainConnectSchema = {
+    type: [
+        'object',
+        'null'
+    ],
+    properties: {
+        providerName: {
+            type: 'string'
+        },
+        applyUrl: {
+            type: 'string',
+            format: 'uri'
+        }
+    },
+    required: [
+        'providerName',
+        'applyUrl'
     ]
 } as const;
 
@@ -30320,6 +30953,19 @@ export const SokoBotStateSchema = {
                         'null'
                     ]
                 },
+                avatarState: {
+                    $ref: '#/components/schemas/SokoBotAvatarState'
+                },
+                avatar: {
+                    anyOf: [
+                        {
+                            $ref: '#/components/schemas/SokoBotAvatarView'
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
                 versionId: {
                     type: [
                         'string',
@@ -30425,6 +31071,19 @@ export const SharedSokoBotSummarySchema = {
                 'null'
             ]
         },
+        avatarState: {
+            $ref: '#/components/schemas/SokoBotAvatarState'
+        },
+        avatar: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/SokoBotAvatarView'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
         status: {
             $ref: '#/components/schemas/SokoBotStatus'
         },
@@ -30481,12 +31140,16 @@ export const SokoBotActivitySchema = {
             ],
             format: 'date-time',
             example: '2021-01-01T00:00:00.000Z'
+        },
+        avatarState: {
+            $ref: '#/components/schemas/SokoBotAvatarState'
         }
     },
     required: [
         'status',
         'activeTurnId',
-        'lastTurnAt'
+        'lastTurnAt',
+        'avatarState'
     ]
 } as const;
 
@@ -31220,6 +31883,19 @@ export const SokoBotTeamSchema = {
                                 type: [
                                     'string',
                                     'null'
+                                ]
+                            },
+                            avatarState: {
+                                $ref: '#/components/schemas/SokoBotAvatarState'
+                            },
+                            avatar: {
+                                anyOf: [
+                                    {
+                                        $ref: '#/components/schemas/SokoBotAvatarView'
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
                                 ]
                             },
                             avatarSeed: {
@@ -33077,6 +33753,12 @@ export const TaskScheduleAssigneesSchema = {
                     ]
                 },
                 avatarImageUrl: {
+                    type: [
+                        'string',
+                        'null'
+                    ]
+                },
+                avatarStyleId: {
                     type: [
                         'string',
                         'null'

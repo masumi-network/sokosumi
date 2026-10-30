@@ -9,15 +9,16 @@
     }
   },
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "portless": {
     "name": "core.sokosumi"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:crons": "tsx --env-file=.env scripts/run-crons-locally.mts",
     "build": "rm -rf dist && tsup",
-    "vercel-build": "pnpm --filter @sokosumi/database prisma:generate && pnpm run build && node scripts/check-pdfjs-bundle.mjs && pnpm --filter @sokosumi/database prisma:migrate:deploy",
+    "vercel-build": "pnpm --filter @sokosumi/database prisma:generate && pnpm run build && node scripts/check-bundle-includes.mjs && pnpm --filter @sokosumi/database prisma:migrate:deploy",
     "start": "node dist/index.js",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -52,8 +53,8 @@
     "@hono/node-server": "2.1.5",
     "@hono/zod-openapi": "1.6.3",
     "@openrouter/ai-sdk-provider": "3.1.0",
-    "@scalar/hono-api-reference": "0.12.16",
-    "@scalar/openapi-to-markdown": "1.7.2",
+    "@scalar/hono-api-reference": "0.12.17",
+    "@scalar/openapi-to-markdown": "1.7.3",
     "@sentry/node": "11.10.0",
     "@sentry/profiling-node": "11.10.0",
     "@sokosumi/ai-provider": "workspace:*",
@@ -64,15 +65,16 @@
     "@sokosumi/soko-bot": "workspace:*",
     "@sokosumi/utils": "workspace:*",
     "@vercel/blob": "2.8.2",
-    "@vercel/functions": "3.10.4",
+    "@vercel/functions": "3.10.5",
     "@vercel/related-projects": "1.1.1",
     "@vercel/sandbox": "3.9.1",
     "ably": "2.30.0",
-    "ai": "7.0.156",
+    "ai": "7.0.157",
     "better-auth": "1.7.14",
     "cron-parser": "5.10.2",
     "dotenv": "18.0.9",
     "evlog": "2.34.0",
+    "ffmpeg-static": "5.3.0",
     "hono": "4.13.14",
     "ioredis": "6.0.0",
     "jszip": "3.10.2",
@@ -85,14 +87,14 @@
     "resumable-stream": "2.2.13",
     "sharp": "0.35.5",
     "slugify": "1.6.9",
-    "stripe": "23.0.1",
+    "stripe": "23.1.0",
     "uuid": "14.0.3",
     "viem": "2.57.13",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@evlog/cli": "0.11.1",
-    "@types/node": "24.19.2",
+    "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
     "@typescript/typescript6": "6.0.2",
     "tsup": "9.0.0",
