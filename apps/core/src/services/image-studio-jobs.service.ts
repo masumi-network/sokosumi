@@ -2409,9 +2409,16 @@ async function sendClaimedJob(
       }
       preflightReason = "reference_not_sendable";
     }
+    // A picture in a reference library style is Cuso's brief alone: the
+    // brand block (ad copy, Brand Brain, DESIGN.md, Memory) made its prompt
+    // 4,300 characters and was lettered into it (2026-11-20).
+    const styled = (job.referenceLibraryIds?.length ?? 0) > 0;
+    const includeWebsiteLook =
+      (!(letteringEdit && job.exportHeadline) && !styled) ||
+      job.model === RECRAFT_VECTOR_ENDPOINT;
     const [imageUrls, brand] = await Promise.all([
       buildReferenceUrls(job, organizationId),
-      loadStudioBrand(job.projectId),
+      loadStudioBrand(job.projectId, { includeWebsiteLook }),
     ]);
     preflightReason = "request_not_supported";
     // Brand is for fal only. The stored prompt stays the brief. A missing
@@ -2423,10 +2430,6 @@ async function sendClaimedJob(
       job.exportHeadline || job.useProductCutout
         ? { ...brand, approvedLines: undefined }
         : brand;
-    // A picture in a reference library style is Cuso's brief alone: the
-    // brand block (ad copy, Brand Brain, DESIGN.md, Memory) made its prompt
-    // 4,300 characters and was lettered into it (2026-11-20).
-    const styled = (job.referenceLibraryIds?.length ?? 0) > 0;
     const prompt =
       letteringEdit && job.exportHeadline
         ? buildStudioLetteringPrompt(
