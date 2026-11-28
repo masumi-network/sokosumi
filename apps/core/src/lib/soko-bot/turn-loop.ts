@@ -355,6 +355,8 @@ export interface PreparedTurn {
    * version's planLoop), so the runner offers it with Core's schema.
    */
   planLoop: boolean;
+  /** E8 deterministic stall detector in the runner loop; off when omitted. */
+  stallDetector: boolean;
   /**
    * Core classifies failed tool calls into typed recovery hints delivered as a
    * fresh note (experiment E5).
@@ -688,6 +690,7 @@ export async function prepareTurn(
     meetingPrep,
     planLoop,
     typedToolErrors: version.typedToolErrors === true,
+    stallDetector: version.stallDetector === true,
     planInherited: requestPlan !== null,
     requestPlan,
     parts,

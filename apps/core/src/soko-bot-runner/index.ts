@@ -90,6 +90,8 @@ interface TurnStart {
   planLoop?: boolean;
   /** Core classifies tool failures into typed recovery notes (experiment E5). */
   typedToolErrors?: boolean;
+  /** E8 deterministic stall detector; an older Core sends none. */
+  stallDetector?: boolean;
   /** The turn starts with a plan from earlier in its request. */
   planInherited?: boolean;
   /** Tools whose completed call Core records as a change (planLoop). */
@@ -615,6 +617,7 @@ async function main(): Promise<void> {
       shortForms: start.shortForms ?? [],
       cacheKey: start.cacheKey,
       fullCacheKey: start.fullCacheKey,
+      stallDetector: Boolean(start.stallDetector),
       ...(start.planLoop
         ? {
             plan: {
