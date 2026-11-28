@@ -1,0 +1,262 @@
+/**
+ * B7 (research2 R8-B): the fleet bar split in two.
+ *
+ * - Regression set: journeys the baseline passed on every scored repeat
+ *   (control and control again, all their repeats), plus journeys graduated
+ *   earlier. A candidate must pass each of them on every repeat; any drop is
+ *   named for the coordinator. With fewer than MIN_REGRESSION_SET journeys
+ *   the set is reported but does not gate.
+ * - Capability set: every other journey. It is judged on the paired gain in
+ *   passed repeats and in steps right against the control, beside the A/A
+ *   gap (control against control again) on the same journeys: a change no
+ *   bigger than that gap is "no change", not a win or a loss.
+ *
+ * The rest of the bar (every journey scored, cost by price) stays as in
+ * version-delta. Same rule for every version and arm; no journey wording.
+ */
+import { HOLDOUT_PREFIX, HOLDOUT_REPEATS } from "./holdout";
+import type { ParityReport } from "./parity";
+import { scoredSide, versionDeltaBySet } from "./version-delta";
+
+/** Below this many journeys the regression half is shown but never gates. */
+export const MIN_REGRESSION_SET = 3;
+/** Repeats a kept version needs on a journey before it graduates. */
+export const GRADUATION_REPEATS = 3;
+
+type Side = NonNullable<ReturnType<typeof scoredSide>>;
+export type Verdict = "gain" | "loss" | "no change";
+
+export interface SplitSet {
+  regression: {
+    ids: string[];
+    /** Fewer journeys than MIN_REGRESSION_SET: shown, not gating. */
+    gates: boolean;
+    /** Passed on the baseline, failed a repeat on the candidate. */
+    dropped: string[];
+    /** Not scored on every candidate repeat: no evidence it still passes. */
+    incomplete: string[];
+  };
+  capability: {
+    ids: string[];
+    /** Missing or short on the control or the candidate. */
+    incomplete: string[];
+    passes: Paired;
+    stepsPassed: Paired;
+  };
+  meetsSplit: boolean;
+}
+
+export interface Paired {
+  control: number;
+  candidate: number;
+  gain: number;
+  /** |control − control again| on the same journeys; null without an A/A run. */
+  noise: number | null;
+  verdict: Verdict;
+}
+
+function sideOf(
+  report: ParityReport,
+  caseId: string,
+  minimumRepeats: number,
+  requireRealJev: boolean,
+): Side | null {
+  const evalCase = report.cases.find((each) => each.caseId === caseId);
+  return evalCase
+    ? scoredSide(evalCase.results, minimumRepeats, requireRealJev)
+    : null;
+}
+
+/** A change bigger than the A/A gap is a gain or a loss; anything else isn't. */
+export function pairedVerdict(gain: number, noise: number | null): Verdict {
+  const floor = noise ?? 0;
+  if (gain > floor) return "gain";
+  if (gain < -floor) return "loss";
+  return "no change";
+}
+
+function paired(
+  ids: readonly string[],
+  value: (side: Side) => number,
+  control: (id: string) => Side | null,
+  again: ((id: string) => Side | null) | null,
+  candidate: (id: string) => Side | null,
+): Paired {
+  const sum = (sideFor: (id: string) => Side | null) =>
+    ids.reduce((total, id) => {
+      const side = sideFor(id);
+      return total + (side ? value(side) : 0);
+    }, 0);
+  const base = sum(control);
+  const cand = sum(candidate);
+  const noise = again ? Math.abs(base - sum(again)) : null;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return {
+    control: round(base),
+    candidate: round(cand),
+    gain: round(cand - base),
+    noise: noise === null ? null : round(noise),
+    verdict: pairedVerdict(cand - base, noise),
+  };
+}
+
+/** The split on one set (dev or held-out). */
+export function splitSet(input: {
+  /** The control first; a second report is the control again (A/A). */
+  baselines: readonly ParityReport[];
+  candidate: ParityReport;
+  ids: readonly string[];
+  minimumRepeats: number;
+  requireRealJev: boolean;
+  /** Journeys graduated earlier: in the regression set whatever the baseline did. */
+  graduated?: readonly string[];
+}): SplitSet {
+  const { baselines, candidate, ids, minimumRepeats, requireRealJev } = input;
+  const at = (report: ParityReport) => (id: string) =>
+    sideOf(report, id, minimumRepeats, requireRealJev);
+  const [first, second] = baselines;
+  if (!first) throw new Error("The split bar needs the control run");
+  const graduated = new Set(input.graduated ?? []);
+  const regressionIds = ids.filter(
+    (id) =>
+      graduated.has(id) ||
+      baselines.every((report) => at(report)(id)?.status === "PASSED"),
+  );
+  const capabilityIds = ids.filter((id) => !regressionIds.includes(id));
+  const candidateAt = at(candidate);
+  const dropped = regressionIds.filter(
+    (id) => candidateAt(id)?.status === "FAILED",
+  );
+  const regressionIncomplete = regressionIds.filter((id) => {
+    const status = candidateAt(id)?.status;
+    return status !== "PASSED" && status !== "FAILED";
+  });
+  const capabilityIncomplete = capabilityIds.filter((id) =>
+    [at(first)(id), candidateAt(id)].some(
+      (side) => side === null || side.status === "INCOMPLETE",
+    ),
+  );
+  const gates = regressionIds.length >= MIN_REGRESSION_SET;
+  const againAt = second ? at(second) : null;
+  const passes = paired(
+    capabilityIds,
+    (side) => side.passes,
+    at(first),
+    againAt,
+    candidateAt,
+  );
+  const stepsPassed = paired(
+    capabilityIds,
+    (side) => side.stepsPassed,
+    at(first),
+    againAt,
+    candidateAt,
+  );
+  return {
+    regression: {
+      ids: regressionIds,
+      gates,
+      dropped,
+      incomplete: regressionIncomplete,
+    },
+    capability: {
+      ids: capabilityIds,
+      incomplete: capabilityIncomplete,
+      passes,
+      stepsPassed,
+    },
+    meetsSplit:
+      (!gates || (dropped.length === 0 && regressionIncomplete.length === 0)) &&
+      capabilityIncomplete.length === 0 &&
+      passes.verdict !== "loss" &&
+      stepsPassed.verdict !== "loss",
+  };
+}
+
+/**
+ * The split bar on the dev and held-out sets. It must hold on both, with the
+ * old bar's completeness and B6 cost checks against the control.
+ */
+export function splitBarBySet(input: {
+  baselines: readonly ParityReport[];
+  candidate: ParityReport;
+  devJourneyIds: readonly string[];
+  holdoutJourneyIds?: readonly string[];
+  graduated?: readonly string[];
+}): {
+  dev: SplitSet;
+  holdout: SplitSet | null;
+  environmentProblem: string | null;
+  completeAndCost: boolean;
+  meetsBar: boolean;
+} {
+  const [control] = input.baselines;
+  if (!control) throw new Error("The split bar needs the control run");
+  const holdoutIds = input.holdoutJourneyIds ?? [];
+  const old = versionDeltaBySet(
+    control,
+    input.candidate,
+    input.devJourneyIds,
+    holdoutIds,
+  );
+  const requireRealJev = [control, input.candidate].some(
+    (report) => report.run?.environment === "local-chatgpt-plan-real-jev",
+  );
+  const only = (report: ParityReport, holdout: boolean): ParityReport => ({
+    ...report,
+    cases: report.cases.filter(
+      (evalCase) => evalCase.caseId.startsWith(HOLDOUT_PREFIX) === holdout,
+    ),
+  });
+  const on = (holdout: boolean, ids: readonly string[], repeats: number) =>
+    splitSet({
+      baselines: input.baselines.map((report) => only(report, holdout)),
+      candidate: only(input.candidate, holdout),
+      ids,
+      minimumRepeats: repeats,
+      requireRealJev,
+      graduated: input.graduated,
+    });
+  const dev = on(false, input.devJourneyIds, 1);
+  const holdout =
+    old.holdout && holdoutIds.length
+      ? on(true, holdoutIds, HOLDOUT_REPEATS)
+      : null;
+  const completeAndCost =
+    old.dev.checks.complete &&
+    old.dev.checks.cost &&
+    Boolean(old.holdout?.checks.complete && old.holdout.checks.cost);
+  return {
+    dev,
+    holdout,
+    environmentProblem: old.environmentProblem,
+    completeAndCost,
+    meetsBar:
+      old.environmentProblem === null &&
+      completeAndCost &&
+      dev.meetsSplit &&
+      Boolean(holdout?.meetsSplit),
+  };
+}
+
+/**
+ * Capability journeys a kept version now passes reliably: at least
+ * GRADUATION_REPEATS scored repeats across its kept runs, every one passed.
+ * They join the regression set; nothing moves back without the coordinator.
+ */
+export function graduates(
+  keptRuns: readonly ParityReport[],
+  capabilityIds: readonly string[],
+  requireRealJev = true,
+): string[] {
+  return capabilityIds.filter((id) => {
+    const sides = keptRuns
+      .map((report) => sideOf(report, id, 1, requireRealJev))
+      .filter((side): side is Side => side !== null);
+    const runs = sides.reduce((sum, side) => sum + side.runs, 0);
+    return (
+      runs >= GRADUATION_REPEATS &&
+      sides.every((side) => side.unscored === 0 && side.passes === side.runs)
+    );
+  });
+}
