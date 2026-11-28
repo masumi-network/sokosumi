@@ -60,6 +60,16 @@ vi.mock("@sentry/node", () => ({
   captureMessage: (...args: unknown[]) => captureMessageMock(...args),
 }));
 
+const lanes = vi.hoisted(() => ({
+  workspaces: new Set<string>(),
+  organizations: new Set<string>(),
+}));
+vi.mock("@/lib/evals/eval-guard", () => ({
+  isEvalWorkspaceNow: async (_db: unknown, id: string) =>
+    lanes.workspaces.has(id),
+  isEvalOrganizationNow: async (id: string) => lanes.organizations.has(id),
+}));
+
 vi.mock("@/clients/email.client", () => ({
   sendEmail: (...args: unknown[]) => sendEmailMock(...args),
   cancelEmail: (...args: unknown[]) => cancelEmailMock(...args),
@@ -429,6 +439,28 @@ describe("dispatchNotificationEmail", () => {
     });
     expect(cancelEmailMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it("sends a registered eval lane's notification inside the eval world, and a customer's unchanged", async () => {
+    const { evalWorldWorkspace } = await import(
+      "@/lib/evals/eval-world-context"
+    );
+    const marks: (string | null)[] = [];
+    const answer = sendEmailMock.getMockImplementation();
+    sendEmailMock.mockImplementation(async (...args: unknown[]) => {
+      marks.push(evalWorldWorkspace());
+      return answer?.(...args);
+    });
+    lanes.organizations.add("org-lane");
+    try {
+      await dispatch(mention({ organizationId: "org-lane" }));
+      await dispatch(
+        mention({ id: "notification_2", organizationId: "org-x" }),
+      );
+    } finally {
+      lanes.organizations.clear();
+    }
+    expect(marks).toEqual(["org-lane", null]);
   });
 
   it("hands Resend a send time the category's delay out when the app is in front", async () => {
@@ -876,20 +908,83 @@ describe("cancelNotificationEmails", () => {
     await flush(cancelNotificationEmails(rows));
   }
 
+  it("cancels a registered eval lane's email inside the eval world, even in a later request; others take the real path (Codex)", async () => {
+    const { evalWorldWorkspace } = await import(
+      "@/lib/evals/eval-world-context"
+    );
+    lanes.workspaces.add("ws-lane");
+    lanes.organizations.add("org-lane");
+    const seen: Record<string, string | null> = {};
+    cancelEmailMock.mockImplementation(async (id: string) => {
+      seen[id] = evalWorldWorkspace();
+    });
+    try {
+      await cancel([
+        {
+          id: "n_lane",
+          emailId: "eval-email-1",
+          emailScheduledAt: TEN_MINUTES_LATER,
+          workspaceId: "ws-lane",
+          organizationId: null,
+        },
+        {
+          id: "n_lane_chat",
+          emailId: "eval-email-2",
+          emailScheduledAt: TEN_MINUTES_LATER,
+          workspaceId: null,
+          organizationId: "org-lane",
+        },
+        {
+          id: "n_customer",
+          emailId: "e_customer",
+          emailScheduledAt: TEN_MINUTES_LATER,
+          workspaceId: "ws-customer",
+          organizationId: "org-customer",
+        },
+      ]);
+    } finally {
+      lanes.workspaces.clear();
+      lanes.organizations.clear();
+    }
+    // Inside the mark the email client answers itself (email.client.test.ts),
+    // so these two never reach Resend; the customer's cancel is unchanged.
+    expect(seen).toEqual({
+      "eval-email-1": "ws-lane",
+      "eval-email-2": "org-lane",
+      e_customer: null,
+    });
+  });
+
   it("cancels only the emails still waiting to leave, and clears them off the row", async () => {
     await cancel([
       {
         id: "n_future",
         emailId: "e_future",
         emailScheduledAt: TEN_MINUTES_LATER,
+        workspaceId: null,
+        organizationId: null,
       },
-      { id: "n_sent", emailId: "e_sent", emailScheduledAt: null },
+      {
+        id: "n_sent",
+        emailId: "e_sent",
+        emailScheduledAt: null,
+        workspaceId: null,
+        organizationId: null,
+      },
       {
         id: "n_left",
         emailId: "e_left",
         emailScheduledAt: new Date("2026-09-19T09:59:59.000Z"),
+        workspaceId: null,
+        organizationId: null,
       },
-      { id: "n_none", emailId: null, emailScheduledAt: null },
+      {
+        id: "n_none",
+        emailId: null,
+        emailScheduledAt: null,
+        workspaceId: null,
+        organizationId: null,
+      },
     ]);
 
     expect(cancelEmailMock).toHaveBeenCalledTimes(1);
@@ -911,11 +1006,19 @@ describe("cancelNotificationEmails", () => {
   it("leaves an email alone that left while the row waited its turn", async () => {
     await flush(
       cancelNotificationEmails([
-        { id: "n1", emailId: "e1", emailScheduledAt: TEN_MINUTES_LATER },
+        {
+          id: "n1",
+          emailId: "e1",
+          emailScheduledAt: TEN_MINUTES_LATER,
+          workspaceId: null,
+          organizationId: null,
+        },
         {
           id: "n_due",
           emailId: "e_due",
           emailScheduledAt: new Date(NOW.getTime() + 400),
+          workspaceId: null,
+          organizationId: null,
         },
       ]),
     );
@@ -932,8 +1035,20 @@ describe("cancelNotificationEmails", () => {
       .mockResolvedValue(undefined);
 
     await cancel([
-      { id: "n1", emailId: "e1", emailScheduledAt: TEN_MINUTES_LATER },
-      { id: "n2", emailId: "e2", emailScheduledAt: TEN_MINUTES_LATER },
+      {
+        id: "n1",
+        emailId: "e1",
+        emailScheduledAt: TEN_MINUTES_LATER,
+        workspaceId: null,
+        organizationId: null,
+      },
+      {
+        id: "n2",
+        emailId: "e2",
+        emailScheduledAt: TEN_MINUTES_LATER,
+        workspaceId: null,
+        organizationId: null,
+      },
     ]);
 
     expect(cancelEmailMock).toHaveBeenCalledTimes(2);

@@ -265,7 +265,13 @@ describe("POST /chats/rooms/{id}/read", () => {
         isRead: true,
         readAt: expect.any(Date),
       }),
-      select: { id: true, emailId: true, emailScheduledAt: true },
+      select: {
+        id: true,
+        emailId: true,
+        emailScheduledAt: true,
+        workspaceId: true,
+        organizationId: true,
+      },
     });
 
     const body = await response.json();

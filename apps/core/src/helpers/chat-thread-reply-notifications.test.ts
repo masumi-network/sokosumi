@@ -380,7 +380,13 @@ describe("markLookedThreadReplyRowsRead", () => {
     expect(updateManyAndReturn).toHaveBeenCalledWith({
       where: { id: { in: ["n-looked"] }, userId: USER_ID, isRead: false },
       data: { isRead: true, readAt: later },
-      select: { id: true, emailId: true, emailScheduledAt: true },
+      select: {
+        id: true,
+        emailId: true,
+        emailScheduledAt: true,
+        workspaceId: true,
+        organizationId: true,
+      },
     });
   });
 

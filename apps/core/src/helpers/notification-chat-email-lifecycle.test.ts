@@ -395,12 +395,16 @@ it("does not clear a newer email when an older cancellation finishes", async () 
     ...row(),
     emailId: "new-email",
     emailScheduledAt: new Date(NOW + 600_000),
+    workspaceId: null,
+    organizationId: null,
   };
   await cancelNotificationEmails([
     {
       id: "notification-1",
       emailId: "old-email",
       emailScheduledAt: new Date(NOW + 600_000),
+      workspaceId: null,
+      organizationId: null,
     },
   ]);
   expect(state.cancelled).toEqual(["old-email"]);
