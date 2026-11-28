@@ -198,6 +198,58 @@ describe("splitSet", () => {
   });
 });
 
+describe("an incomplete A/A run", () => {
+  it("can't hide a loss: a journey missing from control again fails the split", () => {
+    // Codex: A/A missing owner-d, candidate loses owner-d's pass.
+    const partial: ParityReport = {
+      ...again,
+      cases: again.cases.filter((evalCase) => evalCase.caseId !== "owner-d"),
+    };
+    const candidate = report({
+      "owner-a": ["PASSED", 2],
+      "owner-b": ["PASSED", 2],
+      "owner-c": ["PASSED", 2],
+      "owner-d": ["FAILED", 1],
+      "owner-e": ["FAILED", 0],
+    });
+    const result = split([control, partial], candidate);
+    expect(result.baselineIncomplete).toEqual(["owner-d"]);
+    expect(result.meetsSplit).toBe(false);
+  });
+
+  it("needs the same repeat count on control and control again", () => {
+    const twice = report({
+      ...Object.fromEntries(
+        ids.map((id) => [
+          id,
+          [
+            ["PASSED", 2],
+            ["PASSED", 2],
+          ],
+        ]),
+      ),
+    });
+    const once = report({
+      ...Object.fromEntries(ids.map((id) => [id, ["PASSED", 2]])),
+    });
+    expect(split([twice, once], twice).baselineIncomplete).toEqual(ids);
+  });
+
+  it("refuses an A/A run from another environment", () => {
+    const elsewhere: ParityReport = {
+      ...again,
+      run: { environment: "local-chatgpt-plan" },
+    };
+    const result = splitBarBySet({
+      baselines: [control, elsewhere],
+      candidate: control,
+      devJourneyIds: ids,
+    });
+    expect(result.aaProblem).not.toBeNull();
+    expect(result.meetsBar).toBe(false);
+  });
+});
+
 describe("graduates", () => {
   it("graduates a capability journey passed on 3 or more kept repeats, every one", () => {
     const kept = [

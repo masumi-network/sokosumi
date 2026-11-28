@@ -16,7 +16,11 @@
  */
 import { HOLDOUT_PREFIX, HOLDOUT_REPEATS } from "./holdout";
 import type { ParityReport } from "./parity";
-import { scoredSide, versionDeltaBySet } from "./version-delta";
+import {
+  environmentMismatch,
+  scoredSide,
+  versionDeltaBySet,
+} from "./version-delta";
 
 /** Below this many journeys the regression half is shown but never gates. */
 export const MIN_REGRESSION_SET = 3;
@@ -43,6 +47,13 @@ export interface SplitSet {
     passes: Paired;
     stepsPassed: Paired;
   };
+  /**
+   * Journeys not fully scored on every baseline run (control and control
+   * again), or with different repeat counts between them. A missing journey
+   * would count as zero, so the A/A gap or the regression set would be wrong:
+   * the split can't be met while any is listed.
+   */
+  baselineIncomplete: string[];
   meetsSplit: boolean;
 }
 
@@ -136,6 +147,13 @@ export function splitSet(input: {
       (side) => side === null || side.status === "INCOMPLETE",
     ),
   );
+  const baselineIncomplete = ids.filter((id) => {
+    const sides = baselines.map((report) => at(report)(id));
+    return (
+      sides.some((side) => side === null || side.status === "INCOMPLETE") ||
+      new Set(sides.map((side) => side?.runs)).size > 1
+    );
+  });
   const gates = regressionIds.length >= MIN_REGRESSION_SET;
   const againAt = second ? at(second) : null;
   const passes = paired(
@@ -165,7 +183,9 @@ export function splitSet(input: {
       passes,
       stepsPassed,
     },
+    baselineIncomplete,
     meetsSplit:
+      baselineIncomplete.length === 0 &&
       (!gates || (dropped.length === 0 && regressionIncomplete.length === 0)) &&
       capabilityIncomplete.length === 0 &&
       passes.verdict !== "loss" &&
@@ -187,11 +207,16 @@ export function splitBarBySet(input: {
   dev: SplitSet;
   holdout: SplitSet | null;
   environmentProblem: string | null;
+  /** Why the A/A run can't serve as the noise floor (environment or judge), or null. */
+  aaProblem: string | null;
   completeAndCost: boolean;
   meetsBar: boolean;
 } {
-  const [control] = input.baselines;
+  const [control, again] = input.baselines;
   if (!control) throw new Error("The split bar needs the control run");
+  // The A/A run must be the control again: same environment and judge, real
+  // Jev. Its journeys and repeats are checked per set (baselineIncomplete).
+  const aaProblem = again ? environmentMismatch(control, again) : null;
   const holdoutIds = input.holdoutJourneyIds ?? [];
   const old = versionDeltaBySet(
     control,
@@ -230,9 +255,11 @@ export function splitBarBySet(input: {
     dev,
     holdout,
     environmentProblem: old.environmentProblem,
+    aaProblem,
     completeAndCost,
     meetsBar:
       old.environmentProblem === null &&
+      aaProblem === null &&
       completeAndCost &&
       dev.meetsSplit &&
       Boolean(holdout?.meetsSplit),

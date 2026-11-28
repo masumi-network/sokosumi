@@ -163,6 +163,10 @@ function splitSummary(set: SplitSet, showIds: boolean) {
   );
   console.log(`  ${pairedLine("passed repeats", set.capability.passes)}`);
   console.log(`  ${pairedLine("steps right", set.capability.stepsPassed)}`);
+  if (set.baselineIncomplete.length)
+    console.log(
+      `baseline runs not fully scored or with unequal repeats: ${set.baselineIncomplete.length}${names(set.baselineIncomplete)} (the A/A gap can't be trusted)`,
+    );
   console.log(
     set.meetsSplit ? "Split met on this set." : "Split NOT met on this set.",
   );
@@ -174,6 +178,8 @@ if (split.holdout) {
   console.log("\n## Split bar (B7), held-out (counts only)");
   splitSummary(split.holdout, false);
 }
+if (split.aaProblem)
+  console.log(`\nThe A/A run is not the control again: ${split.aaProblem}.`);
 console.log(
   `\nEvery journey scored and cost by price (from the bar above): ${split.completeAndCost ? "yes" : "no"}`,
 );
