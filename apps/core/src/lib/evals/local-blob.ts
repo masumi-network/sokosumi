@@ -59,12 +59,27 @@ function pathnameOf(urlOrPathname: string): string {
   return pathname;
 }
 
+/** Objects and their metadata live in separate trees: no name is reserved. */
+function objectsRoot(): string {
+  return join(root(), "objects");
+}
+
 function fileOf(pathname: string): string {
-  const base = root();
+  const base = objectsRoot();
   const file = resolve(base, pathname);
   if (relative(base, file).startsWith(".."))
     throw new BlobError("pathname escapes the local store");
   return file;
+}
+
+function metaFileOf(file: string): string {
+  return `${join(root(), "meta", relative(objectsRoot(), file))}.json`;
+}
+
+async function writeMeta(file: string, meta: Meta): Promise<void> {
+  const target = metaFileOf(file);
+  await mkdir(dirname(target), { recursive: true });
+  await writeFile(target, JSON.stringify(meta));
 }
 
 function urlOf(pathname: string): string {
@@ -78,7 +93,7 @@ interface Meta {
 
 async function readMeta(file: string): Promise<Meta | null> {
   try {
-    return JSON.parse(await readFile(`${file}.meta.json`, "utf8")) as Meta;
+    return JSON.parse(await readFile(metaFileOf(file), "utf8")) as Meta;
   } catch {
     return null;
   }
@@ -151,7 +166,7 @@ export async function put(
   };
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
-  await writeFile(`${file}.meta.json`, JSON.stringify(meta));
+  await writeMeta(file, meta);
   return describe(target, bytes.length, meta);
 }
 
@@ -191,7 +206,7 @@ export async function del(
   for (const each of all) {
     const file = fileOf(pathnameOf(each));
     await rm(file, { force: true });
-    await rm(`${file}.meta.json`, { force: true });
+    await rm(metaFileOf(file), { force: true });
   }
 }
 
@@ -213,7 +228,7 @@ export async function copy(
   };
   await mkdir(dirname(file), { recursive: true });
   await copyFile(fileOf(from.pathname), file);
-  await writeFile(`${file}.meta.json`, JSON.stringify(meta));
+  await writeMeta(file, meta);
   return describe(target, from.size, meta);
 }
 
@@ -233,7 +248,7 @@ async function walk(dir: string): Promise<string[]> {
   for (const entry of entries) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) files.push(...(await walk(full)));
-    else if (!entry.name.endsWith(".meta.json")) files.push(full);
+    else files.push(full);
   }
   return files;
 }
@@ -246,7 +261,7 @@ export async function list(
     mode?: string;
   } = {},
 ) {
-  const base = root();
+  const base = objectsRoot();
   const prefix = options.prefix ?? "";
   const all = (await walk(base))
     .map((file) => relative(base, file).split("\\").join("/"))
@@ -295,6 +310,21 @@ export async function presignUrl(
 }
 
 /** The bytes of a stand-in URL, for the outbound guard; null when absent. */
+/**
+ * A signed upload to a stand-in URL (Core's upload grant hands the runner a
+ * PUT URL): stores the bytes at that URL's pathname, as Blob would.
+ */
+export async function writeLocalBlob(
+  url: string,
+  bytes: Uint8Array,
+  contentType: string | null,
+) {
+  return put(pathnameOf(url), bytes, {
+    allowOverwrite: true,
+    ...(contentType ? { contentType } : {}),
+  });
+}
+
 export async function readLocalBlob(
   url: string,
 ): Promise<{ bytes: Buffer; contentType: string } | null> {

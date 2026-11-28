@@ -1,7 +1,7 @@
 import { appendFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { LOCAL_BLOB_HOST, readLocalBlob } from "./local-blob";
+import { LOCAL_BLOB_HOST, readLocalBlob, writeLocalBlob } from "./local-blob";
 
 /**
  * Local eval runs talk to the plan, real Jev and the local machine, and to
@@ -58,6 +58,33 @@ function note(logFile: string | undefined, host: string, via: string): void {
   );
 }
 
+/**
+ * A request to the on-disk Blob stand-in, answered from disk: a signed PUT
+ * (Core's upload grant) stores the bytes with their content type, a read
+ * returns them, a missing object is 404.
+ */
+async function localBlobRequest(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+): Promise<Response> {
+  const request = new Request(input, init);
+  if (request.method === "PUT" || request.method === "POST") {
+    const stored = await writeLocalBlob(
+      request.url,
+      new Uint8Array(await request.arrayBuffer()),
+      request.headers.get("x-content-type") ??
+        request.headers.get("content-type"),
+    );
+    return Response.json(stored);
+  }
+  const found = await readLocalBlob(request.url);
+  return found
+    ? new Response(new Uint8Array(found.bytes), {
+        headers: { "content-type": found.contentType },
+      })
+    : new Response("Not found", { status: 404 });
+}
+
 /** Installs the guard once for this process; returns the mode in force. */
 export function installEvalOutboundGuard(
   mode: OutboundGuardMode,
@@ -75,14 +102,7 @@ export function installEvalOutboundGuard(
     );
     // A file URL of the on-disk Blob stand-in (a fetch of an upload's
     // fileUrl) is answered from disk, never from the network.
-    if (url.hostname === LOCAL_BLOB_HOST)
-      return readLocalBlob(url.href).then((found) =>
-        found
-          ? new Response(new Uint8Array(found.bytes), {
-              headers: { "content-type": found.contentType },
-            })
-          : new Response("Not found", { status: 404 }),
-      );
+    if (url.hostname === LOCAL_BLOB_HOST) return localBlobRequest(input, init);
     if (!outboundAllowed(url.hostname)) {
       note(logFile, url.hostname, "fetch");
       if (mode === "enforce")
