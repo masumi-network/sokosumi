@@ -4,11 +4,20 @@ import {
   type CreditBucketReferenceType,
   Prisma,
 } from "../generated/prisma/client.js";
-import { isConfiguredPreprodSchema, netTable, netType } from "../sql-tables.js";
+import {
+  isConfiguredPreprodSchema,
+  netTable,
+  netType,
+  sharedTable,
+} from "../sql-tables.js";
 
 const CREDIT_BUCKET_REFERENCE_UNIQUE_CONSTRAINT =
   "credit_bucket_referenceId_referenceType_key";
 const TRANSACTION_USER_FKEY_CONSTRAINT = "Transaction_userId_fkey";
+const TRANSACTION_ORGANIZATION_FKEY_CONSTRAINT =
+  "Transaction_organizationId_fkey";
+const CREDIT_BUCKET_USER_FKEY_CONSTRAINT = "credit_bucket_userId_fkey";
+const CREDIT_BUCKET_PROJECT_FKEY_CONSTRAINT = "credit_bucket_projectId_fkey";
 
 type OpenTransactionClient = Prisma.TransactionClient & {
   $connect?: never;
@@ -56,128 +65,58 @@ function assertMainnetClient(
   }
 }
 
-interface RawSqlErrorInfo {
-  clientVersion: string;
-  constraintName?: string;
-  driverAdapterError?: unknown;
-  sqlState?: string;
+function createMissingConnectedUserError(): Prisma.PrismaClientKnownRequestError {
+  const cause =
+    "No 'User' record (needed to inline the relation on 'Transaction' record(s)) was found for a nested connect on one-to-many relation 'TransactionToUser'.";
+  return new Prisma.PrismaClientKnownRequestError(
+    `An operation failed because it depends on one or more records that were required but not found. ${cause}`,
+    {
+      code: "P2025",
+      clientVersion: Prisma.prismaVersion.client,
+      meta: { modelName: "Transaction", cause },
+    },
+  );
 }
 
-function extractRawSqlError(error: unknown): RawSqlErrorInfo | null {
-  if (!error || typeof error !== "object") {
-    return null;
-  }
-  const record = error as {
-    code?: unknown;
-    clientVersion?: unknown;
-    meta?: {
-      code?: unknown;
-      message?: unknown;
-      driverAdapterError?: {
-        cause?: {
-          originalCode?: unknown;
-          originalMessage?: unknown;
-          constraint?: { index?: unknown };
-        };
-      };
-    };
-  };
-  if (record.code !== "P2010") {
-    return null;
-  }
-  const driverAdapterError = record.meta?.driverAdapterError;
-  const cause = driverAdapterError?.cause;
-  const sqlState =
-    typeof cause?.originalCode === "string"
-      ? cause.originalCode
-      : typeof record.meta?.code === "string"
-        ? record.meta.code
-        : undefined;
-  const indexName =
-    typeof cause?.constraint?.index === "string"
-      ? cause.constraint.index
-      : undefined;
-  const messageText =
-    typeof cause?.originalMessage === "string"
-      ? cause.originalMessage
-      : typeof record.meta?.message === "string"
-        ? record.meta.message
-        : undefined;
-  const constraintName =
-    indexName ?? messageText?.match(/constraint "([^"]+)"/)?.[1];
-
-  return {
-    clientVersion:
-      typeof record.clientVersion === "string"
-        ? record.clientVersion
-        : Prisma.prismaVersion.client,
-    constraintName,
-    driverAdapterError,
-    sqlState,
-  };
-}
-
-function translateTransactionInsertError(
-  error: unknown,
-  requireConnectedUser: boolean,
-): unknown {
-  const raw = extractRawSqlError(error);
-  if (
-    raw?.sqlState === "23503" &&
-    raw.constraintName === TRANSACTION_USER_FKEY_CONSTRAINT
-  ) {
-    if (requireConnectedUser) {
-      const cause =
-        "No 'User' record (needed to inline the relation on 'Transaction' record(s)) was found for a nested connect on one-to-many relation 'TransactionToUser'.";
-      return new Prisma.PrismaClientKnownRequestError(
-        `An operation failed because it depends on one or more records that were required but not found. ${cause}`,
-        {
-          code: "P2025",
-          clientVersion: raw.clientVersion,
-          meta: { modelName: "Transaction", cause },
-        },
-      );
-    }
-    return new Prisma.PrismaClientKnownRequestError(
-      `Foreign key constraint violated on the constraint: \`${TRANSACTION_USER_FKEY_CONSTRAINT}\``,
-      {
-        code: "P2003",
-        clientVersion: raw.clientVersion,
-        meta: {
-          modelName: "Transaction",
-          field_name: TRANSACTION_USER_FKEY_CONSTRAINT,
-          ...(raw.driverAdapterError !== undefined
-            ? { driverAdapterError: raw.driverAdapterError }
-            : {}),
-        },
+function createForeignKeyViolationError(
+  modelName: "Transaction" | "CreditBucket",
+  constraintName: string,
+): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError(
+    `Foreign key constraint violated on the constraint: \`${constraintName}\``,
+    {
+      code: "P2003",
+      clientVersion: Prisma.prismaVersion.client,
+      meta: {
+        modelName,
+        field_name: constraintName,
       },
-    );
-  }
-  return error;
+    },
+  );
 }
 
-function translateBucketInsertError(error: unknown): unknown {
-  const raw = extractRawSqlError(error);
-  if (
-    raw?.sqlState === "23505" &&
-    raw.constraintName === CREDIT_BUCKET_REFERENCE_UNIQUE_CONSTRAINT
-  ) {
-    return new Prisma.PrismaClientKnownRequestError(
-      `Unique constraint failed on the constraint: \`${CREDIT_BUCKET_REFERENCE_UNIQUE_CONSTRAINT}\``,
-      {
-        code: "P2002",
-        clientVersion: raw.clientVersion,
-        meta: {
-          modelName: "CreditBucket",
-          target: ["referenceId", "referenceType"],
-          ...(raw.driverAdapterError !== undefined
-            ? { driverAdapterError: raw.driverAdapterError }
-            : {}),
-        },
+function createCreditBucketReferenceUniqueError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError(
+    `Unique constraint failed on the constraint: \`${CREDIT_BUCKET_REFERENCE_UNIQUE_CONSTRAINT}\``,
+    {
+      code: "P2002",
+      clientVersion: Prisma.prismaVersion.client,
+      meta: {
+        modelName: "CreditBucket",
+        target: ["referenceId", "referenceType"],
       },
-    );
-  }
-  return error;
+    },
+  );
+}
+
+async function deleteUncommittedTransaction(
+  transactionId: string,
+  tx: OpenTransactionClient,
+): Promise<void> {
+  await tx.$executeRaw`
+    DELETE FROM ${netTable("mainnet", "Transaction")}
+    WHERE id = ${transactionId}
+  `;
 }
 
 export async function findCreditBucketByReference(
@@ -248,7 +187,94 @@ export async function insertCreditGrant(
   const referenceNote = params.referenceNote ?? null;
   const projectId = params.projectId ?? null;
 
-  try {
+  // Detect missing parents and duplicate bucket references without raising a
+  // PostgreSQL error so an open transaction stays usable if the caller catches
+  // the mapped Prisma error and continues.
+  if (transactionUserId !== null && params.organizationId === null) {
+    const insertedTx = await tx.$queryRaw<Array<{ id: string }>>`
+      WITH owner_user AS (
+        SELECT id
+        FROM ${sharedTable("user")}
+        WHERE id = ${transactionUserId}
+        FOR KEY SHARE
+      )
+      INSERT INTO ${netTable("mainnet", "Transaction")}
+        (id, "createdAt", "updatedAt", amount, "userId", "organizationId")
+      SELECT
+        ${transactionId},
+        ${now},
+        ${now},
+        ${params.amount},
+        owner_user.id,
+        NULL
+      FROM owner_user
+      RETURNING id
+    `;
+    if (insertedTx.length === 0) {
+      throw params.requireConnectedUser === true
+        ? createMissingConnectedUserError()
+        : createForeignKeyViolationError(
+            "Transaction",
+            TRANSACTION_USER_FKEY_CONSTRAINT,
+          );
+    }
+  } else if (transactionUserId === null && params.organizationId !== null) {
+    const insertedTx = await tx.$queryRaw<Array<{ id: string }>>`
+      WITH owner_org AS (
+        SELECT id
+        FROM ${sharedTable("organization")}
+        WHERE id = ${params.organizationId}
+        FOR KEY SHARE
+      )
+      INSERT INTO ${netTable("mainnet", "Transaction")}
+        (id, "createdAt", "updatedAt", amount, "userId", "organizationId")
+      SELECT
+        ${transactionId},
+        ${now},
+        ${now},
+        ${params.amount},
+        NULL,
+        owner_org.id
+      FROM owner_org
+      RETURNING id
+    `;
+    if (insertedTx.length === 0) {
+      throw createForeignKeyViolationError(
+        "Transaction",
+        TRANSACTION_ORGANIZATION_FKEY_CONSTRAINT,
+      );
+    }
+  } else {
+    if (transactionUserId !== null) {
+      const existingUser = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM ${sharedTable("user")}
+        WHERE id = ${transactionUserId}
+        FOR KEY SHARE
+      `;
+      if (existingUser.length === 0) {
+        throw params.requireConnectedUser === true
+          ? createMissingConnectedUserError()
+          : createForeignKeyViolationError(
+              "Transaction",
+              TRANSACTION_USER_FKEY_CONSTRAINT,
+            );
+      }
+    }
+    if (params.organizationId !== null) {
+      const existingOrg = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM ${sharedTable("organization")}
+        WHERE id = ${params.organizationId}
+        FOR KEY SHARE
+      `;
+      if (existingOrg.length === 0) {
+        throw createForeignKeyViolationError(
+          "Transaction",
+          TRANSACTION_ORGANIZATION_FKEY_CONSTRAINT,
+        );
+      }
+    }
     await tx.$executeRaw`
       INSERT INTO ${netTable("mainnet", "Transaction")}
         (id, "createdAt", "updatedAt", amount, "userId", "organizationId")
@@ -261,35 +287,92 @@ export async function insertCreditGrant(
         ${params.organizationId}
       )
     `;
-  } catch (error) {
-    throw translateTransactionInsertError(
-      error,
-      params.requireConnectedUser === true,
-    );
   }
 
-  try {
-    await tx.$executeRaw`
-      INSERT INTO ${netTable("mainnet", "credit_bucket")}
-        (id, "createdAt", "updatedAt", amount, "expiresAt", "activatesAt", "referenceId", "referenceType", "referenceNote", "sourceTransactionId", "userId", "organizationId", "projectId")
-      VALUES (
-        ${bucketId},
-        ${now},
-        ${now},
-        ${params.amount},
-        ${params.expiresAt},
-        ${activatesAt},
-        ${params.referenceId},
-        CAST(${params.referenceType}::text AS ${netType("mainnet", "CreditBucketReferenceType")}),
-        ${referenceNote},
-        ${transactionId},
-        ${params.userId},
-        ${params.organizationId},
-        CAST(${projectId}::text AS uuid)
-      )
+  if (params.userId !== null && params.userId !== transactionUserId) {
+    const bucketUser = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id
+      FROM ${sharedTable("user")}
+      WHERE id = ${params.userId}
+      FOR KEY SHARE
     `;
-  } catch (error) {
-    throw translateBucketInsertError(error);
+    if (bucketUser.length === 0) {
+      await deleteUncommittedTransaction(transactionId, tx);
+      throw createForeignKeyViolationError(
+        "CreditBucket",
+        CREDIT_BUCKET_USER_FKEY_CONSTRAINT,
+      );
+    }
+  }
+
+  const insertedBucket =
+    projectId !== null
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          WITH target_project AS (
+            SELECT id
+            FROM ${sharedTable("project")}
+            WHERE id = CAST(${projectId}::text AS uuid)
+            FOR KEY SHARE
+          )
+          INSERT INTO ${netTable("mainnet", "credit_bucket")}
+            (id, "createdAt", "updatedAt", amount, "expiresAt", "activatesAt", "referenceId", "referenceType", "referenceNote", "sourceTransactionId", "userId", "organizationId", "projectId")
+          SELECT
+            ${bucketId},
+            ${now},
+            ${now},
+            ${params.amount},
+            ${params.expiresAt},
+            ${activatesAt},
+            ${params.referenceId},
+            CAST(${params.referenceType}::text AS ${netType("mainnet", "CreditBucketReferenceType")}),
+            ${referenceNote},
+            ${transactionId},
+            ${params.userId},
+            ${params.organizationId},
+            target_project.id
+          FROM target_project
+          ON CONFLICT ("referenceId", "referenceType") DO NOTHING
+          RETURNING id
+        `
+      : await tx.$queryRaw<Array<{ id: string }>>`
+          INSERT INTO ${netTable("mainnet", "credit_bucket")}
+            (id, "createdAt", "updatedAt", amount, "expiresAt", "activatesAt", "referenceId", "referenceType", "referenceNote", "sourceTransactionId", "userId", "organizationId", "projectId")
+          VALUES (
+            ${bucketId},
+            ${now},
+            ${now},
+            ${params.amount},
+            ${params.expiresAt},
+            ${activatesAt},
+            ${params.referenceId},
+            CAST(${params.referenceType}::text AS ${netType("mainnet", "CreditBucketReferenceType")}),
+            ${referenceNote},
+            ${transactionId},
+            ${params.userId},
+            ${params.organizationId},
+            NULL
+          )
+          ON CONFLICT ("referenceId", "referenceType") DO NOTHING
+          RETURNING id
+        `;
+
+  if (insertedBucket.length === 0) {
+    await deleteUncommittedTransaction(transactionId, tx);
+    if (projectId !== null) {
+      const existingProject = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id
+        FROM ${sharedTable("project")}
+        WHERE id = CAST(${projectId}::text AS uuid)
+        LIMIT 1
+      `;
+      if (existingProject.length === 0) {
+        throw createForeignKeyViolationError(
+          "CreditBucket",
+          CREDIT_BUCKET_PROJECT_FKEY_CONSTRAINT,
+        );
+      }
+    }
+    throw createCreditBucketReferenceUniqueError();
   }
 
   return { bucketId, transactionId };

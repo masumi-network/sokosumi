@@ -4868,18 +4868,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-recurring-single",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "6000000000000",
-              null,
-              "org-recurring-single"
+              "6000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -4892,8 +4891,7 @@
               null,
               "<id 1>",
               null,
-              "org-recurring-single",
-              null
+              "org-recurring-single"
             ]
           },
           {
@@ -5075,8 +5073,8 @@
         "36ec0266793f9b2c10746e13bbc900c0623acbf209c49b1e558c037b837bb6f2",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -5335,18 +5333,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-recurring-race",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "6000000000000",
-              null,
-              "org-recurring-race"
+              "6000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -5359,8 +5356,7 @@
               null,
               "<id 1>",
               null,
-              "org-recurring-race",
-              null
+              "org-recurring-race"
             ]
           },
           {
@@ -5422,18 +5418,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-recurring-race",
               "<id 4>",
               "<call time>",
               "<call time>",
-              "6000000000000",
-              null,
-              "org-recurring-race"
+              "6000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<call time>",
@@ -5446,9 +5441,12 @@
               null,
               "<id 4>",
               null,
-              "org-recurring-race",
-              null
+              "org-recurring-race"
             ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": ["<id 4>"]
           },
           {
             "sql": "ROLLBACK",
@@ -5658,7 +5656,7 @@
       },
       {
         "flow": "second",
-        "order": ["8 second outside", "5 second in transaction 0"],
+        "order": ["8 second outside", "6 second in transaction 0"],
         "overlap": []
       }
     ],
@@ -5668,7 +5666,7 @@
       "8 second outside",
       "4 second in transaction 1",
       "1 first in transaction 0",
-      "1 second in transaction 1",
+      "2 second in transaction 1",
       "2 first outside"
     ],
     "raw": {
@@ -5683,8 +5681,8 @@
         "36ec0266793f9b2c10746e13bbc900c0623acbf209c49b1e558c037b837bb6f2",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -5700,9 +5698,10 @@
         "36ec0266793f9b2c10746e13bbc900c0623acbf209c49b1e558c037b837bb6f2",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
+        "f151844a32262f1e77a541981545e34b74ab98cb4b4939bbab0bcabf24845051",
         "587fa628a9fe4642ac0e22825a97e81d388af674f7251a9fb699f96901dcb710",
         "1564ae48c3743ab3968caed164bb5bcdca42eba12fe2ef38fa2e1666c0ff027b",
         "fe0055fd2a4f2876029c847ed6eca76d2acd9bf2c92b7fe631a88d60e657d096"
@@ -5786,18 +5785,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-one-time-single",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-one-time-single",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -5810,7 +5808,6 @@
               null,
               "<id 1>",
               "user-one-time-single",
-              null,
               null
             ]
           },
@@ -5941,8 +5938,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -6243,18 +6240,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-one-time-race",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-one-time-race",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -6267,7 +6263,6 @@
               null,
               "<id 1>",
               "user-one-time-race",
-              null,
               null
             ]
           },
@@ -6330,18 +6325,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-one-time-race",
               "<id 4>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-one-time-race",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<call time>",
@@ -6354,9 +6348,12 @@
               null,
               "<id 4>",
               "user-one-time-race",
-              null,
               null
             ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": ["<id 4>"]
           },
           {
             "sql": "ROLLBACK",
@@ -6452,7 +6449,7 @@
       },
       {
         "flow": "second",
-        "order": ["1 second outside", "5 second in transaction 0"],
+        "order": ["1 second outside", "6 second in transaction 0"],
         "overlap": []
       }
     ],
@@ -6462,7 +6459,7 @@
       "1 second outside",
       "4 second in transaction 1",
       "1 first in transaction 0",
-      "1 second in transaction 1",
+      "2 second in transaction 1",
       "5 first outside"
     ],
     "raw": {
@@ -6470,8 +6467,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -6480,9 +6477,10 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
+        "f151844a32262f1e77a541981545e34b74ab98cb4b4939bbab0bcabf24845051",
         "587fa628a9fe4642ac0e22825a97e81d388af674f7251a9fb699f96901dcb710",
         "fe0055fd2a4f2876029c847ed6eca76d2acd9bf2c92b7fe631a88d60e657d096",
         "a2fe134308dcb8baf52c93006f6b9efb44eedcd17a6601cbf7e8d4927d408198",
@@ -6594,18 +6592,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-project-tagged-single",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-project-tagged-single"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -6618,8 +6615,7 @@
               null,
               "<id 1>",
               null,
-              "org-project-tagged-single",
-              null
+              "org-project-tagged-single"
             ]
           },
           {
@@ -6790,8 +6786,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -7137,18 +7133,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-project-tagged-race",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-project-tagged-race"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -7161,8 +7156,7 @@
               null,
               "<id 1>",
               null,
-              "org-project-tagged-race",
-              null
+              "org-project-tagged-race"
             ]
           },
           {
@@ -7224,18 +7218,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-project-tagged-race",
               "<id 4>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-project-tagged-race"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<call time>",
@@ -7248,9 +7241,12 @@
               null,
               "<id 4>",
               null,
-              "org-project-tagged-race",
-              null
+              "org-project-tagged-race"
             ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": ["<id 4>"]
           },
           {
             "sql": "ROLLBACK",
@@ -7414,7 +7410,7 @@
       },
       {
         "flow": "second",
-        "order": ["4 second outside", "5 second in transaction 0"],
+        "order": ["4 second outside", "6 second in transaction 0"],
         "overlap": []
       }
     ],
@@ -7424,7 +7420,7 @@
       "4 second outside",
       "4 second in transaction 1",
       "1 first in transaction 0",
-      "1 second in transaction 1",
+      "2 second in transaction 1",
       "7 first outside"
     ],
     "raw": {
@@ -7435,8 +7431,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -7448,9 +7444,10 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
+        "f151844a32262f1e77a541981545e34b74ab98cb4b4939bbab0bcabf24845051",
         "587fa628a9fe4642ac0e22825a97e81d388af674f7251a9fb699f96901dcb710",
         "1564ae48c3743ab3968caed164bb5bcdca42eba12fe2ef38fa2e1666c0ff027b",
         "fe0055fd2a4f2876029c847ed6eca76d2acd9bf2c92b7fe631a88d60e657d096",
@@ -7561,18 +7558,17 @@
             "values": ["user:user-mixed:in_mixed:topup", "STRIPE_TOPUP"]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-mixed",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "120000000000",
-              "user-mixed",
-              null
+              "120000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -7585,7 +7581,6 @@
               null,
               "<id 1>",
               "user-mixed",
-              null,
               null
             ]
           },
@@ -7597,18 +7592,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-mixed",
               "<id 3>",
               "<call time>",
               "<call time>",
-              "14000000000000",
-              "user-mixed",
-              null
+              "14000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<call time>",
@@ -7621,7 +7615,6 @@
               null,
               "<id 3>",
               "user-mixed",
-              null,
               null
             ]
           },
@@ -7752,11 +7745,11 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -7968,18 +7961,17 @@
             "values": ["user:user-rollback:in_rollback:topup", "STRIPE_TOPUP"]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-rollback",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-rollback",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -7992,7 +7984,6 @@
               null,
               "<id 1>",
               "user-rollback",
-              null,
               null
             ]
           },
@@ -8067,8 +8058,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -8113,18 +8104,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-admin-pay-false",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-admin-pay-false",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -8137,7 +8127,6 @@
               null,
               "<id 1>",
               "user-admin-pay-false",
-              null,
               null
             ]
           },
@@ -8293,8 +8282,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -8669,18 +8658,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-admin-pay-true",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-admin-pay-true"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -8693,8 +8681,7 @@
               null,
               "<id 1>",
               null,
-              "org-admin-pay-true",
-              null
+              "org-admin-pay-true"
             ]
           },
           {
@@ -8895,8 +8882,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -9326,18 +9313,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-admin-issue",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-admin-issue",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -9350,7 +9336,6 @@
               null,
               "<id 1>",
               "user-admin-issue",
-              null,
               null
             ]
           },
@@ -9511,8 +9496,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -10389,18 +10374,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-project-empty",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-project-empty"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -10413,8 +10397,7 @@
               null,
               "<id 1>",
               null,
-              "org-project-empty",
-              null
+              "org-project-empty"
             ]
           },
           {
@@ -10585,8 +10568,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -10705,18 +10688,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-project-null",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-project-null"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -10729,8 +10711,7 @@
               null,
               "<id 1>",
               null,
-              "org-project-null",
-              null
+              "org-project-null"
             ]
           },
           {
@@ -10901,8 +10882,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -12035,18 +12016,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-mixed-replay",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              "user-mixed-replay",
-              null
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -12059,7 +12039,6 @@
               null,
               "<id 1>",
               "user-mixed-replay",
-              null,
               null
             ]
           },
@@ -12190,8 +12169,8 @@
         "cd9c8ae92ddd4b327fc1f85fd5fc19d3118c49ceaa31587fae2cdc933f08ca31",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",
@@ -12315,18 +12294,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "user-mixed-replay",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "14000000000000",
-              "user-mixed-replay",
-              null
+              "14000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -12339,7 +12317,6 @@
               null,
               "<id 1>",
               "user-mixed-replay",
-              null,
               null
             ]
           },
@@ -12446,8 +12423,8 @@
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "2eb0f8c1e028b1525d165c7c0b6b69de57fea405e54fe900b277c96b1244c725",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "802a89cc11928ce8ef7dc1eac1a9d2af0d044b2ecaf0a54fc806358f211fbe2d",
         "79663c1d3b43ceaf9ee728e501c64b57ae2e4d6cb36ff5c65eddcda1de27342f",
         "fe0055fd2a4f2876029c847ed6eca76d2acd9bf2c92b7fe631a88d60e657d096",
@@ -12558,18 +12535,17 @@
             "values": ["org:org-admin-free:in_admin-free:topup", "STRIPE_FREE"]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "org-admin-free",
               "<id 1>",
               "<call time>",
               "<call time>",
-              "70000000000",
-              null,
-              "org-admin-free"
+              "70000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 2>",
               "<call time>",
@@ -12582,8 +12558,7 @@
               null,
               "<id 1>",
               null,
-              "org-admin-free",
-              null
+              "org-admin-free"
             ]
           },
           {
@@ -12784,8 +12759,8 @@
         "0ae08f5f5660ea5518d81e761afe4e8f2ef1e6849d445e0021f84a108f7b1c4d",
         "a8402858d4f1e1d27afee976520485ebb4b96a5387355b823f0d0b8079729032",
         "2f07fba26e04e4960f9f0bd2bf56da8dc6929090824fc88fe94e063972939b41",
-        "87f8cd923e74041f08cf89ae0965681b4c3867726544acd47dd77391b21d3443",
-        "6bedb6f192c3b2f52dbb13a3c4f8df25384103935039c79d99e062b002d1d971",
+        "a1e1d5734c8d1b375baad4e680820e7af6a78c50044eb0e30f5a930bd72dbe06",
+        "7aec8ef3312a82b60d6cf0b8e0ae29b814e260e91cdad6faf997fdf62c9ba48f",
         "fb4c5e190d45ce6df14032c05083eeae5c7c0d54398b8caf7d512f7034c62580",
         "f36af53c34065b8fb5f1402132765303167f329b8ad9c8aab2a70cb72aa2a8f6",
         "179e434f3183d167f32f15dd7241ceaa9ed483f52e5ff8f7c89b134f49e63b9a",

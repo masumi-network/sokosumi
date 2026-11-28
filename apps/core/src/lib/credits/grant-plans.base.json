@@ -12589,18 +12589,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<new Organization>",
               "<id 47>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<new Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 48>",
               "<time>",
@@ -12613,8 +12612,7 @@
               null,
               "<id 47>",
               null,
-              "<new Organization>",
-              null
+              "<new Organization>"
             ]
           },
           {
@@ -13457,18 +13455,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubled Organization>",
               "<id 47>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubled Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 48>",
               "<time>",
@@ -13481,8 +13478,7 @@
               null,
               "<id 47>",
               null,
-              "<doubled Organization>",
-              null
+              "<doubled Organization>"
             ]
           },
           {
@@ -13559,18 +13555,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubled Organization>",
               "<id 50>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubled Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 51>",
               "<time>",
@@ -13583,8 +13578,13 @@
               null,
               "<id 50>",
               null,
-              "<doubled Organization>",
-              null
+              "<doubled Organization>"
+            ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": [
+              "<id 50>"
             ]
           },
           {
@@ -13611,7 +13611,7 @@
         "transactions": 2,
         "sendOrder": [
           "4 second in transaction 0",
-          "7 second in transaction 1"
+          "8 second in transaction 1"
         ],
         "sentBeforeAnswered": []
       }
@@ -14280,18 +14280,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 47>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              ""
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 48>",
               "<time>",
@@ -14304,8 +14303,7 @@
               null,
               "<id 47>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -14459,18 +14457,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<customer Organization>",
               "<id 2>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<customer Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 3>",
               "<time>",
@@ -14483,8 +14480,7 @@
               null,
               "<id 2>",
               null,
-              "<customer Organization>",
-              null
+              "<customer Organization>"
             ]
           },
           {
@@ -14788,18 +14784,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubled customer Organization>",
               "<id 2>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubled customer Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 3>",
               "<time>",
@@ -14812,8 +14807,7 @@
               null,
               "<id 2>",
               null,
-              "<doubled customer Organization>",
-              null
+              "<doubled customer Organization>"
             ]
           },
           {
@@ -14863,18 +14857,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubled customer Organization>",
               "<id 5>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubled customer Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 6>",
               "<time>",
@@ -14887,8 +14880,13 @@
               null,
               "<id 5>",
               null,
-              "<doubled customer Organization>",
-              null
+              "<doubled customer Organization>"
+            ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": [
+              "<id 5>"
             ]
           },
           {
@@ -14931,7 +14929,7 @@
         "transactions": 1,
         "sendOrder": [
           "1 second outside",
-          "7 second in transaction 0"
+          "8 second in transaction 0"
         ],
         "sentBeforeAnswered": []
       }
@@ -15177,18 +15175,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "<overdue person>",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "<overdue person>",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -15201,7 +15198,6 @@
               null,
               "<id 4>",
               "<overdue person>",
-              null,
               null
             ]
           },
@@ -15517,18 +15513,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<overdue Organization>",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<overdue Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -15541,8 +15536,7 @@
               null,
               "<id 4>",
               null,
-              "<overdue Organization>",
-              null
+              "<overdue Organization>"
             ]
           },
           {
@@ -15857,18 +15851,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<upcoming Organization>",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<upcoming Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -15881,8 +15874,7 @@
               null,
               "<id 4>",
               null,
-              "<upcoming Organization>",
-              null
+              "<upcoming Organization>"
             ]
           },
           {
@@ -16426,18 +16418,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "<doubly renewed person>",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "<doubly renewed person>",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -16450,7 +16441,6 @@
               null,
               "<id 4>",
               "<doubly renewed person>",
-              null,
               null
             ]
           },
@@ -17015,18 +17005,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<downgraded Organization>",
               "<id 3>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<downgraded Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<time>",
@@ -17039,8 +17028,7 @@
               null,
               "<id 3>",
               null,
-              "<downgraded Organization>",
-              null
+              "<downgraded Organization>"
             ]
           },
           {
@@ -17283,18 +17271,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "<downgraded person>",
               "<id 3>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "<downgraded person>",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<time>",
@@ -17307,7 +17294,6 @@
               null,
               "<id 3>",
               "<downgraded person>",
-              null,
               null
             ]
           },
@@ -17745,18 +17731,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly downgraded Organization>",
               "<id 3>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubly downgraded Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<time>",
@@ -17769,8 +17754,7 @@
               null,
               "<id 3>",
               null,
-              "<doubly downgraded Organization>",
-              null
+              "<doubly downgraded Organization>"
             ]
           },
           {
@@ -17864,18 +17848,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly downgraded Organization>",
               "<id 7>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              "<doubly downgraded Organization>"
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 8>",
               "<time>",
@@ -17888,8 +17871,13 @@
               null,
               "<id 7>",
               null,
-              "<doubly downgraded Organization>",
-              null
+              "<doubly downgraded Organization>"
+            ]
+          },
+          {
+            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
+            "values": [
+              "<id 7>"
             ]
           },
           {
@@ -17934,7 +17922,7 @@
         "transactions": 1,
         "sendOrder": [
           "1 second outside",
-          "10 second in transaction 0"
+          "11 second in transaction 0"
         ],
         "sentBeforeAnswered": []
       }
@@ -18399,18 +18387,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<enterprise Organization with a top-up>",
               "<id 5>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<enterprise Organization with a top-up>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 6>",
               "<time>",
@@ -18423,8 +18410,7 @@
               null,
               "<id 5>",
               null,
-              "<enterprise Organization with a top-up>",
-              null
+              "<enterprise Organization with a top-up>"
             ]
           },
           {
@@ -18443,18 +18429,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<enterprise Organization with a top-up>",
               "<id 7>",
               "<time>",
               "<time>",
-              "250000000000000",
-              null,
-              "<enterprise Organization with a top-up>"
+              "250000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 8>",
               "<time>",
@@ -18467,8 +18452,7 @@
               null,
               "<id 7>",
               null,
-              "<enterprise Organization with a top-up>",
-              null
+              "<enterprise Organization with a top-up>"
             ]
           },
           {
@@ -18830,18 +18814,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<enterprise Organization without a top-up>",
               "<id 5>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<enterprise Organization without a top-up>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 6>",
               "<time>",
@@ -18854,8 +18837,7 @@
               null,
               "<id 5>",
               null,
-              "<enterprise Organization without a top-up>",
-              null
+              "<enterprise Organization without a top-up>"
             ]
           },
           {
@@ -19417,18 +19399,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly activated Organization>",
               "<id 5>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<doubly activated Organization>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 6>",
               "<time>",
@@ -19441,8 +19422,7 @@
               null,
               "<id 5>",
               null,
-              "<doubly activated Organization>",
-              null
+              "<doubly activated Organization>"
             ]
           },
           {
@@ -19461,18 +19441,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly activated Organization>",
               "<id 7>",
               "<time>",
               "<time>",
-              "250000000000000",
-              null,
-              "<doubly activated Organization>"
+              "250000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 8>",
               "<time>",
@@ -19485,8 +19464,7 @@
               null,
               "<id 7>",
               null,
-              "<doubly activated Organization>",
-              null
+              "<doubly activated Organization>"
             ]
           },
           {
@@ -19649,18 +19627,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly activated Organization>",
               "<id 13>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<doubly activated Organization>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 14>",
               "<time>",
@@ -19673,8 +19650,7 @@
               null,
               "<id 13>",
               null,
-              "<doubly activated Organization>",
-              null
+              "<doubly activated Organization>"
             ]
           },
           {
@@ -19693,18 +19669,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly activated Organization>",
               "<id 15>",
               "<time>",
               "<time>",
-              "250000000000000",
-              null,
-              "<doubly activated Organization>"
+              "250000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 16>",
               "<time>",
@@ -19717,8 +19692,7 @@
               null,
               "<id 15>",
               null,
-              "<doubly activated Organization>",
-              null
+              "<doubly activated Organization>"
             ]
           },
           {
@@ -20093,18 +20067,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 5>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              ""
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 6>",
               "<time>",
@@ -20117,8 +20090,7 @@
               null,
               "<id 5>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -20137,18 +20109,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 7>",
               "<time>",
               "<time>",
-              "250000000000000",
-              null,
-              ""
+              "250000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 8>",
               "<time>",
@@ -20161,8 +20132,7 @@
               null,
               "<id 7>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -20503,18 +20473,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<renewing enterprise>",
               "<id 6>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<renewing enterprise>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 7>",
               "<time>",
@@ -20527,8 +20496,7 @@
               null,
               "<id 6>",
               null,
-              "<renewing enterprise>",
-              null
+              "<renewing enterprise>"
             ]
           },
           {
@@ -20571,18 +20539,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<renewing enterprise>",
               "<id 9>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<renewing enterprise>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 10>",
               "<time>",
@@ -20595,8 +20562,7 @@
               null,
               "<id 9>",
               null,
-              "<renewing enterprise>",
-              null
+              "<renewing enterprise>"
             ]
           },
           {
@@ -21382,18 +21348,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly renewed enterprise>",
               "<id 6>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<doubly renewed enterprise>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 7>",
               "<time>",
@@ -21406,8 +21371,7 @@
               null,
               "<id 6>",
               null,
-              "<doubly renewed enterprise>",
-              null
+              "<doubly renewed enterprise>"
             ]
           },
           {
@@ -21450,18 +21414,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "<doubly renewed enterprise>",
               "<id 9>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              "<doubly renewed enterprise>"
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 10>",
               "<time>",
@@ -21474,8 +21437,7 @@
               null,
               "<id 9>",
               null,
-              "<doubly renewed enterprise>",
-              null
+              "<doubly renewed enterprise>"
             ]
           },
           {
@@ -21937,18 +21899,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 6>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              ""
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 7>",
               "<time>",
@@ -21961,8 +21922,7 @@
               null,
               "<id 6>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -22005,18 +21965,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 9>",
               "<time>",
               "<time>",
-              "600000000000000",
-              null,
-              ""
+              "600000000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 10>",
               "<time>",
@@ -22029,8 +21988,7 @@
               null,
               "<id 9>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -26340,18 +26298,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -26364,7 +26321,6 @@
               null,
               "<id 4>",
               "",
-              null,
               null
             ]
           },
@@ -26680,18 +26636,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 4>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              ""
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 5>",
               "<time>",
@@ -26704,8 +26659,7 @@
               null,
               "<id 4>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -27000,18 +26954,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "",
               "<id 3>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<time>",
@@ -27024,7 +26977,6 @@
               null,
               "<id 3>",
               "",
-              null,
               null
             ]
           },
@@ -27260,18 +27212,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
             "values": [
+              "",
               "<id 3>",
               "<time>",
               "<time>",
-              "2500000000000",
-              null,
-              ""
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 4>",
               "<time>",
@@ -27284,8 +27235,7 @@
               null,
               "<id 3>",
               null,
-              "",
-              null
+              ""
             ]
           },
           {
@@ -28278,18 +28228,17 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
+            "sql": "WITH owner_user AS ( SELECT id FROM \"shared\".\"user\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, owner_user.id, NULL FROM owner_user RETURNING id",
             "values": [
+              "",
               "<id 47>",
               "<time>",
               "<time>",
-              "2500000000000",
-              "",
-              null
+              "2500000000000"
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, CAST($13::text AS uuid) )",
+            "sql": "INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") VALUES ( $1, $2, $3, $4, $5, $6, $7, CAST($8::text AS \"mainnet\".\"CreditBucketReferenceType\"), $9, $10, $11, $12, NULL ) ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
             "values": [
               "<id 48>",
               "<time>",
@@ -28302,7 +28251,6 @@
               null,
               "<id 47>",
               "",
-              null,
               null
             ]
           },

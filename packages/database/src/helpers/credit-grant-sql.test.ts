@@ -20,7 +20,8 @@ function makeTxMock(
   } = {},
 ) {
   const executeRaw = overrides.executeRaw ?? vi.fn().mockResolvedValue(1);
-  const queryRaw = overrides.queryRaw ?? vi.fn().mockResolvedValue([]);
+  const queryRaw =
+    overrides.queryRaw ?? vi.fn().mockResolvedValue([{ id: "row-id" }]);
   return {
     executeRaw,
     queryRaw,
@@ -126,33 +127,12 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     }
   });
 
-  it("maps raw P2010/23505 on credit_bucket_referenceId_referenceType_key to Prisma P2002 and leaves other 23505 errors raw", async () => {
-    const bucketDup = new Prisma.PrismaClientKnownRequestError(
-      'Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint "credit_bucket_referenceId_referenceType_key"`',
-      {
-        code: "P2010",
-        clientVersion: "7.10.1",
-        meta: {
-          code: "23505",
-          message:
-            'duplicate key value violates unique constraint "credit_bucket_referenceId_referenceType_key"',
-          driverAdapterError: {
-            cause: {
-              originalCode: "23505",
-              kind: "UniqueConstraintViolation",
-              constraint: {
-                index: "credit_bucket_referenceId_referenceType_key",
-              },
-            },
-          },
-        },
-      },
-    );
+  it("returns P2002 and deletes the uncommitted Transaction when ON CONFLICT DO NOTHING inserts zero rows, leaving unrelated raw 23505 errors untouched", async () => {
     const dupMock = makeTxMock({
-      executeRaw: vi
+      queryRaw: vi
         .fn()
-        .mockResolvedValueOnce(1)
-        .mockRejectedValueOnce(bucketDup),
+        .mockResolvedValueOnce([{ id: "tx-1" }])
+        .mockResolvedValueOnce([]),
     });
 
     const dupError = await insertCreditGrant(baseParams, dupMock.tx).catch(
@@ -163,6 +143,7 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     expect(knownDup.code).toBe("P2002");
     expect(isPrismaUniqueConstraintError(knownDup)).toBe(true);
     expect(knownDup.meta?.target).toEqual(["referenceId", "referenceType"]);
+    expect(dupMock.executeRaw).toHaveBeenCalledOnce();
 
     const otherDup = new Prisma.PrismaClientKnownRequestError(
       'Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint "organization_pkey"`',
@@ -178,36 +159,16 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     );
     expect(isPrismaUniqueConstraintError(otherDup)).toBe(false);
     const otherMock = makeTxMock({
-      executeRaw: vi.fn().mockRejectedValueOnce(otherDup),
+      queryRaw: vi.fn().mockRejectedValueOnce(otherDup),
     });
     await expect(insertCreditGrant(baseParams, otherMock.tx)).rejects.toBe(
       otherDup,
     );
   });
 
-  it("maps raw P2010/23503 on Transaction_userId_fkey to P2025 when requireConnectedUser is true and P2003 otherwise", async () => {
-    const missingUserFk = new Prisma.PrismaClientKnownRequestError(
-      'Raw query failed. Code: `23503`. Message: `insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_fkey"`',
-      {
-        code: "P2010",
-        clientVersion: "7.10.1",
-        meta: {
-          code: "23503",
-          message:
-            'insert or update on table "Transaction" violates foreign key constraint "Transaction_userId_fkey"',
-          driverAdapterError: {
-            cause: {
-              originalCode: "23503",
-              kind: "ForeignKeyConstraintViolation",
-              constraint: { index: "Transaction_userId_fkey" },
-            },
-          },
-        },
-      },
-    );
-
+  it("raises P2025 or P2003 without a failing SQL statement when user, organization, or project is missing", async () => {
     const connectedMock = makeTxMock({
-      executeRaw: vi.fn().mockRejectedValueOnce(missingUserFk),
+      queryRaw: vi.fn().mockResolvedValueOnce([]),
     });
     const connectedError = await insertCreditGrant(
       {
@@ -222,21 +183,76 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     expect((connectedError as Prisma.PrismaClientKnownRequestError).code).toBe(
       "P2025",
     );
+    expect(connectedMock.executeRaw).not.toHaveBeenCalled();
 
-    const scalarMock = makeTxMock({
-      executeRaw: vi.fn().mockRejectedValueOnce(missingUserFk),
+    const scalarUserMock = makeTxMock({
+      queryRaw: vi.fn().mockResolvedValueOnce([]),
     });
-    const scalarError = await insertCreditGrant(
+    const scalarUserError = await insertCreditGrant(
       {
         ...baseParams,
         userId: "missing-user",
         organizationId: null,
       },
-      scalarMock.tx,
+      scalarUserMock.tx,
     ).catch((error: unknown) => error);
-    expect(scalarError).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
-    expect((scalarError as Prisma.PrismaClientKnownRequestError).code).toBe(
+    expect(scalarUserError).toBeInstanceOf(
+      Prisma.PrismaClientKnownRequestError,
+    );
+    expect((scalarUserError as Prisma.PrismaClientKnownRequestError).code).toBe(
       "P2003",
     );
+    expect(
+      (scalarUserError as Prisma.PrismaClientKnownRequestError).meta
+        ?.field_name,
+    ).toBe("Transaction_userId_fkey");
+
+    const missingOrgMock = makeTxMock({
+      queryRaw: vi.fn().mockResolvedValueOnce([]),
+    });
+    const missingOrgError = await insertCreditGrant(
+      {
+        ...baseParams,
+        userId: null,
+        organizationId: "missing-org",
+      },
+      missingOrgMock.tx,
+    ).catch((error: unknown) => error);
+    expect(missingOrgError).toBeInstanceOf(
+      Prisma.PrismaClientKnownRequestError,
+    );
+    expect((missingOrgError as Prisma.PrismaClientKnownRequestError).code).toBe(
+      "P2003",
+    );
+    expect(
+      (missingOrgError as Prisma.PrismaClientKnownRequestError).meta
+        ?.field_name,
+    ).toBe("Transaction_organizationId_fkey");
+
+    const missingProjectMock = makeTxMock({
+      queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ id: "tx-1" }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]),
+    });
+    const missingProjectError = await insertCreditGrant(
+      {
+        ...baseParams,
+        projectId: "00000000-0000-4000-8000-000000000099",
+      },
+      missingProjectMock.tx,
+    ).catch((error: unknown) => error);
+    expect(missingProjectError).toBeInstanceOf(
+      Prisma.PrismaClientKnownRequestError,
+    );
+    expect(
+      (missingProjectError as Prisma.PrismaClientKnownRequestError).code,
+    ).toBe("P2003");
+    expect(
+      (missingProjectError as Prisma.PrismaClientKnownRequestError).meta
+        ?.field_name,
+    ).toBe("credit_bucket_projectId_fkey");
+    expect(missingProjectMock.executeRaw).toHaveBeenCalledOnce();
   });
 });

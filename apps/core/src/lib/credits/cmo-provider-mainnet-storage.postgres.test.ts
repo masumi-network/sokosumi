@@ -38,6 +38,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   isCreditBucketReferenceUniqueConstraintError,
+  isPrismaForeignKeyViolation,
   isPrismaRecordNotFoundError,
   isPrismaUniqueViolation,
 } from "@/helpers/prisma";
@@ -2229,7 +2230,7 @@ describe.runIf(enabled)(
         expect((await runStripe()).outcome).toBe("granted");
         expect((await runStripe()).outcome).toBe("already_granted");
 
-        // 5. Missing Stripe user -> P2025 PrismaClientKnownRequestError on BOTH layouts
+        // 5. Missing Stripe user -> P2025; missing scalar user / org / Project -> P2003 on BOTH layouts
         const missingUserErr = await core.prisma
           .$transaction((tx) =>
             core.grant({
@@ -2252,6 +2253,75 @@ describe.runIf(enabled)(
         expect((missingUserErr as { code: string }).code).toBe("P2025");
         expect(isPrismaRecordNotFoundError(missingUserErr)).toBe(true);
         expect(isPrismaUniqueViolation(missingUserErr)).toBe(false);
+
+        const missingScalarUserErr = await core.prisma
+          .$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "free",
+              target: {
+                targetType: "user",
+                userId: `missing-scalar-${randomUUID()}`,
+              },
+              credits: 5,
+              expiresAt: null,
+              grantId: randomUUID(),
+              note: null,
+              wakeTasks: false,
+            }),
+          )
+          .catch((error: unknown) => error);
+        expect(missingScalarUserErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((missingScalarUserErr as { code: string }).code).toBe("P2003");
+        expect(isPrismaForeignKeyViolation(missingScalarUserErr)).toBe(true);
+
+        const missingOrgErr = await core.prisma
+          .$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "stripe_invoice",
+              owner: { organizationId: `missing-org-${randomUUID()}` },
+              invoiceId: `in_missing_org_${randomUUID().slice(0, 8)}`,
+              entry: "topup",
+              cents: CREDIT,
+              referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              expiresAt: null,
+              wakeTasks: false,
+            }),
+          )
+          .catch((error: unknown) => error);
+        expect(missingOrgErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((missingOrgErr as { code: string }).code).toBe("P2003");
+        expect(isPrismaForeignKeyViolation(missingOrgErr)).toBe(true);
+
+        const missingProjectErr = await core.prisma
+          .$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "polar",
+              organizationId: f.organizationId,
+              projectId: randomUUID(),
+              cents: CREDIT,
+              referenceId: `ord_missing_proj_${randomUUID().slice(0, 8)}:0`,
+              referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+              note: "Growth",
+              expiresAt: future,
+              wakeTasks: false,
+            }),
+          )
+          .catch((error: unknown) => error);
+        expect(missingProjectErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((missingProjectErr as { code: string }).code).toBe("P2003");
+        expect(isPrismaForeignKeyViolation(missingProjectErr)).toBe(true);
 
         // 6. Unrelated raw SQL 23505 on organization_pkey -> global predicate MUST return false
         const rawOrgDupErr = await core.prisma.$executeRaw`
@@ -2330,6 +2400,308 @@ describe.runIf(enabled)(
           ).toBe(0);
         }
       }, 60_000);
+
+      it("keeps an earlier valid grant committed and the transaction usable when a caller catches P2025 from a missing Stripe user on both layouts", async () => {
+        const f = await makeOrgFixture("tx-continue-p2025");
+        const scope = core.createNetworkScope("mainnet");
+        const goodInvoiceId = `in_good_${randomUUID().slice(0, 8)}`;
+        const missingInvoiceId = `in_absent_${randomUUID().slice(0, 8)}`;
+        let caughtCode: string | null = null;
+        let inTxUserCount = 0;
+
+        const outcome = await core.prisma.$transaction(async (tx) => {
+          const first = await core.grant({
+            scope,
+            tx,
+            kind: "stripe_invoice",
+            owner: { userId: f.userId },
+            invoiceId: goodInvoiceId,
+            entry: "topup",
+            cents: 100n,
+            referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+            expiresAt: null,
+            wakeTasks: false,
+          });
+          expect(first).toEqual({ outcome: "granted", bucketId: null });
+
+          try {
+            await core.grant({
+              scope,
+              tx,
+              kind: "stripe_invoice",
+              owner: { userId: `absent-user-${randomUUID()}` },
+              invoiceId: missingInvoiceId,
+              entry: "topup",
+              cents: 100n,
+              referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              expiresAt: null,
+              wakeTasks: false,
+            });
+          } catch (error) {
+            expect(error).toBeInstanceOf(
+              PrismaRaw.PrismaClientKnownRequestError,
+            );
+            caughtCode = (error as { code: string }).code;
+          }
+
+          inTxUserCount = await tx.user.count({ where: { id: f.userId } });
+          return "caller-handled-missing-owner";
+        });
+
+        expect(outcome).toBe("caller-handled-missing-owner");
+        expect(caughtCode).toBe("P2025");
+        expect(inTxUserCount).toBe(1);
+
+        const [buckets, transactions] = await Promise.all([
+          core.mainnet().creditBucket.findMany({ where: { userId: f.userId } }),
+          core.mainnet().transaction.findMany({ where: { userId: f.userId } }),
+        ]);
+        expect(buckets).toHaveLength(1);
+        expect(buckets[0]?.referenceId).toBe(
+          `user:${f.userId}:${goodInvoiceId}:topup`,
+        );
+        expect(buckets[0]?.amount).toBe(100n);
+        expect(transactions).toHaveLength(1);
+        expect(transactions[0]?.id).toBe(buckets[0]?.sourceTransactionId);
+      }, 30_000);
+
+      it.runIf(onSplitLayout)(
+        "after any mapped expected error from a split grant writer, a following statement on the same transaction succeeds and earlier valid grants commit with zero orphan rows",
+        async () => {
+          const scope = core.createNetworkScope("mainnet");
+          const future = new Date(Date.now() + 30 * DAY);
+
+          const cases: Array<{
+            name: string;
+            expectedCode: "P2002" | "P2003" | "P2025";
+            runFailing: (
+              tx: Parameters<typeof core.grant>[0]["tx"],
+              f: Awaited<ReturnType<typeof makeOrgFixture>>,
+              priorRef: string,
+            ) => Promise<unknown>;
+          }> = [
+            {
+              name: "stripe_invoice missing connected user (P2025)",
+              expectedCode: "P2025",
+              runFailing: (tx) =>
+                core.grant({
+                  scope,
+                  tx,
+                  kind: "stripe_invoice",
+                  owner: { userId: `missing-connected-${randomUUID()}` },
+                  invoiceId: `in_miss_${randomUUID().slice(0, 8)}`,
+                  entry: "topup",
+                  cents: 50n,
+                  referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                  expiresAt: null,
+                  wakeTasks: false,
+                }),
+            },
+            {
+              name: "signup_bonus missing connected user (P2025)",
+              expectedCode: "P2025",
+              runFailing: (tx) =>
+                core.grant({
+                  scope,
+                  tx,
+                  kind: "signup_bonus",
+                  userId: `missing-signup-${randomUUID()}`,
+                  credits: 10,
+                  expiresAt: null,
+                  wakeTasks: false,
+                }),
+            },
+            {
+              name: "free missing scalar user (P2003 Transaction_userId_fkey)",
+              expectedCode: "P2003",
+              runFailing: (tx) =>
+                core.grant({
+                  scope,
+                  tx,
+                  kind: "free",
+                  target: {
+                    targetType: "user",
+                    userId: `missing-free-user-${randomUUID()}`,
+                  },
+                  credits: 10,
+                  expiresAt: null,
+                  grantId: randomUUID(),
+                  note: null,
+                  wakeTasks: false,
+                }),
+            },
+            {
+              name: "stripe_invoice missing organization (P2003 Transaction_organizationId_fkey)",
+              expectedCode: "P2003",
+              runFailing: (tx) =>
+                core.grant({
+                  scope,
+                  tx,
+                  kind: "stripe_invoice",
+                  owner: { organizationId: `missing-org-${randomUUID()}` },
+                  invoiceId: `in_miss_org_${randomUUID().slice(0, 8)}`,
+                  entry: "topup",
+                  cents: 50n,
+                  referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                  expiresAt: null,
+                  wakeTasks: false,
+                }),
+            },
+            {
+              name: "polar missing project (P2003 credit_bucket_projectId_fkey)",
+              expectedCode: "P2003",
+              runFailing: (tx, f) =>
+                core.grant({
+                  scope,
+                  tx,
+                  kind: "polar",
+                  organizationId: f.organizationId,
+                  projectId: randomUUID(),
+                  cents: 50n,
+                  referenceId: `ord_miss_proj_${randomUUID().slice(0, 8)}:0`,
+                  referenceType:
+                    CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+                  note: "Growth",
+                  expiresAt: future,
+                  wakeTasks: false,
+                }),
+            },
+            {
+              name: "insertCreditGrant missing bucket user (P2003 credit_bucket_userId_fkey)",
+              expectedCode: "P2003",
+              runFailing: (tx, f) =>
+                insertCreditGrant(
+                  {
+                    amount: 50n,
+                    userId: `missing-bucket-user-${randomUUID()}`,
+                    transactionUserId: f.userId,
+                    organizationId: null,
+                    expiresAt: null,
+                    referenceId: `ref_miss_bu_${randomUUID()}`,
+                    referenceType: CreditBucketReferenceType.FREE,
+                  },
+                  tx,
+                ),
+            },
+            {
+              name: "duplicate reference without projectId after valid grant in same tx (P2002)",
+              expectedCode: "P2002",
+              runFailing: (tx, f, priorRef) =>
+                insertCreditGrant(
+                  {
+                    amount: 50n,
+                    userId: null,
+                    organizationId: f.organizationId,
+                    expiresAt: null,
+                    referenceId: priorRef,
+                    referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                  },
+                  tx,
+                ),
+            },
+            {
+              name: "duplicate reference with projectId after valid grant in same tx (P2002)",
+              expectedCode: "P2002",
+              runFailing: async (tx, f) => {
+                const dupRef = `ord_dup_proj_${randomUUID().slice(0, 8)}:0`;
+                await core.grant({
+                  scope,
+                  tx,
+                  kind: "polar",
+                  organizationId: f.organizationId,
+                  projectId: f.projectId,
+                  cents: 75n,
+                  referenceId: dupRef,
+                  referenceType:
+                    CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+                  note: "Growth",
+                  expiresAt: future,
+                  wakeTasks: false,
+                });
+                return await core.grant({
+                  scope,
+                  tx,
+                  kind: "polar",
+                  organizationId: f.organizationId,
+                  projectId: f.projectId,
+                  cents: 75n,
+                  referenceId: dupRef,
+                  referenceType:
+                    CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+                  note: "Growth",
+                  expiresAt: future,
+                  wakeTasks: false,
+                });
+              },
+            },
+          ];
+
+          for (const entry of cases) {
+            const f = await makeOrgFixture(
+              `tx-usable-${entry.expectedCode}-${randomUUID().slice(0, 6)}`,
+            );
+            const invoiceId = `in_keep_${randomUUID().slice(0, 8)}`;
+            const priorRef = `org:${f.organizationId}:${invoiceId}:topup`;
+            let caught: unknown = null;
+            let probeResult = 0;
+
+            await core.prisma.$transaction(async (tx) => {
+              const first = await core.grant({
+                scope,
+                tx,
+                kind: "stripe_invoice",
+                owner: { organizationId: f.organizationId },
+                invoiceId,
+                entry: "topup",
+                cents: 100n,
+                referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+                expiresAt: null,
+                wakeTasks: false,
+              });
+              expect(first).toEqual({ outcome: "granted", bucketId: null });
+
+              try {
+                await entry.runFailing(tx, f, priorRef);
+              } catch (error) {
+                caught = error;
+              }
+
+              // Following statement on the SAME transaction must succeed (no 25P02).
+              const rows = await tx.$queryRaw<Array<{ ok: number }>>`
+                SELECT 1 AS ok
+              `;
+              probeResult = rows[0]?.ok ?? 0;
+            });
+
+            expect(
+              caught,
+              `${entry.name} should throw mapped Prisma error`,
+            ).toBeInstanceOf(PrismaRaw.PrismaClientKnownRequestError);
+            expect((caught as { code: string }).code, entry.name).toBe(
+              entry.expectedCode,
+            );
+            expect(probeResult, entry.name).toBe(1);
+
+            const expectedCount = entry.name.includes("with projectId") ? 2 : 1;
+            const ledger = await countLedgerRows("mainnet", f.organizationId);
+            expect(ledger.buckets, entry.name).toHaveLength(expectedCount);
+            expect(ledger.transactions, entry.name).toHaveLength(expectedCount);
+            expect(
+              ledger.buckets.some((bucket) => bucket.referenceId === priorRef),
+              entry.name,
+            ).toBe(true);
+            // Every committed Transaction matches a committed CreditBucket (0 orphans).
+            const bucketTxIds = new Set(
+              ledger.buckets.map((bucket) => bucket.sourceTransactionId),
+            );
+            expect(
+              ledger.transactions.every((t) => bucketTxIds.has(t.id)),
+              entry.name,
+            ).toBe(true);
+          }
+        },
+        60_000,
+      );
 
       it.skipIf(onSplitLayout)(
         "keeps the Mainnet Prisma client cache empty after every grant kind and lookup on today's layout",
