@@ -8,6 +8,7 @@ import {
 } from "@/lib/evals/eval-guard";
 import { isNewsletterWorkspaceEnabled } from "@/lib/newsletter/feature";
 import { isCmoSubscribed } from "@/services/cmo-billing.service";
+import { connectEvalSocialAccount } from "@/services/evals/eval-social-accounts";
 import { createSokoBotSchedule } from "@/services/soko-bot-schedule.service";
 import {
   ensureEvalLanes,
@@ -277,7 +278,19 @@ describe.skipIf(!enabled)("eval lanes", () => {
         normalizedName: "launch-notes.md",
       },
     });
+    const cusoAccount = await connectEvalSocialAccount({
+      projectId: lane.cusoProjectId,
+      connectorUserId: lane.userId,
+      network: "x",
+      key: `eval-${lane.lane}-cuso-x-${Date.now()}`,
+    });
     await resetEvalLaneForSokoBot(lane);
+    // A Cuso case's account would join a Soko Bot case's account question.
+    expect(
+      await prisma.projectSocialConnection.count({
+        where: { id: cusoAccount },
+      }),
+    ).toBe(0);
     expect(
       (await prisma.fileResource.findUniqueOrThrow({ where: { id: file.id } }))
         .tombstonedAt,
