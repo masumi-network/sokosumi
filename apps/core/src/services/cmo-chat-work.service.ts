@@ -14,7 +14,7 @@ import { z } from "zod";
 import { digestJob, plainExcerpt } from "@/helpers/job-digest";
 import {
   createNetworkScope,
-  networkUsesSharedSchema,
+  sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { publicDriveUrl } from "@/lib/drive-blob";
@@ -301,9 +301,10 @@ const CHAT_WORK_JOB_INCLUDE = {
 
 async function loadJobs(workspaceId: string, jobIds: string[]) {
   if (jobIds.length === 0) return [];
-  const networkDb = createNetworkScope("mainnet").networkDb;
-  if (networkUsesSharedSchema()) {
-    const rows = await networkDb.job.findMany({
+  const scope = createNetworkScope("mainnet");
+  const sharedNetworkDb = sharedTxAsNetworkDb(scope, scope.sharedDb);
+  if (sharedNetworkDb) {
+    const rows = await sharedNetworkDb.job.findMany({
       where: { id: { in: jobIds }, workspaceId },
       include: jobInclude,
     });
@@ -312,7 +313,7 @@ async function loadJobs(workspaceId: string, jobIds: string[]) {
       return { id: job.id, name: job.name ?? job.agent.name, job };
     });
   }
-  const rows = await networkDb.job.findMany({
+  const rows = await scope.networkDb.job.findMany({
     where: { id: { in: jobIds }, workspaceId },
     include: CHAT_WORK_JOB_INCLUDE,
   });

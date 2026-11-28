@@ -6,7 +6,6 @@ import {
   CreditBucketReferenceType,
   type Prisma,
 } from "../generated/prisma/client.js";
-import type { TableNetwork } from "../sql-tables.js";
 import {
   ORGANIZATION_CREDIT_REFERENCE_PREFIX,
   USER_CREDIT_REFERENCE_PREFIX,
@@ -478,12 +477,9 @@ export async function grantLocalFreePeriodCredits(
   input: LocalFreePeriodCredits,
   tx: Prisma.TransactionClient,
   options?: {
-    mintId?: () => string;
-    network?: TableNetwork;
     splitSql?: boolean;
   },
 ): Promise<{ created: boolean }> {
-  const network = options?.network ?? "mainnet";
   const splitSql = options?.splitSql === true;
   const organizationId = input.owner.organizationId ?? null;
   const userId = input.owner.userId ?? null;
@@ -500,7 +496,6 @@ export async function grantLocalFreePeriodCredits(
   const existingBucket = splitSql
     ? await findCreditBucketByReference(
         {
-          network,
           referenceId,
           referenceType: CreditBucketReferenceType.STRIPE_SUBSCRIPTION_PERIOD,
         },
@@ -526,8 +521,6 @@ export async function grantLocalFreePeriodCredits(
   if (splitSql) {
     await insertCreditGrant(
       {
-        mintId: options?.mintId,
-        network,
         activatesAt: input.activatesAt,
         amount,
         expiresAt: input.periodEnd,

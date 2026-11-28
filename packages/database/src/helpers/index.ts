@@ -11,9 +11,7 @@ export {
 } from "./credit-bucket-scope.js";
 export {
   findCreditBucketByReference,
-  type InsertCreditGrantParams,
   insertCreditGrant,
-  mintMonotonicUuidV7,
 } from "./credit-grant-sql.js";
 export {
   deriveEnterpriseContractEndDate,

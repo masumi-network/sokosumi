@@ -5,7 +5,6 @@ import {
   type Prisma,
 } from "../generated/prisma/client.js";
 import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
-import type { TableNetwork } from "../sql-tables.js";
 import { buildSignupBonusCreditReferenceId } from "./credit.js";
 import {
   findCreditBucketByReference,
@@ -15,8 +14,6 @@ import {
 interface GrantSignupBonusCreditsParams {
   credits: number;
   expiresAt: Date | null;
-  mintId?: () => string;
-  network?: TableNetwork;
   splitSql?: boolean;
   userId: string;
 }
@@ -29,12 +26,11 @@ interface GrantSignupBonusCreditsResult {
 async function findSignupBonusBucket(
   referenceId: string,
   tx: Prisma.TransactionClient,
-  options?: { network?: TableNetwork; splitSql?: boolean },
+  options?: { splitSql?: boolean },
 ): Promise<{ id: string } | null> {
   if (options?.splitSql) {
     const found = await findCreditBucketByReference(
       {
-        network: options.network ?? "mainnet",
         referenceId,
         referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
       },
@@ -66,11 +62,9 @@ export async function grantSignupBonusCredits(
     throw new Error("Signup bonus credits must be a positive integer");
   }
 
-  const network = params.network ?? "mainnet";
   const splitSql = params.splitSql === true;
   const referenceId = buildSignupBonusCreditReferenceId(params.userId);
   const existingBucket = await findSignupBonusBucket(referenceId, tx, {
-    network,
     splitSql,
   });
 
@@ -85,13 +79,12 @@ export async function grantSignupBonusCredits(
     if (splitSql) {
       ({ bucketId } = await insertCreditGrant(
         {
-          mintId: params.mintId,
-          network,
           amount,
           expiresAt: params.expiresAt,
           organizationId: null,
           referenceId,
           referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
+          requireConnectedUser: true,
           userId: params.userId,
         },
         tx,
@@ -137,7 +130,6 @@ export async function grantSignupBonusCredits(
     }
 
     const racedBucket = await findSignupBonusBucket(referenceId, tx, {
-      network,
       splitSql,
     });
     if (racedBucket) {

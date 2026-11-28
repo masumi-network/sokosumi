@@ -27,7 +27,6 @@ vi.mock("@sokosumi/database/helpers", async (importOriginal) => {
     ...actual,
     findCreditBucketByReference: vi.fn(actual.findCreditBucketByReference),
     insertCreditGrant: vi.fn(actual.insertCreditGrant),
-    mintMonotonicUuidV7: vi.fn(actual.mintMonotonicUuidV7),
   };
 });
 
@@ -38,10 +37,18 @@ import {
   findUnpaidCusoHiredBy,
   isCmoProjectUnpaid,
 } from "@/services/cmo-billing.service";
-import { expireEnterpriseGrants, grant } from "./grant";
+import { expireEnterpriseGrants, findStripeInvoiceGrant, grant } from "./grant";
 import { writeOff } from "./write-off";
 
-const scope = { network: "mainnet" } as MainnetScope;
+function makeTodayScope(sharedDb: Prisma.TransactionClient): MainnetScope {
+  return {
+    network: "mainnet",
+    sharedDb,
+    get networkDb(): never {
+      throw new Error("Mainnet networkDb accessed on today's layout");
+    },
+  } as unknown as MainnetScope;
+}
 
 function setLayout(split: boolean): void {
   envState.DATABASE_SCHEMA_SHARED = split ? "shared" : "public";
@@ -118,9 +125,21 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
     setLayout(false);
   });
 
-  it("keeps every grant kind and enterprise expiry on origin/main's Prisma path on today's layout", async () => {
+  it("keeps every grant kind, Stripe invoice lookup, and enterprise expiry on origin/main's shared client on today's layout", async () => {
     const mock = makeTodayTx();
+    const scope = makeTodayScope(mock.tx);
     const now = new Date("2026-11-28T00:00:00.000Z");
+
+    await findStripeInvoiceGrant(
+      scope,
+      { owner: { organizationId: "org-1" }, invoiceId: "in_1", entry: "topup" },
+      CreditBucketReferenceType.STRIPE_TOPUP,
+    );
+    await findStripeInvoiceGrant(scope, {
+      owner: { userId: "user-1" },
+      invoiceId: "in_2",
+      entry: "topup",
+    });
 
     await grant({
       scope,
@@ -220,16 +239,17 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
     });
 
     expect(mock.transactionCreate).toHaveBeenCalledTimes(8);
+    expect(mock.creditBucketFindFirst).toHaveBeenCalledOnce();
     expect(mock.creditBucketUpdateMany).toHaveBeenCalledOnce();
     expect(mock.executeRaw).not.toHaveBeenCalled();
     expect(mock.queryRaw).not.toHaveBeenCalled();
     expect(dbHelpers.insertCreditGrant).not.toHaveBeenCalled();
     expect(dbHelpers.findCreditBucketByReference).not.toHaveBeenCalled();
-    expect(dbHelpers.mintMonotonicUuidV7).not.toHaveBeenCalled();
   });
 
   it("keeps writeOff and createCompensatingRefund on origin/main's Prisma writes on today's layout", async () => {
     const mock = makeTodayTx();
+    const scope = makeTodayScope(mock.tx);
     mock.queryRaw.mockResolvedValueOnce([
       {
         id: "bucket-1",
@@ -261,6 +281,7 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
 
   it("keeps CMO billing queries on origin/main's Prisma delegates on today's layout", async () => {
     const mock = makeTodayTx();
+    const scope = makeTodayScope(mock.tx);
     const now = new Date("2026-11-28T00:00:00.000Z");
 
     await isCmoProjectUnpaid("proj-1", mock.tx);
@@ -275,8 +296,41 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
     expect(mock.executeRaw).not.toHaveBeenCalled();
   });
 
-  it("routes grant writers, enterprise expiry, and writeOff to split raw SQL only on the split layout", async () => {
+  it("routes grant writers, Stripe lookup, enterprise expiry, and writeOff to split raw SQL / Mainnet client only on the split layout", async () => {
     setLayout(true);
+    const networkFindUnique = vi.fn().mockResolvedValue(null);
+    const networkFindFirst = vi.fn().mockResolvedValue(null);
+    const scope = {
+      network: "mainnet",
+      sharedDb: {
+        creditBucket: {
+          findUnique: () => {
+            throw new Error("Shared creditBucket.findUnique called on split");
+          },
+          findFirst: () => {
+            throw new Error("Shared creditBucket.findFirst called on split");
+          },
+        },
+      },
+      networkDb: {
+        creditBucket: {
+          findUnique: networkFindUnique,
+          findFirst: networkFindFirst,
+        },
+      },
+    } as unknown as MainnetScope;
+    await findStripeInvoiceGrant(
+      scope,
+      { owner: { organizationId: "org-1" }, invoiceId: "in_1", entry: "topup" },
+      CreditBucketReferenceType.STRIPE_TOPUP,
+    );
+    await findStripeInvoiceGrant(scope, {
+      owner: { userId: "user-1" },
+      invoiceId: "in_2",
+      entry: "topup",
+    });
+    expect(networkFindUnique).toHaveBeenCalledOnce();
+    expect(networkFindFirst).toHaveBeenCalledOnce();
     const executeRaw = vi.fn().mockResolvedValue(1);
     const queryRaw = vi.fn().mockResolvedValue([]);
     const transactionCreate = vi.fn(() => {

@@ -4,7 +4,6 @@ import {
   CreditBucketReferenceType,
   type Prisma,
 } from "../generated/prisma/client.js";
-import type { TableNetwork } from "../sql-tables.js";
 import { buildFreeCreditReferenceId } from "./credit.js";
 import type { CreditBucketProjectOption } from "./credit-bucket-scope.js";
 import { insertCreditGrant } from "./credit-grant-sql.js";
@@ -25,8 +24,6 @@ interface GrantFreeCreditsParams extends CreditBucketProjectOption {
     | typeof CreditBucketReferenceType.CMO_TESTER_CREDITS;
   expiresAt: Date | null;
   grantId: string;
-  mintId?: () => string;
-  network?: TableNetwork;
   organizationId: string | null;
   referenceNote: string | null;
   splitSql?: boolean;
@@ -95,8 +92,6 @@ export async function grantFreeCredits(
   if (params.splitSql) {
     const { bucketId } = await insertCreditGrant(
       {
-        mintId: params.mintId,
-        network: params.network ?? "mainnet",
         amount,
         expiresAt: params.expiresAt,
         organizationId: params.organizationId,

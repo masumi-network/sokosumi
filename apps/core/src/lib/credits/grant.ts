@@ -15,8 +15,6 @@ import {
   insertCreditGrant,
 } from "@sokosumi/database/helpers";
 
-import { v7 as uuidv7 } from "uuid";
-
 import {
   type NetworkDb,
   type NetworkScope,
@@ -230,11 +228,12 @@ export function findStripeInvoiceGrant(
   referenceType?: CreditBucketReferenceType,
 ) {
   requireChargingNetwork(scope.network, "A Stripe invoice credit lookup");
+  const db = sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
   const referenceId = stripeInvoiceReferenceId(owner, invoiceId, entry);
   if (referenceType !== undefined) {
-    return findKeyedStripeGrant(scope.networkDb, referenceId, referenceType);
+    return findKeyedStripeGrant(db, referenceId, referenceType);
   }
-  return scope.networkDb.creditBucket.findFirst({
+  return db.creditBucket.findFirst({
     where:
       owner.userId !== undefined
         ? { userId: owner.userId, organizationId: null, referenceId }
@@ -292,10 +291,7 @@ export async function grant(
     const referenceId = stripeInvoiceReferenceId(owner, invoiceId, entry);
     const existing = txNetworkDb
       ? await findKeyedStripeGrant(txNetworkDb, referenceId, referenceType)
-      : await findCreditBucketByReference(
-          { network: scope.network, referenceId, referenceType },
-          tx,
-        );
+      : await findCreditBucketByReference({ referenceId, referenceType }, tx);
     if (existing) {
       return { outcome: "already_granted", bucketId: null };
     }
@@ -323,13 +319,12 @@ export async function grant(
     } else {
       await insertCreditGrant(
         {
-          mintId: uuidv7,
-          network: scope.network,
           amount: cents,
           expiresAt: input.expiresAt,
           organizationId,
           referenceId,
           referenceType,
+          requireConnectedUser: owner.userId !== undefined,
           userId,
         },
         tx,
@@ -351,9 +346,7 @@ export async function grant(
         activatesAt: input.activatesAt,
       },
       tx,
-      splitSql
-        ? { mintId: uuidv7, network: scope.network, splitSql: true }
-        : undefined,
+      splitSql ? { splitSql: true } : undefined,
     );
     if (!created) return { outcome: "already_granted", bucketId: null };
     if (input.wakeTasks) {
@@ -374,9 +367,7 @@ export async function grant(
       activatesAt: input.activatesAt,
       amount: input.cents,
       organizationId: input.organizationId,
-      ...(splitSql
-        ? { mintId: uuidv7, network: scope.network, splitSql: true }
-        : {}),
+      ...(splitSql ? { splitSql: true } : {}),
     };
     const { bucketId, created } =
       input.kind === "enterprise_period"
@@ -435,8 +426,6 @@ export async function grant(
       // The bucket's unique key refuses a second grant of the same reference.
       await insertCreditGrant(
         {
-          mintId: uuidv7,
-          network: scope.network,
           amount: cents,
           expiresAt: input.expiresAt,
           organizationId,
@@ -466,9 +455,7 @@ export async function grant(
         credits: input.credits,
         expiresAt: input.expiresAt,
         userId: input.userId,
-        ...(splitSql
-          ? { mintId: uuidv7, network: scope.network, splitSql: true }
-          : {}),
+        ...(splitSql ? { splitSql: true } : {}),
       },
       tx,
     );
@@ -501,9 +488,7 @@ export async function grant(
         target.targetType === "user" ? target.userId : target.organizationId,
       targetType: target.targetType,
       transactionUserId: userId,
-      ...(splitSql
-        ? { mintId: uuidv7, network: scope.network, splitSql: true }
-        : {}),
+      ...(splitSql ? { splitSql: true } : {}),
     },
     tx,
   );
@@ -575,9 +560,7 @@ export async function expireEnterpriseGrants(input: {
         CreditBucketReferenceType.ENTERPRISE_PERIOD,
         CreditBucketReferenceType.ENTERPRISE_TOP_UP,
       ],
-      ...(networkUsesSharedSchema()
-        ? {}
-        : { network: input.scope.network, splitSql: true }),
+      ...(networkUsesSharedSchema() ? {} : { splitSql: true }),
     },
     input.tx,
   );

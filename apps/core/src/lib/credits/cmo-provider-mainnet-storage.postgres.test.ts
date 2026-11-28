@@ -16,15 +16,19 @@
  * - Real PostgreSQL 6.25-second gated row-lock hold with `pg_blocking_pids`.
  * - 1,000-insert UUIDv7 monotonicity & cursor-paging tie check (real & fixed
  *   same-ms clocks), `@updatedAt` on `expireCreditBucketsNow`, and 1,000
- *   `createCompensatingRefund` + `writeOffUnlessLiveCuso` pairs proving strict
- *   `(createdAt ASC, id ASC)` refund-before-write-off ordering.
+ *   synthetic `insertCreditGrant` + `writeOff` pairs on the split layout.
+ *   (The real `createCompensatingRefund` + `writeOffUnlessLiveCuso` ordering
+ *   test lives in `src/helpers/compensating-refund.postgres.test.ts`, listed
+ *   in `src/test/split-layout-pending.txt` for the refund conversion slice.)
  */
 import { createHmac, randomUUID } from "node:crypto";
 import { CreditBucketReferenceType } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   expireCreditBucketsNow,
   insertCreditGrant,
 } from "@sokosumi/database/helpers";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { Hono } from "hono";
 import { Client, type Pool, type PoolClient } from "pg";
@@ -32,6 +36,11 @@ import Stripe from "stripe";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import {
+  isCreditBucketReferenceUniqueConstraintError,
+  isPrismaRecordNotFoundError,
+  isPrismaUniqueViolation,
+} from "@/helpers/prisma";
 import { expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout } from "@/test/split-layout";
@@ -293,9 +302,10 @@ async function loadCore() {
     writeOffMod,
     cmoBillingMod,
     cmoChatWorkMod,
+    polarCreditGrantMod,
     polarYearlyMod,
-    compensatingRefundMod,
     cusoCreditsMod,
+    txMod,
   ] = await Promise.all([
     import("@/lib/db/prisma"),
     import("@/lib/db/network-scope"),
@@ -306,9 +316,10 @@ async function loadCore() {
     import("@/lib/credits/write-off"),
     import("@/services/cmo-billing.service"),
     import("@/services/cmo-chat-work.service"),
+    import("@/services/polar-credit-grant.service"),
     import("@/services/polar-yearly-grant-sync.service"),
-    import("@/helpers/compensating-refund"),
     import("@/helpers/cuso-project-credits"),
+    import("@/lib/db/transaction"),
   ]);
 
   const app = new Hono();
@@ -323,17 +334,20 @@ async function loadCore() {
     mainnet: () => scopeMod.createNetworkScope("mainnet").networkDb,
     preprod: () => scopeMod.createNetworkScope("preprod").networkDb,
     grant: grantMod.grant,
+    expireEnterpriseGrants: grantMod.expireEnterpriseGrants,
     findStripeInvoiceGrant: grantMod.findStripeInvoiceGrant,
     writeOff: writeOffMod.writeOff,
     cmoPaidFor: cmoBillingMod.cmoPaidFor,
     isCmoProjectUnpaid: cmoBillingMod.isCmoProjectUnpaid,
     findUnpaidCusoHiredBy: cmoBillingMod.findUnpaidCusoHiredBy,
     grantCmoTesterCredits: cmoBillingMod.grantCmoTesterCredits,
+    CMO_TESTER_CREDITS: cmoBillingMod.CMO_TESTER_CREDITS,
     listCmoChatWork: cmoChatWorkMod.listCmoChatWork,
     readCmoChatWorkText: cmoChatWorkMod.readCmoChatWorkText,
+    grantPolarCredits: polarCreditGrantMod.grantPolarCredits,
     syncPolarYearlyGrants: polarYearlyMod.syncPolarYearlyGrants,
-    createCompensatingRefund: compensatingRefundMod.createCompensatingRefund,
     forfeitCusoProjectCredits: cusoCreditsMod.forfeitCusoProjectCredits,
+    serializableTransaction: txMod.serializableTransaction,
   };
 }
 
@@ -990,6 +1004,50 @@ describe.runIf(enabled)(
         }, 30_000);
       }
 
+      // pending owner decision 2026-11-28
+      it("pins the Polar refund prefix-matcher difference for neigh_A vs neighXA (pending owner decision 2026-11-28)", async () => {
+        const f = await makeOrgFixture("polar-neighbor-matcher");
+        for (const order of ["neigh_A", "neighXA"]) {
+          await core.mainnet().transaction.create({
+            data: {
+              amount: 701n,
+              organizationId: f.organizationId,
+              userId: null,
+              sourceCreditBucket: {
+                create: {
+                  amount: 701n,
+                  organizationId: f.organizationId,
+                  userId: null,
+                  projectId: f.projectId,
+                  referenceId: `${order}:0`,
+                  referenceType: CreditBucketReferenceType.PROJECT_TOP_UP,
+                  expiresAt: new Date(Date.now() + 30 * DAY),
+                },
+              },
+            },
+          });
+        }
+
+        const reply = await sendPolar(polarOrderRefundedBody("neigh_A"));
+        expect(reply.status).toBe(200);
+
+        const rows = await countLedgerRows("mainnet", f.organizationId);
+        const debits = rows.transactions.filter((t) => t.amount < 0n);
+        if (onSplitLayout) {
+          // Split uses literal starts_with("referenceId", 'neigh_A:'): only neigh_A is written off.
+          expect(debits.map((t) => t.amount)).toEqual([-701n]);
+          expect(rows.transactions.reduce((acc, t) => acc + t.amount, 0n)).toBe(
+            701n,
+          );
+        } else {
+          // Today's layout keeps origin/main's Prisma startsWith (SQL LIKE where '_' is a wildcard).
+          expect(debits.map((t) => t.amount)).toEqual([-701n, -701n]);
+          expect(rows.transactions.reduce((acc, t) => acc + t.amount, 0n)).toBe(
+            0n,
+          );
+        }
+      }, 30_000);
+
       it("verifies invalid Polar signature (403, 0 DB/provider calls), partial refund write-off without touching equal-ID Preprod bucket, out-of-order refund, top-up, and yearly installments", async () => {
         // 1. Invalid signature -> 403, ZERO DB statements, ZERO provider calls
         hoisted.statements.splice(0);
@@ -1421,47 +1479,157 @@ describe.runIf(enabled)(
         });
         expect(fullText).toBe("MAINNET_SECRET_REPORT_42");
 
-        // Race: grantCmoTesterCredits vs Serializable Cuso archive (with retry on 40001)
-        const fArchiveRace = await makeOrgFixture("tester-archive-race");
-        const archiveWithRetry = async () => {
-          for (let attempt = 0; attempt < 5; attempt++) {
-            try {
-              await core.prisma.$transaction(
-                async (tx) => {
-                  await core.forfeitCusoProjectCredits(fArchiveRace.cusoId, tx);
-                  await tx.sokoBot.update({
-                    where: { id: fArchiveRace.cusoId },
-                    data: { archivedAt: new Date() },
-                  });
-                },
-                { isolationLevel: "Serializable" },
+        // Gated race: grantCmoTesterCredits vs Serializable Cuso archive in BOTH acquisition orders
+        const testerAmount = BigInt(core.CMO_TESTER_CREDITS) * CREDIT;
+        const archiveCuso = (cusoId: string) =>
+          core.serializableTransaction(async (tx) => {
+            await core.forfeitCusoProjectCredits(cusoId, tx);
+            await tx.sokoBot.update({
+              where: { id: cusoId },
+              data: { archivedAt: new Date() },
+            });
+            return "archived" as const;
+          }, "Cuso archive raced another write");
+
+        const waitUntilBlockedBy = async (blockerPid: number) => {
+          const observer = new Client({ connectionString: copy.url });
+          await observer.connect();
+          try {
+            for (let i = 0; i < 100; i++) {
+              const { rows } = await observer.query<{
+                pid: number;
+                wait_event_type: string | null;
+              }>(
+                `SELECT pid, wait_event_type
+                 FROM pg_stat_activity
+                 WHERE datname = current_database()
+                   AND $1::int = ANY(pg_blocking_pids(pid))`,
+                [blockerPid],
               );
-              return;
-            } catch (error) {
-              const code =
-                error && typeof error === "object" && "code" in error
-                  ? String((error as { code: unknown }).code)
-                  : "";
-              if (code === "P2034" && attempt < 4) continue;
-              throw error;
+              if (rows.length > 0 && rows[0]?.wait_event_type === "Lock") {
+                return;
+              }
+              await new Promise((r) => setTimeout(r, 25));
             }
+            throw new Error(
+              `Timed out waiting for waiter blocked by pid ${blockerPid}`,
+            );
+          } finally {
+            await observer.end();
           }
         };
-        await Promise.allSettled([
-          core.grantCmoTesterCredits({
-            projectId: fArchiveRace.projectId,
-            organizationId: fArchiveRace.organizationId,
-          }),
-          archiveWithRetry(),
-        ]);
-        // Regardless of winner order, net remaining credits on archived Cuso MUST be 0!
-        const raceLedger = await countLedgerRows(
-          "mainnet",
-          fArchiveRace.organizationId,
-        );
-        expect(
-          raceLedger.transactions.reduce((acc, t) => acc + t.amount, 0n),
-        ).toBe(0n);
+
+        // Order A: grant acquires Cuso lock first -> archive waits, retries, writes off equal debit
+        {
+          const fGrantFirst = await makeOrgFixture(
+            "tester-archive-grant-first",
+          );
+          let releaseGate = () => {};
+          let reachedGate = () => {};
+          const reached = new Promise<void>((resolve) => {
+            reachedGate = resolve;
+          });
+          const release = new Promise<void>((resolve) => {
+            releaseGate = resolve;
+          });
+          const gate = {
+            match: /^\s*COMMIT\b/i,
+            reached: () => reachedGate(),
+            release,
+            pid: null as number | null,
+          };
+          hoisted.holdCommitSql = gate;
+
+          const grantP = core.grantCmoTesterCredits({
+            projectId: fGrantFirst.projectId,
+            organizationId: fGrantFirst.organizationId,
+          });
+          await reached;
+          expect(gate.pid).not.toBeNull();
+
+          const archiveP = archiveCuso(fGrantFirst.cusoId);
+          try {
+            await waitUntilBlockedBy(gate.pid!);
+          } finally {
+            releaseGate();
+          }
+
+          const [grantRes, archiveRes] = await Promise.all([grantP, archiveP]);
+          expect(grantRes).toBe("granted");
+          expect(archiveRes).toBe("archived");
+
+          const bot = await core.prisma.sokoBot.findUniqueOrThrow({
+            where: { id: fGrantFirst.cusoId },
+            select: { archivedAt: true },
+          });
+          expect(bot.archivedAt).not.toBeNull();
+
+          const ledger = await countLedgerRows(
+            "mainnet",
+            fGrantFirst.organizationId,
+          );
+          expect(ledger.transactions.map((t) => t.amount)).toEqual([
+            testerAmount,
+            -testerAmount,
+          ]);
+          expect(ledger.buckets).toHaveLength(1);
+          expect(ledger.consumptions).toHaveLength(1);
+          expect(ledger.consumptions[0]?.amount).toBe(testerAmount);
+        }
+
+        // Order B: archive acquires Cuso lock first -> grant waits, retries, sees not_live and writes no rows
+        {
+          const fArchiveFirst = await makeOrgFixture(
+            "tester-archive-archive-first",
+          );
+          let releaseGate = () => {};
+          let reachedGate = () => {};
+          const reached = new Promise<void>((resolve) => {
+            reachedGate = resolve;
+          });
+          const release = new Promise<void>((resolve) => {
+            releaseGate = resolve;
+          });
+          const gate = {
+            match: /^\s*COMMIT\b/i,
+            reached: () => reachedGate(),
+            release,
+            pid: null as number | null,
+          };
+          hoisted.holdCommitSql = gate;
+
+          const archiveP = archiveCuso(fArchiveFirst.cusoId);
+          await reached;
+          expect(gate.pid).not.toBeNull();
+
+          const grantP = core.grantCmoTesterCredits({
+            projectId: fArchiveFirst.projectId,
+            organizationId: fArchiveFirst.organizationId,
+          });
+          try {
+            await waitUntilBlockedBy(gate.pid!);
+          } finally {
+            releaseGate();
+          }
+
+          const [archiveRes, grantRes] = await Promise.all([archiveP, grantP]);
+          expect(archiveRes).toBe("archived");
+          expect(grantRes).toBe("not_live");
+
+          const bot = await core.prisma.sokoBot.findUniqueOrThrow({
+            where: { id: fArchiveFirst.cusoId },
+            select: { archivedAt: true },
+          });
+          expect(bot.archivedAt).not.toBeNull();
+
+          const ledger = await countLedgerRows(
+            "mainnet",
+            fArchiveFirst.organizationId,
+          );
+          expect(ledger.transactions).toEqual([]);
+          expect(ledger.buckets).toEqual([]);
+          expect(ledger.consumptions).toEqual([]);
+        }
 
         // Preprod refusals before any write (0 DB statements after scope refusal)
         const preprodScope = onSplitLayout
@@ -1549,8 +1717,6 @@ describe.runIf(enabled)(
                 referenceId: refId,
                 referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
                 referenceNote: "lock hold proof",
-                mintId: uuidv7,
-                network: "mainnet",
               },
               tx,
             ),
@@ -1616,7 +1782,7 @@ describe.runIf(enabled)(
       }, 30_000);
     });
 
-    describe("5. 1,000-insert UUIDv7 monotonicity, cursor pagination, @updatedAt, and 1,000 refund+write-off pairs", () => {
+    describe("5. 1,000-insert UUIDv7 monotonicity, cursor pagination, @updatedAt, and synthetic raw grant+writeOff pairs", () => {
       it("proves 1,000 raw grants (real + fixed same-ms clock), cursor paging across a tie, and expireCreditBucketsNow @updatedAt", async () => {
         const f = await makeOrgFixture("uuid-1000");
 
@@ -1638,8 +1804,6 @@ describe.runIf(enabled)(
                     referenceId: `fixed-1000-${i}`,
                     referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
                     referenceNote: null,
-                    mintId: uuidv7,
-                    network: "mainnet",
                   },
                   tx,
                 );
@@ -1711,8 +1875,6 @@ describe.runIf(enabled)(
                   referenceId: `real-1000-${i}`,
                   referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
                   referenceNote: null,
-                  mintId: uuidv7,
-                  network: "mainnet",
                 },
                 tx,
               );
@@ -1760,7 +1922,6 @@ describe.runIf(enabled)(
         const beforeExpire = Date.now();
         await expireCreditBucketsNow(
           {
-            network: "mainnet",
             now: new Date(),
             referenceIds: [expRef],
             referenceTypes: [CreditBucketReferenceType.ENTERPRISE_PERIOD],
@@ -1783,7 +1944,7 @@ describe.runIf(enabled)(
       }, 90_000);
 
       it.runIf(onSplitLayout)(
-        "proves 1,000 split-layout raw grant + writeOff pairs under real and fixed same-ms clocks always order grant before write-off",
+        "proves 1,000 synthetic insertCreditGrant + writeOff pairs on split layout (not the production createCompensatingRefund path) order grant before write-off",
         async () => {
           for (const mode of ["real", "fixed"] as const) {
             const f = await makeOrgFixture(`split-grant-wo-1000-${mode}`);
@@ -1802,10 +1963,8 @@ describe.runIf(enabled)(
                       projectId: f.projectId,
                       expiresAt: null,
                       referenceId: `split-gwo-${mode}-${i}`,
-                      referenceType: CreditBucketReferenceType.REFUND,
+                      referenceType: CreditBucketReferenceType.FREE,
                       referenceNote: null,
-                      mintId: uuidv7,
-                      network: "mainnet",
                     },
                     tx,
                   );
@@ -1842,63 +2001,585 @@ describe.runIf(enabled)(
         },
         120_000,
       );
+    });
+
+    describe("6. Caller-facing error parity across layouts, insertCreditGrant boundaries, and empty Mainnet client cache on today's layout", () => {
+      it("matches caller-facing P2002 / P2025 / already_granted outcomes and raw organization_pkey classification on both layouts, and enforces insertCreditGrant boundaries", async () => {
+        const f = await makeOrgFixture("error-parity");
+        const scope = core.createNetworkScope("mainnet");
+        const now = new Date();
+        const future = new Date(now.getTime() + 30 * DAY);
+
+        // 1. Direct free duplicate -> P2002 PrismaClientKnownRequestError
+        const freeGrantId = randomUUID();
+        const runFree = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "free",
+              target: { targetType: "user", userId: f.userId },
+              credits: 10,
+              expiresAt: null,
+              grantId: freeGrantId,
+              note: null,
+              wakeTasks: false,
+            }),
+          );
+        expect((await runFree()).outcome).toBe("granted");
+        const freeDupErr = await runFree().catch((error: unknown) => error);
+        expect(freeDupErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((freeDupErr as { code: string }).code).toBe("P2002");
+        expect(isPrismaUniqueViolation(freeDupErr)).toBe(true);
+        expect(isCreditBucketReferenceUniqueConstraintError(freeDupErr)).toBe(
+          true,
+        );
+
+        // 2. Direct CMO Tester duplicate -> P2002 PrismaClientKnownRequestError
+        const testerGrantId = randomUUID();
+        const runTester = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "cmo_tester",
+              target: {
+                targetType: "organization",
+                organizationId: f.organizationId,
+              },
+              projectId: f.projectId,
+              credits: 10,
+              expiresAt: null,
+              grantId: testerGrantId,
+              note: "tester",
+              wakeTasks: false,
+            }),
+          );
+        expect((await runTester()).outcome).toBe("granted");
+        const testerDupErr = await runTester().catch((error: unknown) => error);
+        expect(testerDupErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((testerDupErr as { code: string }).code).toBe("P2002");
+        expect(isPrismaUniqueViolation(testerDupErr)).toBe(true);
+        expect(isCreditBucketReferenceUniqueConstraintError(testerDupErr)).toBe(
+          true,
+        );
+
+        // 3. Direct Polar duplicate -> P2002; grantPolarCredits duplicate -> "already_granted"
+        const polarRef = `ord_parity_${randomUUID().slice(0, 8)}:0`;
+        const runPolarDirect = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "polar",
+              organizationId: f.organizationId,
+              projectId: f.projectId,
+              cents: CREDIT,
+              referenceId: polarRef,
+              referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+              note: "Growth",
+              expiresAt: future,
+              wakeTasks: false,
+            }),
+          );
+        expect((await runPolarDirect()).outcome).toBe("granted");
+        const polarDupErr = await runPolarDirect().catch(
+          (error: unknown) => error,
+        );
+        expect(polarDupErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((polarDupErr as { code: string }).code).toBe("P2002");
+        expect(isPrismaUniqueViolation(polarDupErr)).toBe(true);
+        expect(isCreditBucketReferenceUniqueConstraintError(polarDupErr)).toBe(
+          true,
+        );
+
+        const polarSub = await core.prisma.polarSubscription.create({
+          data: {
+            kind: "CMO",
+            projectId: f.projectId,
+            organizationId: f.organizationId,
+            polarSubscriptionId: `sub_parity_${randomUUID().slice(0, 8)}`,
+            polarProductId: "prod_growth_month_28_3",
+            tier: "growth",
+            interval: "month",
+            status: "active",
+            currentPeriodStart: now,
+            currentPeriodEnd: future,
+            polarEventAt: now,
+          },
+          select: { id: true },
+        });
+        expect(
+          await core.grantPolarCredits({
+            scope,
+            amount: CREDIT,
+            expiresAt: future,
+            organizationId: f.organizationId,
+            projectId: f.projectId,
+            referenceId: polarRef,
+            referenceNote: "Growth",
+            referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+            subscription: { subscriptionRowId: polarSub.id },
+          }),
+        ).toBe("already_granted");
+
+        // 4. Idempotent grant kinds return "already_granted" on repeat
+        const runSignup = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "signup_bonus",
+              userId: f.userId,
+              credits: 50,
+              expiresAt: future,
+              wakeTasks: false,
+            }),
+          );
+        const s1 = await runSignup();
+        const s2 = await runSignup();
+        expect(s1.outcome).toBe("granted");
+        expect(s2).toEqual({
+          outcome: "already_granted",
+          bucketId: s1.bucketId,
+        });
+
+        const runLocalFree = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "local_free_period",
+              owner: { userId: f.userId },
+              credits: 250,
+              periodEnd: future,
+              activatesAt: null,
+              wakeTasks: false,
+            }),
+          );
+        expect((await runLocalFree()).outcome).toBe("granted");
+        expect((await runLocalFree()).outcome).toBe("already_granted");
+
+        const periodId = `ep-${randomUUID()}`;
+        const runEp = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "enterprise_period",
+              organizationId: f.organizationId,
+              periodId,
+              cents: CREDIT,
+              activatesAt: now,
+              expiresAt: future,
+              wakeTasks: false,
+            }),
+          );
+        const ep1 = await runEp();
+        expect(ep1.outcome).toBe("granted");
+        expect(await runEp()).toEqual({
+          outcome: "already_granted",
+          bucketId: ep1.bucketId,
+        });
+
+        const contractId = `ec-${randomUUID()}`;
+        const runEt = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "enterprise_top_up",
+              organizationId: f.organizationId,
+              contractId,
+              cents: CREDIT,
+              activatesAt: now,
+              expiresAt: null,
+              wakeTasks: false,
+            }),
+          );
+        const et1 = await runEt();
+        expect(et1.outcome).toBe("granted");
+        expect(await runEt()).toEqual({
+          outcome: "already_granted",
+          bucketId: et1.bucketId,
+        });
+
+        const stripeInvoiceId = `in_parity_${randomUUID().slice(0, 8)}`;
+        const runStripe = () =>
+          core.prisma.$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "stripe_invoice",
+              owner: { organizationId: f.organizationId },
+              invoiceId: stripeInvoiceId,
+              entry: "topup",
+              cents: CREDIT,
+              referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              expiresAt: null,
+              wakeTasks: false,
+            }),
+          );
+        expect((await runStripe()).outcome).toBe("granted");
+        expect((await runStripe()).outcome).toBe("already_granted");
+
+        // 5. Missing Stripe user -> P2025 PrismaClientKnownRequestError on BOTH layouts
+        const missingUserErr = await core.prisma
+          .$transaction((tx) =>
+            core.grant({
+              scope,
+              tx,
+              kind: "stripe_invoice",
+              owner: { userId: `missing-user-${randomUUID()}` },
+              invoiceId: `in_missing_${randomUUID().slice(0, 8)}`,
+              entry: "topup",
+              cents: CREDIT,
+              referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              expiresAt: null,
+              wakeTasks: false,
+            }),
+          )
+          .catch((error: unknown) => error);
+        expect(missingUserErr).toBeInstanceOf(
+          PrismaRaw.PrismaClientKnownRequestError,
+        );
+        expect((missingUserErr as { code: string }).code).toBe("P2025");
+        expect(isPrismaRecordNotFoundError(missingUserErr)).toBe(true);
+        expect(isPrismaUniqueViolation(missingUserErr)).toBe(false);
+
+        // 6. Unrelated raw SQL 23505 on organization_pkey -> global predicate MUST return false
+        const rawOrgDupErr = await core.prisma.$executeRaw`
+            INSERT INTO ${sharedTable("organization")} (id, name, slug, "createdAt")
+            VALUES (${f.organizationId}, 'dup', ${`dup-${randomUUID()}`}, ${now})
+          `.catch((error: unknown) => error);
+        expect((rawOrgDupErr as { code?: string }).code).toBe("P2010");
+        expect(isPrismaUniqueViolation(rawOrgDupErr)).toBe(false);
+        expect(isCreditBucketReferenceUniqueConstraintError(rawOrgDupErr)).toBe(
+          false,
+        );
+
+        // 7. insertCreditGrant boundaries: refuses root client & Preprod network/transaction
+        await expect(
+          insertCreditGrant(
+            {
+              amount: 47n,
+              userId: null,
+              organizationId: f.organizationId,
+              expiresAt: null,
+              referenceId: `root-client-${randomUUID()}`,
+              referenceType: CreditBucketReferenceType.FREE,
+            },
+            core.prisma as unknown as Parameters<typeof insertCreditGrant>[1],
+          ),
+        ).rejects.toThrow(/open transaction/i);
+        expect(
+          await core.mainnet().transaction.count({
+            where: {
+              organizationId: f.organizationId,
+              amount: 47n,
+              sourceCreditBucket: null,
+            },
+          }),
+        ).toBe(0);
+
+        await expect(
+          core.prisma.$transaction((tx) =>
+            insertCreditGrant(
+              {
+                amount: 47n,
+                userId: null,
+                organizationId: f.organizationId,
+                expiresAt: null,
+                referenceId: `preprod-net-${randomUUID()}`,
+                referenceType: CreditBucketReferenceType.FREE,
+                network: "preprod",
+              } as unknown as Parameters<typeof insertCreditGrant>[0],
+              tx,
+            ),
+          ),
+        ).rejects.toThrow(/Mainnet-only/i);
+
+        if (onSplitLayout) {
+          await expect(
+            core.createNetworkScope("preprod").netTransaction(
+              (tx) =>
+                insertCreditGrant(
+                  {
+                    amount: 47n,
+                    userId: null,
+                    organizationId: f.organizationId,
+                    expiresAt: null,
+                    referenceId: `preprod-tx-${randomUUID()}`,
+                    referenceType: CreditBucketReferenceType.FREE,
+                  },
+                  tx as unknown as Parameters<typeof insertCreditGrant>[1],
+                ),
+              "preprod boundary check",
+            ),
+          ).rejects.toThrow(/Mainnet-only/i);
+          expect(
+            await core.preprod().creditBucket.count({
+              where: { organizationId: f.organizationId },
+            }),
+          ).toBe(0);
+        }
+      }, 60_000);
 
       it.skipIf(onSplitLayout)(
-        "proves 1,000 createCompensatingRefund + writeOffUnlessLiveCuso pairs under real and fixed same-ms clocks always order refund before write-off",
+        "keeps the Mainnet Prisma client cache empty after every grant kind and lookup on today's layout",
         async () => {
-          // NOTE: createCompensatingRefund still writes via Prisma on today's layout
-          // (ticket 27/25-5 owns moving compensating-refund to split layout).
-          for (const mode of ["real", "fixed"] as const) {
-            const f = await makeOrgFixture(`refund-wo-1000-${mode}`);
-            // Archive Cuso so every Project refund triggers writeOffUnlessLiveCuso
-            await core.prisma.sokoBot.update({
-              where: { id: f.cusoId },
-              data: { archivedAt: new Date() },
-            });
-            const fixedNow = Date.now();
-            if (mode === "fixed") {
-              vi.useFakeTimers({ toFake: ["Date"], now: fixedNow });
-            }
-            try {
-              for (let i = 0; i < 1000; i++) {
-                const refundId = await core.prisma.$transaction((tx) =>
-                  core.createCompensatingRefund(tx, {
-                    amount: CREDIT,
-                    actorUserId: f.userId,
-                    organizationId: f.organizationId,
-                    referenceId: `rw-${mode}-${i}`,
-                    consumptions: [
-                      { amount: CREDIT, bucket: { projectId: f.projectId } },
-                    ],
-                  }),
-                );
-                expect(refundId[14]).toBe("7");
-              }
-            } finally {
-              if (mode === "fixed") vi.useRealTimers();
-            }
+          const f = await makeOrgFixture("empty-mainnet-cache");
+          const now = new Date();
+          const future = new Date(now.getTime() + 30 * DAY);
 
-            const allTx = await core.mainnet().transaction.findMany({
-              where: { organizationId: f.organizationId },
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            });
-            expect(allTx).toHaveLength(2000);
-            for (let i = 0; i < 1000; i++) {
-              const refundTx = allTx[i * 2]!;
-              const writeOffTx = allTx[i * 2 + 1]!;
-              expect(refundTx.amount).toBe(CREDIT);
-              expect(writeOffTx.amount).toBe(-CREDIT);
-              expect(refundTx.id < writeOffTx.id).toBe(true);
-              expect(uuidV7Ms(refundTx.id)).toBeLessThanOrEqual(
-                refundTx.createdAt.getTime(),
-              );
-              expect(uuidV7Ms(writeOffTx.id)).toBeLessThanOrEqual(
-                writeOffTx.createdAt.getTime(),
-              );
+          // Seed a hired-agent Job and yearly subscription on today's shared prisma before clearing cache
+          const agentId = randomUUID();
+          const jobId = randomUUID();
+          const callId = randomUUID();
+          const turn = await core.prisma.sokoBotTurn.create({
+            data: {
+              sokoBotId: f.cusoId,
+              workspaceId: f.workspaceId,
+              requestedByUserId: f.userId,
+              clientTurnId: `turn-${randomUUID()}`,
+              source: "CHAT",
+              status: "COMPLETED",
+              userMessage: "Cache check",
+              capabilityNames: ["hire_agent"],
+              deadlineAt: new Date(now.getTime() + 60_000),
+            },
+            select: { id: true },
+          });
+          await core.prisma.sokoBotToolCall.create({
+            data: {
+              id: callId,
+              turnId: turn.id,
+              toolCallId: `tc-${callId}`,
+              capability: "hire_agent",
+              status: "COMPLETED",
+              input: { prompt: "Cache check" },
+              inputHash: "hash-cache",
+              result: { resultingEntityId: jobId },
+            },
+          });
+          await core.prisma.agent.create({
+            data: {
+              id: agentId,
+              blockchainIdentifier: `cache-bc-${agentId}`,
+              name: "Cache Check Agent",
+              isShown: true,
+              lastUptimeCheck: now,
+              uptimeCount: 1,
+              uptimeCheckCount: 1,
+              pricing: { create: { id: randomUUID(), pricingType: "FREE" } },
+            },
+          });
+          await core.prisma.job.create({
+            data: {
+              id: jobId,
+              agentId,
+              agentJobId: `aj-cache-${jobId}`,
+              jobType: "FREE",
+              name: "Cache Check Job",
+              workspaceId: f.workspaceId,
+              ownerId: f.userId,
+              organizationId: f.organizationId,
+              projectId: f.projectId,
+              events: {
+                create: { status: "COMPLETED", result: "CACHE_CHECK_RESULT" },
+              },
+            },
+          });
+          const yearOrder = `ord_cache_${randomUUID().slice(0, 8)}`;
+          await core.prisma.polarSubscription.create({
+            data: {
+              kind: "CMO",
+              projectId: f.projectId,
+              organizationId: f.organizationId,
+              polarSubscriptionId: `sub_cache_${randomUUID().slice(0, 8)}`,
+              polarProductId: "prod_growth_year_28_3",
+              tier: "growth",
+              interval: "year",
+              status: "active",
+              currentPeriodStart: new Date(now.getTime() - 40 * DAY),
+              currentPeriodEnd: new Date(now.getTime() + 325 * DAY),
+              lastPaidOrderId: yearOrder,
+              lastPaidAt: new Date(now.getTime() - 40 * DAY),
+              polarEventAt: new Date(now.getTime() - 40 * DAY),
+            },
+          });
+
+          // Clear any Mainnet client cached by earlier tests in this file
+          const coreDb = (
+            globalThis as {
+              coreDatabase?: { networks: Record<string, unknown> };
             }
+          ).coreDatabase;
+          expect(coreDb).toBeDefined();
+          for (const key of Object.keys(coreDb!.networks)) {
+            delete coreDb!.networks[key];
           }
+          expect(Object.keys(coreDb!.networks)).toEqual([]);
+
+          const scope = core.createNetworkScope("mainnet");
+
+          // Execute ALL 8 grant kinds + expireEnterpriseGrants + writeOff
+          const periodId = `cache-ep-${randomUUID()}`;
+          const contractId = `cache-ec-${randomUUID()}`;
+          const invoiceId = `in_cache_${randomUUID().slice(0, 8)}`;
+          await core.prisma.$transaction(async (tx) => {
+            await core.grant({
+              scope,
+              tx,
+              kind: "signup_bonus",
+              userId: f.userId,
+              credits: 100,
+              expiresAt: future,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "free",
+              target: { targetType: "user", userId: f.userId },
+              credits: 10,
+              expiresAt: null,
+              grantId: randomUUID(),
+              note: null,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "cmo_tester",
+              target: {
+                targetType: "organization",
+                organizationId: f.organizationId,
+              },
+              projectId: f.projectId,
+              credits: 10,
+              expiresAt: null,
+              grantId: randomUUID(),
+              note: "cache tester",
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "local_free_period",
+              owner: { userId: f.userId },
+              credits: 250,
+              periodEnd: future,
+              activatesAt: null,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "enterprise_period",
+              organizationId: f.organizationId,
+              periodId,
+              cents: CREDIT,
+              activatesAt: now,
+              expiresAt: future,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "enterprise_top_up",
+              organizationId: f.organizationId,
+              contractId,
+              cents: CREDIT,
+              activatesAt: now,
+              expiresAt: null,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "polar",
+              organizationId: f.organizationId,
+              projectId: f.projectId,
+              cents: CREDIT,
+              referenceId: `${yearOrder}:0`,
+              referenceType: CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
+              note: "Growth",
+              expiresAt: future,
+              wakeTasks: false,
+            });
+            await core.grant({
+              scope,
+              tx,
+              kind: "stripe_invoice",
+              owner: { organizationId: f.organizationId },
+              invoiceId,
+              entry: "topup",
+              cents: CREDIT,
+              referenceType: CreditBucketReferenceType.STRIPE_TOPUP,
+              expiresAt: null,
+              wakeTasks: false,
+            });
+            await core.expireEnterpriseGrants({
+              scope,
+              tx,
+              periodIds: [periodId],
+              topUpContractId: contractId,
+              now,
+            });
+            await core.writeOff({
+              scope,
+              tx,
+              of: { projectId: f.projectId },
+            });
+            await core.cmoPaidFor(f.projectId, now, scope, tx);
+          });
+
+          // Execute ALL touched lookups on today's layout
+          expect(
+            await core.findStripeInvoiceGrant(
+              scope,
+              {
+                owner: { organizationId: f.organizationId },
+                invoiceId,
+                entry: "topup",
+              },
+              CreditBucketReferenceType.STRIPE_TOPUP,
+            ),
+          ).not.toBeNull();
+          expect(
+            await core.findStripeInvoiceGrant(scope, {
+              owner: { organizationId: f.organizationId },
+              invoiceId,
+              entry: "topup",
+            }),
+          ).not.toBeNull();
+          await core.syncPolarYearlyGrants(() => true);
+          expect(await core.isCmoProjectUnpaid(f.projectId)).toBe(false);
+          await core.findUnpaidCusoHiredBy(f.userId);
+          const work = await core.listCmoChatWork({
+            userId: f.userId,
+            projectId: f.projectId,
+          });
+          expect(work.some((item) => item.id === callId)).toBe(true);
+          expect(
+            await core.readCmoChatWorkText({
+              userId: f.userId,
+              projectId: f.projectId,
+              id: callId,
+            }),
+          ).toBe("CACHE_CHECK_RESULT");
+
+          // Mainnet Prisma client cache MUST still be completely empty!
+          expect(Object.keys(coreDb!.networks)).toEqual([]);
         },
-        120_000,
+        60_000,
       );
     });
   },

@@ -12883,7 +12883,7 @@
     "captured": [
       {
         "name": "PrismaClientKnownRequestError",
-        "message": "Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint \"credit_bucket_referenceId_referenceType_key\"`"
+        "message": "Unique constraint failed on the constraint: `credit_bucket_referenceId_referenceType_key`"
       }
     ],
     "logged": [],
@@ -14738,7 +14738,7 @@
       "second": {
         "whileHeld": "waits",
         "answer": {
-          "threw": "Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint \"credit_bucket_referenceId_referenceType_key\"`"
+          "threw": "Unique constraint failed on the constraint: `credit_bucket_referenceId_referenceType_key`"
         }
       }
     },
@@ -17661,7 +17661,7 @@
       "second": {
         "whileHeld": "waits",
         "answer": {
-          "threw": "Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint \"credit_bucket_referenceId_referenceType_key\"`"
+          "threw": "Unique constraint failed on the constraint: `credit_bucket_referenceId_referenceType_key`"
         }
       }
     },
