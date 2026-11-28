@@ -139,7 +139,7 @@ export async function rawFile(
   path: string,
 ) {
   const evalAnswer = await inEvalWorld((world) =>
-    world.evalRawFile(owner, repo, path),
+    world.evalRawFile(owner, repo, ref, path),
   );
   if (evalAnswer !== undefined) return evalAnswer;
   const response = await fetch(

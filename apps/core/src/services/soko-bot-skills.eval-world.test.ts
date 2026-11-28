@@ -84,6 +84,40 @@ describe("skills.sh and GitHub in an eval lane", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a branch the repository does not have, in the tree and the raw file (Codex)", async () => {
+    await expect(
+      inLane(() =>
+        discoverSkills({
+          owner: "sokosumi-evals",
+          repo: "skills",
+          ref: "does-not-exist",
+          path: "skills/weekly-report",
+        } as never),
+      ),
+    ).rejects.toThrow(new SokoBotSkillError("Repository not found"));
+    await expect(
+      inLane(() =>
+        rawFile(
+          "sokosumi-evals",
+          "skills",
+          "does-not-exist",
+          "skills/weekly-report/SKILL.md",
+        ),
+      ),
+    ).rejects.toThrow(SokoBotSkillError);
+    await expect(
+      inLane(() =>
+        rawFile(
+          "sokosumi-evals",
+          "skills",
+          "main",
+          "skills/weekly-report/SKILL.md",
+        ),
+      ),
+    ).resolves.toContain("name: weekly-report");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("outside a lane, still asks skills.sh", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ skills: [] }), { status: 200 }),

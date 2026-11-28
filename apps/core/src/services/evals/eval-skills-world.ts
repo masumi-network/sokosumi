@@ -88,7 +88,8 @@ export function evalGithubJson(url: string): unknown {
   const { pathname } = new URL(url);
   const repo = `/repos/${OWNER}/${REPO}`;
   if (pathname === repo) return { default_branch: REF };
-  if (pathname.startsWith(`${repo}/git/trees/`))
+  // Only the repo's one branch has a tree; any other ref is not found.
+  if (pathname === `${repo}/git/trees/${REF}`)
     return {
       tree: SKILLS.map((skill) => ({ path: skillPath(skill), type: "blob" })),
     };
@@ -96,9 +97,14 @@ export function evalGithubJson(url: string): unknown {
 }
 
 /** A raw file of the world's repository: a SKILL.md, or not found. */
-export function evalRawFile(owner: string, repo: string, path: string): string {
+export function evalRawFile(
+  owner: string,
+  repo: string,
+  ref: string,
+  path: string,
+): string {
   const skill =
-    owner === OWNER && repo === REPO
+    owner === OWNER && repo === REPO && ref === REF
       ? SKILLS.find((candidate) => skillPath(candidate) === path)
       : undefined;
   if (!skill) throw new EvalSkillNotFound(`Could not read ${path}`);
