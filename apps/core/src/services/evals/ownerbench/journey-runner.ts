@@ -1393,9 +1393,11 @@ export async function journeyTokens(turnIds: readonly string[]) {
         role: { not: "embedding" },
       },
     }),
+    // Every model, embeddings included: an in-process embedding reports no
+    // tokens and is skipped below, but measured embedding usage needs a price.
     prisma.sokoBotModelCall.groupBy({
       by: ["requestedModel"],
-      where: { ...where, role: { not: "embedding" } },
+      where,
       _sum: {
         inputTokens: true,
         cacheReadTokens: true,
