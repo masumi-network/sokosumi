@@ -61,7 +61,7 @@ const {
   readReferenceImageMock: vi.fn(async () => null),
 }));
 const { isEvalWorkspaceMock, fetchQueueStatusMock } = vi.hoisted(() => ({
-  isEvalWorkspaceMock: vi.fn(async () => false),
+  isEvalWorkspaceMock: vi.fn(async (_workspaceId?: string) => false),
   fetchQueueStatusMock: vi.fn(),
 }));
 const observation = vi.hoisted(() => ({ reserving: false }));
@@ -69,6 +69,8 @@ const observation = vi.hoisted(() => ({ reserving: false }));
 vi.mock("@vercel/functions", () => ({ waitUntil: waitUntilMock }));
 vi.mock("@/lib/evals/eval-guard", () => ({
   isEvalWorkspace: isEvalWorkspaceMock,
+  isEvalWorkspaceNow: (_db: unknown, workspaceId: string) =>
+    isEvalWorkspaceMock(workspaceId),
 }));
 
 vi.mock("@/lib/drive-blob", () => ({
@@ -82,7 +84,7 @@ vi.mock("@/services/image-studio-drive.service", () => ({
   publishStudioAssetToFiles: vi.fn(),
 }));
 vi.mock("@sokosumi/database/repositories", () => ({
-  creditBucketRepository: { getBalance: getBalanceMock },
+  creditBucketRepository: { getNetworkBalance: getBalanceMock },
 }));
 
 vi.mock("@/helpers/task-credits", () => ({

@@ -7,7 +7,7 @@ import {
 import { HTTPException } from "hono/http-exception";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
 import { requireProjectAccess } from "@/lib/image-studio/access";
 import { DEFAULT_TALKING_VIDEO_VOICE } from "@/lib/image-studio/talking-video";
@@ -421,7 +421,7 @@ export async function getStudioJob(
     // A benchmark job settles when it is sent (the media stub); there is
     // nothing at a provider to reconcile. Image Studio is Mainnet only,
     // whatever the turn's Network.
-    if (!(await isEvalWorkspace(scope.workspaceId)))
+    if (!(await isEvalWorkspaceNow(prisma, scope.workspaceId)))
       await reconcileProjectJobs(
         createNetworkScope("mainnet"),
         input.projectId,

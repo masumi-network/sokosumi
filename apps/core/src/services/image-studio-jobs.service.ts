@@ -5,7 +5,6 @@ import {
   ProjectImageJobStatus,
   ProjectImageMediaType,
 } from "@sokosumi/database";
-import { creditBucketRepository } from "@sokosumi/database/repositories";
 import {
   CORE_API_ERROR_KINDS,
   convertCentsToCredits,
@@ -37,12 +36,13 @@ import {
   createTaskEventTransaction,
   isInsufficientBalanceError,
 } from "@/helpers/task-credits";
+import { getBalance } from "@/lib/credits/balance";
 import { DATA_ROOM_PEOPLE_KINDS } from "@/lib/data-room-visibility";
 import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
-import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import {
   BENCHMARK_PAID_MEDIA_REFUSAL,
   EVAL_STUB_REQUEST_PREFIX,
@@ -416,7 +416,8 @@ async function requireBalanceForQuote(options: {
   const inFlight =
     (committed._sum.chargedCents ?? 0n) +
     (committed._sum.letteringQuoteCents ?? 0n);
-  const balance = await creditBucketRepository.getBalance(
+  const balance = await getBalance(
+    createNetworkScope("mainnet"),
     options.userId,
     options.organizationId,
     options.tx,
@@ -439,7 +440,7 @@ async function requireBalanceForQuote(options: {
 
 async function reserveJobTransaction(input: ReserveImageJobInput) {
   // Read before the reservation: inside it, only `tx` may touch the database.
-  const benchmarkLane = await isEvalWorkspace(input.workspaceId);
+  const benchmarkLane = await isEvalWorkspaceNow(prisma, input.workspaceId);
   return await serializableTransaction(async (tx) => {
     const existing = await tx.projectImageJob.findUnique({
       where: {
@@ -2183,7 +2184,10 @@ async function sendClaimedJob(jobId: string, organizationId: string | null) {
   });
   // A benchmark lane buys no media: the job goes to the in-process stub
   // before anything below could prepare or send a paid request.
-  if (await isEvalWorkspace(job.workspaceId)) return await sendToEvalStub(job);
+  // Authoritative, not the cached lane list: a lane registered a moment ago
+  // by another process must never reach fal.
+  if (await isEvalWorkspaceNow(prisma, job.workspaceId))
+    return await sendToEvalStub(job);
 
   // Everything that has to happen before the paid call, in one try, because
   // everything that can fail in here is provably unsent: `submitToQueue` has not
