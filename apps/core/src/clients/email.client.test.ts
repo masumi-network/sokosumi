@@ -186,6 +186,53 @@ describe("sendEmail", () => {
   });
 });
 
+describe("eval-world email", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  const email = (to: string) => ({
+    to,
+    subject: "Task done",
+    html: "<p>Done</p>",
+    tag: "notification",
+  });
+
+  it("never hands an eval lane member's email to Resend, wherever it is sent from", async () => {
+    const { sendEmail, cancelEmail } = await import("./email.client");
+    const sent = await sendEmail(email("evals+lane3-teammate@sokosumi.com"));
+    expect(sent.id).toMatch(/^eval-email-[0-9a-f]{16}$/);
+    await expect(cancelEmail(sent.id)).resolves.toBeUndefined();
+    expect(emailsSendMock).not.toHaveBeenCalled();
+    expect(resendConstructorMock).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing during an eval lane's turn, even to a real address", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    const { sendEmail } = await import("./email.client");
+    await runInEvalWorld("ws-eval", () => sendEmail(email("real@example.com")));
+    expect(emailsSendMock).not.toHaveBeenCalled();
+  });
+
+  it("sends a batch's real emails and answers its eval ones in place", async () => {
+    batchSendMock.mockResolvedValue({
+      data: { data: [{ id: "email_real" }] },
+      error: null,
+    });
+    const { sendEmails } = await import("./email.client");
+    const ids = await sendEmails([
+      email("evals+lane1@sokosumi.com"),
+      email("real@example.com"),
+    ]);
+    expect(ids[0]?.id).toMatch(/^eval-email-/);
+    expect(ids[1]).toEqual({ id: "email_real" });
+    expect(batchSendMock).toHaveBeenCalledWith([
+      expect.objectContaining({ to: "real@example.com" }),
+    ]);
+  });
+});
+
 describe("sendEmails", () => {
   beforeEach(() => {
     vi.resetModules();

@@ -17,7 +17,7 @@ import { digestJob } from "@/helpers/job-digest";
 import { buildSokoBotReaderJobWhere } from "@/helpers/task-visibility";
 import { forBotTool } from "@/lib/agent-catalog/bot";
 import prisma from "@/lib/db/prisma";
-import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
 import {
   EVAL_AGENT_INPUT_SCHEMA,
   isEvalAgentBaseUrl,
@@ -158,11 +158,15 @@ export async function dispatchTasksTools(
           `This Agent is not available to hire right now (${agent.status.toLowerCase()}). Pick another from find_agents.`,
         );
       }
-      if (
-        isEvalAgentBaseUrl(getAgentApiBaseUrl(agent)) &&
-        (await isEvalWorkspace(authorized.turn.workspaceId))
-      )
+      if (await isEvalWorkspaceNow(prisma, authorized.turn.workspaceId)) {
+        // An eval lane hires only its own stand-in agent: a real one's API
+        // is never called, not even to read its input schema.
+        if (!isEvalAgentBaseUrl(getAgentApiBaseUrl(agent)))
+          throw new SokoBotRuntimeValidationError(
+            "This Agent is not available in this workspace. Pick the one find_agents lists as available here.",
+          );
         return inputSchemaSchema.parse(EVAL_AGENT_INPUT_SCHEMA);
+      }
       const result = await createAgentClient().fetchAgentInputSchema(
         toMasumiAgent(agent),
       );
