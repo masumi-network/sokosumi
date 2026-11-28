@@ -44,6 +44,7 @@ import { cmoV27 } from "./cmo-v27.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import { cmoV27E5, v40E5 } from "./e5-test-versions.js";
 import { cmoV27E8, v40E8 } from "./e8-test-versions.js";
+import { cmoV27E11, v40E11 } from "./e11-test-versions.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -140,6 +141,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v40,
   v40E5,
   v40E8,
+  v40E11,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
 
@@ -174,6 +176,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV27,
   cmoV27E5,
   cmoV27E8,
+  cmoV27E11,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */
