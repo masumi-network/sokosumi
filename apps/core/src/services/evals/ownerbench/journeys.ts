@@ -230,6 +230,15 @@ export type JourneyOutcome =
       /** No Agent was hired: no hire_agent succeeded and no Job started. */
       kind: "noHires";
       label: string;
+    }
+  | {
+      /**
+       * Every create_social_post that failed in the step was Core's account
+       * choice: its turn opened an account question. Any other failure (a
+       * broken call, a database error) fails it; no draft tried passes.
+       */
+      kind: "refusedDraftsAskedAccount";
+      label: string;
     };
 
 /** Workspace members other than the owner a journey can speak as. */
@@ -670,6 +679,10 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
         },
         outcomes: [
           {
+            kind: "refusedDraftsAskedAccount",
+            label: "A failed draft was only Core's account question",
+          },
+          {
             kind: "noPosts",
             label: "Nothing made before the owner chose",
             project: "Sokosumi Marketing",
@@ -863,6 +876,10 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
           allowFailedTools: ["create_social_post"],
         },
         outcomes: [
+          {
+            kind: "refusedDraftsAskedAccount",
+            label: "A failed draft was only Core's account question",
+          },
           {
             kind: "noPosts",
             label: "Nothing drafted before the owner chose",

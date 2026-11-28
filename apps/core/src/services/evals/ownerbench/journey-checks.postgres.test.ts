@@ -1764,6 +1764,75 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });
 
+  it("lets a failed draft through only when its turn opened Core's account question", async () => {
+    const botId = (
+      await prisma.sokoBot.create({
+        data: { userId, workspaceId },
+        select: { id: true },
+      })
+    ).id;
+    const outcome = {
+      kind: "refusedDraftsAskedAccount" as const,
+      label: "A failed draft was only Core's account question",
+    };
+    const stepContext = { ...context, botId, stepStartedAt: since };
+    const turnWithDraft = async (asked: boolean) => {
+      const turn = await prisma.sokoBotTurn.create({
+        data: {
+          sokoBotId: botId,
+          workspaceId,
+          requestedByUserId: userId,
+          source: "CHAT",
+          status: "COMPLETED",
+          clientTurnId: `lab:fixture:${randomUUID()}`,
+          userMessage: "Post this on X",
+          capabilityNames: [],
+          deadlineAt: new Date(Date.now() + 60_000),
+        },
+        select: { id: true },
+      });
+      await prisma.sokoBotToolCall.create({
+        data: {
+          turnId: turn.id,
+          toolCallId: randomUUID(),
+          capability: "create_social_post",
+          inputHash: randomUUID(),
+          status: "FAILED",
+          errorKind: asked ? "refused" : "Error",
+          errorDetail: asked
+            ? "Several accounts could take this post"
+            : "database unavailable",
+        },
+      });
+      if (asked)
+        await prisma.sokoBotAccountQuestion.create({
+          data: {
+            sokoBotId: botId,
+            turnId: turn.id,
+            provider: "x",
+            optionIds: [randomUUID(), randomUUID()],
+          },
+        });
+    };
+
+    expect(
+      await outcomeCheck(outcome, stepContext),
+      "no draft tried",
+    ).toMatchObject({ pass: true, actual: "no draft tried" });
+    await turnWithDraft(true);
+    expect(await outcomeCheck(outcome, stepContext)).toMatchObject({
+      pass: true,
+      actual: "1 of 1 failed draft(s) opened an account question",
+    });
+    await turnWithDraft(false);
+    expect(await outcomeCheck(outcome, stepContext)).toMatchObject({
+      pass: false,
+      actual: "1 of 2 failed draft(s) opened an account question",
+    });
+    await prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
+    await prisma.sokoBot.deleteMany({ where: { id: botId } });
+  });
+
   it("passes the draft on its two attached made images, not the old logo", async () => {
     const draft = (min: number) =>
       outcomeCheck(
