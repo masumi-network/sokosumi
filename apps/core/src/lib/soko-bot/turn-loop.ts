@@ -3,10 +3,13 @@ import type { Prisma } from "@sokosumi/database";
 import {
   ACTION_LABELS,
   applyVersionCapabilities,
+  CALL_TOOL_NAME,
   CMO_SHORT_FORM_TOOLS,
   type CmoShortFormTool,
   cmoHighlightsTools,
   cmoShortFormAnswer,
+  deferredToolsPromptSection,
+  FIND_TOOL_NAME,
   isCmoShortFormCall,
   isSokoBotAnnouncementCapability,
   isSokoBotSandboxCapability,
@@ -19,6 +22,7 @@ import {
   type SokoBotVersion,
   sokoBotIdentity,
   sokoBotToolDescription,
+  splitDeferredCapabilities,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { databaseNow } from "@/lib/db/database-now";
@@ -50,6 +54,7 @@ import {
 } from "./action-response";
 import { claimsAction } from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
+import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
 import { SOKO_BOT_ARCHIVE_GUIDANCE } from "./evaluation-preparation";
 import {
@@ -362,6 +367,31 @@ export interface PreparedTurn {
    * (cmo-v24); the runtime then offers the full tool for the rest of it.
    */
   shortForms: readonly CmoShortFormTool[];
+  /**
+   * Core vs deferred tool split when `version.deferredTools` is enabled; null
+   * when all offered tools are exposed directly.
+   */
+  deferredTools: PreparedDeferredTools | null;
+}
+
+/**
+ * Splits offered tools into direct core tools and deferred long-tail tools when
+ * `version.deferredTools` is enabled, anchored to the turn's granted route set.
+ */
+export function prepareDeferredTools(
+  version: Pick<SokoBotVersion, "profile" | "deferredTools">,
+  capabilities: readonly SokoBotCapability[],
+  granted: readonly SokoBotCapability[],
+): PreparedDeferredTools | null {
+  if (!version.deferredTools) return null;
+  const { core, deferred } = splitDeferredCapabilities(version, capabilities);
+  if (deferred.length === 0) return null;
+  const grantedSet = new Set<SokoBotCapability>(granted);
+  return {
+    core,
+    deferred,
+    granted: capabilities.filter((capability) => grantedSet.has(capability)),
+  };
 }
 
 /**
@@ -523,6 +553,33 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const toolDescriptions: Partial<Record<SokoBotCapability, string>> = {
+    ...(version.texts
+      ? Object.fromEntries(
+          capabilities.map((capability) => [
+            capability,
+            sokoBotToolDescription(capability, version),
+          ]),
+        )
+      : {}),
+    ...(version.planLoop && capabilities.includes("update_plan")
+      ? { update_plan: SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION }
+      : {}),
+  };
+  const deferredTools = evaluationBinding()
+    ? null
+    : prepareDeferredTools(
+        version,
+        capabilities,
+        authorized.grant.capabilities,
+      );
+  const deferredSection = deferredTools
+    ? deferredToolsPromptSection(
+        deferredTools.deferred,
+        version,
+        toolDescriptions,
+      )
+    : "";
   const system = [
     "# Identity",
     "",
@@ -538,6 +595,7 @@ export async function prepareTurn(
     ...(hasWebOnly ? ["", WEB_GUIDANCE] : []),
     ...(stable ? [] : mcpServers),
     ...(requiresActionProof ? [ACTION_PROOF_INSTRUCTION] : []),
+    ...(deferredSection ? ["", deferredSection] : []),
     ...contextParts.fixed,
   ].join("\n");
   // What changes from turn to turn opens the first message instead, after
@@ -558,7 +616,10 @@ export async function prepareTurn(
           turnId,
         )
       : [];
+  // Deferred tools already keep large save schemas out of the tool list for the
+  // entire turn without mutating the tool set or busting the prompt cache.
   const shortForms =
+    !deferredTools &&
     cmoHighlightsTools(version.skills) &&
     (await import("@/services/cmo-context-organizer")).cmoShortFormsFor(
       (
@@ -569,11 +630,16 @@ export async function prepareTurn(
     )
       ? CMO_SHORT_FORM_TOOLS.filter((tool) => capabilities.includes(tool))
       : [];
+  const exposedToolNames = deferredTools
+    ? [...deferredTools.core, FIND_TOOL_NAME, CALL_TOOL_NAME]
+    : capabilities;
   const cacheKey = stable
-    ? promptCacheKey(version.id, system, capabilities, shortForms)
+    ? promptCacheKey(version.id, system, exposedToolNames, shortForms)
     : null;
   const fullCacheKey = stable
-    ? promptCacheKey(version.id, system, capabilities, [])
+    ? deferredTools
+      ? cacheKey
+      : promptCacheKey(version.id, system, capabilities, [])
     : null;
   if (context.version.preloadedSkills)
     await new RuntimeEventLog(turnId, sessionId).append(
@@ -592,19 +658,6 @@ export async function prepareTurn(
         await resolveRequestId(turnId),
       )
     : null;
-  const toolDescriptions: Partial<Record<SokoBotCapability, string>> = {
-    ...(version.texts
-      ? Object.fromEntries(
-          capabilities.map((capability) => [
-            capability,
-            sokoBotToolDescription(capability, version),
-          ]),
-        )
-      : {}),
-    ...(version.planLoop && capabilities.includes("update_plan")
-      ? { update_plan: SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION }
-      : {}),
-  };
   return {
     turnId,
     sessionId,
@@ -629,6 +682,7 @@ export async function prepareTurn(
       complexity: authorized.complexity,
     }),
     shortForms,
+    deferredTools,
   };
 }
 

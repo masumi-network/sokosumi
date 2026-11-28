@@ -5,6 +5,7 @@ import {
   stepCountIs,
   type ToolSet,
 } from "ai";
+import { invokedToolName } from "../lib/soko-bot/deferred-tools";
 import {
   endedByShortForm,
   fullToolRoundAllowed,
@@ -212,7 +213,9 @@ export async function runTurnLoop(
                 const output = await execute(...args);
                 if (draft) {
                   workedAfterCheck = true;
-                  if (input.plan?.changeTools.has(name))
+                  if (
+                    input.plan?.changeTools.has(invokedToolName(name, args[0]))
+                  )
                     changedAfterCheck = true;
                 }
                 return output;
@@ -304,7 +307,10 @@ export async function runTurnLoop(
       !activePlan &&
       // Only a plan Core accepted: a refused write is a tool error.
       result.steps.some((step) =>
-        step.toolResults.some((call) => call.toolName === "update_plan"),
+        step.toolResults.some(
+          (call) =>
+            invokedToolName(call.toolName, call.input) === "update_plan",
+        ),
       )
     )
       activePlan = input.plan;
