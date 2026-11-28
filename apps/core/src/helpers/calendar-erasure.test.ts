@@ -247,13 +247,7 @@ describe("calendar erasure", () => {
     });
     expect(tx.notification.findMany).toHaveBeenCalledWith({
       where: { workspaceId: WORKSPACE_ID, emailScheduledAt: { not: null } },
-      select: {
-        id: true,
-        emailId: true,
-        emailScheduledAt: true,
-        workspaceId: true,
-        organizationId: true,
-      },
+      select: { id: true, emailId: true, emailScheduledAt: true },
     });
     expect(tx.taskFile.findMany).toHaveBeenCalledWith({
       where: { task: { workspaceId: WORKSPACE_ID } },

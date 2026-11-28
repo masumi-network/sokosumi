@@ -63,10 +63,6 @@ const pendingNotificationEmailsSchema = z.array(
     id: z.string(),
     emailId: z.string(),
     emailScheduledAt: z.coerce.date(),
-    // Written from EMAILED_NOTIFICATION_COLUMNS; absent on rows queued
-    // before they carried it, which take the real path as they did.
-    workspaceId: z.string().nullable().default(null),
-    organizationId: z.string().nullable().default(null),
   }),
 );
 
