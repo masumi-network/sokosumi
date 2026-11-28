@@ -60,3 +60,20 @@ export function gatewayRanTool(content: unknown, toolName: string): boolean {
     )
   );
 }
+
+/** Count of agent-executed tool calls emitted in one Gateway step stream. */
+export function gatewayAgentToolCallCount(content: unknown): number {
+  if (!Array.isArray(content)) return 0;
+  let count = 0;
+  for (const part of content) {
+    if (
+      part !== null &&
+      typeof part === "object" &&
+      (part as { type?: unknown }).type === "tool-call" &&
+      (part as { providerExecuted?: unknown }).providerExecuted !== true
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}

@@ -44,6 +44,12 @@ export interface SokoBotVersion {
    */
   planLoop?: true;
   /**
+   * Tells the model to batch independent read/lookup calls in the same step
+   * while keeping writes and external actions sequential, and explicitly sets
+   * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
+   */
+  parallelReads?: true;
+  /**
    * `send_message`: the bot reaches anyone through send_message and
    * list_recipients, and has no post_chat, open_direct_chat or ask_coworker.
    * Omitted: the reverse, as every version before v35 was written.

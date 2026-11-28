@@ -697,6 +697,110 @@ describe("sandbox turn service", () => {
     expect(scheduled.openai).toBeUndefined();
   });
 
+  it("sets OpenAI parallelToolCalls only when version.parallelReads is true on an OpenAI model", async () => {
+    const { resolveRunnableSokoBotVersion } = await import(
+      "@/services/soko-bot-version.service"
+    );
+    const resolveMock = vi.mocked(resolveRunnableSokoBotVersion);
+    fetchMock.mockImplementation(async () => gatewayAnswer());
+    authorizeMock.mockResolvedValue({
+      turn: { id: claims.turnId, versionId: "v37" },
+      grant: { capabilities: [] },
+      complexity: "COMPLEX",
+    });
+
+    resolveMock
+      .mockResolvedValueOnce({
+        model: "openai/gpt-6-luna",
+        inferenceRegion: undefined,
+        skills: [],
+        parallelReads: true,
+      } as never)
+      .mockResolvedValueOnce({
+        model: "openai/gpt-6-luna",
+        inferenceRegion: undefined,
+        skills: [],
+      } as never)
+      .mockResolvedValueOnce({
+        model: "google/gemini-3.6-flash",
+        inferenceRegion: "eu",
+        skills: [],
+        parallelReads: true,
+      } as never);
+
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "openai/gpt-6-luna" }),
+    );
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "openai/gpt-6-luna" }),
+    );
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "google/gemini-3.6-flash" }),
+    );
+
+    const [flaggedOpenAi, unflaggedOpenAi, flaggedGemini] =
+      fetchMock.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)).providerOptions,
+      );
+    expect(flaggedOpenAi.openai).toEqual({ parallelToolCalls: true });
+    expect(unflaggedOpenAi.openai).toBeUndefined();
+    expect(flaggedGemini.openai).toBeUndefined();
+  });
+
+  it("records agent toolCallCount on step.completed and omits it on web_search steps", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-call",
+            toolCallId: "c1",
+            toolName: "list_tasks",
+            input: "{}",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c2",
+            toolName: "list_files",
+            input: "{}",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c3",
+            toolName: "provider_helper",
+            input: "{}",
+            providerExecuted: true,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(gatewayAnswer([]))
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-result",
+            toolCallId: "search_1",
+            toolName: "web_search",
+            result: {},
+          },
+        ]),
+      );
+
+    await proxySandboxModelCall(claims, modelRequest());
+    await proxySandboxModelCall(claims, modelRequest());
+    await proxySandboxModelCall(claims, modelRequest());
+
+    const completed = events().filter(
+      (event) => event.type === "step.completed",
+    );
+    expect(completed).toHaveLength(3);
+    expect(completed[0]?.data.toolCallCount).toBe(2);
+    expect(completed[1]?.data.toolCallCount).toBe(0);
+    expect(completed[2]?.data.modelId).toBe("web_search");
+    expect(completed[2]?.data.toolCallCount).toBeUndefined();
+  });
+
   it("marks the turn once the Gateway ran a web search", async () => {
     fetchMock.mockResolvedValue(
       gatewayAnswer([

@@ -1274,4 +1274,201 @@ describe("InProcessSokoBotRuntime", () => {
       },
     ]);
   });
+
+  it("passes OpenAI parallelToolCalls only when parallelReads is set on an OpenAI model", async () => {
+    const { resolveRunnableSokoBotVersion } = await import(
+      "@/services/soko-bot-version.service"
+    );
+    const resolveSpy = vi.spyOn(
+      await import("@/services/soko-bot-version.service"),
+      "resolveRunnableSokoBotVersion",
+    );
+    const base = await resolveRunnableSokoBotVersion("v34");
+    const runWith = async (overrides: Partial<typeof base>) => {
+      streamModelCallMock.mockClear();
+      resolveSpy.mockResolvedValueOnce({ ...base, ...overrides });
+      await new InProcessSokoBotRuntime().createSession({
+        sessionId: null,
+        turnId: TURN_ID,
+        message: "Check tasks and files",
+        userId: "user_1",
+        sokoBotId: "bot_1",
+        workspaceId: "workspace_1",
+      });
+      await Promise.all(pendingTurns);
+      pendingTurns.length = 0;
+      return streamModelCallMock.mock.calls[0]?.[0]?.providerOptions?.openai;
+    };
+
+    try {
+      expect(
+        await runWith({ model: "openai/gpt-6-luna", parallelReads: true }),
+      ).toMatchObject({ parallelToolCalls: true });
+
+      const unflagged = await runWith({
+        model: "openai/gpt-6-luna",
+        parallelReads: undefined,
+      });
+      expect(unflagged?.parallelToolCalls).toBeUndefined();
+
+      const gemini = await runWith({
+        model: "google/gemini-3.6-flash",
+        parallelReads: true,
+      });
+      expect(gemini?.parallelToolCalls).toBeUndefined();
+    } finally {
+      resolveSpy.mockRestore();
+    }
+  });
+
+  it("runs independent read tool calls concurrently in one step, preserves callId results, and records toolCallCount", async () => {
+    const { stepCountIs } = await vi.importActual<typeof import("ai")>("ai");
+    const { streamModelCall } = await vi.importActual<
+      typeof import("./stream-model-call")
+    >("./stream-model-call");
+    const usage = {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
+      outputTokens: { total: 20, text: 20, reasoning: 0 },
+    };
+    const seenToolResults: Record<string, unknown>[] = [];
+    let modelStep = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async ({ prompt }) => {
+        modelStep += 1;
+        if (modelStep === 1) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call",
+                  toolCallId: "call_tasks",
+                  toolName: "list_tasks",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "call_files",
+                  toolName: "list_files",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "call_schedules",
+                  toolName: "list_schedules",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                  usage,
+                },
+              ],
+            }),
+          };
+        }
+        for (const msg of prompt) {
+          if (msg.role === "tool") {
+            for (const part of msg.content) {
+              if (part.type === "tool-result") {
+                seenToolResults.push({
+                  toolCallId: part.toolCallId,
+                  toolName: part.toolName,
+                  output: part.output,
+                });
+              }
+            }
+          }
+        }
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "text-start", id: "t1" },
+              {
+                type: "text-delta",
+                id: "t1",
+                delta: "Checked tasks, files, and schedules.",
+              },
+              { type: "text-end", id: "t1" },
+              {
+                type: "finish",
+                finishReason: { unified: "stop", raw: "stop" },
+                usage,
+              },
+            ],
+          }),
+        };
+      },
+    });
+    streamModelCallMock.mockImplementation((options) =>
+      streamModelCall({
+        ...options,
+        model: behindRegionCheck(model),
+        stopWhen: stepCountIs(5),
+      }),
+    );
+    authorizeMock.mockResolvedValue({
+      turn: { id: TURN_ID, versionId: "v11" },
+      grant: { capabilities: ["list_tasks", "list_files", "list_schedules"] },
+    });
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const delays: Record<string, number> = {
+      list_tasks: 35,
+      list_files: 15,
+      list_schedules: 5,
+    };
+    executeToolMock.mockImplementation(
+      async (input: { capability: string; toolCallId: string }) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        await new Promise((resolve) =>
+          setTimeout(resolve, delays[input.capability] ?? 5),
+        );
+        inFlight -= 1;
+        return { source: input.capability, callId: input.toolCallId };
+      },
+    );
+
+    await new InProcessSokoBotRuntime().createSession({
+      sessionId: null,
+      turnId: TURN_ID,
+      message: "Summarize tasks, files, and schedules",
+      userId: "user_1",
+      sokoBotId: "bot_1",
+      workspaceId: "workspace_1",
+    });
+    await Promise.all(pendingTurns);
+
+    expect(modelStep).toBe(2);
+    expect(maxInFlight).toBeGreaterThanOrEqual(2);
+    expect(executeToolMock).toHaveBeenCalledTimes(3);
+    expect(seenToolResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          toolCallId: "call_tasks",
+          toolName: "list_tasks",
+        }),
+        expect.objectContaining({
+          toolCallId: "call_files",
+          toolName: "list_files",
+        }),
+        expect.objectContaining({
+          toolCallId: "call_schedules",
+          toolName: "list_schedules",
+        }),
+      ]),
+    );
+    const stepCompleted = recordedEvents().filter(
+      (event) => event.type === "step.completed",
+    );
+    expect(stepCompleted.map((event) => event.data.toolCallCount)).toEqual([
+      3, 0,
+    ]);
+  });
 });

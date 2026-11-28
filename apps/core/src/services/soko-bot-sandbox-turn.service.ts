@@ -25,7 +25,11 @@ import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
-import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
+import {
+  gatewayAgentToolCallCount,
+  gatewayCallUsage,
+  gatewayRanTool,
+} from "@/lib/soko-bot/gateway-cost";
 import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
   assertSokoBotInferenceRegion,
@@ -656,11 +660,16 @@ export async function proxySandboxModelCall(
     model,
     complexity: authorized.complexity,
   });
+  const openaiOptions = {
+    ...summary.openai,
+    ...effort.openai,
+    ...(version.parallelReads && model.startsWith("openai/")
+      ? { parallelToolCalls: true }
+      : {}),
+  };
   const reasoning = {
     ...summary,
-    ...(effort.openai
-      ? { openai: { ...summary.openai, ...effort.openai } }
-      : {}),
+    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
   };
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
@@ -731,6 +740,7 @@ export async function proxySandboxModelCall(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
       modelId: ranSearch ? "web_search" : model,
+      ...(ranSearch ? {} : { toolCallCount: gatewayAgentToolCallCount(parts) }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
