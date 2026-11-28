@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
 
-const { emailsSendMock, batchSendMock, resendConstructorMock } = vi.hoisted(
-  () => ({
-    emailsSendMock: vi.fn(),
-    batchSendMock: vi.fn(),
-    resendConstructorMock: vi.fn(),
-  }),
-);
+const {
+  emailsSendMock,
+  emailsCancelMock,
+  batchSendMock,
+  resendConstructorMock,
+} = vi.hoisted(() => ({
+  emailsSendMock: vi.fn(),
+  emailsCancelMock: vi.fn(),
+  batchSendMock: vi.fn(),
+  resendConstructorMock: vi.fn(),
+}));
 
 vi.mock("resend", () => ({
   Resend: function Resend(...args: unknown[]) {
@@ -16,6 +20,7 @@ vi.mock("resend", () => ({
     return {
       emails: {
         send: (...sendArgs: unknown[]) => emailsSendMock(...sendArgs),
+        cancel: (...cancelArgs: unknown[]) => emailsCancelMock(...cancelArgs),
       },
       batch: {
         send: (...sendArgs: unknown[]) => batchSendMock(...sendArgs),
@@ -199,37 +204,50 @@ describe("eval-world email", () => {
     tag: "notification",
   });
 
-  it("never hands an eval lane member's email to Resend, wherever it is sent from", async () => {
-    const { sendEmail, cancelEmail } = await import("./email.client");
-    const sent = await sendEmail(email("evals+lane3-teammate@sokosumi.com"));
-    expect(sent.id).toMatch(/^eval-email-[0-9a-f]{16}$/);
-    await expect(cancelEmail(sent.id)).resolves.toBeUndefined();
-    expect(emailsSendMock).not.toHaveBeenCalled();
-    expect(resendConstructorMock).not.toHaveBeenCalled();
-  });
-
-  it("sends nothing during an eval lane's turn, even to a real address", async () => {
-    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
-    const { sendEmail } = await import("./email.client");
-    await runInEvalWorld("ws-eval", () => sendEmail(email("real@example.com")));
-    expect(emailsSendMock).not.toHaveBeenCalled();
-  });
-
-  it("sends a batch's real emails and answers its eval ones in place", async () => {
+  it("outside an eval lane, sends ordinary customer mail unchanged, whatever the address looks like (Codex)", async () => {
+    emailsSendMock.mockResolvedValue({ data: { id: "email_1" }, error: null });
+    emailsCancelMock.mockResolvedValue({ error: null });
     batchSendMock.mockResolvedValue({
-      data: { data: [{ id: "email_real" }] },
+      data: { data: [{ id: "email_2" }, { id: "email_3" }] },
       error: null,
     });
-    const { sendEmails } = await import("./email.client");
-    const ids = await sendEmails([
-      email("evals+lane1@sokosumi.com"),
-      email("real@example.com"),
+    const { sendEmail, sendEmails, cancelEmail } = await import(
+      "./email.client"
+    );
+    // A real customer whose address happens to look like a lane member's.
+    await expect(
+      sendEmail(email("evals+lane3@customer.example")),
+    ).resolves.toEqual({ id: "email_1" });
+    await expect(
+      sendEmails([email("buyer@customer.example"), email("evals+lane1@x.io")]),
+    ).resolves.toEqual([{ id: "email_2" }, { id: "email_3" }]);
+    await cancelEmail("email_1");
+    expect(emailsSendMock).toHaveBeenCalledTimes(1);
+    expect(batchSendMock).toHaveBeenCalledTimes(1);
+    expect(emailsCancelMock).toHaveBeenCalledWith("email_1");
+  });
+
+  it("during a registered eval lane's turn, hands nothing to Resend", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    const { sendEmail, sendEmails, cancelEmail } = await import(
+      "./email.client"
+    );
+    const [one, batch] = await runInEvalWorld("ws-eval", async () => {
+      const sent = await sendEmail(email("real@example.com"));
+      await cancelEmail(sent.id);
+      return [
+        sent,
+        await sendEmails([email("a@example.com"), email("b@example.com")]),
+      ] as const;
+    });
+    expect(one.id).toMatch(/^eval-email-[0-9a-f]{16}$/);
+    expect(batch.map((item) => item.id)).toEqual([
+      expect.stringMatching(/^eval-email-/),
+      expect.stringMatching(/^eval-email-/),
     ]);
-    expect(ids[0]?.id).toMatch(/^eval-email-/);
-    expect(ids[1]).toEqual({ id: "email_real" });
-    expect(batchSendMock).toHaveBeenCalledWith([
-      expect.objectContaining({ to: "real@example.com" }),
-    ]);
+    expect(emailsSendMock).not.toHaveBeenCalled();
+    expect(batchSendMock).not.toHaveBeenCalled();
+    expect(emailsCancelMock).not.toHaveBeenCalled();
   });
 });
 

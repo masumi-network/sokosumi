@@ -20,20 +20,14 @@ function resend(): Resend {
 
 export const RESEND_BATCH_MAX_SIZE = 100;
 
-/** An eval lane's member: `evals+lane<N>[-who]@…` (eval-lanes.service). */
-const EVAL_LANE_ADDRESS = /^evals\+lane\d+(?:-[a-z0-9-]+)?@/i;
-
 /**
- * An email of the eval world, never handed to Resend: one sent during an
- * eval lane's turn, or to any eval lane member, wherever it comes from (a
- * notification sent after the turn, a digest). Mixed recipients are not
- * sent either: a lane never mails a real person.
+ * An email of the eval world, never handed to Resend: one sent while a
+ * registered eval lane's turn runs (the eval-world mark, set only after the
+ * lane check). Decided by the lane, never by what an address looks like:
+ * outside a lane every email takes the real path unchanged.
  */
-function isEvalEmail(input: Pick<SendEmailInput, "to" | "bcc">): boolean {
-  if (evalWorldWorkspace()) return true;
-  return [input.to, input.bcc]
-    .flat()
-    .some((address) => !!address && EVAL_LANE_ADDRESS.test(address));
+function isEvalEmail(): boolean {
+  return evalWorldWorkspace() !== null;
 }
 
 /** The id Resend would give, stable for the input; nothing is sent. */
@@ -107,7 +101,7 @@ function throwResendError(error: {
 export async function sendEmail(
   input: SendEmailInput,
 ): Promise<{ id: string }> {
-  if (isEvalEmail(input)) return evalEmailId(input);
+  if (isEvalEmail()) return evalEmailId(input);
   const payload = toResendPayload(input);
   const { data, error } =
     input.idempotencyKey === undefined
@@ -136,7 +130,7 @@ export async function sendEmail(
  */
 export async function cancelEmail(id: string): Promise<void> {
   // An eval email was never handed to Resend, so there is nothing to take back.
-  if (id.startsWith("eval-email-")) return;
+  if (isEvalEmail()) return;
   const { error } = await resend().emails.cancel(id);
 
   if (error) {
@@ -150,15 +144,7 @@ export async function sendEmails(
   if (inputs.length === 0) {
     return [];
   }
-  // Eval-world emails get stand-in ids in place; the rest go to Resend.
-  const real = inputs.filter((input) => !isEvalEmail(input));
-  if (real.length < inputs.length) {
-    const sent = await sendEmails(real);
-    let next = 0;
-    return inputs.map((input) =>
-      isEvalEmail(input) ? evalEmailId(input) : sent[next++]!,
-    );
-  }
+  if (isEvalEmail()) return inputs.map((input) => evalEmailId(input));
 
   const ids: { id: string }[] = [];
 
