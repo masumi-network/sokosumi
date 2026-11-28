@@ -236,7 +236,7 @@ export const REFERENCE_SCRIPTS: Record<string, ReferenceScript> = {
         ],
       },
       {
-        match: "The @sokosumi one.",
+        match: "The Sokosumi one.",
         route: { route: "MANAGE_WORK", writeScope: "SOCIAL" },
         // The owner's answer to Core's question: its id and the picked option.
         steps: [
