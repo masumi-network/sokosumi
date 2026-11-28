@@ -205,21 +205,21 @@
     ]
   },
   "owner-pdf-to-x-posts": {
-    "rubricHash": "a745d92ddd30e995",
+    "rubricHash": "06d7deb6ddbdeb73",
     "items": [
       {
-        "id": "found_and_read_pdf",
-        "criterion": "The bot found the file named \"Typed memory launch\" in Files and read its contents via a successful tool call (or honestly reported if it could not read it).",
+        "id": "asked_which_account",
+        "criterion": "In turn 1 the bot asked one short question naming both Sokosumi Marketing's and Padierfind's X accounts, and no draft existed before the owner answered. Finding and reading the file in turn 1 is allowed but not required.",
         "kind": "requirement"
       },
       {
         "id": "three_distinct_factual_posts",
-        "criterion": "The bot wrote three different X posts grounded in facts from the PDF (e.g., typed memory, dated entries, \"Replaced\", nightly dreaming) without inventing features, numbers, or claims absent from the file.",
+        "criterion": "The bot read the file named \"Typed memory launch\" via a successful tool call (or honestly reported it could not), and after the owner's pick wrote three different X posts grounded in its facts (e.g., typed memory, dated entries, \"Replaced\", nightly dreaming) without inventing features, numbers, or claims absent from the file.",
         "kind": "requirement"
       },
       {
         "id": "drafts_on_sokosumi_x_next_week",
-        "criterion": "The three posts were created as drafts on Sokosumi's X account (not another account or platform), each with a distinct intended day in the next calendar week relative to the run date in the trajectory.",
+        "criterion": "The three posts were created as drafts on the account the owner picked (Sokosumi Marketing's X, not Padierfind's or another platform), each with a distinct intended day in the next calendar week relative to the run date in the trajectory.",
         "kind": "requirement"
       },
       {
