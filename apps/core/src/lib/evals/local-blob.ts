@@ -302,11 +302,53 @@ export async function issueSignedToken(options: { pathname: string }) {
   };
 }
 
+/** What a signed upload may write, as Core granted it. */
+interface UploadGrant {
+  pathname: string;
+  allowedContentTypes?: string[];
+  maximumSizeInBytes?: number;
+  addRandomSuffix?: boolean;
+  allowOverwrite?: boolean;
+  validUntil?: number;
+}
+
+function grantFileOf(id: string): string {
+  if (!/^[0-9a-f-]{36}$/.test(id)) throw new BlobAccessError();
+  return join(root(), "grants", `${id}.json`);
+}
+
+/**
+ * A read is the object's own URL. An upload (operation "put") gets a grant
+ * kept beside the store, carrying Core's constraints (content types, size
+ * cap, suffix, overwrite, expiry); the signed PUT is checked against it.
+ */
 export async function presignUrl(
   _signedToken: unknown,
-  options: { pathname: string },
+  options: {
+    pathname: string;
+    operation?: string;
+    allowedContentTypes?: string[];
+    maximumSizeInBytes?: number;
+    addRandomSuffix?: boolean;
+    allowOverwrite?: boolean;
+    validUntil?: number;
+  },
 ) {
-  return { presignedUrl: urlOf(pathnameOf(options.pathname)) };
+  const pathname = pathnameOf(options.pathname);
+  if (options.operation !== "put") return { presignedUrl: urlOf(pathname) };
+  const id = randomUUID();
+  const grant: UploadGrant = {
+    pathname,
+    allowedContentTypes: options.allowedContentTypes,
+    maximumSizeInBytes: options.maximumSizeInBytes,
+    addRandomSuffix: options.addRandomSuffix,
+    allowOverwrite: options.allowOverwrite,
+    validUntil: options.validUntil,
+  };
+  const file = grantFileOf(id);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(grant));
+  return { presignedUrl: `${urlOf(pathname)}?grant=${id}` };
 }
 
 /** The bytes of a stand-in URL, for the outbound guard; null when absent. */
@@ -319,10 +361,34 @@ export async function writeLocalBlob(
   bytes: Uint8Array,
   contentType: string | null,
 ) {
-  return put(pathnameOf(url), bytes, {
-    allowOverwrite: true,
-    ...(contentType ? { contentType } : {}),
+  // Only a granted upload writes, within its grant, as Blob enforces it.
+  const id = new URL(url).searchParams.get("grant");
+  if (!id) throw new BlobAccessError();
+  const grant = await readFile(grantFileOf(id), "utf8")
+    .then((text) => JSON.parse(text) as UploadGrant)
+    .catch(() => null);
+  if (!grant || grant.pathname !== pathnameOf(url)) throw new BlobAccessError();
+  if (grant.validUntil !== undefined && Date.now() > grant.validUntil)
+    throw new BlobError("the upload URL has expired");
+  const type = contentType?.split(";")[0]?.trim() ?? "";
+  if (
+    grant.allowedContentTypes?.length &&
+    !grant.allowedContentTypes.includes(type)
+  )
+    throw new BlobError(`content type ${type || "(none)"} is not allowed`);
+  if (
+    grant.maximumSizeInBytes !== undefined &&
+    bytes.length > grant.maximumSizeInBytes
+  )
+    throw new BlobError("the file is larger than the upload allows");
+  const stored = await put(grant.pathname, bytes, {
+    addRandomSuffix: grant.addRandomSuffix ?? false,
+    allowOverwrite: grant.allowOverwrite ?? false,
+    ...(type ? { contentType: type } : {}),
   });
+  // A grant is for one upload.
+  await rm(grantFileOf(id), { force: true });
+  return stored;
 }
 
 export async function readLocalBlob(

@@ -1,7 +1,13 @@
 import { appendFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { LOCAL_BLOB_HOST, readLocalBlob, writeLocalBlob } from "./local-blob";
+import {
+  BlobAccessError,
+  BlobError,
+  LOCAL_BLOB_HOST,
+  readLocalBlob,
+  writeLocalBlob,
+} from "./local-blob";
 
 /**
  * Local eval runs talk to the plan, real Jev and the local machine, and to
@@ -69,13 +75,22 @@ async function localBlobRequest(
 ): Promise<Response> {
   const request = new Request(input, init);
   if (request.method === "PUT" || request.method === "POST") {
-    const stored = await writeLocalBlob(
-      request.url,
-      new Uint8Array(await request.arrayBuffer()),
-      request.headers.get("x-content-type") ??
-        request.headers.get("content-type"),
-    );
-    return Response.json(stored);
+    try {
+      const stored = await writeLocalBlob(
+        request.url,
+        new Uint8Array(await request.arrayBuffer()),
+        request.headers.get("x-content-type") ??
+          request.headers.get("content-type"),
+      );
+      return Response.json(stored);
+    } catch (error) {
+      // Refused as Blob refuses it: no grant is 403, a broken limit 400.
+      if (!(error instanceof BlobError)) throw error;
+      return Response.json(
+        { error: { message: error.message } },
+        { status: error instanceof BlobAccessError ? 403 : 400 },
+      );
+    }
   }
   const found = await readLocalBlob(request.url);
   return found
