@@ -506,6 +506,16 @@ async function loadCaptureRows(workspaceId?: string): Promise<CaptureRow[]> {
   });
 }
 
+/** X or Composio refused a follow page: its message is theirs, never a user's. */
+class XFollowReadError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : "X refused the read", {
+      cause,
+    });
+    this.name = "XFollowReadError";
+  }
+}
+
 function isConflict(error: unknown): boolean {
   return error instanceof HTTPException && error.status === 409;
 }
@@ -1665,7 +1675,9 @@ export class ContactCaptureService {
       const share = Math.ceil(pages / (kinds.length - i));
       const walk = (walks[kind] ??= {});
       // A walk that fails keeps its place and its error; the other still runs.
-      const read = () => {
+      let read = 0;
+      const onRead = () => {
+        read += 1;
         // Today's walks, once one has read a page.
         cursor.followsAt = context.now.toISOString();
         delete walk.error;
@@ -1678,11 +1690,13 @@ export class ContactCaptureService {
         walk,
         share,
         save,
-        read,
+        onRead,
       ).catch(async (error: unknown) => {
-        const message = (error instanceof Error ? error.message : "unknown")
-          .replace(/\s+/g, " ")
-          .slice(0, 300);
+        // X's own words only; a contact write's error can quote a person.
+        const message =
+          error instanceof XFollowReadError
+            ? error.message.replace(/\s+/g, " ").slice(0, 300)
+            : JSON.stringify(messageSafeErrorFields(error));
         walk.error = { at: context.now.toISOString(), message };
         await save();
         context.stats.errors.push({
@@ -1707,9 +1721,10 @@ export class ContactCaptureService {
             why: "Reading or writing a page of the walk failed",
             fix: "The walk keeps its place and reads it again on the next run; the message is on the walk in the capture cursor.",
           },
-          error,
+          error instanceof XFollowReadError ? error.cause : error,
         );
-        return 0;
+        // Pages it read before failing count against the day's pages.
+        return read;
       });
     }
     await save();
@@ -1927,7 +1942,8 @@ export class ContactCaptureService {
         user_fields: X_FOLLOWER_FIELDS,
         ...(token ? { pagination_token: token } : {}),
       }).catch(async (error: unknown) => {
-        if (!token || !isXPageTokenRefusal(error)) throw error;
+        if (!token || !isXPageTokenRefusal(error))
+          throw new XFollowReadError(error);
         // A token X no longer takes: this walk starts over at the newest
         // tomorrow, and the other walk still runs today. A walk that read
         // everyone once stays so, and starts with its probe.

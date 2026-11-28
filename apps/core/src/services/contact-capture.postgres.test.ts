@@ -2124,6 +2124,71 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
       ]);
     });
 
+    it("keeps the four-page limit and redacts contact-write errors after a successful X read", async () => {
+      const organizationId = randomUUID();
+      const workspaceId = randomUUID();
+      await prisma.organization.create({
+        data: {
+          id: organizationId,
+          name: "Walk budget",
+          slug: `walk-budget-${organizationId}`,
+          members: { create: { userId: alice, role: "member" } },
+        },
+      });
+      await prisma.workspace.create({
+        data: { id: workspaceId, organizationId },
+      });
+      await addBot(workspaceId, ["twitter"]);
+      const logs = expectCoreLog("error", "Could not walk an X follow list");
+      const marker = "synthetic-contact-write-marker";
+      const pages: string[] = [];
+      const capture = service({ xFollowingWalk: true, xFollowPages: 4 });
+      const failWrite = vi.spyOn(prisma.contactChannel, "findMany");
+      mocks.runIntegrationTool.mockImplementation(
+        async (...args: unknown[]) => {
+          const tool = args[1];
+          if (tool === "TWITTER_USER_LOOKUP_ME")
+            return { data: user("200", "Fixture Owner", "fixtureowner") };
+          if (tool === "TWITTER_GET_RECENT_DM_EVENTS")
+            return { data: [], meta: { result_count: 0 } };
+          if (
+            tool !== "TWITTER_FOLLOWERS_BY_USER_ID" &&
+            tool !== "TWITTER_FOLLOWING_BY_USER_ID"
+          )
+            throw new Error("unexpected tool");
+          pages.push(tool);
+          if (tool === "TWITTER_FOLLOWERS_BY_USER_ID")
+            failWrite.mockRejectedValueOnce(new Error(marker));
+          return {
+            data: [
+              person(
+                String(4000 + pages.length),
+                `Ada Fixture`,
+                `ada${pages.length}`,
+                "Builds things",
+              ),
+            ],
+            meta: { next_token: `p${pages.length + 1}` },
+          };
+        },
+      );
+      try {
+        const { capture: stats } = await capture.captureWorkspace(
+          workspaceId,
+          () => true,
+        );
+        const row = await prisma.contactCaptureState.findFirstOrThrow({
+          where: { integration: { sokoBot: { workspaceId } } },
+        });
+        expect.soft(pages).toHaveLength(4);
+        expect.soft(JSON.stringify(row.cursor)).not.toContain(marker);
+        expect.soft(JSON.stringify(stats.errors)).not.toContain(marker);
+        expect.soft(JSON.stringify(logs)).not.toContain(marker);
+      } finally {
+        failWrite.mockRestore();
+      }
+    });
+
     it("keeps the followers walk going when the following read fails, and opens the day only once a page was read", async () => {
       const organizationId = randomUUID();
       const workspaceId = randomUUID();
