@@ -135,7 +135,7 @@ export function monthPlanFromTomorrow(
 }
 
 /** Stand-in accounts for the plan's networks, so Core makes its posts. */
-async function connectPlanChannels(
+export async function connectPlanChannels(
   lane: EvalLaneRecord,
   plan: MarketingStrategyPlan,
 ) {
@@ -156,6 +156,49 @@ async function connectPlanChannels(
       key,
     });
   }
+}
+
+/**
+ * Stand-in accounts for X, LinkedIn, every network the approved month plans
+ * and every network the Project already posts on, as an owner whose month is
+ * running has them, and the Project's posts on those accounts.
+ */
+export async function connectCusoPlanChannels(lane: EvalLaneRecord) {
+  const [approved, posted] = await Promise.all([
+    prisma.marketingStrategy.findFirst({
+      where: { projectId: lane.cusoProjectId, approvedAt: { not: null } },
+      orderBy: { createdAt: "desc" },
+      select: { plan: true },
+    }),
+    prisma.socialPost.findMany({
+      where: { projectId: lane.cusoProjectId },
+      distinct: ["provider"],
+      select: { provider: true },
+    }),
+  ]);
+  const plan = parseMarketingPlan(approved?.plan);
+  const networks = [
+    "x",
+    "linkedin",
+    ...(plan?.calendar ?? []).map((entry) => entry.channel),
+    ...posted.map((post) => post.provider),
+  ].map((channel) => ({ channel }));
+  await connectPlanChannels(lane, {
+    calendar: networks,
+  } as MarketingStrategyPlan);
+  const connections = await prisma.projectSocialConnection.findMany({
+    where: { projectId: lane.cusoProjectId, status: "active" },
+    select: { id: true, provider: true },
+  });
+  for (const connection of connections)
+    await prisma.socialPost.updateMany({
+      where: {
+        projectId: lane.cusoProjectId,
+        provider: connection.provider,
+        socialConnectionId: null,
+      },
+      data: { socialConnectionId: connection.id },
+    });
 }
 
 /**
