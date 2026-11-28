@@ -19,8 +19,14 @@ import { dirname, join, relative, resolve } from "node:path";
  * `<dir>/<pathname>`, with their content type beside them.
  */
 
-/** The host stand-in URLs use; the outbound guard serves it from disk. */
-export const LOCAL_BLOB_HOST = "local-blob.evals.invalid";
+/**
+ * The host stand-in URLs use; the outbound guard serves it from disk. It has
+ * a public Blob host's shape, because Core accepts a Drive file only on one
+ * (`isVercelBlobPublicHost`). Real store ids never contain a hyphen, so no
+ * real store has this host.
+ */
+export const LOCAL_BLOB_HOST =
+  "local-evals-stand-in.public.blob.vercel-storage.com";
 
 export class BlobError extends Error {
   constructor(message: string) {

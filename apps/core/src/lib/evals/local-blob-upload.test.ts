@@ -1,9 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isVercelBlobPublicHost } from "@sokosumi/utils";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createBlobUploadGrant } from "../blob-upload-grant";
-import { get, list, put } from "./local-blob";
+import { get, LOCAL_BLOB_HOST, list, put } from "./local-blob";
 import { installEvalOutboundGuard } from "./outbound-guard";
 
 vi.mock("@vercel/blob", () => import("./local-blob"));
@@ -66,7 +67,7 @@ it("refuses an upload outside its grant, as Core's Blob grant would", async () =
     });
   // No grant at all, or one written for another file.
   expect(
-    (await send("https://local-blob.evals.invalid/drive/x.txt", "x")).status,
+    (await send(`https://${LOCAL_BLOB_HOST}/drive/x.txt`, "x")).status,
   ).toBe(403);
   const other = await grantFor("drive/example/a.txt");
   expect(
@@ -96,6 +97,15 @@ it("refuses an upload outside its grant, as Core's Blob grant would", async () =
     (await send((await grantFor("drive/example/e.txt")).uploadUrl, "third"))
       .status,
   ).toBe(400);
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it("gives files a URL Core accepts as a Drive file, served from disk", async () => {
+  const stored = await put("drive/example/chart.png", "png", {
+    contentType: "image/png",
+  });
+  expect(isVercelBlobPublicHost(new URL(stored.url).hostname)).toBe(true);
+  expect(await (await fetch(stored.url)).text()).toBe("png");
   expect(transport).not.toHaveBeenCalled();
 });
 
