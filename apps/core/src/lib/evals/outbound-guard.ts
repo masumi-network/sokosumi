@@ -100,6 +100,63 @@ async function localBlobRequest(
     : new Response("Not found", { status: 404 });
 }
 
+/**
+ * A loopback server answering stand-in Blob URLs for clients that use node's
+ * http/https instead of fetch (a media download before a post). Started with
+ * the guard; requests to the stand-in host are sent to it, never out.
+ */
+let localBlobPort: number | null = null;
+function startLocalBlobServer(): void {
+  const server = http.createServer(async (incoming, outgoing) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) chunks.push(chunk as Buffer);
+    const body = chunks.length ? Buffer.concat(chunks) : undefined;
+    const response = await localBlobRequest(
+      `https://${LOCAL_BLOB_HOST}${incoming.url ?? "/"}`,
+      {
+        method: incoming.method,
+        headers: incoming.headers as Record<string, string>,
+        ...(body && incoming.method !== "GET" && incoming.method !== "HEAD"
+          ? { body }
+          : {}),
+      },
+    ).catch(() => new Response("Local Blob error", { status: 500 }));
+    outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+    outgoing.end(Buffer.from(await response.arrayBuffer()));
+  });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (address && typeof address === "object") localBlobPort = address.port;
+  });
+  server.unref();
+}
+
+/** The same request, pointed at the loopback stand-in server. */
+function toLocalBlobServer(args: unknown[]): unknown[] {
+  if (localBlobPort === null) throw new EvalOutboundCallError(LOCAL_BLOB_HOST);
+  const [first, second, third] = args;
+  const fromUrl = typeof first === "string" || first instanceof URL;
+  const url = fromUrl ? new URL(first) : null;
+  const options = (fromUrl ? second : first) as
+    | (http.RequestOptions & { path?: string })
+    | ((...rest: unknown[]) => void)
+    | undefined;
+  const extra = typeof options === "object" ? options : {};
+  const callback = [first, second, third].find(
+    (arg) => typeof arg === "function",
+  );
+  const local: http.RequestOptions = {
+    ...extra,
+    protocol: "http:",
+    hostname: "127.0.0.1",
+    host: "127.0.0.1",
+    port: localBlobPort,
+    path: url ? `${url.pathname}${url.search}` : (extra.path ?? "/"),
+    agent: undefined,
+  };
+  return callback ? [local, callback] : [local];
+}
+
 /** Installs the guard once for this process; returns the mode in force. */
 export function installEvalOutboundGuard(
   mode: OutboundGuardMode,
@@ -126,11 +183,13 @@ export function installEvalOutboundGuard(
     return send(input, init);
   };
 
+  startLocalBlobServer();
+  type Send = (...args: unknown[]) => http.ClientRequest;
+  const httpRequest = http.request as unknown as Send;
   for (const [name, module] of [
     ["http", http],
     ["https", https],
   ] as const) {
-    type Send = (...args: unknown[]) => http.ClientRequest;
     const request = module.request as unknown as Send;
     const wrapped: Send = (...args) => {
       const first = args[0] as
@@ -143,6 +202,8 @@ export function installEvalOutboundGuard(
           ? new URL(first).hostname
           : (first?.hostname ?? first?.host ?? "localhost");
       const bare = String(host).split(":")[0] ?? "";
+      if (bare === LOCAL_BLOB_HOST)
+        return httpRequest(...toLocalBlobServer(args));
       if (!outboundAllowed(bare)) {
         note(logFile, bare, name);
         if (mode === "enforce") throw new EvalOutboundCallError(bare);

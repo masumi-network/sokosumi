@@ -1,11 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isVercelBlobPublicHost } from "@sokosumi/utils";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createBlobUploadGrant } from "../blob-upload-grant";
 import { get, LOCAL_BLOB_HOST, list, put } from "./local-blob";
-import { installEvalOutboundGuard } from "./outbound-guard";
+import { installEvalOutboundGuard, outboundAttempts } from "./outbound-guard";
 
 vi.mock("@vercel/blob", () => import("./local-blob"));
 vi.mock("@/lib/evlog", () => ({ attachUploadToLogger: vi.fn() }));
@@ -107,6 +108,26 @@ it("gives files a URL Core accepts as a Drive file, served from disk", async () 
   expect(isVercelBlobPublicHost(new URL(stored.url).hostname)).toBe(true);
   expect(await (await fetch(stored.url)).text()).toBe("png");
   expect(transport).not.toHaveBeenCalled();
+});
+
+it("answers a node https download of a stand-in URL from disk", async () => {
+  const stored = await put("drive/example/photo.png", "photo", {
+    contentType: "image/png",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const text = await new Promise<string>((resolve, reject) => {
+    https
+      .get(stored.url, (response) => {
+        let data = "";
+        response.on("data", (chunk) => {
+          data += chunk;
+        });
+        response.on("end", () => resolve(data));
+      })
+      .on("error", reject);
+  });
+  expect(text).toBe("photo");
+  expect(outboundAttempts()).toEqual([]);
 });
 
 it("lists an owner's file that happens to end in .meta.json", async () => {
