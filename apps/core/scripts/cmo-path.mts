@@ -24,10 +24,16 @@ const { values } = parseArgs({
   },
 });
 
-if (values.plan) {
-  process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
-  process.env.SOKO_BOT_PLAN_REAL_JEV ??= "1";
+// Plan runs only, always with real Jev: a stand-in Jev routes unlike
+// production, so its results do not count (harnessaudit, 2026-11-28).
+if (!values.plan) {
+  console.error(
+    "Run with --plan: the path test runs on the ChatGPT plan only.",
+  );
+  process.exit(2);
 }
+process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
+process.env.SOKO_BOT_PLAN_REAL_JEV = "1";
 process.env.SOKO_BOT_RUNTIME_ADAPTER = "in-process";
 // The path lanes' owners sign up as evals+cmopath<lane>@sokosumi.com.
 process.env.CMO_HIRE_ALLOWLIST = [
@@ -54,6 +60,30 @@ const { registerCmoPathBrands } = await import(
 const { runCmoPathBrand } = await import("@/services/evals/cmo-path/stages");
 const { default: prisma } = await import("@/lib/db/prisma");
 
+/**
+ * The lane's Jev calls: answered by real Jev (`typesafe-ai/jev`), or
+ * anything else (the plan's `chatgpt-plan-jev` stand-in, or no answer).
+ */
+async function jevCalls(
+  lane: number,
+): Promise<{ real: number; other: number }> {
+  const row = await prisma.evalLane.findUniqueOrThrow({
+    where: { lane },
+    select: { cusoBotId: true },
+  });
+  const calls = await prisma.sokoBotModelCall.findMany({
+    where: {
+      turn: { sokoBotId: row.cusoBotId ?? "" },
+      label: { contains: "jev", mode: "insensitive" },
+    },
+    select: { answeredModel: true, failed: true },
+  });
+  const real = calls.filter(
+    (call) => call.answeredModel === "typesafe-ai/jev" && !call.failed,
+  ).length;
+  return { real, other: calls.length - real };
+}
+
 const held = values.holdout
   ? (
       (await import(values.holdout)) as {
@@ -77,12 +107,20 @@ for (const brand of brands)
   for (const mode of modes) {
     const startedAt = Date.now();
     const result = await runCmoPathBrand(brand, mode);
-    results.push({
-      ...result,
-      minutes: Math.round((Date.now() - startedAt) / 60_000),
-    });
     // The held-out brands show as counts only.
     const name = heldIds.has(brand.id) ? "held-out" : brand.id;
+    const jev = await jevCalls(result.lane);
+    if (mode === "real" && (jev.real === 0 || jev.other > 0)) {
+      console.error(
+        `Jev was not real on ${name}: ${JSON.stringify(jev)}. Stopping; nothing from this run counts.`,
+      );
+      process.exit(3);
+    }
+    results.push({
+      ...result,
+      jev,
+      minutes: Math.round((Date.now() - startedAt) / 60_000),
+    });
     console.log(
       `${name} ${mode}: ${result.stages.map((s) => `${s.stage} ${s.pass ? "PASS" : "FAIL"} (${s.checks.filter((c) => c.pass).length}/${s.checks.length})`).join(" · ")}`,
     );
