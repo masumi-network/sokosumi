@@ -87,6 +87,7 @@ import { coreLogEvents, expectCoreLog } from "@/test/core-log";
 import { SokoBotIntegrationError } from "./composio-integration-tools.service";
 import {
   ContactCaptureService,
+  DEFAULT_CAPTURE_LIMITS,
   scheduleContactCapture,
   X_DM_ACCESS_ERROR,
 } from "./contact-capture.service";
@@ -123,7 +124,7 @@ const xOrganizationId = randomUUID();
 const OWNER_EMAIL = "patrick@yellowhouse.gmbh";
 const TEAMMATE_EMAIL = "bob@yellowhouse.gmbh";
 
-function service(limits: Record<string, number> = {}) {
+function service(limits: Record<string, number | boolean> = {}) {
   return new ContactCaptureService({
     now: () => NOW,
     sleep: async () => undefined,
@@ -134,6 +135,7 @@ function service(limits: Record<string, number> = {}) {
       enrichmentWorkspaces: 0,
       embeddingsPerWorkspace: 0,
       companiesPerWorkspace: 0,
+      xFollowingWalk: true,
       ...limits,
     },
   });
@@ -1427,6 +1429,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
             enrichmentWorkspaces: 0,
             embeddingsPerWorkspace: 0,
             companiesPerWorkspace: 0,
+            xFollowingWalk: true,
           },
         }).captureWorkspace(quietWorkspaceId, () => true);
 
@@ -1553,6 +1556,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
             enrichmentWorkspaces: 0,
             embeddingsPerWorkspace: 0,
             companiesPerWorkspace: 0,
+            xFollowingWalk: true,
             xDmCallsPerRun: 3,
             xDmPageSize: 5,
           },
@@ -1683,6 +1687,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
           enrichmentWorkspaces: 0,
           embeddingsPerWorkspace: 0,
           companiesPerWorkspace: 0,
+          xFollowingWalk: true,
           xCallsPerRun: 45,
           xDmCallsPerRun: 40,
           xDmPageSize: 20,
@@ -1759,6 +1764,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
             enrichmentWorkspaces: 0,
             embeddingsPerWorkspace: 0,
             companiesPerWorkspace: 0,
+            xFollowingWalk: true,
             xDmCallsPerRun: 2,
             xDmPageSize: 5,
           },
@@ -1841,6 +1847,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
             enrichmentWorkspaces: 0,
             embeddingsPerWorkspace: 0,
             companiesPerWorkspace: 0,
+            xFollowingWalk: true,
           },
         }).captureWorkspace(deniedWorkspaceId, () => true);
       const connection = () =>
@@ -1945,6 +1952,7 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
             enrichmentWorkspaces: 0,
             embeddingsPerWorkspace: 0,
             companiesPerWorkspace: 0,
+            xFollowingWalk: true,
             xFollowPages,
           },
         }).captureWorkspace(pagedWorkspaceId, () => true);
@@ -2114,6 +2122,138 @@ describe.runIf(enabled)("contact capture on PostgreSQL", () => {
       expect(followerSizes.slice(refusedBefore)).toEqual([
         100, 100, 100, 100, 20,
       ]);
+    });
+
+    it("keeps the followers walk going when the following read fails, and opens the day only once a page was read", async () => {
+      const organizationId = randomUUID();
+      const workspaceId = randomUUID();
+      await prisma.organization.create({
+        data: {
+          id: organizationId,
+          name: "Capture X failures",
+          slug: `capture-x-failures-${organizationId}`,
+          members: { create: { userId: alice, role: "member" } },
+        },
+      });
+      await prisma.workspace.create({
+        data: { id: workspaceId, organizationId },
+      });
+      await addBot(workspaceId, ["twitter"]);
+      const walkErrors = expectCoreLog(
+        "error",
+        "Could not walk an X follow list",
+        2,
+      );
+      const ada = person("2001", "Ada Byron", "adab2", "Writes code");
+      const bo = person("2002", "Bo Chen", "boc2", "Designs things");
+      const pages: Record<string, { people: unknown[]; next: string | null }> =
+        {
+          first: { people: [ada], next: "p2" },
+          p2: { people: [bo], next: null },
+        };
+      let followersFail = false;
+      const followerCalls: (string | null)[] = [];
+      const followingCalls: (string | null)[] = [];
+      mocks.runIntegrationTool.mockImplementation(
+        async (...args: unknown[]) => {
+          const tool = args[1] as string;
+          const input = args[2] as { pagination_token?: string };
+          if (tool === "TWITTER_USER_LOOKUP_ME")
+            return { data: user("200", "Alice Owner", "alice2") };
+          if (tool === "TWITTER_GET_RECENT_DM_EVENTS")
+            return { data: [], meta: { result_count: 0 } };
+          const token = input.pagination_token ?? null;
+          if (tool === "TWITTER_FOLLOWING_BY_USER_ID") {
+            followingCalls.push(token);
+            throw new Error("X: 403 Forbidden: following is not allowed");
+          }
+          if (tool !== "TWITTER_FOLLOWERS_BY_USER_ID")
+            throw new Error(`unexpected tool ${tool}`);
+          followerCalls.push(token);
+          if (followersFail) throw new Error("X: 503 Service Unavailable");
+          const page = pages[token ?? "first"];
+          return {
+            data: page.people,
+            ...(page.next ? { meta: { next_token: page.next } } : {}),
+          };
+        },
+      );
+      const start = Date.now();
+      const day = 24 * 60 * 60 * 1000;
+      let clock = new Date(start);
+      const capture = (xFollowingWalk: boolean) =>
+        new ContactCaptureService({
+          now: () => clock,
+          sleep: async () => undefined,
+          limits: {
+            backfillDays: 30,
+            pagesPerIntegration: 20,
+            enrichmentWorkspaces: 0,
+            embeddingsPerWorkspace: 0,
+            companiesPerWorkspace: 0,
+            xFollowingWalk,
+          },
+        }).captureWorkspace(workspaceId, () => true);
+      const state = async () =>
+        prisma.contactCaptureState.findFirstOrThrow({
+          where: { integration: { sokoBot: { workspaceId } } },
+        });
+      const xCursor = async () =>
+        (
+          (await state()).cursor as {
+            x: {
+              followsAt?: string;
+              xWalks: Record<
+                string,
+                { token?: string | null; error?: { message: string } }
+              >;
+            };
+          }
+        ).x;
+
+      // The following read fails: the followers walk still reads its pages
+      // and adds its people, and the failure is kept with its words.
+      await capture(true);
+      expect(followerCalls).toEqual([null, "p2"]);
+      expect(followingCalls).toEqual([null]);
+      expect(
+        (await contactsOf(workspaceId)).map((contact) => contact.name).sort(),
+      ).toEqual(["Ada Byron", "Bo Chen"]);
+      const failed = await xCursor();
+      expect(failed.followsAt).toBe(clock.toISOString());
+      expect(failed.xWalks.following?.error?.message).toBe(
+        "X: 403 Forbidden: following is not allowed",
+      );
+      expect(failed.xWalks.followers?.error).toBeUndefined();
+      expect((await state()).lastError).toBeNull();
+
+      // Off by default: the following walk is not read at all.
+      expect(DEFAULT_CAPTURE_LIMITS.xFollowingWalk).toBe(false);
+      clock = new Date(start + day);
+      await capture(false);
+      expect(followingCalls).toEqual([null]);
+      expect(followerCalls).toHaveLength(3);
+
+      // Nothing read: the day stays open, so the next run tries again.
+      const openedAt = (await xCursor()).followsAt;
+      followersFail = true;
+      clock = new Date(start + 2 * day);
+      await capture(false);
+      expect((await xCursor()).followsAt).toBe(openedAt);
+      expect((await xCursor()).xWalks.followers?.error?.message).toBe(
+        "X: 503 Service Unavailable",
+      );
+      followersFail = false;
+      const before = followerCalls.length;
+      clock = new Date(start + 2 * day + 15 * 60 * 1000);
+      await capture(false);
+      expect(followerCalls.length).toBeGreaterThan(before);
+      const read = await xCursor();
+      expect(read.followsAt).toBe(clock.toISOString());
+      expect(read.xWalks.followers?.error).toBeUndefined();
+      expect(
+        walkErrors.map((entry) => JSON.stringify(entry)).join(" "),
+      ).toContain("following is not allowed");
     });
   });
 

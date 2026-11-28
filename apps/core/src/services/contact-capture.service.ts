@@ -193,6 +193,8 @@ export interface CaptureLimits {
   xDmPageSize: number;
   /** Follow pages a day, followers and following walks together. */
   xFollowPages: number;
+  /** Whether the following walk runs; off, followers get every page. */
+  xFollowingWalk: boolean;
   /** Users on the first page of a walk that already read everyone once. */
   xFollowProbeSize: number;
   /**
@@ -235,6 +237,9 @@ export const DEFAULT_CAPTURE_LIMITS: CaptureLimits = {
   xDmProbeSize: 10,
   xDmPageSize: 20,
   xFollowPages: 4,
+  // Off until X's refusal of the following read is understood (#7255
+  // stalled every day on it).
+  xFollowingWalk: false,
   xFollowProbeSize: 20,
   xFollowPageSize: 100,
   overlapMs: 10 * 60 * 1_000,
@@ -279,6 +284,8 @@ interface XWalk {
   walked?: boolean;
   /** When the current walk began at the newest. */
   walkFrom?: string;
+  /** The last failure of this walk, kept until it reads a page again. */
+  error?: { at: string; message: string };
 }
 
 /** What each walk reads, the list it adds new people to, and the side it records. */
@@ -359,6 +366,8 @@ interface CaptureFailure {
   provider?: string;
   source?: string;
   failure: ReturnType<typeof messageSafeErrorFields>;
+  /** An X follow walk's own error text: X's and Composio's, never a user's. */
+  message?: string;
 }
 
 /**
@@ -1637,7 +1646,8 @@ export class ContactCaptureService {
    * The day's follow pages: `xFollowPages` in all, split evenly between the
    * followers and the following walk, and what one does not need goes to the
    * other. So both walks together never read more than the followers walk
-   * alone did.
+   * alone did. A walk that fails keeps its place and its error and leaves the
+   * other walk running; the day counts once a walk has read a page.
    */
   private async walkXFollows(
     context: RunContext,
@@ -1647,24 +1657,62 @@ export class ContactCaptureService {
     save: () => Promise<unknown>,
   ): Promise<void> {
     const walks = xWalksOf(cursor);
-    // Today's walks, however far they get.
-    cursor.followsAt = context.now.toISOString();
-    await save();
-    const kinds = ["followers", "following"] as const;
+    const kinds: XWalkKind[] = this.limits.xFollowingWalk
+      ? ["followers", "following"]
+      : ["followers"];
     let pages = this.limits.xFollowPages;
     for (const [i, kind] of kinds.entries()) {
       const share = Math.ceil(pages / (kinds.length - i));
-      walks[kind] ??= {};
+      const walk = (walks[kind] ??= {});
+      // A walk that fails keeps its place and its error; the other still runs.
+      const read = () => {
+        // Today's walks, once one has read a page.
+        cursor.followsAt = context.now.toISOString();
+        delete walk.error;
+      };
       pages -= await this.walkX(
         context,
         budget,
         me,
         kind,
-        walks[kind],
+        walk,
         share,
         save,
-      );
+        read,
+      ).catch(async (error: unknown) => {
+        const message = (error instanceof Error ? error.message : "unknown")
+          .replace(/\s+/g, " ")
+          .slice(0, 300);
+        walk.error = { at: context.now.toISOString(), message };
+        await save();
+        context.stats.errors.push({
+          integrationId: context.integration.id,
+          provider: context.integration.provider.id,
+          source: `x.${kind}`,
+          failure: messageSafeErrorFields(error),
+          message,
+        });
+        emitCaptureError(
+          {
+            workspace: { id: context.actor.workspaceId },
+            contactCaptureSource: {
+              integrationId: context.integration.id,
+              provider: context.integration.provider.id,
+              source: `x.${kind}`,
+            },
+            xFollowWalk: { kind, message },
+          },
+          {
+            message: "Could not walk an X follow list",
+            why: "Reading or writing a page of the walk failed",
+            fix: "The walk keeps its place and reads it again on the next run; the message is on the walk in the capture cursor.",
+          },
+          error,
+        );
+        return 0;
+      });
     }
+    await save();
   }
 
   /**
@@ -1857,6 +1905,7 @@ export class ContactCaptureService {
     walk: XWalk,
     pages: number,
     save: () => Promise<unknown>,
+    read: () => void,
   ): Promise<number> {
     let index: Promise<Map<string, string[]>> | null = null;
     // Read on first need, then shared by every page of this run.
@@ -1888,6 +1937,7 @@ export class ContactCaptureService {
         return null;
       });
       if (raw === null) return page + 1;
+      read();
       const result = parseXPage(raw);
       const users = result.items.flatMap((raw) => parseXFollower(raw) ?? []);
       const { done, settled } = await this.addXUsers(
@@ -1898,7 +1948,10 @@ export class ContactCaptureService {
         walkFrom,
       );
       await recordXFollowerCounts(context.actor.workspaceId, users);
-      if (!done) return page + 1;
+      if (!done) {
+        await save();
+        return page + 1;
+      }
       const caughtUp = walk.walked === true && settled;
       walk.token = caughtUp ? null : result.nextToken;
       if (!result.nextToken) walk.walked = true;
