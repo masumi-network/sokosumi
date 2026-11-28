@@ -30,6 +30,7 @@ import sharp from "sharp";
 import { LIMITS } from "@/config/constants";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
+import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { imageModel } from "@/lib/image-studio/catalog";
@@ -1444,7 +1445,9 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
   const visual = project ? await cmoBrandVisual(project, []) : null;
   const saved = await readCmoBrandLogo(projectId);
   let logo = saved.logo;
-  if (!logo && project?.logo) {
+  // An eval lane uses only its saved brand logo file: the logo URL is never
+  // fetched.
+  if (!logo && project?.logo && !(await isEvalProjectNow(projectId))) {
     const response = await fetch(project.logo, {
       signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
