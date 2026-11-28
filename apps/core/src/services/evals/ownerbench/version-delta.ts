@@ -38,6 +38,17 @@ export interface VersionDelta {
   candidate: Totals;
   /** Every part of the benchmark bar holds. */
   meetsBar: boolean;
+  /** The bar's parts; B7's split bar keeps `complete` and `cost`. */
+  checks: {
+    /** Both runs scored every journey with all its repeats. */
+    complete: boolean;
+    passRate: boolean;
+    passed: boolean;
+    steps: boolean;
+    noRegression: boolean;
+    /** B6: every journey priced on both sides and no dearer per turn. */
+    cost: boolean;
+  };
 }
 
 interface Totals {
@@ -351,11 +362,8 @@ export function versionDelta(
         own.incomplete + expected.filter((id) => !side.get(id)).length,
     };
   };
-  return {
-    rows,
-    baseline: shown(left),
-    candidate: shown(right),
-    meetsBar:
+  const checks = {
+    complete:
       shared.length === ids.length &&
       required.every((id) => shared.some((row) => row.caseId === id)) &&
       // Every repeat scored, at least `minimumRepeats` of them, on each side:
@@ -366,23 +374,31 @@ export function versionDelta(
             side !== null && side.unscored === 0 && side.runs >= minimumRepeats,
         ),
       ) &&
-      shared.every((row) => row.baseline?.runs === row.candidate?.runs) &&
-      (base.passRate === null ||
-        (cand.passRate !== null && cand.passRate >= base.passRate)) &&
-      // Every journey priced its tokens on both sides: one missing cost
-      // would leave the average to the others.
+      shared.every((row) => row.baseline?.runs === row.candidate?.runs),
+    passRate:
+      base.passRate === null ||
+      (cand.passRate !== null && cand.passRate >= base.passRate),
+    passed: cand.passed >= base.passed,
+    steps: cand.stepsPassed >= base.stepsPassed,
+    noRegression: !rows.some((row) => row.regressed),
+    // B6: cost by price, so a cache win or loss counts. Every journey must be
+    // priced on both sides: one missing cost would leave the average to the
+    // others, and no priced cost is no evidence the cost held.
+    cost:
       shared.every(
         (row) =>
           row.baseline?.pricedUsdPerTurn != null &&
           row.candidate?.pricedUsdPerTurn != null,
       ) &&
-      cand.passed >= base.passed &&
-      cand.stepsPassed >= base.stepsPassed &&
-      !rows.some((row) => row.regressed) &&
-      // B6: cost by price, so a cache win or loss counts; no priced cost is
-      // no evidence the cost held.
       base.pricedUsdPerTurn !== null &&
       cand.pricedUsdPerTurn !== null &&
       cand.pricedUsdPerTurn <= base.pricedUsdPerTurn,
+  };
+  return {
+    rows,
+    baseline: shown(left),
+    candidate: shown(right),
+    meetsBar: Object.values(checks).every(Boolean),
+    checks,
   };
 }
