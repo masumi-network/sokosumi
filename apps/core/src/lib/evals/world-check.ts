@@ -59,16 +59,18 @@ export interface ReferenceScript {
   jev?: Record<string, number | string>;
 }
 
-let pendingAudit: ((turnId: string) => Promise<void>) | null = null;
+let turnAudit: ((turnId: string) => Promise<void>) | null = null;
 
 /**
- * Runs once, at the journey's first agent step: after the runner's reset and
- * setup, before the agent acts, which is where leftovers would show.
+ * Runs at every turn's first agent step, concurrent repeats included: after
+ * the runner's reset and setup, before the agent acts, which is where
+ * leftovers would show. The driver keeps each lane's first observation.
+ * Pass null to stop.
  */
 export function auditBeforeFirstStep(
-  audit: (turnId: string) => Promise<void>,
+  audit: ((turnId: string) => Promise<void>) | null,
 ): void {
-  pendingAudit = audit;
+  turnAudit = audit;
 }
 
 const scriptErrors: string[] = [];
@@ -97,6 +99,37 @@ function scriptFor(message: string): TurnScript | null {
     if (index > at) [best, at] = [turn, index];
   }
   return best;
+}
+
+// The SDK refuses a call before any tool runs with these: the script sent
+// input the tool's schema rejects, or a tool the turn does not hold.
+const REFUSED_CALL =
+  /^(AI_InvalidToolInputError|AI_NoSuchToolError)\b|^(Invalid input for tool |Model tried to call unavailable tool )/;
+
+/** Scripted calls the SDK refused before execution, with their call ids. */
+function refusedCalls(prompt: unknown): string[] {
+  const refused: string[] = [];
+  for (const message of prompt as { role: string; content: unknown }[]) {
+    if (message.role !== "tool" || !Array.isArray(message.content)) continue;
+    for (const part of message.content as {
+      type: string;
+      toolCallId?: string;
+      output?: { type?: string; value?: unknown };
+    }[]) {
+      const text =
+        typeof part.output?.value === "string"
+          ? part.output.value
+          : JSON.stringify(part.output?.value ?? "");
+      if (
+        part.type === "tool-result" &&
+        part.output?.type?.startsWith("error") &&
+        part.toolCallId?.startsWith("world-check-") &&
+        REFUSED_CALL.test(text)
+      )
+        refused.push(`${part.toolCallId}: ${text.slice(0, 200)}`);
+    }
+  }
+  return refused;
 }
 
 function toolResults(prompt: unknown): unknown[] {
@@ -145,9 +178,10 @@ export function worldCheckModel(
   let callId = 0;
   return new MockLanguageModelV3({
     doStream: async (options) => {
-      const audit = pendingAudit;
-      pendingAudit = null;
-      await audit?.(turnId);
+      if (step === 0) await turnAudit?.(turnId);
+      // A refused call is a broken script, not the bot's or a tool's failure.
+      for (const refused of refusedCalls(options.prompt))
+        scriptErrors.push(`"${script?.match}" refused call ${refused}`);
       const next = script?.steps[step];
       step += 1;
       let played: ScriptedToolCall[] | string;

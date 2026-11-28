@@ -131,6 +131,13 @@ if (unknown.length) {
   console.error(`Not an owner journey: ${unknown.join(", ")}`);
   process.exit(2);
 }
+// An empty selection would validate nothing and still exit 0.
+if (!journeys.length) {
+  console.error(
+    `No owner journey matches --suite ${(suites ?? []).join(",") || "(all)"}${named ? ` --cases ${named.join(",")}` : ""}; use soko-bot or cmo.`,
+  );
+  process.exit(2);
+}
 
 if (
   (await prisma.evalRun.count({
@@ -145,8 +152,8 @@ if (
 
 type Check = WorldCheckCheck;
 interface CaseRun extends WorldCheckRun {
-  /** Work this journey left unfinished when it ended (the next reset clears it). */
-  atEnd: Record<string, number> | null;
+  /** Work each repeat left unfinished when it ended, by repeat (the next reset clears it). */
+  atEnd: Record<number, Record<string, number>>;
 }
 
 const OPEN_TURNS = [
@@ -217,18 +224,18 @@ async function runOnce(
       : { turns: [] },
   );
   takeScriptErrors();
-  const seen: {
-    workspaceId: string | null;
-    afterReset: Record<string, number> | null;
-  } = { workspaceId: null, afterReset: null };
+  // Each repeat runs in its own lane: the first turn seen in a lane's
+  // workspace is its first step, right after that lane's reset.
+  const afterReset = new Map<string, Promise<Record<string, number>>>();
   const journeyStart = new Date();
   auditBeforeFirstStep(async (turnId) => {
-    const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
+    const { workspaceId } = await prisma.sokoBotTurn.findUniqueOrThrow({
       where: { id: turnId },
       select: { workspaceId: true },
     });
-    seen.workspaceId = turn.workspaceId;
-    seen.afterReset = await laneState(turn.workspaceId, journeyStart, turnId);
+    if (!afterReset.has(workspaceId))
+      afterReset.set(workspaceId, laneState(workspaceId, journeyStart, turnId));
+    await afterReset.get(workspaceId);
   });
   const run = await createEvalRun({
     trigger: "MANUAL",
@@ -245,6 +252,7 @@ async function runOnce(
     if (tick.completed || (status !== "QUEUED" && status !== "RUNNING")) break;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
+  auditBeforeFirstStep(null);
   const rows = await prisma.evalResult.findMany({
     where: { runId: run.id },
     orderBy: { repeat: "asc" },
@@ -254,29 +262,40 @@ async function runOnce(
       error: true,
       checks: true,
       finishedAt: true,
+      turnId: true,
     },
   });
-  // A script step that threw makes the run say nothing about the world.
+  const laneOf = new Map(
+    (
+      await prisma.sokoBotTurn.findMany({
+        where: {
+          id: { in: rows.flatMap((row) => (row.turnId ? [row.turnId] : [])) },
+        },
+        select: { id: true, workspaceId: true },
+      })
+    ).map((turn) => [turn.id, turn.workspaceId]),
+  );
+  // A script step that threw, or a scripted call the SDK refused, makes the
+  // run say nothing about the world.
   const scriptErrors = takeScriptErrors();
-  const results = rows.map((row): ResultRun => {
+  const atEnd: CaseRun["atEnd"] = {};
+  const results: ResultRun[] = [];
+  for (const row of rows) {
     const checks = (row.checks ?? []) as unknown as Check[];
-    return {
+    const workspaceId = row.turnId ? laneOf.get(row.turnId) : undefined;
+    const observed = workspaceId ? afterReset.get(workspaceId) : undefined;
+    if (workspaceId)
+      atEnd[row.repeat] = await laneState(workspaceId, new Date(0));
+    results.push({
       repeat: row.repeat,
       checks,
       invalid: scriptErrors.length
         ? `script error: ${scriptErrors.join("; ").slice(0, 300)}`
         : resultInvalid({ ...row, checks }),
-    };
-  });
-  return {
-    mode,
-    pass,
-    results,
-    afterReset: seen.afterReset,
-    atEnd: seen.workspaceId
-      ? await laneState(seen.workspaceId, new Date(0))
-      : null,
-  };
+      afterReset: observed ? await observed : null,
+    });
+  }
+  return { mode, pass, results, atEnd };
 }
 
 interface Verdict {

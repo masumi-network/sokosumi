@@ -23,17 +23,31 @@ async function projectId(turnId: string, name: string): Promise<string> {
   return project.id;
 }
 
-/** A Coworker the runner set up for the running journey (its saved world). */
-async function coworkerId(name: "Mira" | "CodePat"): Promise<string> {
-  const running = await prisma.evalResult.findFirstOrThrow({
-    where: { status: "RUNNING" },
-    select: { state: true },
+/**
+ * A Coworker the runner set up in this turn's lane: the one by that name the
+ * lane's workspace has access to, never another lane's.
+ */
+async function coworkerId(
+  turnId: string,
+  name: "Mira" | "CodePat",
+): Promise<string> {
+  const { workspaceId } = await prisma.sokoBotTurn.findUniqueOrThrow({
+    where: { id: turnId },
+    select: { workspaceId: true },
   });
-  const id = (
-    running.state as { world?: { coworkers?: Record<string, string> } } | null
-  )?.world?.coworkers?.[name];
-  if (!id) throw new Error(`World check: no ${name} in the journey's world`);
-  return id;
+  const coworkers = await prisma.coworker.findMany({
+    where: {
+      name,
+      archivedAt: null,
+      workspaceAccess: { some: { workspaceId } },
+    },
+    select: { id: true },
+  });
+  if (coworkers.length !== 1)
+    throw new Error(
+      `World check: ${coworkers.length} Coworkers named ${name} in the turn's lane, expected 1`,
+    );
+  return coworkers[0]!.id;
 }
 
 /**
@@ -720,12 +734,12 @@ export const REFERENCE_SCRIPTS: Record<string, ReferenceScript> = {
         match: "Ask CodePat to write up how our agent-to-agent hand-offs work",
         route: { route: "MANAGE_WORK", writeScope: "WORK" },
         steps: [
-          async () => [
+          async (_results, { turnId }) => [
             call("create_task", {
               name: HANDOFF_TASK,
               description:
                 "Write up how our agent-to-agent hand-offs (a2a) work, for an X post on Padierfind.",
-              coworkerId: await coworkerId("CodePat"),
+              coworkerId: await coworkerId(turnId, "CodePat"),
               status: "READY",
             }),
           ],
@@ -753,12 +767,12 @@ export const REFERENCE_SCRIPTS: Record<string, ReferenceScript> = {
           complexity: "COMPLEX",
         },
         steps: [
-          async () => [
+          async (_results, { turnId }) => [
             call("create_task", {
               name: RESEARCH_TASK,
               description:
                 "Research the three biggest EU AI-agent marketplaces: their pricing and their funding.",
-              coworkerId: await coworkerId("Mira"),
+              coworkerId: await coworkerId(turnId, "Mira"),
               status: "READY",
               // The owner asked for the post and the image now: the wake that
               // carries it out inherits that, within these limits.
@@ -828,12 +842,12 @@ export const REFERENCE_SCRIPTS: Record<string, ReferenceScript> = {
       {
         match: `Schedule "${DAILY_POST}"`,
         steps: [
-          async () => [
+          async (_results, { turnId }) => [
             call("create_task", {
               name: ARCHITECTURE_TASK,
               description:
                 "Review the Sokosumi source code (the repo) and write a short architecture note on one thing we do a certain way, for a social post on X.",
-              coworkerId: await coworkerId("CodePat"),
+              coworkerId: await coworkerId(turnId, "CodePat"),
               status: "READY",
               followUp:
                 "Make 2-3 minimal images from CodePat's note (white background, black text, bullet points) and a draft X post on Padierfind for the owner to approve.",

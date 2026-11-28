@@ -12,14 +12,17 @@ export interface WorldCheckResult {
   checks: WorldCheckCheck[];
   /** Why the run did not validate the journey, or null. */
   invalid: string | null;
+  /**
+   * This repeat's lane right after the runner's reset, before its agent
+   * acted; null when no agent step ran there, so nothing was checked.
+   */
+  afterReset: Record<string, number> | null;
 }
 
 export interface WorldCheckRun {
   mode: WorldCheckRunMode;
   pass: number;
   results: WorldCheckResult[];
-  /** The lane right after the runner's reset, before the agent acted. */
-  afterReset: Record<string, number> | null;
 }
 
 // The runner reports an unjudged journey with this error; any other error,
@@ -61,6 +64,14 @@ export function journeyProblems(
     if (!run.results.length)
       problems.push(`${where}: INVALID RUN, the run made no result`);
     for (const result of run.results) {
+      if (!result.afterReset)
+        problems.push(
+          `${where} r${result.repeat}: no agent step, so the lane after the reset was not checked`,
+        );
+      else if (Object.values(result.afterReset).some(Boolean))
+        problems.push(
+          `${where} r${result.repeat}: left over after the reset ${JSON.stringify(result.afterReset)}`,
+        );
       if (result.invalid) {
         problems.push(
           `${where} r${result.repeat}: INVALID RUN, ${result.invalid}`,
@@ -82,14 +93,6 @@ export function journeyProblems(
             .join("; ")}`,
         );
     }
-    if (!run.afterReset)
-      problems.push(
-        `${where}: no agent step, so the lane after the reset was not checked`,
-      );
-    else if (Object.values(run.afterReset).some(Boolean))
-      problems.push(
-        `${where}: left over after the reset ${JSON.stringify(run.afterReset)}`,
-      );
   }
   for (const mode of options.modes) {
     const signatures = new Set(

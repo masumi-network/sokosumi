@@ -15,8 +15,7 @@ const run = (
 ): WorldCheckRun => ({
   mode,
   pass: 1,
-  results: [{ repeat: 1, checks, invalid: null }],
-  afterReset: clean,
+  results: [{ repeat: 1, checks, invalid: null, afterReset: clean }],
   ...extra,
 });
 const both = { modes: ["noop", "reference"] as const, hasScript: true };
@@ -61,7 +60,14 @@ describe("world check verdict", () => {
 
   it("never reads an invalid, empty or missing run as a pass", () => {
     const invalid = run("reference", [], {
-      results: [{ repeat: 1, checks: [], invalid: "no checks (FAILED)" }],
+      results: [
+        {
+          repeat: 1,
+          checks: [],
+          invalid: "no checks (FAILED)",
+          afterReset: clean,
+        },
+      ],
     });
     expect(journeyProblems([run("noop", [fail]), invalid], both)).toEqual([
       "reference pass 1 r1: INVALID RUN, no checks (FAILED)",
@@ -89,27 +95,55 @@ describe("world check verdict", () => {
   it("judges every repeat, and flags loose checks, failing references and leftovers", () => {
     const repeats = run("noop", [fail], {
       results: [
-        { repeat: 1, checks: [fail], invalid: null },
-        { repeat: 2, checks: [pass], invalid: null },
+        { repeat: 1, checks: [fail], invalid: null, afterReset: clean },
+        {
+          repeat: 2,
+          checks: [pass],
+          invalid: null,
+          afterReset: { openTurns: 0, earlierTables: 1 },
+        },
       ],
-      afterReset: { openTurns: 0, earlierTables: 1 },
     });
     expect(journeyProblems([repeats, run("reference", [fail])], both)).toEqual([
+      'noop pass 1 r2: left over after the reset {"openTurns":0,"earlierTables":1}',
       "noop pass 1 r2: do-nothing PASSES (checks too loose)",
-      'noop pass 1: left over after the reset {"openTurns":0,"earlierTables":1}',
       "reference pass 1 r1: reference FAILS: 1. Posts => 0 post(s)",
       "noop: passes give different checks",
     ]);
   });
 
-  it("flags a pass whose lane was never checked", () => {
+  it("flags a repeat whose lane was never checked", () => {
     expect(
-      journeyProblems([run("noop", [fail], { afterReset: null })], {
+      journeyProblems(
+        [
+          run("noop", [fail], {
+            results: [
+              { repeat: 1, checks: [fail], invalid: null, afterReset: null },
+            ],
+          }),
+        ],
+        { modes: ["noop"], hasScript: false },
+      ),
+    ).toEqual([
+      "noop pass 1 r1: no agent step, so the lane after the reset was not checked",
+    ]);
+  });
+
+  it("needs a clean reset observation from every concurrent repeat, not one for all", () => {
+    const results = [1, 2, 3].map((repeat) => ({
+      repeat,
+      checks: [fail],
+      invalid: null,
+      afterReset: repeat === 1 ? clean : null,
+    }));
+    expect(
+      journeyProblems([run("noop", [fail], { results })], {
         modes: ["noop"],
         hasScript: false,
       }),
     ).toEqual([
-      "noop pass 1: no agent step, so the lane after the reset was not checked",
+      "noop pass 1 r2: no agent step, so the lane after the reset was not checked",
+      "noop pass 1 r3: no agent step, so the lane after the reset was not checked",
     ]);
   });
 });

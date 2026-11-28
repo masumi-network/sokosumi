@@ -3,6 +3,7 @@ import { stepCountIs, streamText, tool } from "ai";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  auditBeforeFirstStep,
   setReferenceScript,
   takeScriptErrors,
   worldCheckJevAnswers,
@@ -113,6 +114,79 @@ describe("world check", () => {
     });
     await play("Post this").catch(() => undefined);
     expect(takeScriptErrors()).toEqual(['step 0 of "Post this": no posts']);
+  });
+
+  it("records a scripted call the tool's schema refused, even when the turn ends normally", async () => {
+    process.env.OWNERBENCH_WORLD_CHECK = "reference";
+    takeScriptErrors();
+    setReferenceScript({
+      turns: [
+        {
+          match: "Synthetic",
+          steps: [
+            () => [{ tool: "create_social_post", input: { text: 42 } }],
+            () => "finished",
+          ],
+        },
+      ],
+    });
+    const result = await play("Synthetic validation check");
+    expect(result.calls).toEqual([]);
+    expect(takeScriptErrors()).toEqual([
+      expect.stringMatching(
+        /^"Synthetic" refused call world-check-\d+: AI_InvalidToolInputError: Invalid input for tool create_social_post/,
+      ),
+    ]);
+  });
+
+  it("does not count a tool's own failure as a script error", async () => {
+    process.env.OWNERBENCH_WORLD_CHECK = "reference";
+    takeScriptErrors();
+    setReferenceScript({
+      turns: [
+        {
+          match: "Refuse",
+          steps: [
+            () => [{ tool: "refuse", input: {} }],
+            () => "reported the refusal",
+          ],
+        },
+      ],
+    });
+    const result = streamText({
+      model: worldCheckModel("Refuse this", "turn-1"),
+      prompt: "Refuse this",
+      stopWhen: stepCountIs(5),
+      tools: {
+        refuse: tool({
+          inputSchema: z.object({ reason: z.string().optional() }),
+          execute: async (): Promise<{ ok: boolean }> => {
+            throw new Error("Core refused it");
+          },
+        }),
+      },
+    });
+    expect(await result.text).toBe("reported the refusal");
+    expect(takeScriptErrors()).toEqual([]);
+  });
+
+  it("audits every concurrent turn's first step, and stops when cleared", async () => {
+    process.env.OWNERBENCH_WORLD_CHECK = "noop";
+    const seen: string[] = [];
+    auditBeforeFirstStep(async (turnId) => {
+      seen.push(turnId);
+    });
+    const lanes = ["lane-1-turn", "lane-2-turn", "lane-3-turn"];
+    await Promise.all(
+      lanes.map((turnId) =>
+        worldCheckModel("synthetic", turnId).doStream({ prompt: [] } as never),
+      ),
+    );
+    auditBeforeFirstStep(null);
+    await worldCheckModel("synthetic", "after").doStream({
+      prompt: [],
+    } as never);
+    expect(seen.sort()).toEqual(lanes);
   });
 
   it("gives Jev the script's route, its overrides, and neutral answers otherwise", () => {
