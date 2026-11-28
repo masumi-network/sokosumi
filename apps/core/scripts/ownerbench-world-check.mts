@@ -84,6 +84,23 @@ for (const key of [
 for (const key of ["OPENROUTER_DEFAULT_API_KEY", "OPENROUTER_CHAT_API_KEY"])
   process.env[key] = "sk-or-world-check-off";
 
+// Files on disk and every other outbound call refused, before any Core
+// module loads (Codex on #8459): B2 proves zero real external calls.
+if (!process.env.EVAL_LOCAL_BLOB_DIR) {
+  console.error(
+    "Set EVAL_LOCAL_BLOB_DIR: a world check keeps lane files on disk.",
+  );
+  process.exit(2);
+}
+{
+  const { installLocalBlob } = await import("@/lib/evals/install-local-blob");
+  installLocalBlob(process.env.EVAL_LOCAL_BLOB_DIR);
+  const { installEvalOutboundGuard } = await import(
+    "@/lib/evals/outbound-guard"
+  );
+  installEvalOutboundGuard("enforce", process.env.EVAL_OUTBOUND_LOG);
+}
+
 const { default: prisma } = await import("@/lib/db/prisma");
 const { createEvalRun, tickEvalRuns } = await import(
   "@/services/evals/eval-runs.service"
@@ -336,8 +353,23 @@ if (held.length) {
     `held-out: ${held.length} journeys; invalid runs ${count(/INVALID RUN/)}, do-nothing passes ${count(/do-nothing PASSES/)}, reference fails ${count(/reference FAILS/)}, uncovered ${count(/UNCOVERED/)}, passes differ ${count(/passes give different/)}, leftovers ${count(/left over|not checked/)}`,
   );
 }
+// Any external call a lane attempted fails the check, even one an inner
+// service caught: the world must be complete without the network.
+const { outboundAttempts } = await import("@/lib/evals/outbound-guard");
+const blocked = outboundAttempts();
+const hosts = [...new Set(blocked.map((attempt) => attempt.host))];
+console.log(
+  `outbound: ${blocked.length} blocked call(s)${hosts.length ? ` to ${hosts.join(", ")}` : ""}`,
+);
 if (values["json-out"]) {
-  await writeFile(values["json-out"], JSON.stringify(verdicts, null, 2));
+  await writeFile(
+    values["json-out"],
+    JSON.stringify({ verdicts, outbound: blocked }, null, 2),
+  );
   console.log(`Per-journey detail written to ${values["json-out"]}`);
 }
-process.exit(verdicts.some((verdict) => verdict.problems.length) ? 1 : 0);
+process.exit(
+  blocked.length > 0 || verdicts.some((verdict) => verdict.problems.length)
+    ? 1
+    : 0,
+);
