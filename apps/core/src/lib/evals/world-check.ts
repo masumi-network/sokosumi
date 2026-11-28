@@ -88,8 +88,23 @@ export function setReferenceScript(next: ReferenceScript): void {
   reference = next;
 }
 
-function scriptFor(message: string): TurnScript | null {
+let aliases: readonly (readonly [string, string])[] = [];
+
+/**
+ * B8: other wordings of an owner step, each with the step's own words. A
+ * script matches its step's own words, so a variant is read as them first.
+ */
+export function setMessageAliases(
+  next: readonly (readonly [variant: string, original: string])[],
+): void {
+  aliases = next;
+}
+
+function scriptFor(raw: string): TurnScript | null {
   if (worldCheckMode() !== "reference") return null;
+  let message = raw;
+  for (const [variant, original] of aliases)
+    message = message.split(variant).join(original);
   // A message can quote the conversation before it: the turn is the script
   // whose text comes last, the newest message.
   let best: TurnScript | null = null;
