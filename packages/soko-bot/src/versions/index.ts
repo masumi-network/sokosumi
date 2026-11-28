@@ -45,6 +45,7 @@ import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import { cmoV27E5, v40E5 } from "./e5-test-versions.js";
 import { cmoV27E8, v40E8 } from "./e8-test-versions.js";
 import { cmoV27E11, v40E11 } from "./e11-test-versions.js";
+import { v40E12 } from "./e12-test-versions.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -142,6 +143,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v40E5,
   v40E8,
   v40E11,
+  v40E12,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
 
