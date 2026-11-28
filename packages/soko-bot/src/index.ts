@@ -48,7 +48,6 @@ export {
   sokoBotJudgeVerdictSchema,
 } from "./judge.js";
 export {
-  containsSokoBotCredentialMaterial,
   containsSokoBotSensitiveMaterial,
   createEmptySokoBotMemory,
   parseSokoBotMemory,
@@ -181,12 +180,8 @@ export {
   storedBrandBrainSchema,
 } from "./project-marketing.js";
 export {
-  ACTION_RESULT_CARD_KINDS,
-  ACTION_RESULT_REMOVAL_KINDS,
   CHAT_RESULT_PREVIEW_LIMIT,
-  CHAT_RESULT_REFERENCE_KINDS,
   type ChatResultReference,
-  type ChatResultReferenceKind,
   chatResultReferenceSchema,
   sokoBotPreviewResultInputSchema,
 } from "./result-previews.js";
@@ -249,8 +244,8 @@ export {
 } from "./task-tool-contracts.js";
 export {
   isSokoBotDecisionTarget,
-  SOKO_BOT_CONTEXT_SECTIONS,
   SOCIAL_POSTS_PER_BATCH,
+  SOKO_BOT_CONTEXT_SECTIONS,
   SOKO_BOT_NEWSLETTER_SUBSCRIBER_BATCH_MAX,
   SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION,
   SOKO_BOT_PLAN_STEP_STATUSES,
