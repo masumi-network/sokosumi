@@ -239,7 +239,13 @@ describe("DELETE /chats/rooms/{id}", () => {
         emailId: { not: null },
         emailScheduledAt: { gt: expect.any(Date) },
       },
-      select: { id: true, emailId: true, emailScheduledAt: true },
+      select: {
+        id: true,
+        emailId: true,
+        emailScheduledAt: true,
+        workspaceId: true,
+        organizationId: true,
+      },
     });
   });
 

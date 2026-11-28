@@ -31,6 +31,14 @@ import {
 import { readNotificationRowJson } from "@/helpers/notification-row-json";
 import { hasAppInFront } from "@/lib/ably/channel-occupancy";
 import prisma from "@/lib/db/prisma";
+import {
+  isEvalOrganizationNow,
+  isEvalWorkspaceNow,
+} from "@/lib/evals/eval-guard";
+import {
+  evalWorldWorkspace,
+  runInEvalWorld,
+} from "@/lib/evals/eval-world-context";
 
 /**
  * Email the reader who is not looking (SOK-1090).
@@ -292,11 +300,37 @@ export async function dispatchNotificationEmail(
   notification: Notification,
   options: DispatchNotificationEmailOptions = {},
 ): Promise<void> {
-  return dispatchNotificationEmailRevision(
-    notification,
-    options,
-    EMAIL_CONTENT_REFRESH_ATTEMPTS,
+  return inNotificationLane(notification, () =>
+    dispatchNotificationEmailRevision(
+      notification,
+      options,
+      EMAIL_CONTENT_REFRESH_ATTEMPTS,
+    ),
   );
+}
+
+/**
+ * A registered eval lane's notification keeps its email in the eval world:
+ * the send, any replacement and every later cancel run inside the
+ * eval-world mark, so none reaches Resend, whichever request triggers it.
+ * Decided by the notification's workspace (or organization) against the
+ * lane table, never by an address; any other notification is unchanged.
+ */
+async function inNotificationLane<T>(
+  row: { workspaceId: string | null; organizationId: string | null },
+  run: () => Promise<T>,
+): Promise<T> {
+  if (evalWorldWorkspace()) return run();
+  const lane =
+    row.workspaceId !== null
+      ? (await isEvalWorkspaceNow(prisma, row.workspaceId))
+        ? row.workspaceId
+        : null
+      : row.organizationId !== null &&
+          (await isEvalOrganizationNow(row.organizationId))
+        ? row.organizationId
+        : null;
+  return lane ? runInEvalWorld(lane, run) : run();
 }
 
 async function dispatchNotificationEmailRevision(
@@ -663,6 +697,9 @@ export interface EmailedNotificationRow {
   id: string;
   emailId: null | string;
   emailScheduledAt: Date | null;
+  /** Where the row lives: a lane's row is cancelled in the eval world. */
+  workspaceId: string | null;
+  organizationId: string | null;
 }
 
 /**
@@ -702,7 +739,7 @@ export async function cancelNotificationEmails(
           return false;
         }
 
-        await cancelEmail(emailId);
+        await inNotificationLane(row, () => cancelEmail(emailId));
 
         return true;
       });
@@ -731,4 +768,6 @@ export const EMAILED_NOTIFICATION_COLUMNS = {
   id: true,
   emailId: true,
   emailScheduledAt: true,
+  workspaceId: true,
+  organizationId: true,
 } as const;

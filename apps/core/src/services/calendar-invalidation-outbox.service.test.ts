@@ -200,6 +200,9 @@ describe("calendarInvalidationOutboxService", () => {
           id: "n1",
           emailId: "e1",
           emailScheduledAt: new Date("2026-09-21T20:00:00.000Z"),
+          // Queued before rows carried them: the real path, as before.
+          workspaceId: null,
+          organizationId: null,
         },
       ],
       { retryOnFailure: true },
