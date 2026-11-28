@@ -55,6 +55,20 @@ function emptyPage() {
 
 export class Rest {
   readonly channels = { get: channel };
+
+  /** One message set to many channels; every channel accepts it. */
+  async batchPublish(spec: { channels: string[]; messages: unknown }) {
+    for (const name of spec.channels)
+      publishedLocally.push({ channel: name, name: "batch" });
+    return {
+      successCount: spec.channels.length,
+      failureCount: 0,
+      results: spec.channels.map((name) => ({
+        channel: name,
+        messageId: "local",
+      })),
+    };
+  }
   readonly auth = {
     async createTokenRequest(params: { clientId?: string } = {}) {
       return {
