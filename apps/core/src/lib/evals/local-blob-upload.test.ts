@@ -1,0 +1,107 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { createBlobUploadGrant } from "../blob-upload-grant";
+import { get, list, put } from "./local-blob";
+import { installEvalOutboundGuard } from "./outbound-guard";
+
+vi.mock("@vercel/blob", () => import("./local-blob"));
+vi.mock("@/lib/evlog", () => ({ attachUploadToLogger: vi.fn() }));
+
+let dir: string;
+const transport = vi.fn(async () => {
+  throw new Error("network is disabled in this test");
+});
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "local-blob-upload-"));
+  vi.stubEnv("EVAL_LOCAL_BLOB_DIR", dir);
+  vi.stubGlobal("fetch", transport);
+  installEvalOutboundGuard("enforce");
+});
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  await rm(dir, { recursive: true, force: true });
+});
+
+it("uploads a new document with the PUT grant Core returns, and reads it back", async () => {
+  const grant = await createBlobUploadGrant({
+    pathname: "drive/example/notes.txt",
+    contentType: "text/plain",
+    access: "private",
+    token: "test-only",
+    addRandomSuffix: false,
+    maximumSizeInBytes: 15,
+    maxSizeBytes: 15,
+  });
+  const response = await fetch(grant.uploadUrl, {
+    method: grant.method,
+    headers: grant.headers,
+    body: "Thursday notes",
+  });
+  expect(transport).not.toHaveBeenCalled();
+  expect(response.ok).toBe(true);
+  const stored = await get(grant.pathname);
+  expect(stored?.blob.contentType).toBe("text/plain");
+  expect(await new Response(stored?.stream).text()).toBe("Thursday notes");
+});
+
+it("refuses an upload outside its grant, as Core's Blob grant would", async () => {
+  const grantFor = (pathname: string) =>
+    createBlobUploadGrant({
+      pathname,
+      contentType: "text/plain",
+      access: "private",
+      token: "test-only",
+      addRandomSuffix: false,
+      maximumSizeInBytes: 5,
+      maxSizeBytes: 5,
+    });
+  const send = (url: string, body: string, contentType = "text/plain") =>
+    fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body,
+    });
+  // No grant at all, or one written for another file.
+  expect(
+    (await send("https://local-blob.evals.invalid/drive/x.txt", "x")).status,
+  ).toBe(403);
+  const other = await grantFor("drive/example/a.txt");
+  expect(
+    (await send(other.uploadUrl.replace("/a.txt", "/b.txt"), "x")).status,
+  ).toBe(403);
+  // Too large, or a content type the grant does not allow.
+  expect(
+    (await send((await grantFor("drive/example/c.txt")).uploadUrl, "too long"))
+      .status,
+  ).toBe(400);
+  expect(
+    (
+      await send(
+        (
+          await grantFor("drive/example/d.txt")
+        ).uploadUrl,
+        "x",
+        "image/png",
+      )
+    ).status,
+  ).toBe(400);
+  // Within its grant it writes once; the grant is spent and no overwrite.
+  const grant = await grantFor("drive/example/e.txt");
+  expect((await send(grant.uploadUrl, "first")).status).toBe(200);
+  expect((await send(grant.uploadUrl, "again")).status).toBe(403);
+  expect(
+    (await send((await grantFor("drive/example/e.txt")).uploadUrl, "third"))
+      .status,
+  ).toBe(400);
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it("lists an owner's file that happens to end in .meta.json", async () => {
+  const pathname = "drive/example/invoice.meta.json";
+  await put(pathname, '{"revision":2}', { contentType: "application/json" });
+  const files = await list({ prefix: "drive/example/" });
+  expect(files.blobs.map((file) => file.pathname)).toContain(pathname);
+});
