@@ -39,29 +39,13 @@ export function socialPostMediaRefFromDriveFile(
   return buildSocialPostMediaRef(file);
 }
 
-function pathnameCounts(
-  refs: readonly SocialPostMediaRef[],
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const ref of refs) {
-    counts.set(ref.pathname, (counts.get(ref.pathname) ?? 0) + 1);
-  }
-  return counts;
-}
-
-/** Order-insensitive multiset comparison of two attachment lists. */
+/** Order-sensitive comparison of two attachment lists by pathname. */
 export function sameSocialPostMedia(
   a: readonly SocialPostMediaRef[],
   b: readonly SocialPostMediaRef[],
 ): boolean {
   if (a.length !== b.length) return false;
-  const counts = pathnameCounts(a);
-  for (const ref of b) {
-    const remaining = counts.get(ref.pathname);
-    if (!remaining) return false;
-    counts.set(ref.pathname, remaining - 1);
-  }
-  return true;
+  return a.every((ref, index) => ref.pathname === b[index]?.pathname);
 }
 
 /** True when the same Drive file is already attached. */

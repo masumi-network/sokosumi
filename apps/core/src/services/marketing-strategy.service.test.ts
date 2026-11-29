@@ -210,8 +210,10 @@ describe("a talking video's post planned again", () => {
   ];
 
   async function plan(newScript: string) {
-    const updates: { where: { id: string }; data: Record<string, unknown> }[] =
-      [];
+    const updates: {
+      where: { id: string; revision?: number };
+      data: Record<string, unknown>;
+    }[] = [];
     const tx = {
       socialPost: {
         findMany: async () => [
@@ -220,6 +222,7 @@ describe("a talking video's post planned again", () => {
             status: "SCHEDULED",
             provider: "linkedin",
             text: "A free homepage",
+            revision: 0,
             media,
             planning: {
               id: "w2",
@@ -231,8 +234,9 @@ describe("a talking video's post planned again", () => {
             },
           },
         ],
-        update: async (input: (typeof updates)[number]) => {
+        updateMany: async (input: (typeof updates)[number]) => {
           updates.push(input);
+          return { count: 1 };
         },
         createMany: async () => undefined,
       },
@@ -298,12 +302,17 @@ describe("a video in other shapes", () => {
     const tx = {
       socialPost: {
         findMany: async () => existing,
-        update: async (input: {
-          where: { id: string };
-          data: { status?: string; planning?: Record<string, unknown> };
+        updateMany: async (input: {
+          where: { id: string; revision?: number };
+          data: {
+            status?: string;
+            text?: string;
+            planning?: Record<string, unknown>;
+          };
         }) => {
           if (input.data.status === "CANCELED") canceled.push(input.where.id);
-          else if (input.data.planning) updated.push(input.data.planning);
+          else if (input.data.planning) updated.push(input.data);
+          return { count: 1 };
         },
         createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
           created.push(...data);
@@ -331,7 +340,8 @@ describe("a video in other shapes", () => {
           (post.planning as { videoOfTalking?: boolean }).videoOfTalking,
       ),
       canceled,
-      updated,
+      updated: updated.map((row) => row.planning),
+      updatedData: updated,
     };
   }
 
@@ -502,6 +512,7 @@ describe("a video in other shapes", () => {
       status: "DRAFT",
       provider,
       text: "Roasted this morning",
+      revision: 0,
       media: [],
       planning: {
         id: planningId,
@@ -517,10 +528,159 @@ describe("a video in other shapes", () => {
     expect(canceled).toEqual(["post-old"]);
   });
 
+  it("preserves an explicit copy caption when the source video and its copy are saved together", async () => {
+    const existingSource = {
+      id: "post-ig",
+      status: "DRAFT",
+      provider: "instagram",
+      text: "Old source brief",
+      revision: 0,
+      media: [],
+      planning: {
+        id: "v1",
+        title: "Roasted this morning",
+        format: "reel",
+        brief: "Old source brief",
+        alsoOn: ["tiktok"],
+      },
+    };
+    const existingCopy = {
+      id: "post-tt",
+      status: "DRAFT",
+      provider: "tiktok",
+      text: "Old source brief",
+      revision: 0,
+      media: [],
+      planning: {
+        id: "v1@tiktok",
+        title: "Roasted this morning",
+        format: "video",
+        brief: "Old source brief",
+        videoOf: "v1",
+      },
+    };
+    const { updatedData } = await plan(
+      "cmo-v24",
+      [existingSource, existingCopy],
+      [
+        {
+          ...entry,
+          id: "post-ig",
+          brief: "Fresh source brief",
+          alsoOn: ["tiktok"],
+        },
+        {
+          ...entry,
+          id: "post-tt",
+          channel: "tiktok",
+          format: "video",
+          alsoOn: undefined,
+          draft: "Explicit TikTok caption for the copy",
+        },
+      ],
+    );
+    expect(updatedData).toHaveLength(2);
+    const copyWrite = updatedData.find(
+      (row) =>
+        (row.planning as { videoOf?: string } | undefined)?.videoOf === "v1",
+    );
+    expect(copyWrite).toMatchObject({
+      text: "Explicit TikTok caption for the copy",
+      planning: expect.objectContaining({
+        id: "v1@tiktok",
+        videoOf: "v1",
+        script: entry.script,
+        textAuthored: true,
+      }),
+    });
+  });
+
   it("refuses a target in alsoOn unless the version opts in", () => {
     expect(cmoAlsoOnProblem(entry, false)).toContain(
       "cannot also go out on instagram_feed, x, linkedin_wide",
     );
     expect(cmoAlsoOnProblem(entry, true)).toBeNull();
+  });
+});
+
+describe("planMarketingStrategyPosts concurrent caption protection", () => {
+  it("re-reads on revision conflict and preserves a concurrently saved owner caption", async () => {
+    const calls: {
+      where: { id: string; revision?: number };
+      data: Record<string, unknown>;
+    }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-race",
+            status: "DRAFT",
+            provider: "linkedin",
+            text: "Old brief placeholder",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "entry-race",
+              title: "Launch note",
+              format: "post",
+              brief: "Old brief placeholder",
+            },
+          },
+        ],
+        updateMany: async (input: (typeof calls)[number]) => {
+          calls.push(input);
+          return { count: input.where.revision === 0 ? 0 : 1 };
+        },
+        findUnique: async () => ({
+          id: "post-race",
+          status: "DRAFT",
+          provider: "linkedin",
+          text: "Owner saved final caption",
+          revision: 1,
+          socialConnectionId: null,
+          socialConnection: null,
+          media: [],
+          planning: {
+            id: "entry-race",
+            title: "Launch note",
+            format: "post",
+            brief: "Old brief placeholder",
+            textAuthored: true,
+          },
+        }),
+        createMany: async () => undefined,
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-race",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Launch note",
+          brief: "Updated planning brief",
+          status: "idea",
+        } as never,
+      ],
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.where).toEqual({ id: "post-race", revision: 0 });
+    expect(calls[1]?.where).toEqual({ id: "post-race", revision: 1 });
+    expect(calls[1]?.data).not.toHaveProperty("text");
+    expect(calls[1]?.data.planning).toMatchObject({
+      brief: "Updated planning brief",
+      textAuthored: true,
+    });
   });
 });

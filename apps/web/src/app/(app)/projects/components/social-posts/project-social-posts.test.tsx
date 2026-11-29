@@ -10023,4 +10023,82 @@ describe("ProjectSocialPosts", () => {
       },
     );
   });
+
+  it("omits untouched caption text when reordering carousel images in the composer", async () => {
+    const user = userEvent.setup();
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const slideOne = {
+      pathname: drivePickerFile.pathname,
+      fileUrl: drivePickerFile.fileUrl,
+      name: drivePickerFile.name,
+      size: drivePickerFile.size,
+      mimeType: "image/png",
+      kind: "image" as const,
+    };
+    const slideTwo = {
+      pathname: "drive/users/user-1/slide-2.png",
+      fileUrl: "https://store.public.blob.vercel-storage.com/slide-2.png",
+      name: "slide-2.png",
+      size: 2048,
+      mimeType: "image/png",
+      kind: "image" as const,
+    };
+    const draft = buildPost({
+      id: "post-li-carousel",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: "Untouched carousel planning placeholder.",
+      media: [slideOne, slideTwo],
+      revision: 4,
+      socialConnection: linkedIn,
+      canEdit: true,
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: { ...draft, media: [slideTwo, slideOne], revision: 5 },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: `Remove ${drivePickerFile.name}`,
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add from Drive" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: `pick ${drivePickerFile.name}` }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: draft.id,
+      media: [slideTwo, slideOne],
+      revision: 4,
+    });
+    expect(payload).not.toHaveProperty("text");
+  });
 });

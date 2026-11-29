@@ -1183,21 +1183,13 @@ export function SocialPostComposerDialog({
     setPending("save");
     try {
       if (mode.kind === "edit") {
-        // Send caption text only when the owner edited it (or saved without
-        // changing any other field) so comment-only / media-only / account-only
-        // edits preserve Core's placeholder authorship state.
-        const editOtherFieldsChanged =
-          trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
-          !sameSocialPostMedia(media, initial.media) ||
-          threadChanged ||
-          quoteChanged ||
-          (connectionIds[0] ?? "") !== (mode.post.socialConnection?.id ?? "") ||
-          (keptTime !== null && scheduledAt !== initial.scheduledAt);
-        const includeText = editTextChanged || !editOtherFieldsChanged;
+        // Send caption text only when the owner edited it so comment-only,
+        // media-order, account-only, or unchanged saves preserve Core's
+        // placeholder authorship state.
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          ...(includeText ? { text: trimmedText } : {}),
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,

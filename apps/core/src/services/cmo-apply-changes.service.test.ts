@@ -837,5 +837,45 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         }),
       ),
     ).toBe(false);
+    // Legacy title placeholders without textAuthored stay unwritten even when brief is also present,
+    // including weighted-clipped (140 Han) and legacy UTF-16-clipped (141 Han) X titles.
+    expect(
+      postWritten(
+        { text: "Old title placeholder", provider: "linkedin" },
+        planningMetaOf({
+          title: "Old title placeholder",
+          brief: "Different brief added later",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      postWritten(
+        { text: clipText(han141, "x", null), provider: "x" },
+        planningMetaOf({
+          title: han141,
+          brief: "Different brief added later",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      postWritten(
+        { text: han141, provider: "x" },
+        planningMetaOf({
+          title: han141,
+          brief: "Different brief added later",
+        }),
+      ),
+    ).toBe(false);
+    // Explicit textAuthored: true honors a caption matching planning.title verbatim.
+    expect(
+      postWritten(
+        { text: "Old title placeholder", provider: "linkedin" },
+        planningMetaOf({
+          title: "Old title placeholder",
+          brief: "Different brief added later",
+          textAuthored: true,
+        }),
+      ),
+    ).toBe(true);
   });
 });

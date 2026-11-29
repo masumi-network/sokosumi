@@ -1916,8 +1916,34 @@ export async function updateSocialPost(
     data.media = mediaJson(media);
   }
   const tag = await cmoLinkTags(tx, input, post, provider);
+  const planningMeta = planningMetaOf(post.planning);
+  const storedPlanning =
+    post.planning &&
+    typeof post.planning === "object" &&
+    !Array.isArray(post.planning)
+      ? socialPostPlanningSchema.safeParse(post.planning).data
+      : undefined;
+  const wasWritten = postWritten(
+    { text: post.text, provider: currentProvider },
+    storedPlanning ?? planningMeta,
+  );
+  const placeholderSource = storedPlanning
+    ? { brief: storedPlanning.brief, title: storedPlanning.title }
+    : planningMeta &&
+        (planningMeta.brief !== undefined || planningMeta.title !== undefined)
+      ? { brief: planningMeta.brief, title: planningMeta.title ?? "" }
+      : null;
+  const rawText =
+    input.text !== undefined
+      ? tag(input.text)
+      : providerChanged &&
+          placeholderSource &&
+          !wasWritten &&
+          post.text.trim() !== ""
+        ? placeholderText(placeholderSource, provider)
+        : post.text;
   const text = requireTextWithinLimit(
-    input.text !== undefined ? tag(input.text) : post.text,
+    rawText,
     provider,
     media.length > 0,
     subscriptionType,
@@ -1931,24 +1957,20 @@ export async function updateSocialPost(
     data.text = text;
     if (
       input.text !== undefined &&
+      storedPlanning &&
       post.planning &&
       typeof post.planning === "object" &&
       !Array.isArray(post.planning)
     ) {
-      const storedPlanning = socialPostPlanningSchema.safeParse(
-        post.planning,
-      ).data;
-      if (storedPlanning) {
-        if (text.trim() !== "" && storedPlanning.textAuthored !== true) {
-          data.planning = jsonInput({
-            ...(post.planning as Record<string, unknown>),
-            textAuthored: true,
-          });
-        } else if (text.trim() === "" && storedPlanning.textAuthored === true) {
-          const { textAuthored: _cleared, ...restPlanning } =
-            post.planning as Record<string, unknown>;
-          data.planning = jsonInput(restPlanning);
-        }
+      if (text.trim() !== "" && storedPlanning.textAuthored !== true) {
+        data.planning = jsonInput({
+          ...(post.planning as Record<string, unknown>),
+          textAuthored: true,
+        });
+      } else if (text.trim() === "" && storedPlanning.textAuthored === true) {
+        const { textAuthored: _cleared, ...restPlanning } =
+          post.planning as Record<string, unknown>;
+        data.planning = jsonInput(restPlanning);
       }
     }
     if (input.media === undefined) {

@@ -638,6 +638,96 @@ function withoutUndefined<T extends object>(value: T): Partial<T> {
   ) as Partial<T>;
 }
 
+const PLAN_POST_SELECT = {
+  id: true,
+  status: true,
+  provider: true,
+  text: true,
+  revision: true,
+  socialConnectionId: true,
+  socialConnection: { select: { subscriptionType: true } },
+  planning: true,
+  media: true,
+} as const;
+
+const MAX_PLAN_POST_UPDATE_RETRIES = 3;
+
+function buildPlannedPostPlanning(
+  entry: CmoCalendarEntry,
+  provider: string,
+  stored: SocialPostPlanning | null,
+  isDerivedCopy: boolean,
+): SocialPostPlanning {
+  // A video's other shape stands only on the post Core made for it, found
+  // by its post id or plan id; anywhere else it is held to the plan's
+  // formats, as a plan save is.
+  const sentFormat =
+    isDerivedCopy || (stored?.videoOf && stored.format === entry.format)
+      ? entry.format
+      : planEntryFormat({ ...entry, channel: provider });
+  const parsed = socialPostPlanningSchema.parse({
+    ...entry,
+    format: sentFormat,
+  });
+  const mergedFormat =
+    stored?.videoOf && !isDerivedCopy ? stored.format : parsed.format;
+  return {
+    ...withoutUndefined({
+      ...stored,
+      ...withoutUndefined(parsed),
+      // What a copy speaks is its entry's: a save of the copy changes its
+      // own caption and plan only.
+      ...(stored?.videoOf && !isDerivedCopy
+        ? {
+            // Core chose the copy's format (its network's shape).
+            format: stored.format,
+            // A short video's copy is the same file: its picture plan too.
+            visual: stored.visual,
+            visualFileIds: stored.visualFileIds,
+            script: stored.script,
+            presenter: stored.presenter,
+            voice: stored.voice,
+            shortFormat: stored.shortFormat,
+            hookLine: stored.hookLine,
+            languageCode: stored.languageCode,
+            alsoOn: undefined,
+            videoOf: stored.videoOf,
+            videoOfTalking: stored.videoOfTalking,
+          }
+        : {}),
+    }),
+    id: stored?.id ?? entry.id,
+    title: parsed.title,
+    format: mergedFormat,
+  };
+}
+
+function mergeDerivedAndExplicitCopy(
+  derivedCopy: CmoCalendarEntry,
+  explicit: CmoCalendarEntry,
+): CmoCalendarEntry {
+  return {
+    ...derivedCopy,
+    ...withoutUndefined(explicit),
+    // Parent owns the copy's channel, shape, and shared video production plan;
+    // the explicit copy entry owns its caption (draft) and copy-level copy fields.
+    id: derivedCopy.id,
+    channel: derivedCopy.channel,
+    format: derivedCopy.format,
+    visual: derivedCopy.visual,
+    visualFileIds: derivedCopy.visualFileIds,
+    script: derivedCopy.script,
+    presenter: derivedCopy.presenter,
+    voice: derivedCopy.voice,
+    shortFormat: derivedCopy.shortFormat,
+    hookLine: derivedCopy.hookLine,
+    languageCode: derivedCopy.languageCode,
+    alsoOn: undefined,
+    videoOf: derivedCopy.videoOf,
+    videoOfTalking: derivedCopy.videoOfTalking,
+  };
+}
+
 /**
  * Writes calendar entries on live social networks as the version's Social
  * posts: a new entry (or one whose post was canceled) becomes a draft with
@@ -664,17 +754,9 @@ export async function planMarketingStrategyPosts(
   const posts = await db.socialPost.findMany({
     where: { marketingStrategyId: version.id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      status: true,
-      provider: true,
-      text: true,
-      socialConnectionId: true,
-      socialConnection: { select: { subscriptionType: true } },
-      planning: true,
-      media: true,
-    },
+    select: PLAN_POST_SELECT,
   });
+  type PlannedPostRow = (typeof posts)[number];
   const connections = await db.projectSocialConnection.findMany({
     where: { projectId: version.projectId, status: "active" },
     orderBy: { createdAt: "asc" },
@@ -684,7 +766,7 @@ export async function planMarketingStrategyPosts(
   const timeZone = await planTimeZone(version.projectId, db);
   // An entry is found by its post's id or by the plan's entry id; the
   // newest post of an entry wins.
-  const byEntry = new Map<string, (typeof posts)[number]>();
+  const byEntry = new Map<string, PlannedPostRow>();
   for (const post of posts) {
     byEntry.set(post.id, post);
     const entryId = parseSocialPostPlanning(post.planning)?.id;
@@ -694,52 +776,42 @@ export async function planMarketingStrategyPosts(
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
-  const entries = [...input.entries];
-  // The posts Core plans here for a talking video's other networks.
-  const copies = new Set<CmoCalendarEntry>();
+
+  // Resolve and deduplicate every target post across explicit entries and
+  // parent-derived video copies before writing, so saving a video and its
+  // linked copy together writes the copy once with its explicit caption intact.
+  interface PlannedWrite {
+    post: PlannedPostRow | undefined;
+    explicit?: CmoCalendarEntry;
+    derivedCopy?: CmoCalendarEntry;
+    provider: string;
+  }
+  const plannedByKey = new Map<string, PlannedWrite>();
+  const canceledCopies = new Map<string, PlannedPostRow>();
   // Read once, on the first video with alsoOn.
   let shapes: boolean | undefined;
-  for (const entry of entries) {
+
+  for (const entry of input.entries) {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
     const post = byEntry.get(entry.id);
     const stored = parseSocialPostPlanning(post?.planning);
-    // A video's other shape stands only on the post Core made for it, found
-    // by its post id or plan id; anywhere else it is held to the plan's
-    // formats, as a plan save is.
-    const sentFormat =
-      copies.has(entry) || (stored?.videoOf && stored.format === entry.format)
-        ? entry.format
-        : planEntryFormat({ ...entry, channel: provider });
-    const planning = {
-      ...withoutUndefined({
-        ...stored,
-        ...withoutUndefined(
-          socialPostPlanningSchema.parse({ ...entry, format: sentFormat }),
-        ),
-        // What a copy speaks is its entry's: a save of the copy changes its
-        // own caption and plan only.
-        ...(stored?.videoOf && !copies.has(entry)
-          ? {
-              // Core chose the copy's format (its network's shape).
-              format: stored.format,
-              // A short video's copy is the same file: its picture plan too.
-              visual: stored.visual,
-              visualFileIds: stored.visualFileIds,
-              script: stored.script,
-              presenter: stored.presenter,
-              voice: stored.voice,
-              shortFormat: stored.shortFormat,
-              hookLine: stored.hookLine,
-              languageCode: stored.languageCode,
-              alsoOn: undefined,
-              videoOf: stored.videoOf,
-              videoOfTalking: stored.videoOfTalking,
-            }
-          : {}),
-      }),
-      id: stored?.id ?? entry.id,
-    };
+    const key = post ? `post:${post.id}` : `new:${entry.id}`;
+    const existingPlanned = plannedByKey.get(key);
+    if (existingPlanned) {
+      existingPlanned.explicit = existingPlanned.explicit
+        ? {
+            ...existingPlanned.explicit,
+            ...withoutUndefined(entry),
+            ...(existingPlanned.explicit.draft?.trim() && !entry.draft?.trim()
+              ? { draft: existingPlanned.explicit.draft }
+              : {}),
+          }
+        : entry;
+    } else {
+      plannedByKey.set(key, { post, explicit: entry, provider });
+    }
+    const planning = buildPlannedPostPlanning(entry, provider, stored, false);
     if (!planning.videoOf) {
       const wanted = cmoVideoCopies(
         {
@@ -752,18 +824,20 @@ export async function planMarketingStrategyPosts(
           : false,
       );
       const wantedIds = new Set<string>();
+      const {
+        applyOpId: _applyOpId,
+        applyCreateOpId: _applyCreateOpId,
+        textAuthored: _textAuthored,
+        ...copyPlanning
+      } = planning;
       for (const target of wanted) {
-        const copy = {
+        const copy: CmoCalendarEntry = {
           ...entry,
-          ...planning,
+          ...copyPlanning,
           id: videoCopyId(planning.id, target.name),
           channel: target.channel,
           format: target.format,
           alsoOn: undefined,
-          // The marks of the owner's change ops belong to the post they made.
-          applyOpId: undefined,
-          applyCreateOpId: undefined,
-          textAuthored: undefined,
           videoOf: planning.id,
           videoOfTalking: isCmoShapedVideoFormat(target.channel, target.format)
             ? isCmoTalkingFormat(provider, planning.format ?? entry.format)
@@ -772,8 +846,19 @@ export async function planMarketingStrategyPosts(
           socialPostId: undefined,
         };
         wantedIds.add(copy.id);
-        copies.add(copy);
-        entries.push(copy);
+        const copyPost = byEntry.get(copy.id);
+        const copyKey = copyPost ? `post:${copyPost.id}` : `new:${copy.id}`;
+        const existingCopy = plannedByKey.get(copyKey);
+        if (existingCopy) {
+          existingCopy.derivedCopy = copy;
+          existingCopy.provider = target.channel;
+        } else {
+          plannedByKey.set(copyKey, {
+            post: copyPost,
+            derivedCopy: copy,
+            provider: target.channel,
+          });
+        }
       }
       // A copy is its planning id: a network can carry two (a Reel and a
       // feed video), and taking one off the list cancels only that one.
@@ -783,17 +868,46 @@ export async function planMarketingStrategyPosts(
           copyPlanning?.videoOf === planning.id &&
           !wantedIds.has(copyPlanning.id ?? "") &&
           unpublished(copy.status)
-        )
-          await db.socialPost.update({
-            where: { id: copy.id },
-            data: canceledPost(now),
-          });
+        ) {
+          canceledCopies.set(copy.id, copy);
+        }
       }
     }
-    const connection = connections.find((item) => item.provider === provider);
+  }
+
+  for (const copy of canceledCopies.values()) {
+    plannedByKey.delete(`post:${copy.id}`);
+    await db.socialPost.updateMany({
+      where: {
+        id: copy.id,
+        revision: copy.revision,
+        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      },
+      data: canceledPost(now),
+    });
+  }
+
+  for (const item of plannedByKey.values()) {
+    const isDerivedCopy = item.derivedCopy !== undefined;
+    const entry =
+      item.derivedCopy && item.explicit
+        ? mergeDerivedAndExplicitCopy(item.derivedCopy, item.explicit)
+        : (item.explicit ?? item.derivedCopy!);
+    const provider = item.provider;
+    const post = item.post;
+    const connection = connections.find(
+      (itemConn) => itemConn.provider === provider,
+    );
     const entryDraft = entry.draft?.trim();
     if (!post || post.status === "CANCELED") {
       if (entry.status === "skipped" || entry.status === "published") continue;
+      const stored = parseSocialPostPlanning(post?.planning);
+      const planning = buildPlannedPostPlanning(
+        entry,
+        provider,
+        stored,
+        isDerivedCopy,
+      );
       const { textAuthored: _ignored, ...draftPlanning } = planning;
       drafts.push({
         projectId: version.projectId,
@@ -817,69 +931,116 @@ export async function planMarketingStrategyPosts(
       continue;
     }
     if (!unpublished(post.status)) continue;
-    // A talking video made for other words is taken off, so Core makes the
-    // new one: a carried-over post kept a video of an older script.
-    const remake =
-      spokenChanged(stored, planning) &&
-      parseSocialPostMedia(post.media, post.id).length > 0;
-    // A scheduled post's words and time change through Social, which checks them.
-    const draft = post.status !== "SCHEDULED" || remake;
-    const existingWritten = postWritten(
+    const initialWritten = postWritten(
       { text: post.text, provider: post.provider },
-      stored,
+      parseSocialPostPlanning(post.planning),
     );
-    const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
-    const updatedPlanning =
-      (draft && Boolean(entryDraft)) || existingWritten
-        ? { ...cleanPlanning, textAuthored: true }
-        : cleanPlanning;
-    const postSubscriptionType = post.socialConnectionId
-      ? (connectionById.get(post.socialConnectionId)?.subscriptionType ??
-        post.socialConnection?.subscriptionType ??
-        null)
-      : null;
-    await db.socialPost.update({
-      where: { id: post.id },
-      data:
-        entry.status === "skipped"
-          ? canceledPost(now)
-          : {
-              planning: updatedPlanning,
-              ...(remake
-                ? {
-                    media: [],
-                    status: "DRAFT" as const,
-                    scheduledByUserId: null,
-                    scheduledByCoworkerId: null,
-                  }
-                : {}),
-              ...(draft
-                ? {
-                    scheduledAt: plannedAt(entry, timeZone),
-                    ...(entryDraft
-                      ? {
-                          text: clipText(
-                            entryDraft,
-                            post.provider,
-                            postSubscriptionType,
-                          ),
-                        }
-                      : !existingWritten
+    let current: PlannedPostRow = post;
+    let updated = false;
+    for (
+      let attempt = 0;
+      attempt < MAX_PLAN_POST_UPDATE_RETRIES;
+      attempt += 1
+    ) {
+      if (!unpublished(current.status)) {
+        updated = true;
+        break;
+      }
+      const currentStored = parseSocialPostPlanning(current.planning);
+      const planning = buildPlannedPostPlanning(
+        entry,
+        provider,
+        currentStored,
+        isDerivedCopy,
+      );
+      // A talking video made for other words is taken off, so Core makes the
+      // new one: a carried-over post kept a video of an older script.
+      const remake =
+        spokenChanged(currentStored, planning) &&
+        parseSocialPostMedia(current.media, current.id).length > 0;
+      // A scheduled post's words and time change through Social, which checks them.
+      const draft = current.status !== "SCHEDULED" || remake;
+      const existingWritten = postWritten(
+        { text: current.text, provider: current.provider },
+        currentStored,
+      );
+      // If a concurrent edit authored this draft after our initial read, never
+      // overwrite the newly saved caption with either a refreshed brief or a
+      // stale piece draft.
+      const keepConcurrentCaption =
+        attempt > 0 && !initialWritten && existingWritten;
+      const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
+      const updatedPlanning =
+        (draft && Boolean(entryDraft) && !keepConcurrentCaption) ||
+        existingWritten
+          ? { ...cleanPlanning, textAuthored: true }
+          : cleanPlanning;
+      const postSubscriptionType = current.socialConnectionId
+        ? (connectionById.get(current.socialConnectionId)?.subscriptionType ??
+          current.socialConnection?.subscriptionType ??
+          null)
+        : null;
+      const written = await db.socialPost.updateMany({
+        where: { id: current.id, revision: current.revision },
+        data:
+          entry.status === "skipped"
+            ? canceledPost(now)
+            : {
+                planning: updatedPlanning,
+                ...(remake
+                  ? {
+                      media: [],
+                      status: "DRAFT" as const,
+                      scheduledByUserId: null,
+                      scheduledByCoworkerId: null,
+                    }
+                  : {}),
+                ...(draft
+                  ? {
+                      scheduledAt: plannedAt(entry, timeZone),
+                      ...(entryDraft && !keepConcurrentCaption
                         ? {
-                            text: placeholderText(
-                              {
-                                brief: cleanPlanning.brief,
-                                title: cleanPlanning.title ?? entry.title,
-                              },
-                              post.provider,
+                            text: clipText(
+                              entryDraft,
+                              current.provider,
+                              postSubscriptionType,
                             ),
                           }
-                        : {}),
-                  }
-                : {}),
-              revision: { increment: 1 },
-            },
-    });
+                        : !existingWritten
+                          ? {
+                              text: placeholderText(
+                                {
+                                  brief: cleanPlanning.brief,
+                                  title: cleanPlanning.title ?? entry.title,
+                                },
+                                current.provider,
+                              ),
+                            }
+                          : {}),
+                    }
+                  : {}),
+                revision: { increment: 1 },
+              },
+      });
+      if (written.count === 1) {
+        updated = true;
+        break;
+      }
+      const fresh = await db.socialPost.findUnique({
+        where: { id: current.id },
+        select: PLAN_POST_SELECT,
+      });
+      if (!fresh || fresh.status === "CANCELED" || !unpublished(fresh.status)) {
+        updated = true;
+        break;
+      }
+      current = fresh;
+    }
+    if (!updated) {
+      throw conflict(
+        "A planned Social post changed concurrently while updating the strategy; please retry",
+      );
+    }
   }
   if (drafts.length > 0) await db.socialPost.createMany({ data: drafts });
 }

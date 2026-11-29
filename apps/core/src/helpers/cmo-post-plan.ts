@@ -62,13 +62,25 @@ export function placeholderText(
 }
 
 /** Legacy UTF-16 slice placeholder used before weighted X clipping. */
-function legacyPlaceholderText(
-  entry: Pick<CmoCalendarEntry, "brief" | "title">,
-  provider: string,
-): string {
-  return (entry.brief ?? entry.title)
+function legacyClipText(text: string, provider: string): string {
+  return text
     .trim()
     .slice(0, SOCIAL_POST_TEXT_LIMITS[provider as SocialPostProvider] ?? 280);
+}
+
+function matchesPlaceholderValue(
+  text: string,
+  value: string | undefined,
+  provider: string,
+): boolean {
+  if (value === undefined) return false;
+  const trimmed = value.trim();
+  if (trimmed === "") return false;
+  return (
+    text === trimmed ||
+    text === clipText(trimmed, provider) ||
+    text === legacyClipText(trimmed, provider)
+  );
 }
 
 export interface PostPlanningMeta {
@@ -103,13 +115,13 @@ export function postWritten(
   if (post.text.trim() === "") return false;
   if (!planning || planning.textAuthored === true) return true;
   if (planning.textAuthored === false) return false;
-  const title = planning.title ?? post.text.slice(0, 80);
-  const entry = { brief: planning.brief, title };
-  return (
-    post.text !== placeholderText(entry, post.provider) &&
-    post.text !== legacyPlaceholderText(entry, post.provider) &&
-    (planning.brief === undefined || post.text !== planning.brief.trim())
-  );
+  if (matchesPlaceholderValue(post.text, planning.brief, post.provider)) {
+    return false;
+  }
+  if (matchesPlaceholderValue(post.text, planning.title, post.provider)) {
+    return false;
+  }
+  return true;
 }
 
 /** Whether a talking video's post now speaks other words, or with another presenter or voice. */
