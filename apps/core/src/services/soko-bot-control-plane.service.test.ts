@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  getSokoBotVersion,
   isSokoBotAnnouncementCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
@@ -12,6 +13,10 @@ import {
   type SokoBotRuntime,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import { recordCoreError } from "@/lib/evlog";
@@ -23,6 +28,7 @@ import {
 } from "@/services/soko-bot-delivery.service";
 import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service";
 import * as proactive from "@/services/soko-bot-proactive.service";
+import * as versionService from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
 import { expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
@@ -128,6 +134,7 @@ const {
       SOKO_BOT_PROACTIVE_PAUSED: boolean;
       SOKO_BOT_ENABLED?: boolean;
       EXA_API_KEY?: string;
+      NETWORK_PREPROD_ENABLED?: boolean;
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: string[];
     }
   >(() => ({
@@ -202,7 +209,7 @@ vi.mock("@/services/soko-bot-outcome.service", async (importOriginal) => ({
   assessSokoBotIntentOutcome: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/soko-bot/action-response", () => ({
-  buildActionResponse: vi.fn(async (_tx, _turnId, answerText) => ({
+  buildActionResponse: vi.fn(async (_scope, _tx, _turnId, answerText) => ({
     answerText,
     appliedReceiptIds: [],
     observations: [],
@@ -252,7 +259,10 @@ vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
-  networkPrisma: () => ({ agent: { findMany: agentFindManyMock } }),
+  networkPrisma: () => ({
+    agent: { findMany: agentFindManyMock },
+    job: { findMany: jobFindManyMock },
+  }),
   default: {
     $transaction: transactionMock,
     // The only raw read here is the fleet move's selection; it returns the
@@ -418,6 +428,12 @@ function runtimeWithReset(
 function transactionClient() {
   return {
     $queryRaw: transactionQueryRawMock,
+    syncMetadata: {
+      findMany: vi.fn().mockResolvedValue([
+        { key: PREPROD_PAUSE_KEY, cursorId: "open" },
+        { key: PREPROD_GENERATION_KEY, cursorId: "7" },
+      ]),
+    },
     $executeRaw: vi.fn().mockResolvedValue(1),
     member: { findFirst: memberFindFirstMock },
     sokoBotIntent: {
@@ -468,7 +484,10 @@ function transactionClient() {
       create: turnCreateMock,
       update: turnUpdateMock,
       findFirst: turnFindFirstMock,
-      findUnique: turnFindUniqueMock,
+      findUnique: async (...args: unknown[]) => {
+        const row = await turnFindUniqueMock(...args);
+        return row && { network: "mainnet", preprodGeneration: null, ...row };
+      },
       updateMany: turnUpdateManyMock,
     },
   };
@@ -894,6 +913,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         status: "COMPLETED",
       });
       expect(buildActionResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
         expect.anything(),
         "turn_1",
         "Unsupported success claim",
@@ -1015,6 +1035,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       for (const [call] of turnUpdateMock.mock.calls)
         expect(call.data).not.toHaveProperty("finalAnswer");
       expect(buildActionResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
         expect.anything(),
         "turn_1",
         finalAnswer,
@@ -1117,7 +1138,13 @@ describe("SokoBotControlPlane lifecycle", () => {
   );
 
   it("persists the assessed outcome before receipt lines and before delivery is enqueued", async () => {
+    getEnvMock.mockReturnValue({
+      ...getEnvMock(),
+      NETWORK_PREPROD_ENABLED: true,
+    });
     turnFindUniqueMock.mockResolvedValueOnce({
+      network: "preprod",
+      preprodGeneration: 7,
       sokoBotId: BOT_ID,
       requestedByUserId: "user_1",
       eveSessionId: "session_1",
@@ -1161,7 +1188,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(prepareTurnActionResultPreviews).toHaveBeenCalledWith(
       "turn_1",
       expect.objectContaining({ requestedByUserId: "user_1" }),
+      expect.objectContaining({ network: "preprod" }),
       expect.anything(),
+    );
+    expect(vi.mocked(buildActionResponse).mock.lastCall?.[0]).toBe(
+      vi.mocked(prepareTurnActionResultPreviews).mock.lastCall?.[2],
     );
     expect(
       vi.mocked(prepareTurnActionResultPreviews).mock.invocationCallOrder[0],
@@ -1355,6 +1386,116 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(capabilities).toContain("run_integration_tool");
     expect(capabilities).not.toContain("search_inbox");
     expect(capabilities).not.toContain("send_email_draft");
+  });
+
+  it("runs direct Cuso owner chat turns on strongModel only when strongOwnerChat is enabled", async () => {
+    const baseCmo = getSokoBotVersion("cmo-v25");
+    const flaggedCmo = { ...baseCmo, strongOwnerChat: true as const };
+    const startWith = async (
+      version: typeof baseCmo,
+      overrides: Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]> = {},
+      botOverrides: Record<string, unknown> = {},
+    ) => {
+      turnCreateMock.mockClear();
+      jevEvaluate.mockResolvedValue(jevRoute("CLARIFY"));
+      const bot = adminBot({ versionId: version.id, ...botOverrides });
+      botFindFirstMock.mockResolvedValue(bot);
+      botFindUniqueMock.mockResolvedValue(bot);
+      botFindUniqueOrThrowMock.mockResolvedValue(bot);
+      turnFindUniqueMock.mockResolvedValue(null);
+      turnFindFirstMock.mockResolvedValue(null);
+      turnCreateMock.mockResolvedValue({
+        id: "cmo-strong-turn",
+        leaseToken: "cmo-strong-lease",
+      });
+      const runtime = runtimeWithReset(vi.fn());
+      runtime.createSession = vi.fn().mockResolvedValue({
+        sessionId: "cmo-session",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      });
+      const builder = {
+        build: vi.fn().mockResolvedValue(builtContext()),
+      } as ContextPacketBuilder;
+      const versionSpy = vi
+        .spyOn(versionService, "resolveRunnableSokoBotVersion")
+        .mockResolvedValue(version);
+      const proactiveSpy = vi
+        .spyOn(proactive, "proactiveGate")
+        .mockResolvedValue({ ok: true, usedToday: 0, limit: 10 });
+      try {
+        await new SokoBotControlPlane(
+          runtime,
+          builder,
+          new JevTurnClassifier(),
+        ).startTurn({
+          network: "mainnet",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          clientTurnId: "cmo-strong-client",
+          message: "Use this link in our upcoming posts",
+          ...overrides,
+        });
+      } finally {
+        proactiveSpy.mockRestore();
+        versionSpy.mockRestore();
+      }
+      return turnCreateMock.mock.calls[0]?.[0]?.data;
+    };
+
+    // Flagged CMO direct owner CHAT -> promoted to strongModel with owner_chat reason.
+    expect(await startWith(flaggedCmo)).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Shared Cuso direct member CHAT (userId === askedByUserId) -> promoted too.
+    expect(
+      await startWith(
+        flaggedCmo,
+        { sokoBotId: BOT_ID, chat: { askedByUserId: "user_1" } },
+        {
+          userId: null,
+          projectId: "project_1",
+          workspace: { organizationId: "org_1" },
+        },
+      ),
+    ).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Unflagged live CMO version stays untouched on its default model.
+    expect(await startWith(baseCmo)).toMatchObject({
+      modelId: baseCmo.model,
+      modelReason: "default",
+    });
+
+    // Assistant hops, teammate asks on a personal bot, and non-CHAT turns stay default.
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByBot: true, chainDepth: 1 },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByUserId: "teammate_2" },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        source: "SCHEDULE",
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
   });
 
   it("reserves a meeting brief without adding the CMO profile's tools", async () => {

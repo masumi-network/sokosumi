@@ -3,7 +3,6 @@
 import {
   type ChatRoom,
   type ChatRoomInvitation,
-  SokoBotStatus,
   type StarredChatRoomOrder,
 } from "@sokosumi/core-client";
 import { Users } from "lucide-react";
@@ -87,6 +86,7 @@ import {
 import { partitionRoomsForSidebar } from "./partition-rooms-for-sidebar";
 import {
   SokoBotDirectRowContext,
+  SokoBotRowRoleContext,
   useLiveSokoBotStatus,
 } from "./personal-assistant-chrome-store";
 import {
@@ -134,6 +134,11 @@ interface OrganizationChatListProps {
    * chip instead.
    */
   withChatsHeading?: boolean;
+  /**
+   * Your bot's row under Direct messages. Rendered twice: once in the
+   * section to be seen (`view`), once above the list as its one poll
+   * (`publish`, see `SokoBotRowRoleContext`).
+   */
   directFooter?: React.ReactNode;
   afterCatchUp?: React.ReactNode;
 }
@@ -430,12 +435,11 @@ export function OrganizationChatList({
               organization: room.organizationName,
             })
           : undefined,
-      // An idle bot's "Active 24m ago" is noise in the Direct list; only
-      // working, paused or failed show.
+      // Every status, idle too: the face's dot is aria-hidden, so on a
+      // pinned or unread Direct this line is the only status said.
       status:
         isDirect &&
         liveSokoBot &&
-        liveSokoBot.status !== SokoBotStatus.IDLE &&
         isDirectWithSokoBot(room, currentUserId, liveSokoBot.id) ? (
           <SokoBotStatusLine bot={liveSokoBot} />
         ) : undefined,
@@ -489,19 +493,19 @@ export function OrganizationChatList({
     if (room !== directBot) return props;
     return {
       ...props,
-      // Under the name, as the bot row had it. The avatar announces it.
+      // Under the name, as the bot row had it, and said after the name.
       // Until the bot row's first status (the server has none) the line holds
       // its height, so the words arrive without moving the rows.
       status: undefined,
-      subtitle: (
-        <span aria-hidden>
-          {liveSokoBot && liveSokoBot.id === directBotId ? (
+      subtitle:
+        liveSokoBot && liveSokoBot.id === directBotId ? (
+          <>
+            <span className="sr-only">, </span>
             <SokoBotStatusLine bot={liveSokoBot} />
-          ) : (
-            "\u00a0"
-          )}
-        </span>
-      ),
+          </>
+        ) : (
+          <span aria-hidden>{"\u00a0"}</span>
+        ),
       trailingLink: dismissSheetOnNavigate ? (
         <SheetClose asChild>{teamLink}</SheetClose>
       ) : (
@@ -725,7 +729,9 @@ export function OrganizationChatList({
                 ) : null}
               </SidebarMenu>
               <SokoBotDirectRowContext value={directBotId}>
-                {directFooter}
+                <SokoBotRowRoleContext value="view">
+                  {directFooter}
+                </SokoBotRowRoleContext>
               </SokoBotDirectRowContext>
             </SidebarSectionContent>
           </Collapsible>
@@ -777,6 +783,12 @@ export function OrganizationChatList({
           chatArea
         )}
       </MotionConfig>
+      {/* Your bot's one poll, above everything that remounts or folds (the
+          All unreads filter's keyed list, Direct messages, the Chats
+          heading): the bot rows drawn in there only show its status. */}
+      <SokoBotRowRoleContext value="publish">
+        {directFooter}
+      </SokoBotRowRoleContext>
     </SidebarGroup>
   );
 }

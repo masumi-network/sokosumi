@@ -1,0 +1,324 @@
+import {
+  CALL_TOOL_NAME,
+  FIND_TOOL_MAX_MATCHES,
+  FIND_TOOL_NAME,
+  type SokoBotCapability,
+} from "@sokosumi/soko-bot";
+import type { ToolSet } from "ai";
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildTurnToolSet,
+  type FindDeferredToolsResult,
+  findDeferredTools,
+  invokedToolName,
+  type PreparedDeferredTools,
+  unwrapDeferredToolCall,
+} from "./deferred-tools";
+
+const CALL_OPTIONS = {
+  toolCallId: "tc_123",
+  messages: [],
+  context: undefined,
+};
+
+async function invokeTool(
+  tools: ToolSet,
+  name: string,
+  input: unknown,
+): Promise<unknown> {
+  const entry = tools[name];
+  if (!entry?.execute) throw new Error(`Missing execute for tool ${name}`);
+  return entry.execute(input as never, CALL_OPTIONS);
+}
+
+describe("deferred tools runtime (E17 / R7-B)", () => {
+  it("exposes every offered capability directly when deferredTools is off", async () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const { tools, partToolsFor } = buildTurnToolSet({
+      capabilities: ["list_tasks", "create_newsletter_issue"],
+      deferredTools: null,
+      executeCapability,
+    });
+
+    expect(Object.keys(tools).sort()).toEqual([
+      "create_newsletter_issue",
+      "list_tasks",
+    ]);
+    expect(Object.keys(partToolsFor({ tools: ["list_tasks"] }))).toEqual([
+      "list_tasks",
+    ]);
+
+    const result = await invokeTool(tools, "list_tasks", {});
+    expect(result).toEqual({ ok: true });
+    expect(executeCapability).toHaveBeenCalledWith(
+      "list_tasks",
+      {},
+      expect.objectContaining({ toolCallId: "tc_123" }),
+    );
+  });
+
+  it("exposes only core + find_tool + call_tool and never widens offered capabilities", () => {
+    const executeCapability = vi.fn(async () => ({ ok: true }));
+    const deferredTools: PreparedDeferredTools = {
+      core: ["list_tasks", "bash"],
+      deferred: ["create_newsletter_issue", "publish_announcement"],
+      granted: [
+        "list_tasks",
+        "bash",
+        "create_newsletter_issue",
+        "publish_announcement",
+      ],
+    };
+    const { tools } = buildTurnToolSet({
+      // Only list_tasks and create_newsletter_issue are actually offered.
+      capabilities: ["list_tasks", "create_newsletter_issue"],
+      deferredTools,
+      executeCapability,
+    });
+
+    expect(Object.keys(tools).sort()).toEqual([
+      CALL_TOOL_NAME,
+      FIND_TOOL_NAME,
+      "list_tasks",
+    ]);
+    expect(tools.bash).toBeUndefined();
+    expect(tools.create_newsletter_issue).toBeUndefined();
+  });
+
+  it("loads schemas only for granted deferred tools, hiding ungranted and unknown tools", () => {
+    const result = findDeferredTools({
+      names: [
+        "save_brand_brain",
+        "list_tasks",
+        "send_email_draft",
+        "publish_announcement",
+        "create_table",
+      ],
+      core: new Set<SokoBotCapability>(["list_tasks"]),
+      deferred: [
+        "save_brand_brain",
+        "send_email_draft",
+        "create_table",
+        "create_newsletter_issue",
+      ],
+      // send_email_draft is deferred/offered but NOT granted on this route.
+      granted: new Set<SokoBotCapability>([
+        "list_tasks",
+        "save_brand_brain",
+        "create_table",
+        "create_newsletter_issue",
+      ]),
+      descriptions: {
+        save_brand_brain: "Custom Cuso brand brain description",
+      },
+    });
+
+    expect(result.matches.map((m) => m.name)).toEqual([
+      "save_brand_brain",
+      "create_table",
+    ]);
+    expect(result.matches[0]?.description).toBe(
+      "Custom Cuso brand brain description",
+    );
+    // Large schemas (like save_brand_brain) must arrive whole without 16 KB cap.
+    expect(
+      JSON.stringify(result.matches[0]?.inputSchema).length,
+    ).toBeGreaterThan(16_000);
+    expect(result.alreadyDirect).toEqual(["list_tasks"]);
+    expect(result.unavailableOnThisTurn).toEqual(["send_email_draft"]);
+    expect(result.unknown).toEqual(["publish_announcement"]);
+    expect(result.suggestions ?? []).not.toContain("send_email_draft");
+  });
+
+  it("ranks keyword queries over granted deferred tools only and caps matches at 5", () => {
+    const deferred: SokoBotCapability[] = [
+      "create_newsletter_issue",
+      "list_newsletter_issues",
+      "get_newsletter_issue",
+      "update_newsletter_issue",
+      "delete_newsletter_issue",
+      "preview_newsletter_issue",
+      "submit_newsletter_issue",
+    ];
+    // Withhold submit_newsletter_issue from granted.
+    const granted = new Set<SokoBotCapability>(
+      deferred.filter((c) => c !== "submit_newsletter_issue"),
+    );
+
+    const res = findDeferredTools({
+      query: "newsletter",
+      core: new Set(),
+      deferred,
+      granted,
+    });
+    expect(res.matches).toHaveLength(FIND_TOOL_MAX_MATCHES);
+    expect(res.matches.map((m) => m.name)).not.toContain(
+      "submit_newsletter_issue",
+    );
+
+    const blocked = findDeferredTools({
+      query: "submit_newsletter_issue",
+      core: new Set(),
+      deferred: ["submit_newsletter_issue"],
+      granted: new Set(),
+    });
+    expect(blocked.matches).toEqual([]);
+    expect(blocked.unavailableOnThisTurn).toEqual(["submit_newsletter_issue"]);
+
+    const empty = findDeferredTools({
+      core: new Set(),
+      deferred,
+      granted,
+    });
+    expect(empty.matches).toEqual([]);
+    expect(empty.note).toContain("names");
+  });
+
+  it("enforces permissions, schema validation, and real capability dispatch through call_tool", async () => {
+    const executeCapability = vi.fn(async () => ({
+      tableId: "tbl_1",
+      ok: true,
+    }));
+    const { tools } = buildTurnToolSet({
+      capabilities: [
+        "list_tasks",
+        "list_tables",
+        "send_email_draft",
+        "create_newsletter_issue",
+      ],
+      deferredTools: {
+        core: ["list_tasks"],
+        deferred: [
+          "list_tables",
+          "send_email_draft",
+          "create_newsletter_issue",
+        ],
+        // send_email_draft intentionally NOT granted on this turn.
+        granted: ["list_tasks", "list_tables", "create_newsletter_issue"],
+      },
+      executeCapability,
+    });
+
+    const found = (await invokeTool(tools, FIND_TOOL_NAME, {
+      names: ["list_tables"],
+    })) as FindDeferredToolsResult;
+    expect(found.matches.map((m) => m.name)).toEqual(["list_tables"]);
+
+    // Valid granted deferred tool dispatches through executeCapability with real name & toolCallId.
+    const ok = await invokeTool(tools, CALL_TOOL_NAME, {
+      name: "list_tables",
+      input: {},
+    });
+    expect(ok).toEqual({ tableId: "tbl_1", ok: true });
+    expect(executeCapability).toHaveBeenCalledTimes(1);
+    expect(executeCapability).toHaveBeenCalledWith(
+      "list_tables",
+      { limit: 50 },
+      expect.objectContaining({ toolCallId: "tc_123" }),
+    );
+
+    // Meta-recursion rejected before executor.
+    await expect(
+      invokeTool(tools, CALL_TOOL_NAME, {
+        name: CALL_TOOL_NAME,
+        input: { name: "list_tables" },
+      }),
+    ).rejects.toThrow("Cannot invoke");
+    await expect(
+      invokeTool(tools, CALL_TOOL_NAME, {
+        name: FIND_TOOL_NAME,
+        input: { query: "table" },
+      }),
+    ).rejects.toThrow("Cannot invoke");
+
+    // Unoffered tool rejected before executor.
+    await expect(
+      invokeTool(tools, CALL_TOOL_NAME, {
+        name: "publish_announcement",
+        input: {},
+      }),
+    ).rejects.toThrow("not available on this turn");
+
+    // Offered-but-ungranted tool rejected before executor.
+    await expect(
+      invokeTool(tools, CALL_TOOL_NAME, {
+        name: "send_email_draft",
+        input: { draftId: "d1" },
+      }),
+    ).rejects.toThrow("not available on this turn's route");
+
+    // Invalid schema rejected with actionable error + find_tool hint BEFORE executor.
+    await expect(
+      invokeTool(tools, CALL_TOOL_NAME, {
+        name: "create_newsletter_issue",
+        input: { badField: 1 },
+      }),
+    ).rejects.toThrow(/Invalid input for create_newsletter_issue.*find_tool/);
+
+    expect(executeCapability).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives TurnParts only their explicit part.tools directly, never find_tool or call_tool", async () => {
+    const executeCapability = vi.fn(async () => ({ saved: true }));
+    const { tools, partToolsFor } = buildTurnToolSet({
+      capabilities: [
+        "search_exa",
+        "read_skill",
+        "save_brand_brain",
+        "create_newsletter_issue",
+      ],
+      deferredTools: {
+        core: ["search_exa", "read_skill"],
+        deferred: ["save_brand_brain", "create_newsletter_issue"],
+        granted: [
+          "search_exa",
+          "read_skill",
+          "save_brand_brain",
+          "create_newsletter_issue",
+        ],
+      },
+      executeCapability,
+    });
+
+    // Main loop has core + meta-tools (not save_brand_brain directly).
+    expect(tools.save_brand_brain).toBeUndefined();
+    expect(tools[FIND_TOOL_NAME]).toBeDefined();
+    expect(tools[CALL_TOOL_NAME]).toBeDefined();
+
+    // Cuso onboarding part gets save_brand_brain directly and NO meta-tools.
+    const part = partToolsFor({
+      tools: ["search_exa", "save_brand_brain", "not_offered_tool"],
+    });
+    expect(Object.keys(part).sort()).toEqual([
+      "save_brand_brain",
+      "search_exa",
+    ]);
+    expect(part[FIND_TOOL_NAME]).toBeUndefined();
+    expect(part[CALL_TOOL_NAME]).toBeUndefined();
+  });
+
+  it("unwraps call_tool names and inputs cleanly for loop/idle/history checks", () => {
+    expect(invokedToolName("list_tasks", {})).toBe("list_tasks");
+    expect(
+      invokedToolName(CALL_TOOL_NAME, {
+        name: "create_newsletter_issue",
+        input: { title: "Hi" },
+      }),
+    ).toBe("create_newsletter_issue");
+    expect(invokedToolName(CALL_TOOL_NAME, { name: "   " })).toBe(
+      CALL_TOOL_NAME,
+    );
+    expect(
+      unwrapDeferredToolCall({
+        toolName: CALL_TOOL_NAME,
+        input: { name: "bash", input: { command: "sleep 60" } },
+      }),
+    ).toEqual({ toolName: "bash", input: { command: "sleep 60" } });
+    expect(
+      unwrapDeferredToolCall({
+        toolName: "list_tasks",
+        input: { limit: 5 },
+      }),
+    ).toEqual({ toolName: "list_tasks", input: { limit: 5 } });
+  });
+});

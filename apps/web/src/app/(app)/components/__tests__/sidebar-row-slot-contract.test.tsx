@@ -70,6 +70,7 @@ vi.mock("@/components/chat/live-member-presence-dot", () => ({
 }));
 vi.mock("@/components/chat/personal-assistant-chrome-store", async () => ({
   SokoBotDirectRowContext: (await import("react")).createContext(null),
+  SokoBotRowRoleContext: (await import("react")).createContext("own"),
   publishPersonalAssistantChromeVisible: vi.fn(),
   publishLiveSokoBot: vi.fn(),
   useLiveSokoBotStatus: () => null,

@@ -354,6 +354,11 @@ model VendorGrant {
   requestedByUserId String?
   requestedBy       User?   @relation("VendorGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
 
+  /// True only when Sokosumi granted this itself while creating the workspace
+  /// (`ensureServiceplanWorkspaceGrantOnCreate`). False when a person granted it,
+  /// and on rows from before this column, the 2026-07 backfill included.
+  grantedOnWorkspaceCreate Boolean @default(false)
+
   pendingTasks Task[]
 
   @@unique([vendorId, workspaceId])
