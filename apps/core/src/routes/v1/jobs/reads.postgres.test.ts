@@ -999,6 +999,8 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
           id: orgProjectId,
           workspaceId: organizationWorkspace,
           name: "Network activity",
+          createdAt: clock,
+          updatedAt: clock,
         },
       });
       const privateTaskId = "job-reads-private";
@@ -1006,12 +1008,17 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
         where: { id: privateTaskId },
         data: { projectId: orgProjectId },
       });
+      const eventAtByNetwork = {
+        mainnet: new Date("2026-11-28T00:01:00.000Z"),
+        preprod: new Date("2026-11-28T00:02:00.000Z"),
+      } as const;
       for (const network of ["mainnet", "preprod"] as const) {
         const { networkDb } = createNetworkScope(network);
         for (const [id, taskId] of [
           ["nameless-project-job", null],
           ["private-project-job", privateTaskId],
         ] as const) {
+          const eventAt = eventAtByNetwork[network];
           await networkDb.job.create({
             data: {
               id,
@@ -1027,9 +1034,10 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
               updatedAt: clock,
               events: {
                 create: {
-                  status: "RUNNING",
-                  createdAt: clock,
-                  updatedAt: clock,
+                  id: `${id}-event-${network}`,
+                  status: network === "mainnet" ? "RUNNING" : "AWAITING_INPUT",
+                  createdAt: eventAt,
+                  updatedAt: eventAt,
                 },
               },
             },
@@ -1053,27 +1061,41 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
           network === "mainnet"
             ? member
             : { ...auth(preprodToken), ...organization };
+        const expectedEventAt = eventAtByNetwork[network].toISOString();
+        const expectedEventStatus =
+          network === "mainnet" ? "RUNNING" : "AWAITING_INPUT";
         const list = await call("/v1/projects", headers, network);
         expect(list.status, list.body).toBe(200);
         expect(JSON.parse(list.body).data).toEqual([
-          expect.objectContaining({ id: orgProjectId, jobCount: 1 }),
-        ]);
-        const activity = await call(
-          `/v1/projects/activity?projectId=${orgProjectId}`,
-          headers,
-          network,
-        );
-        expect(activity.status, activity.body).toBe(200);
-        expect(
-          JSON.parse(activity.body).data.filter(
-            ({ kind }: { kind: string }) => kind === "job",
-          ),
-        ).toEqual([
           expect.objectContaining({
-            jobId: "nameless-project-job",
-            title: network,
+            id: orgProjectId,
+            jobCount: 1,
+            lastActivityAt: expectedEventAt,
           }),
         ]);
+        for (const activityPath of [
+          `/v1/projects/activity?projectId=${orgProjectId}`,
+          "/v1/projects/activity",
+        ]) {
+          const activity = await call(activityPath, headers, network);
+          expect(activity.status, `${activityPath}: ${activity.body}`).toBe(
+            200,
+          );
+          expect(
+            JSON.parse(activity.body).data.filter(
+              ({ kind }: { kind: string }) => kind === "job",
+            ),
+            `${activityPath} (${network})`,
+          ).toEqual([
+            expect.objectContaining({
+              id: `nameless-project-job-event-${network}`,
+              jobId: "nameless-project-job",
+              title: network,
+              status: expectedEventStatus,
+              createdAt: expectedEventAt,
+            }),
+          ]);
+        }
         const attention = await call(
           `/v1/projects/${orgProjectId}/needs-attention`,
           headers,
@@ -1086,6 +1108,7 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             expect.objectContaining({
               id: "nameless-project-job",
               agentName: network,
+              status: network === "mainnet" ? "processing" : "input_required",
             }),
           ],
         });
@@ -1099,6 +1122,333 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
       expect(JSON.parse(sibling.body).data).toEqual([
         expect.objectContaining({ id: orgProjectId, jobCount: 1 }),
       ]);
+    });
+
+    it("isolates every Project Job table with equal IDs across activity, stats and attention", async () => {
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      const personalSession = { cookie: system.session.cookie };
+      const twinsProjectId = "25000000-0000-4000-8000-000000000009";
+      const twinIds = [
+        "project-twin-settled",
+        "project-twin-input",
+        "project-twin-purchase",
+      ] as const;
+      await system.shared.project.create({
+        data: {
+          id: twinsProjectId,
+          workspaceId: personalWorkspace,
+          name: "Equal ID twins",
+          createdAt: clock,
+          updatedAt: clock,
+        },
+      });
+      try {
+        for (const network of ["mainnet", "preprod"] as const) {
+          const { networkDb } = createNetworkScope(network);
+          const createdAt =
+            network === "mainnet"
+              ? new Date("2026-11-28T00:05:00.000Z")
+              : new Date("2026-11-28T00:06:00.000Z");
+          await networkDb.job.create({
+            data: {
+              id: "project-twin-settled",
+              name: `settled-${network}`,
+              projectId: twinsProjectId,
+              agentId,
+              agentJobId: "project-twin-settled",
+              jobType: "FREE",
+              workspaceId: personalWorkspace,
+              ownerId,
+              createdAt,
+              updatedAt: createdAt,
+              events: {
+                create: {
+                  id: "project-twin-settled-event",
+                  status: network === "mainnet" ? "COMPLETED" : "RUNNING",
+                  createdAt: clock,
+                  updatedAt: clock,
+                },
+              },
+            },
+          });
+          await networkDb.job.create({
+            data: {
+              id: "project-twin-input",
+              name: `input-${network}`,
+              projectId: twinsProjectId,
+              agentId,
+              agentJobId: "project-twin-input",
+              jobType: "FREE",
+              workspaceId: personalWorkspace,
+              ownerId,
+              createdAt: clock,
+              updatedAt: clock,
+              events: {
+                create: {
+                  id: "project-twin-input-event",
+                  status: "AWAITING_INPUT",
+                  createdAt: clock,
+                  updatedAt: clock,
+                  ...(network === "mainnet" && {
+                    input: {
+                      create: {
+                        id: "project-twin-input-row",
+                        input: "answered",
+                      },
+                    },
+                  }),
+                },
+              },
+            },
+          });
+          await networkDb.transaction.create({
+            data: {
+              id: "project-twin-purchase-tx",
+              amount: -10000000000n,
+              userId: ownerId,
+            },
+          });
+          await networkDb.job.create({
+            data: {
+              id: "project-twin-purchase",
+              name: `purchase-${network}`,
+              projectId: twinsProjectId,
+              agentId,
+              agentJobId: "project-twin-purchase",
+              jobType: "PAID",
+              blockchainIdentifier: "project-twin-purchase",
+              identifierFromPurchaser: "job-reads-buyer",
+              sellerVkey: "job-reads-seller",
+              payByTime: clock,
+              submitResultTime: clock,
+              unlockTime: clock,
+              externalDisputeUnlockTime: new Date("2026-11-28T01:00:00.000Z"),
+              workspaceId: personalWorkspace,
+              ownerId,
+              transactionId: "project-twin-purchase-tx",
+              createdAt: clock,
+              updatedAt: clock,
+              purchase: {
+                create: {
+                  id: "project-twin-purchase-row",
+                  externalId: "project-twin-purchase-ext",
+                  onChainStatus:
+                    network === "mainnet" ? "DISPUTED" : "FUNDS_LOCKED",
+                },
+              },
+              events: {
+                create: {
+                  id: "project-twin-purchase-event",
+                  status: "RUNNING",
+                  createdAt: clock,
+                  updatedAt: clock,
+                },
+              },
+            },
+          });
+        }
+
+        for (const network of ["mainnet", "preprod"] as const) {
+          const list = await call("/v1/projects", personalSession, network);
+          expect(list.status, list.body).toBe(200);
+          expect(JSON.parse(list.body).data).toContainEqual(
+            expect.objectContaining({
+              id: twinsProjectId,
+              jobCount: 3,
+              lastActivityAt:
+                network === "mainnet"
+                  ? "2026-11-28T00:05:00.000Z"
+                  : "2026-11-28T00:06:00.000Z",
+            }),
+          );
+
+          const activity = await call(
+            `/v1/projects/activity?projectId=${twinsProjectId}`,
+            personalSession,
+            network,
+          );
+          expect(activity.status, activity.body).toBe(200);
+          expect(
+            JSON.parse(activity.body).data.filter(
+              ({ kind }: { kind: string }) => kind === "job",
+            ),
+          ).toContainEqual(
+            expect.objectContaining({
+              id: "project-twin-settled-event",
+              jobId: "project-twin-settled",
+              title: `settled-${network}`,
+              status: network === "mainnet" ? "COMPLETED" : "RUNNING",
+            }),
+          );
+
+          const stats = await call(
+            `/v1/projects/stats?projectIds=${twinsProjectId}`,
+            personalSession,
+            network,
+          );
+          expect(stats.status, stats.body).toBe(200);
+          const statsEntry = JSON.parse(stats.body).data.projects[0];
+          expect(statsEntry.jobs.total).toBe(3);
+          const byStatus = [...statsEntry.jobs.byStatus].sort(
+            (a: { status: string }, b: { status: string }) =>
+              a.status.localeCompare(b.status),
+          );
+          expect(byStatus).toEqual(
+            network === "mainnet"
+              ? [
+                  { status: "completed", count: 1 },
+                  { status: "dispute_pending", count: 1 },
+                  { status: "processing", count: 1 },
+                ]
+              : [
+                  { status: "input_required", count: 1 },
+                  { status: "processing", count: 2 },
+                ],
+          );
+
+          const attention = await call(
+            `/v1/projects/${twinsProjectId}/needs-attention`,
+            personalSession,
+            network,
+          );
+          expect(attention.status, attention.body).toBe(200);
+          const attentionData = JSON.parse(attention.body).data;
+          expect(attentionData.jobCount).toBe(3);
+          const itemsById = new Map(
+            attentionData.items.map(
+              (item: { id: string; title: string; status: string }) => [
+                item.id,
+                item,
+              ],
+            ),
+          );
+          if (network === "mainnet") {
+            expect(itemsById.has("project-twin-settled")).toBe(false);
+            expect(itemsById.get("project-twin-purchase")).toMatchObject({
+              title: "purchase-mainnet",
+              status: "dispute_pending",
+            });
+            expect(itemsById.get("project-twin-input")).toMatchObject({
+              title: "input-mainnet",
+              status: "processing",
+            });
+          } else {
+            expect(itemsById.get("project-twin-settled")).toMatchObject({
+              title: "settled-preprod",
+              status: "processing",
+            });
+            expect(itemsById.get("project-twin-purchase")).toMatchObject({
+              title: "purchase-preprod",
+              status: "processing",
+            });
+            expect(itemsById.get("project-twin-input")).toMatchObject({
+              title: "input-preprod",
+              status: "input_required",
+            });
+          }
+        }
+      } finally {
+        for (const network of ["mainnet", "preprod"] as const) {
+          const { networkDb } = createNetworkScope(network);
+          await networkDb.job.deleteMany({
+            where: { id: { in: [...twinIds] } },
+          });
+          await networkDb.transaction.deleteMany({
+            where: { id: "project-twin-purchase-tx" },
+          });
+        }
+        await system.shared.project.delete({ where: { id: twinsProjectId } });
+      }
+    });
+
+    it("pages Project stats past 256 Jobs and filters settled Jobs before the 50-candidate attention cap", async () => {
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      const personalSession = { cookie: system.session.cookie };
+      const pagedProjectId = "25000000-0000-4000-8000-00000000000a";
+      const olderAt = new Date("2026-11-28T00:00:00.000Z");
+      const newerAt = new Date("2026-11-28T00:01:00.000Z");
+      const settledCount = 256;
+      const totalJobs = settledCount + 1;
+      await system.shared.project.create({
+        data: {
+          id: pagedProjectId,
+          workspaceId: personalWorkspace,
+          name: "Paged stats and attention",
+          createdAt: olderAt,
+          updatedAt: olderAt,
+        },
+      });
+      const { networkDb } = createNetworkScope("preprod");
+      try {
+        const jobs = Array.from({ length: totalJobs }, (_, index) => {
+          const id = `paged-job-${String(index).padStart(3, "0")}`;
+          const at = index === 0 ? olderAt : newerAt;
+          return {
+            id,
+            name: id,
+            projectId: pagedProjectId,
+            agentId,
+            agentJobId: id,
+            jobType: "FREE" as const,
+            workspaceId: personalWorkspace,
+            ownerId,
+            createdAt: at,
+            updatedAt: at,
+          };
+        });
+        await networkDb.job.createMany({ data: jobs });
+        await networkDb.jobEvent.createMany({
+          data: jobs.map((job, index) => ({
+            id: `${job.id}-event`,
+            jobId: job.id,
+            status:
+              index === 0
+                ? ("AWAITING_INPUT" as const)
+                : ("COMPLETED" as const),
+            createdAt: job.updatedAt,
+            updatedAt: job.updatedAt,
+          })),
+        });
+
+        const stats = await call(
+          `/v1/projects/stats?projectIds=${pagedProjectId}`,
+          personalSession,
+          "preprod",
+        );
+        expect(stats.status, stats.body).toBe(200);
+        const statsEntry = JSON.parse(stats.body).data.projects[0];
+        expect(statsEntry.jobs.total).toBe(totalJobs);
+        expect(
+          [...statsEntry.jobs.byStatus].sort(
+            (a: { status: string }, b: { status: string }) =>
+              a.status.localeCompare(b.status),
+          ),
+        ).toEqual([
+          { status: "completed", count: settledCount },
+          { status: "input_required", count: 1 },
+        ]);
+
+        const attention = await call(
+          `/v1/projects/${pagedProjectId}/needs-attention`,
+          personalSession,
+          "preprod",
+        );
+        expect(attention.status, attention.body).toBe(200);
+        expect(JSON.parse(attention.body).data).toMatchObject({
+          jobCount: totalJobs,
+          items: [
+            expect.objectContaining({
+              id: "paged-job-000",
+              status: "input_required",
+            }),
+          ],
+        });
+      } finally {
+        await networkDb.job.deleteMany({
+          where: { projectId: pagedProjectId },
+        });
+        await system.shared.project.delete({ where: { id: pagedProjectId } });
+      }
     });
 
     it("projects PAID twins on the selected Network inside and outside the write transaction", async () => {
@@ -1169,19 +1519,36 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
             updatedAt: clock,
             purchase: {
               create: {
+                id: "job-reads-projection-purchase-row",
                 externalId: "job-reads-projection-purchase",
                 onChainStatus: "FUNDS_LOCKED",
+                onChainTransactionHash: `tx-${network}`,
               },
             },
             events: {
-              create: {
-                status: "AWAITING_INPUT",
-                createdAt: clock,
-                updatedAt: clock,
-                ...(network === "mainnet" && {
-                  input: { create: { input: "answered" } },
-                }),
-              },
+              create: [
+                {
+                  id: "job-reads-projection-event",
+                  status: "AWAITING_INPUT",
+                  createdAt: clock,
+                  updatedAt: clock,
+                  ...(network === "mainnet" && {
+                    input: {
+                      create: {
+                        id: "job-reads-projection-input",
+                        input: "answered",
+                      },
+                    },
+                  }),
+                },
+                {
+                  id: "job-reads-projection-completed",
+                  status: "COMPLETED",
+                  result: `result-${network}`,
+                  createdAt: new Date(clock.getTime() - 1000),
+                  updatedAt: new Date(clock.getTime() - 1000),
+                },
+              ],
             },
           },
         });
@@ -1203,6 +1570,8 @@ describe.runIf(enabled)("Job reads over PostgreSQL", () => {
           name: network,
           owner: { id: "", name: "Empty ID owner" },
           credits: network === "mainnet" ? 2.5 : 7.5,
+          onChainTransactionHash: `tx-${network}`,
+          result: `result-${network}`,
           status: network === "mainnet" ? "processing" : "input_required",
         };
         const task = await readTask(scope.sharedDb);

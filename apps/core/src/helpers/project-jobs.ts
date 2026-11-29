@@ -81,16 +81,6 @@ export async function readProjectJobPage(
         j."createdAt", j."updatedAt", j."payByTime", j."submitResultTime", j."externalDisputeUnlockTime"
       FROM ${scope.networkTable("Job")} j
       ${projectJobParentJoin(visibility)}
-      ${
-        unsettledAt !== undefined
-          ? sql`LEFT JOIN LATERAL (
-        SELECT e."jobId"
-        FROM ${scope.networkTable("jobEvent")} e
-        WHERE j."jobType" = 'FREE' AND e."jobId" = j.id AND e.status = 'COMPLETED'
-        LIMIT 1
-      ) done ON TRUE`
-          : empty
-      }
       WHERE j."workspaceId" = ${workspaceId}::uuid
         AND j."projectId" = ANY(${[...projectIds]}::uuid[])
         ${visibility.predicate}
@@ -98,7 +88,11 @@ export async function readProjectJobPage(
         ${
           unsettledAt !== undefined
             ? sql`AND (
-          (j."jobType" = 'FREE' AND done."jobId" IS NULL)
+          (j."jobType" = 'FREE' AND NOT EXISTS (
+            SELECT 1
+            FROM ${scope.networkTable("jobEvent")} e
+            WHERE e."jobId" = j.id AND e.status = 'COMPLETED'
+          ))
           OR (j."jobType" = 'PAID' AND
             (j."externalDisputeUnlockTime" IS NULL OR j."externalDisputeUnlockTime" > ${unsettledAt}))
         )`
