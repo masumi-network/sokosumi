@@ -12121,6 +12121,7 @@
         "filtered": "Nada programado coincide con estos filtros.",
         "hint": "Aquí aparecen las tareas con hora de inicio, las ejecuciones de programaciones y las publicaciones con fecha.",
         "createHint": "{view, select, agenda {Usa «Programar una tarea» para añadir una.} other {Usa «Programar una tarea» o haz clic en un día para empezar en esa fecha.}}",
+        "createHintMobile": "Toca <plus>+</plus> para programar una tarea.",
         "socialOnly": "No hay publicaciones sociales programadas en este periodo."
       },
       "schedules": {
