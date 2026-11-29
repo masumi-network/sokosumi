@@ -76,12 +76,16 @@ if (values.rejudge) {
   if (requestedJudge !== "per-item")
     throw new Error("--rejudge currently supports only --judge per-item");
   const explicitRunner = process.env.SOKO_BOT_JUDGE_RUNNER?.trim();
-  if (explicitRunner && explicitRunner !== "claude-code") {
+  if (
+    explicitRunner &&
+    explicitRunner !== "claude-code" &&
+    explicitRunner !== "chatgpt-plan"
+  ) {
     throw new Error(
-      `--rejudge runs only on the local plan judge (claude-code), never "${explicitRunner}". Unset SOKO_BOT_JUDGE_RUNNER or set it to "claude-code".`,
+      `--rejudge runs only on a local plan judge (claude-code or chatgpt-plan), never "${explicitRunner}". Unset SOKO_BOT_JUDGE_RUNNER or set it to "claude-code" or "chatgpt-plan".`,
     );
   }
-  process.env.SOKO_BOT_JUDGE_RUNNER = "claude-code";
+  process.env.SOKO_BOT_JUDGE_RUNNER = explicitRunner || "claude-code";
   process.env.OWNERBENCH_JUDGE_MODE = "per-item";
 }
 
@@ -110,11 +114,25 @@ if (values.report) {
 }
 
 if (values.rejudge) {
-  // Fail closed before touching DB or splits if the local Claude Code CLI is unavailable.
-  const { assertClaudeCodeJudgeAvailable } = await import(
-    "@/lib/soko-bot/claude-code-judge"
+  // Re-judging never calls the paid AI Gateway (not even real Jev), even if
+  // `--plan` or `SOKO_BOT_PLAN_REAL_JEV=1` was also set in the environment.
+  delete process.env.SOKO_BOT_PLAN_REAL_JEV;
+  const { installChatGptPlanGatewayGuard } = await import(
+    "@/lib/local-chatgpt-plan"
   );
-  await assertClaudeCodeJudgeAvailable();
+  installChatGptPlanGatewayGuard();
+  // Fail closed before touching DB or splits if the selected local judge is unavailable.
+  if (process.env.SOKO_BOT_JUDGE_RUNNER === "chatgpt-plan") {
+    const { assertChatGptPlanJudgeAvailable } = await import(
+      "@/lib/soko-bot/chatgpt-plan-judge"
+    );
+    await assertChatGptPlanJudgeAvailable();
+  } else {
+    const { assertClaudeCodeJudgeAvailable } = await import(
+      "@/lib/soko-bot/claude-code-judge"
+    );
+    await assertClaudeCodeJudgeAvailable();
+  }
   const { default: prisma } = await import("@/lib/db/prisma");
   const { getEvalRunReport } = await import(
     "@/services/evals/eval-runs.service"
@@ -219,9 +237,18 @@ if (judgeMode === "per-item") {
   // Fail fast before queuing a run if any dev or held-out split is missing or stale.
   loadRubricSplitsForJourneys(journeyCases.map((evalCase) => evalCase.journey));
 }
+const { sokoBotJudgeRunner } = await import(
+  "@/services/soko-bot-lab-judge.service"
+);
+const activeJudgeRunner = sokoBotJudgeRunner();
 if (plan) {
   const { chatGptPlanAccessToken } = await import("@/lib/local-chatgpt-plan");
   await chatGptPlanAccessToken();
+} else if (activeJudgeRunner === "chatgpt-plan") {
+  const { assertChatGptPlanJudgeAvailable } = await import(
+    "@/lib/soko-bot/chatgpt-plan-judge"
+  );
+  await assertChatGptPlanJudgeAvailable();
 }
 
 const busy = await prisma.evalRun.count({

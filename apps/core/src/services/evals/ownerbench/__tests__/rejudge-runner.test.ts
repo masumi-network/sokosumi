@@ -45,7 +45,7 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     expect(ordinaryJudgeImportIndex).toBeGreaterThan(adapterIndex);
   });
 
-  it("selects claude-code even if env was cached before setting SOKO_BOT_JUDGE_RUNNER", async () => {
+  it("selects claude-code or chatgpt-plan even if env was cached before setting SOKO_BOT_JUDGE_RUNNER", async () => {
     vi.resetModules();
     vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", undefined);
     vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", undefined);
@@ -60,10 +60,14 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     expect(ownerbenchJudgeMode("per-item")).toBe("per-item");
 
     process.env.SOKO_BOT_JUDGE_RUNNER = "claude-code";
-    const { sokoBotJudgeRunner } = await import(
+    const { sokoBotJudgeModel, sokoBotJudgeRunner } = await import(
       "@/services/soko-bot-lab-judge.service"
     );
     expect(sokoBotJudgeRunner()).toBe("claude-code");
+
+    process.env.SOKO_BOT_JUDGE_RUNNER = "chatgpt-plan";
+    expect(sokoBotJudgeRunner()).toBe("chatgpt-plan");
+    expect(sokoBotJudgeModel()).toMatch(/^chatgpt-plan:/);
   });
 
   it("fails closed in rejudgeEvalRunReport if runner resolves to gateway", async () => {

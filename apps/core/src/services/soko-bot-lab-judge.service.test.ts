@@ -36,8 +36,16 @@ vi.mock("@/lib/soko-bot/claude-code-judge", () => ({
   runClaudeCodeJudge: vi.fn(),
 }));
 
+vi.mock("@/lib/soko-bot/chatgpt-plan-judge", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/soko-bot/chatgpt-plan-judge")>();
+  return { ...actual, runChatGptPlanJudge: vi.fn() };
+});
+
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
+import { ChatGptPlanLimitError } from "@/lib/local-chatgpt-plan";
+import { runChatGptPlanJudge } from "@/lib/soko-bot/chatgpt-plan-judge";
 import { runClaudeCodeJudge } from "@/lib/soko-bot/claude-code-judge";
 import {
   generateSokoBotJudgeText,
@@ -381,6 +389,18 @@ describe("soko-bot judge on a ChatGPT plan run", () => {
     vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "");
     vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "claude-code");
     expect(sokoBotJudgeRunner()).toBe("claude-code");
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    expect(sokoBotJudgeRunner()).toBe("chatgpt-plan");
+    expect(sokoBotJudgeModel()).toBe("chatgpt-plan:gpt-6.2-astra");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "openai/gpt-6.1-terra");
+    expect(sokoBotJudgeModel()).toBe("chatgpt-plan:gpt-6.1-terra");
+  });
+
+  it("throws on an unknown SOKO_BOT_JUDGE_RUNNER instead of silently billing Gateway", () => {
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt_plan");
+    expect(() => sokoBotJudgeRunner()).toThrow(
+      'Invalid SOKO_BOT_JUDGE_RUNNER "chatgpt_plan"',
+    );
   });
 });
 
@@ -619,7 +639,7 @@ describe("per-item 3-vote chain judge", () => {
     });
   });
 
-  it("fails closed and never calls Gateway when requireClaudeCode is true", async () => {
+  it("fails closed and never calls Gateway when requireLocalJudge is true", async () => {
     vi.mocked(getEnv).mockReturnValue({
       ...realEnv,
       SOKO_BOT_JUDGE_RUNNER: "gateway",
@@ -634,11 +654,83 @@ describe("per-item 3-vote chain judge", () => {
           roomLog: [],
           items: sampleItems,
           storeOnTurn: false,
-          requireClaudeCode: true,
+          requireLocalJudge: true,
         }),
       ).rejects.toThrow("refuses the paid AI Gateway");
       expect(generateText).not.toHaveBeenCalled();
       expect(runClaudeCodeJudge).not.toHaveBeenCalled();
+      expect(runChatGptPlanJudge).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("grades per-item with chatgpt-plan without touching Claude CLI or Gateway, and stops immediately on plan limit", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...realEnv,
+      SOKO_BOT_JUDGE_RUNNER: "gateway",
+    });
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "gpt-6.2-sol");
+    vi.mocked(runChatGptPlanJudge).mockResolvedValue({
+      output: { pass: true, reason: "Verified in tool result." },
+      usage: { inputTokens: 1000, outputTokens: 25, cacheReadTokens: 800 },
+    });
+    try {
+      const judged = await judgeEvalChainPerItem({
+        turnIds: ["turn-1"],
+        scenario,
+        roomLog: [],
+        items: sampleItems,
+        votes: 3,
+        storeOnTurn: false,
+        requireLocalJudge: true,
+      });
+
+      expect(judged.model).toBe("chatgpt-plan:gpt-6.2-sol");
+      expect(judged.verdict.verdict).toBe("pass");
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(6);
+      expect(runClaudeCodeJudge).not.toHaveBeenCalled();
+      expect(generateText).not.toHaveBeenCalled();
+      expect(prisma.sokoBotModelCall.create).not.toHaveBeenCalled();
+
+      // Plan usage limit must stop immediately without wasting a retry.
+      vi.mocked(runChatGptPlanJudge).mockClear();
+      vi.mocked(runChatGptPlanJudge).mockRejectedValue(
+        new ChatGptPlanLimitError(),
+      );
+      await expect(
+        judgeEvalChainPerItem({
+          turnIds: ["turn-1"],
+          scenario,
+          roomLog: [],
+          items: [sampleItems[0]!],
+          votes: 1,
+          storeOnTurn: false,
+          requireLocalJudge: true,
+        }),
+      ).rejects.toThrow(/usage limit reached/);
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(1);
+
+      // Refuses Vercel even for chatgpt-plan.
+      vi.mocked(getEnv).mockReturnValue({
+        ...realEnv,
+        SOKO_BOT_JUDGE_RUNNER: "chatgpt-plan",
+        VERCEL_ENV: "production",
+      });
+      vi.mocked(runChatGptPlanJudge).mockClear();
+      await expect(
+        judgeEvalChainPerItem({
+          turnIds: ["turn-1"],
+          scenario,
+          roomLog: [],
+          items: [sampleItems[0]!],
+          votes: 1,
+          storeOnTurn: false,
+          requireLocalJudge: true,
+        }),
+      ).rejects.toThrow("does not run on Vercel");
+      expect(runChatGptPlanJudge).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();
     }

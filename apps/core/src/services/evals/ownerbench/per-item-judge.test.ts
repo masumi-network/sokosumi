@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/soko-bot-lab-judge.service", () => ({
+  isLocalJudgeRunner: (runner: string) =>
+    runner === "claude-code" || runner === "chatgpt-plan",
   judgeEvalChain: vi.fn(),
   judgeEvalChainPerItem: vi.fn(),
   sokoBotJudgeRunner: vi.fn(() => "claude-code"),
@@ -422,7 +424,7 @@ describe("rejudgeEvalRunReport", () => {
     });
   });
 
-  it("refuses default re-judging when the active judge runner is gateway, and enforces requireClaudeCode on claude-code", async () => {
+  it("refuses default re-judging on gateway, and accepts both claude-code and chatgpt-plan with requireLocalJudge", async () => {
     const baseReport = {
       run: { id: "run-gw" },
       cases: [
@@ -470,11 +472,124 @@ describe("rejudgeEvalRunReport", () => {
       report: baseReport,
       journeys: [devJourney],
     });
-    expect(judgeEvalChainPerItem).toHaveBeenCalledWith(
+    expect(judgeEvalChainPerItem).toHaveBeenLastCalledWith(
       expect.objectContaining({
         storeOnTurn: false,
-        requireClaudeCode: true,
+        requireLocalJudge: true,
       }),
     );
+
+    vi.mocked(sokoBotJudgeRunner).mockReturnValueOnce("chatgpt-plan");
+    vi.mocked(judgeEvalChainPerItem).mockResolvedValueOnce({
+      verdict: PASS_VERDICT,
+      model: "chatgpt-plan:gpt-6.2-sol",
+      items: [],
+    });
+    const rescoredPlan = await rejudgeEvalRunReport({
+      report: baseReport,
+      journeys: [devJourney],
+    });
+    expect(rescoredPlan.cases[0]?.results[0]?.judgeModel).toBe(
+      "chatgpt-plan:gpt-6.2-sol",
+    );
+    expect(judgeEvalChainPerItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        storeOnTurn: false,
+        requireLocalJudge: true,
+      }),
+    );
+  });
+
+  it("rescues judge-unavailable ERROR results and backfills missing totals/jev while keeping real ERRORs untouched", async () => {
+    const backfillMetadata = vi.fn(async () => ({
+      jev: "real",
+      totals: { inputTokensPerTurn: 1500, tokenTurns: 2 },
+    }));
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: { id: "run-b5", environment: "local-chatgpt-plan-real-jev" },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["ERROR", "ERROR"],
+            passRate: null,
+            results: [
+              {
+                id: "r-judge-err",
+                caseId: devJourney.id,
+                repeat: 1,
+                status: "ERROR",
+                turnId: "t-rescued",
+                checks: [{ label: "1. ok", pass: true, actual: "ok" }],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  journey: devJourney.id,
+                  score: { stepsPassed: 1, stepsTotal: 1, reached: 1 },
+                  steps: [
+                    {
+                      index: 0,
+                      kind: "owner",
+                      label: "ask",
+                      turnIds: ["t-rescued"],
+                    },
+                  ],
+                },
+                error:
+                  "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
+                durationMs: 400,
+              },
+              {
+                id: "r-routing-err",
+                caseId: devJourney.id,
+                repeat: 2,
+                status: "ERROR",
+                turnId: "t-bad",
+                checks: [],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  steps: [
+                    {
+                      index: 0,
+                      kind: "owner",
+                      label: "ask",
+                      turnIds: ["t-bad"],
+                    },
+                  ],
+                },
+                error:
+                  "Routing was unavailable: 1 of 1 classifier call(s) failed",
+                durationMs: 200,
+              },
+            ],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      judgeFn: async () => ({
+        verdict: PASS_VERDICT,
+        model: "chatgpt-plan:gpt-6.2-sol",
+        items: [],
+      }),
+      backfillMetadata,
+    });
+
+    expect(backfillMetadata).toHaveBeenCalledTimes(1);
+    expect(rescored.cases[0]?.results[0]).toMatchObject({
+      status: "PASSED",
+      error: null,
+      judgeModel: "chatgpt-plan:gpt-6.2-sol",
+      output: {
+        jev: "real",
+        judgeMode: "per-item",
+        totals: { inputTokensPerTurn: 1500, tokenTurns: 2 },
+      },
+    });
+    expect(rescored.cases[0]?.results[1]).toMatchObject({
+      status: "ERROR",
+      error: "Routing was unavailable: 1 of 1 classifier call(s) failed",
+    });
+    expect(rescored.cases[0]?.states).toEqual(["PASSED", "ERROR"]);
   });
 });
