@@ -9,8 +9,11 @@ import {
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
+  type FlaggedQuoteAudit,
   type MovedQuoteAudit,
+  previewDependentQuotesToFlag,
   previewDependentQuotesToMove,
+  QUOTED_POST_CANCELLED,
 } from "@/helpers/social-post-quote";
 import prisma from "@/lib/db/prisma";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
@@ -384,9 +387,26 @@ async function runOp(
   timeZone: string,
   expectedCopyRevisions?: Readonly<Record<string, number>>,
   expectedQuoteRevisions?: Readonly<Record<string, number>>,
+  expectedFlaggedQuoteRevisions?: Readonly<Record<string, number>>,
 ): Promise<CmoApplyOp["after"]> {
   const { projectId, workspaceId, userId, organizationId } = scope;
   const base = { projectId, workspaceId, userId };
+  const serializeFlaggedQuotes = (flagged: readonly FlaggedQuoteAudit[]) =>
+    flagged.length > 0
+      ? {
+          flaggedQuotes: flagged.map((quote) => ({
+            postId: quote.postId,
+            prior: {
+              status: quote.prior.status,
+              nextAttemptAt: quote.prior.nextAttemptAt?.toISOString() ?? null,
+              lastError: quote.prior.lastError,
+              needsAttentionReason: quote.prior.needsAttentionReason,
+              revision: quote.prior.revision,
+            },
+            revision: quote.revision,
+          })),
+        }
+      : {};
   const create = async (
     entry: CmoCalendarEntry,
     provider: string,
@@ -408,13 +428,22 @@ async function runOp(
   };
   switch (op.kind) {
     case "cancel": {
+      const flaggedQuotes: FlaggedQuoteAudit[] = [];
       const post = await cancelSocialPost({
         ...base,
         postId: op.post.id,
         revision: op.post.revision,
         applyOpId: opId,
+        expectedQuoteRevisions: expectedFlaggedQuoteRevisions ?? {},
+        onFlaggedQuotes: (audits) => {
+          flaggedQuotes.push(...audits);
+        },
       });
-      return { revision: post.revision, postId: null };
+      return {
+        revision: post.revision,
+        postId: null,
+        ...serializeFlaggedQuotes(flaggedQuotes),
+      };
     }
     case "move": {
       const movedQuotes: MovedQuoteAudit[] = [];
@@ -530,16 +559,22 @@ async function runOp(
       }
       const made = await create(op.entry, op.provider, connectionId);
       try {
+        const flaggedQuotes: FlaggedQuoteAudit[] = [];
         const old = await cancelSocialPost({
           ...base,
           postId: op.post.id,
           revision: op.post.revision,
           applyOpId: opId,
+          expectedQuoteRevisions: expectedFlaggedQuoteRevisions ?? {},
+          onFlaggedQuotes: (audits) => {
+            flaggedQuotes.push(...audits);
+          },
         });
         return {
           revision: old.revision,
           postId: made.id,
           createdRevision: made.revision,
+          ...serializeFlaggedQuotes(flaggedQuotes),
         };
       } catch (error) {
         // Compensate the replacement draft before settling either a 409/422 refusal
@@ -608,6 +643,19 @@ function seedChainedFromUndone(
       op.after?.quotes?.find((item) => item.postId === quote.postId)?.prior
         .revision ??
       op.quotePriors?.find((item) => item.postId === quote.postId)?.revision;
+    if (priorRev !== undefined) {
+      chained.set(quote.postId, {
+        fromPrior: priorRev,
+        current: quote.revision,
+      });
+    }
+  }
+  for (const quote of op.undone.flaggedQuotes ?? []) {
+    const priorRev =
+      op.after?.flaggedQuotes?.find((item) => item.postId === quote.postId)
+        ?.prior.revision ??
+      op.flaggedQuotePriors?.find((item) => item.postId === quote.postId)
+        ?.revision;
     if (priorRev !== undefined) {
       chained.set(quote.postId, {
         fromPrior: priorRev,
@@ -715,6 +763,52 @@ async function restoreQuoteState(
   return updated.count === 1 ? current.revision + 1 : null;
 }
 
+async function restoreFlaggedQuoteState(
+  tx: Prisma.TransactionClient,
+  postId: string,
+  expectedRevision: number,
+  priorState: {
+    status: string;
+    nextAttemptAt: string | null;
+    lastError: string | null;
+    needsAttentionReason: string | null;
+    revision: number;
+  },
+  requireCancelledWarning: boolean,
+): Promise<number | null> {
+  const current = await tx.socialPost.findUnique({
+    where: { id: postId },
+    select: { revision: true, needsAttentionReason: true },
+  });
+  if (!current || current.revision !== expectedRevision) return null;
+  if (
+    requireCancelledWarning &&
+    current.needsAttentionReason !== QUOTED_POST_CANCELLED
+  ) {
+    return null;
+  }
+  const restoredStatus =
+    priorState.status === "PUBLISHING" ? "SCHEDULED" : priorState.status;
+  const updated = await tx.socialPost.updateMany({
+    where: { id: postId, revision: current.revision },
+    data: {
+      status: restoredStatus as
+        | "DRAFT"
+        | "NEEDS_APPROVAL"
+        | "SCHEDULED"
+        | "FAILED"
+        | "MISSED",
+      nextAttemptAt: priorState.nextAttemptAt
+        ? new Date(priorState.nextAttemptAt)
+        : null,
+      lastError: priorState.lastError,
+      needsAttentionReason: priorState.needsAttentionReason,
+      revision: { increment: 1 },
+    },
+  });
+  return updated.count === 1 ? current.revision + 1 : null;
+}
+
 /**
  * A post the op changed, back as it was, only if nothing else wrote it since.
  * Runs inside the same PostgreSQL transaction as persisting `op.undone` via
@@ -729,10 +823,14 @@ async function undoOp(
 ): Promise<NonNullable<CmoApplyOp["undone"]>> {
   const undoneCopies: { postId: string; revision: number }[] = [];
   const undoneQuotes: { postId: string; revision: number }[] = [];
+  const undoneFlaggedQuotes: { postId: string; revision: number }[] = [];
   const buildUndone = (revision: number | null) => ({
     revision,
     ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
     ...(undoneQuotes.length > 0 ? { quotes: undoneQuotes } : {}),
+    ...(undoneFlaggedQuotes.length > 0
+      ? { flaggedQuotes: undoneFlaggedQuotes }
+      : {}),
   });
 
   // 1. Cancel any created replacement/new draft (resolved by after.postId or durable applyCreateOpId),
@@ -939,6 +1037,58 @@ async function undoOp(
     }
   }
 
+  const hasLoggedFlaggedQuotes = Boolean(
+    (op.kind === "cancel" || op.kind === "swap") &&
+      (op.after?.flaggedQuotes?.length ||
+        (!op.after && op.flaggedQuotePriors?.length)),
+  );
+  const restoreFlaggedQuotes = async (): Promise<void> => {
+    if (op.kind !== "cancel" && op.kind !== "swap") return;
+    if (op.after?.flaggedQuotes?.length) {
+      for (const quote of op.after.flaggedQuotes) {
+        const expectedQuoteRev = expectedLiveRevision(
+          quote.postId,
+          quote.revision,
+          chained,
+        );
+        const restoredQuoteRev = await restoreFlaggedQuoteState(
+          tx,
+          quote.postId,
+          expectedQuoteRev,
+          quote.prior,
+          false,
+        );
+        if (restoredQuoteRev !== null) {
+          undoneFlaggedQuotes.push({
+            postId: quote.postId,
+            revision: restoredQuoteRev,
+          });
+        }
+      }
+    } else if (!op.after && op.flaggedQuotePriors?.length) {
+      for (const quotePrior of op.flaggedQuotePriors) {
+        const expectedQuoteRev = expectedLiveRevision(
+          quotePrior.postId,
+          quotePrior.revision + 1,
+          chained,
+        );
+        const restoredQuoteRev = await restoreFlaggedQuoteState(
+          tx,
+          quotePrior.postId,
+          expectedQuoteRev,
+          quotePrior,
+          true,
+        );
+        if (restoredQuoteRev !== null) {
+          undoneFlaggedQuotes.push({
+            postId: quotePrior.postId,
+            revision: restoredQuoteRev,
+          });
+        }
+      }
+    }
+  };
+
   let restoredRevision: number | null = null;
   const priorPlanningData =
     op.prior.planning !== null
@@ -967,6 +1117,9 @@ async function undoOp(
                 ? new Date(op.prior.scheduledAt)
                 : null,
               ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+              ...(hasLoggedFlaggedQuotes
+                ? { skipDependentQuoteReset: true }
+                : {}),
             },
             tx,
           );
@@ -994,6 +1147,9 @@ async function undoOp(
                 ? new Date(op.prior.scheduledAt)
                 : null,
               ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+              ...(hasLoggedFlaggedQuotes
+                ? { skipDependentQuoteReset: true }
+                : {}),
             },
             tx,
           );
@@ -1013,6 +1169,9 @@ async function undoOp(
               ? new Date(op.prior.scheduledAt)
               : null,
             ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+            ...(hasLoggedFlaggedQuotes
+              ? { skipDependentQuoteReset: true }
+              : {}),
           },
           tx,
         );
@@ -1112,7 +1271,7 @@ async function undoOp(
     if (updated.count === 1) restoredRevision = current.revision + 1;
   }
 
-  // 4. Restore dependent quoting posts cascade-moved with this post.
+  // 4. Restore dependent quoting posts cascade-moved or flagged/failed with this post.
   const effectiveParentTime =
     restoredRevision !== null
       ? op.prior.scheduledAt
@@ -1120,6 +1279,9 @@ async function undoOp(
         : null
       : current.scheduledAt;
   await restoreMovedQuotes(effectiveParentTime);
+  if (restoredRevision !== null) {
+    await restoreFlaggedQuotes();
+  }
 
   return buildUndone(restoredRevision);
 }
@@ -1201,7 +1363,7 @@ const IGNORED_STRATEGY_DIFF_KEYS = new Set([
   "fitted",
 ]);
 
-const MAX_SUMMARY_VALUE_CHARS = 2_000;
+const MAX_SUMMARY_VALUE_CHARS = 4_000;
 const MAX_SUMMARY_ITEMS = 50;
 const MAX_SUMMARY_OPS = 100;
 const MAX_SUMMARY_DECLARED_CHANGES = 20;
@@ -1243,13 +1405,10 @@ function formatEntrySnapshot(
   entry: CmoCalendarEntry,
   state: { truncated: boolean },
 ): string {
-  const content: Record<string, unknown> = {};
-  for (const field of WORDED_FIELDS) {
-    if (entry[field] !== undefined) content[field] = entry[field];
-  }
-  if (entry.alsoOn !== undefined) content.alsoOn = entry.alsoOn;
-  if (entry.status !== undefined) content.status = entry.status;
-  return serializeSummaryValue(content, state);
+  // Include the complete persisted entry (visualFileIds, presenter, voice,
+  // shortFormat, hookLine, languageCode, alsoOn, wording, etc.) so distinct
+  // assets/options never produce identical approval evidence.
+  return serializeSummaryValue(entry, state);
 }
 
 /**
@@ -1265,6 +1424,7 @@ export function summarizeCandidateChanges(input: {
   ops: readonly CmoPlannedOp[];
   timeZone: string;
   movedQuotesByPostId?: ReadonlyMap<string, readonly MovedQuoteAudit[]>;
+  flaggedQuotesByPostId?: ReadonlyMap<string, readonly FlaggedQuoteAudit[]>;
 }): CmoCandidateChangesSummary {
   const state = { truncated: false };
   const baseById = new Map(
@@ -1324,9 +1484,17 @@ export function summarizeCandidateChanges(input: {
     );
   const postOps = input.ops.map((op) => {
     const receipt = cmoApplyReceipt(op, input.timeZone);
+    const flaggedSuffix = (postId: string) => {
+      const flagged = input.flaggedQuotesByPostId?.get(postId) ?? [];
+      if (flagged.length === 0) return "";
+      const list = flagged
+        .map((quote) => `${quote.postId} (${quote.prior.status})`)
+        .join(", ");
+      return ` [also flags/fails dependent quotes: ${list}]`;
+    };
     switch (op.kind) {
       case "cancel":
-        return receipt;
+        return `${receipt}${flaggedSuffix(op.post.id)}`;
       case "move": {
         const quotes = input.movedQuotesByPostId?.get(op.post.id) ?? [];
         if (quotes.length === 0) return receipt;
@@ -1341,8 +1509,9 @@ export function summarizeCandidateChanges(input: {
       case "update":
         return `${receipt} [${formatEntryDiffs(baseById.get(op.entryId), op.entry, state)}]`;
       case "create":
-      case "swap":
         return `${receipt} [${formatEntrySnapshot(op.entry, state)}]`;
+      case "swap":
+        return `${receipt} [${formatEntrySnapshot(op.entry, state)}]${flaggedSuffix(op.post.id)}`;
     }
   });
   const declared = input.candidatePlan.changes ?? [];
@@ -1470,6 +1639,8 @@ export async function applyCmoChange(input: {
   let verifiedPostRevisions: Map<string, number> | null = null;
   let verifiedCopyRevisions: Map<string, Map<string, number>> | null = null;
   let verifiedQuoteRevisions: Map<string, Map<string, number>> | null = null;
+  let verifiedFlaggedQuoteRevisions: Map<string, Map<string, number>> | null =
+    null;
   if (input.ownerAuthorization) {
     const previewPosts = await prisma.socialPost.findMany({
       where: {
@@ -1493,7 +1664,9 @@ export async function applyCmoChange(input: {
     );
     verifiedCopyRevisions = new Map();
     verifiedQuoteRevisions = new Map();
+    verifiedFlaggedQuoteRevisions = new Map();
     const previewMovedQuotes = new Map<string, MovedQuoteAudit[]>();
+    const previewFlaggedQuotes = new Map<string, FlaggedQuoteAudit[]>();
     for (const previewOp of previewOps) {
       if (previewOp.kind === "update") {
         const copies = await loadEditableVideoCopies(
@@ -1533,6 +1706,21 @@ export async function applyCmoChange(input: {
         for (const [quoteId, quoteRev] of quoteMap) {
           verifiedPostRevisions.set(quoteId, quoteRev);
         }
+      } else if (previewOp.kind === "cancel" || previewOp.kind === "swap") {
+        const flagged = await previewDependentQuotesToFlag(
+          previewOp.post.id,
+          prisma,
+        );
+        const flaggedMap = new Map(
+          flagged.map((quote) => [quote.postId, quote.prior.revision] as const),
+        );
+        verifiedFlaggedQuoteRevisions.set(previewOp.post.id, flaggedMap);
+        if (flagged.length > 0) {
+          previewFlaggedQuotes.set(previewOp.post.id, flagged);
+        }
+        for (const [quoteId, quoteRev] of flaggedMap) {
+          verifiedPostRevisions.set(quoteId, quoteRev);
+        }
       }
     }
     const summary = summarizeCandidateChanges({
@@ -1541,6 +1729,7 @@ export async function applyCmoChange(input: {
       ops: previewOps,
       timeZone,
       movedQuotesByPostId: previewMovedQuotes,
+      flaggedQuotesByPostId: previewFlaggedQuotes,
     });
     const verdict = await (
       input.ownerAuthorization.verify ?? ownerChatAuthorizesCandidate
@@ -1610,16 +1799,34 @@ export async function applyCmoChange(input: {
         "upcoming posts changed while verifying the owner's request",
       );
     }
-    if (verifiedCopyRevisions || verifiedQuoteRevisions) {
-      for (const planned of ops) {
-        if (planned.kind === "update" && verifiedCopyRevisions) {
-          const copies = await loadEditableVideoCopies(
-            base.id,
-            planned.entryId,
-          );
-          const actualCopies = new Map(
-            copies.map((copy) => [copy.id, copy.revision] as const),
-          );
+    // Pin the exact linked copy/quote membership and initial revisions once
+    // before executing any op: when ownerAuthorization ran, every set MUST match
+    // what the verifier reviewed; later ops advance revisions ONLY from this
+    // apply's own receipts and never adopt newly added post-verification rows.
+    const pinnedCopyRevisions = new Map<string, Map<string, number>>(
+      verifiedCopyRevisions ?? [],
+    );
+    const pinnedQuoteRevisions = new Map<string, Map<string, number>>(
+      verifiedQuoteRevisions ?? [],
+    );
+    const pinnedFlaggedQuoteRevisions = new Map<string, Map<string, number>>(
+      verifiedFlaggedQuoteRevisions ?? [],
+    );
+    const expectedPostRevisions = new Map<string, number>(
+      verifiedPostRevisions ?? [],
+    );
+    for (const post of posts) {
+      if (!expectedPostRevisions.has(post.id)) {
+        expectedPostRevisions.set(post.id, post.revision);
+      }
+    }
+    for (const planned of ops) {
+      if (planned.kind === "update") {
+        const copies = await loadEditableVideoCopies(base.id, planned.entryId);
+        const actualCopies = new Map(
+          copies.map((copy) => [copy.id, copy.revision] as const),
+        );
+        if (verifiedCopyRevisions) {
           if (
             !revisionMapsEqual(
               verifiedCopyRevisions.get(planned.entryId),
@@ -1630,27 +1837,34 @@ export async function applyCmoChange(input: {
               "upcoming posts changed while verifying the owner's request",
             );
           }
-        } else if (planned.kind === "move" && verifiedQuoteRevisions) {
-          const quotes = await previewDependentQuotesToMove(
-            {
-              id: planned.post.id,
-              projectId: scope.projectId,
-              workspaceId: scope.workspaceId,
-              publishedExternalId: planned.post.publishedExternalId,
-              scheduledAt: planned.post.scheduledAt,
-            },
-            {
-              provider: planned.post.provider,
-              scheduledAt: planned.scheduledAt,
-            },
-            prisma,
-          );
-          const actualQuotes = new Map(
-            quotes.map(
-              (quote) => [quote.postId, quote.prior.revision] as const,
-            ),
-          );
-          const moveKey = `${planned.post.id}|${planned.scheduledAt.toISOString()}`;
+        } else {
+          pinnedCopyRevisions.set(planned.entryId, actualCopies);
+          for (const [copyId, copyRev] of actualCopies) {
+            if (!expectedPostRevisions.has(copyId)) {
+              expectedPostRevisions.set(copyId, copyRev);
+            }
+          }
+        }
+      } else if (planned.kind === "move") {
+        const quotes = await previewDependentQuotesToMove(
+          {
+            id: planned.post.id,
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+            publishedExternalId: planned.post.publishedExternalId,
+            scheduledAt: planned.post.scheduledAt,
+          },
+          {
+            provider: planned.post.provider,
+            scheduledAt: planned.scheduledAt,
+          },
+          prisma,
+        );
+        const actualQuotes = new Map(
+          quotes.map((quote) => [quote.postId, quote.prior.revision] as const),
+        );
+        const moveKey = `${planned.post.id}|${planned.scheduledAt.toISOString()}`;
+        if (verifiedQuoteRevisions) {
           if (
             !revisionMapsEqual(
               verifiedQuoteRevisions.get(moveKey),
@@ -1661,19 +1875,41 @@ export async function applyCmoChange(input: {
               "upcoming posts changed while verifying the owner's request",
             );
           }
+        } else {
+          pinnedQuoteRevisions.set(moveKey, actualQuotes);
+          for (const [quoteId, quoteRev] of actualQuotes) {
+            if (!expectedPostRevisions.has(quoteId)) {
+              expectedPostRevisions.set(quoteId, quoteRev);
+            }
+          }
         }
-      }
-    }
-    // Carry forward the exact revision verified and produced by each op so
-    // neither async verification nor chained rewrites (e.g. move -> update)
-    // ever adopt a newer intervening owner edit on a main post, video copy,
-    // or dependent quote.
-    const expectedPostRevisions = new Map<string, number>(
-      verifiedPostRevisions ?? [],
-    );
-    for (const post of posts) {
-      if (!expectedPostRevisions.has(post.id)) {
-        expectedPostRevisions.set(post.id, post.revision);
+      } else if (planned.kind === "cancel" || planned.kind === "swap") {
+        const flagged = await previewDependentQuotesToFlag(
+          planned.post.id,
+          prisma,
+        );
+        const actualFlagged = new Map(
+          flagged.map((quote) => [quote.postId, quote.prior.revision] as const),
+        );
+        if (verifiedFlaggedQuoteRevisions) {
+          if (
+            !revisionMapsEqual(
+              verifiedFlaggedQuoteRevisions.get(planned.post.id),
+              actualFlagged,
+            )
+          ) {
+            throw new Error(
+              "upcoming posts changed while verifying the owner's request",
+            );
+          }
+        } else {
+          pinnedFlaggedQuoteRevisions.set(planned.post.id, actualFlagged);
+          for (const [quoteId, quoteRev] of actualFlagged) {
+            if (!expectedPostRevisions.has(quoteId)) {
+              expectedPostRevisions.set(quoteId, quoteRev);
+            }
+          }
+        }
       }
     }
     // If a swap op is refused (e.g. disconnected target network), never cancel
@@ -1710,33 +1946,49 @@ export async function applyCmoChange(input: {
           }
         }
       }
+      const pinnedCopies =
+        op.kind === "update"
+          ? (pinnedCopyRevisions.get(op.entryId) ?? new Map<string, number>())
+          : undefined;
       const copyRows =
         op.kind === "update"
-          ? await loadEditableVideoCopies(base.id, op.entryId)
+          ? (await loadEditableVideoCopies(base.id, op.entryId)).filter(
+              (copy) => pinnedCopies?.has(copy.id) ?? false,
+            )
           : [];
       const copyPriors = copyRows.map(copyPriorOf);
       const expectedCopyRevisions =
-        op.kind === "update"
+        op.kind === "update" && pinnedCopies
           ? Object.fromEntries(
-              copyRows.map((copy) => [
-                copy.id,
-                expectedPostRevisions.get(copy.id) ?? copy.revision,
+              [...pinnedCopies.entries()].map(([copyId, initialRev]) => [
+                copyId,
+                expectedPostRevisions.get(copyId) ?? initialRev,
               ]),
             )
           : undefined;
+      const moveKey =
+        op.kind === "move"
+          ? `${op.post.id}|${op.scheduledAt.toISOString()}`
+          : "";
+      const pinnedQuotes =
+        op.kind === "move"
+          ? (pinnedQuoteRevisions.get(moveKey) ?? new Map<string, number>())
+          : undefined;
       const quotePreviews =
         op.kind === "move"
-          ? await previewDependentQuotesToMove(
-              {
-                id: op.post.id,
-                projectId: scope.projectId,
-                workspaceId: scope.workspaceId,
-                publishedExternalId: op.post.publishedExternalId,
-                scheduledAt: op.post.scheduledAt,
-              },
-              { provider: op.post.provider, scheduledAt: op.scheduledAt },
-              prisma,
-            )
+          ? (
+              await previewDependentQuotesToMove(
+                {
+                  id: op.post.id,
+                  projectId: scope.projectId,
+                  workspaceId: scope.workspaceId,
+                  publishedExternalId: op.post.publishedExternalId,
+                  scheduledAt: op.post.scheduledAt,
+                },
+                { provider: op.post.provider, scheduledAt: op.scheduledAt },
+                prisma,
+              )
+            ).filter((quote) => pinnedQuotes?.has(quote.postId) ?? false)
           : [];
       const quotePriors: NonNullable<CmoApplyOp["quotePriors"]> =
         quotePreviews.map((quote) => ({
@@ -1747,12 +1999,43 @@ export async function applyCmoChange(input: {
           revision: quote.prior.revision,
         }));
       const expectedQuoteRevisions =
-        op.kind === "move"
+        op.kind === "move" && pinnedQuotes
           ? Object.fromEntries(
-              quotePreviews.map((quote) => [
-                quote.postId,
-                expectedPostRevisions.get(quote.postId) ?? quote.prior.revision,
+              [...pinnedQuotes.entries()].map(([quoteId, initialRev]) => [
+                quoteId,
+                expectedPostRevisions.get(quoteId) ?? initialRev,
               ]),
+            )
+          : undefined;
+      const pinnedFlaggedQuotes =
+        op.kind === "cancel" || op.kind === "swap"
+          ? (pinnedFlaggedQuoteRevisions.get(op.post.id) ??
+            new Map<string, number>())
+          : undefined;
+      const flaggedQuotePreviews =
+        op.kind === "cancel" || op.kind === "swap"
+          ? (await previewDependentQuotesToFlag(op.post.id, prisma)).filter(
+              (quote) => pinnedFlaggedQuotes?.has(quote.postId) ?? false,
+            )
+          : [];
+      const flaggedQuotePriors: NonNullable<CmoApplyOp["flaggedQuotePriors"]> =
+        flaggedQuotePreviews.map((quote) => ({
+          postId: quote.postId,
+          status: quote.prior.status,
+          nextAttemptAt: quote.prior.nextAttemptAt?.toISOString() ?? null,
+          lastError: quote.prior.lastError,
+          needsAttentionReason: quote.prior.needsAttentionReason,
+          revision: quote.prior.revision,
+        }));
+      const expectedFlaggedQuoteRevisions =
+        (op.kind === "cancel" || op.kind === "swap") && pinnedFlaggedQuotes
+          ? Object.fromEntries(
+              [...pinnedFlaggedQuotes.entries()].map(
+                ([quoteId, initialRev]) => [
+                  quoteId,
+                  expectedPostRevisions.get(quoteId) ?? initialRev,
+                ],
+              ),
             )
           : undefined;
       const logged: CmoApplyOp = {
@@ -1766,6 +2049,7 @@ export async function applyCmoChange(input: {
           : {}),
         ...(copyPriors.length > 0 ? { copyPriors } : {}),
         ...(quotePriors.length > 0 ? { quotePriors } : {}),
+        ...(flaggedQuotePriors.length > 0 ? { flaggedQuotePriors } : {}),
         state: "intent",
       };
       await recordCmoApplyOp(input.candidateId, logged);
@@ -1778,6 +2062,7 @@ export async function applyCmoChange(input: {
           timeZone,
           expectedCopyRevisions,
           expectedQuoteRevisions,
+          expectedFlaggedQuoteRevisions,
         );
         if ("post" in op && after?.revision != null) {
           expectedPostRevisions.set(op.post.id, after.revision);
@@ -1786,6 +2071,9 @@ export async function applyCmoChange(input: {
           expectedPostRevisions.set(copy.postId, copy.revision);
         }
         for (const quote of after?.quotes ?? []) {
+          expectedPostRevisions.set(quote.postId, quote.revision);
+        }
+        for (const quote of after?.flaggedQuotes ?? []) {
           expectedPostRevisions.set(quote.postId, quote.revision);
         }
         await recordCmoApplyOp(input.candidateId, {
@@ -1962,7 +2250,8 @@ const OWNER_CHANGE_JEV_TIMEOUT_MS = 4_000;
 /** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
 const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
 const MAX_PROPOSED_CHANGE_CHARS = 4_000;
-const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 12_000;
+/** Matches persisted `SokoBotTurn.finalAnswer` limit (50,000 chars); fail closed instead of clipping. */
+const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 50_000;
 
 const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
@@ -2020,10 +2309,18 @@ export async function ownerChatRequestsChange(
         "the owner's change request is too long to verify automatically; it waits for their approval",
     };
   }
-  const previousAssistantReply =
-    input.previousAssistantReply
-      ?.trim()
-      .slice(0, MAX_PREVIOUS_ASSISTANT_REPLY_CHARS) || null;
+  const previousAssistantReply = input.previousAssistantReply?.trim() || null;
+  if (
+    previousAssistantReply &&
+    previousAssistantReply.length > MAX_PREVIOUS_ASSISTANT_REPLY_CHARS
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the previous assistant reply is too long to verify automatically; it waits for their approval",
+    };
+  }
   try {
     const { answers, costUsd } = await evaluate({
       state: {
@@ -2111,10 +2408,18 @@ export async function ownerChatAuthorizesCandidate(
         "the saved candidate changes are too large to verify automatically; it waits for their approval",
     };
   }
-  const previousAssistantReply =
-    input.previousAssistantReply
-      ?.trim()
-      .slice(0, MAX_PREVIOUS_ASSISTANT_REPLY_CHARS) || null;
+  const previousAssistantReply = input.previousAssistantReply?.trim() || null;
+  if (
+    previousAssistantReply &&
+    previousAssistantReply.length > MAX_PREVIOUS_ASSISTANT_REPLY_CHARS
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the previous assistant reply is too long to verify automatically; it waits for their approval",
+    };
+  }
   try {
     const { answers, costUsd } = await evaluate({
       state: {

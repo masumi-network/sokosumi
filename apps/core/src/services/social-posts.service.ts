@@ -60,6 +60,7 @@ import {
 } from "@/helpers/project-social-connection-summary";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import {
+  type FlaggedQuoteAudit,
   flagSocialPostQuotes,
   isSocialPostWaitingForQuote,
   type MovedQuoteAudit,
@@ -370,6 +371,10 @@ export interface CancelSocialPostInput extends ProjectScope {
   revision: number;
   /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
   applyOpId?: string;
+  /** Optional revision map binding every dependent quote flagged/failed by flagSocialPostQuotes. */
+  expectedQuoteRevisions?: Readonly<Record<string, number>>;
+  /** Delivered after commit with prior/new revisions of every dependent quote flagged/failed. */
+  onFlaggedQuotes?: (audits: FlaggedQuoteAudit[]) => void;
 }
 
 export interface ApproveSocialPostInput extends ProjectScope {
@@ -2258,10 +2263,21 @@ export async function cancelSocialPost(
   tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
   if (tx === prisma) {
-    return serializableTransaction(
-      (tx) => cancelSocialPost(input, tx),
-      "Post changed while cancelling a Social post",
-    );
+    let flaggedAudits: FlaggedQuoteAudit[] = [];
+    const post = await serializableTransaction(async (innerTx) => {
+      flaggedAudits = [];
+      return cancelSocialPost(
+        {
+          ...input,
+          onFlaggedQuotes: (audits) => {
+            flaggedAudits = audits;
+          },
+        },
+        innerTx,
+      );
+    }, "Post changed while cancelling a Social post");
+    if (flaggedAudits.length > 0) input.onFlaggedQuotes?.(flaggedAudits);
+    return post;
   }
   await requireScopedProject(input, { client: tx });
   const post = await requireScopedPost(input, tx);
@@ -2292,7 +2308,19 @@ export async function cancelSocialPost(
     },
     tx,
   );
-  await flagSocialPostQuotes(post.id, QUOTED_POST_CANCELLED, tx);
+  const flaggedAudits: FlaggedQuoteAudit[] = [];
+  await flagSocialPostQuotes(
+    post.id,
+    QUOTED_POST_CANCELLED,
+    tx,
+    input.expectedQuoteRevisions || input.onFlaggedQuotes
+      ? {
+          expectedQuoteRevisions: input.expectedQuoteRevisions,
+          onFlagged: (audit) => flaggedAudits.push(audit),
+        }
+      : undefined,
+  );
+  if (flaggedAudits.length > 0) input.onFlaggedQuotes?.(flaggedAudits);
   return mapSocialPost(canceled);
 }
 
@@ -2321,6 +2349,12 @@ export interface RestoreCanceledSocialPostInput extends CancelSocialPostInput {
     lastError: string | null;
     needsAttentionReason: string | null;
   };
+  /**
+   * When CMO rollback restores every logged dependent quote directly from its
+   * own receipt inside the same transaction, skip the draft-only bulk reset so
+   * logged revisions stay exact and owner-edited drafts are never overwritten.
+   */
+  skipDependentQuoteReset?: boolean;
 }
 
 /**
@@ -2415,19 +2449,21 @@ export async function restoreCanceledSocialPost(
   );
   // Quotes of this post: the cancel's flag becomes what its status now
   // calls for: none once it is back, the failure's once it failed.
-  const dependents = quoteWarning(input.status);
-  await tx.socialPost.updateMany({
-    where: {
-      quotedPostId: post.id,
-      needsAttentionReason: QUOTED_POST_CANCELLED,
-      status: { in: ["DRAFT", "NEEDS_APPROVAL"] },
-    },
-    data: {
-      needsAttentionReason: dependents,
-      lastError: dependents,
-      revision: { increment: 1 },
-    },
-  });
+  if (!input.skipDependentQuoteReset) {
+    const dependents = quoteWarning(input.status);
+    await tx.socialPost.updateMany({
+      where: {
+        quotedPostId: post.id,
+        needsAttentionReason: QUOTED_POST_CANCELLED,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL"] },
+      },
+      data: {
+        needsAttentionReason: dependents,
+        lastError: dependents,
+        revision: { increment: 1 },
+      },
+    });
+  }
   if (input.status !== "SCHEDULED" || !input.scheduledAt)
     return mapSocialPost(restored);
   return scheduleSocialPost(

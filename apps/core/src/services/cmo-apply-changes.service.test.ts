@@ -615,4 +615,158 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     });
     expect(neverCalled).not.toHaveBeenCalled();
   });
+
+  it("includes full persisted fields (visualFileIds, presenter, voice) on new entries and passes full 50k previousAssistantReply without clipping (C8c/C8d)", async () => {
+    const baseEmpty = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [],
+    });
+    const videoA = marketingStrategyPlanSchema.parse({
+      ...baseEmpty,
+      calendar: [
+        {
+          ...entry("vid-new", "2026-12-06", "linkedin", {
+            format: "talking_video",
+            script: "Walk through our onboarding flow in thirty seconds.",
+            presenter: "Ada",
+            voice: "warm",
+            visualFileIds: ["file-asset-alpha"],
+          }),
+        },
+      ],
+    });
+    const videoB = marketingStrategyPlanSchema.parse({
+      ...baseEmpty,
+      calendar: [
+        {
+          ...entry("vid-new", "2026-12-06", "linkedin", {
+            format: "talking_video",
+            script: "Walk through our onboarding flow in thirty seconds.",
+            presenter: "Ben",
+            voice: "crisp",
+            visualFileIds: ["file-asset-beta"],
+          }),
+        },
+      ],
+    });
+
+    const summaryA = summarizeCandidateChanges({
+      basePlan: baseEmpty,
+      candidatePlan: videoA,
+      ops: cmoChangeOps({
+        base: baseEmpty.calendar,
+        candidate: videoA.calendar,
+        posts: [],
+        timeZone: "UTC",
+        now: NOW,
+      }),
+      timeZone: "UTC",
+    });
+    const summaryB = summarizeCandidateChanges({
+      basePlan: baseEmpty,
+      candidatePlan: videoB,
+      ops: cmoChangeOps({
+        base: baseEmpty.calendar,
+        candidate: videoB.calendar,
+        posts: [],
+        timeZone: "UTC",
+        now: NOW,
+      }),
+      timeZone: "UTC",
+    });
+
+    expect(summaryA.truncated).toBe(false);
+    expect(summaryB.truncated).toBe(false);
+    expect(summaryA.postOps[0]).toContain("file-asset-alpha");
+    expect(summaryA.postOps[0]).toContain("Ada");
+    expect(summaryA.postOps[0]).toContain("warm");
+    expect(summaryB.postOps[0]).toContain("file-asset-beta");
+    expect(summaryB.postOps[0]).toContain("Ben");
+    expect(summaryB.postOps[0]).toContain("crisp");
+    expect(summaryA.postOps[0]).not.toEqual(summaryB.postOps[0]);
+    expect(summaryA.calendarChanges.added[0]).not.toEqual(
+      summaryB.calendarChanges.added[0],
+    );
+
+    // 25,000-char previousAssistantReply passes completely intact (no 12,000-char clip).
+    const tailQualification =
+      "Option 2: only draft the LinkedIn video with file-asset-alpha; do NOT cancel X.";
+    const longOffer = `${"Prior plan details. ".repeat(1_250)}${tailQualification}`;
+    expect(longOffer.length).toBeGreaterThan(25_000);
+    expect(longOffer.length).toBeLessThan(50_000);
+
+    const requestEval = vi.fn(async () => ({
+      answers: new Map([
+        ["asksToApplyChange", { type: "boolean" as const, probability: 0.95 }],
+        [
+          "matchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const req = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Use option 2",
+        proposedChange: "Add the LinkedIn video draft",
+        previousAssistantReply: longOffer,
+      },
+      requestEval as never,
+    );
+    expect(req.approved).toBe(true);
+    expect(requestEval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({ previousAssistantReply: longOffer }),
+      }),
+    );
+
+    const authEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const auth = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use option 2",
+        previousAssistantReply: longOffer,
+        candidateSummary: summaryA,
+      },
+      authEval as never,
+    );
+    expect(auth.approved).toBe(true);
+    expect(authEval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({ previousAssistantReply: longOffer }),
+      }),
+    );
+
+    // Oversized previousAssistantReply (>50,000 chars) fails closed with zero Jev calls.
+    const neverCalled = vi.fn();
+    const tooLongOffer = "x".repeat(50_001);
+    expect(
+      await ownerChatRequestsChange(
+        {
+          ownerMessage: "Use option 2",
+          proposedChange: "Add video draft",
+          previousAssistantReply: tooLongOffer,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use option 2",
+          previousAssistantReply: tooLongOffer,
+          candidateSummary: summaryA,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
 });

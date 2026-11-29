@@ -2466,4 +2466,254 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(candAfter.approvedAt).toBeNull();
     expect(cmoApplyLogOf(candAfter.plan)?.state).toBe("undone");
   });
+
+  it("verifies, logs, and restores scheduled and draft dependent quotes when cancel rollback runs (C8a)", async () => {
+    const world = await seed();
+    // Make `drop` an X post so dependent quoting posts are flagged/failed on cancel.
+    await prisma.socialPost.update({
+      where: { id: world.posts.drop.id },
+      data: { provider: "x", socialConnectionId: world.xConnectionId },
+    });
+    const qRetryAt = new Date(`${day(4)}T11:30:00Z`);
+    const qSched = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Scheduled quote of drop",
+        status: "SCHEDULED",
+        scheduledAt: new Date(`${day(4)}T11:00:00Z`),
+        nextAttemptAt: qRetryAt,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        scheduledByUserId: world.ownerId,
+        socialConnectionId: world.xConnectionId,
+        quotedPostId: world.posts.drop.id,
+      },
+      select: { id: true },
+    });
+    const qDraft = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Draft quote of drop",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T12:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        quotedPostId: world.posts.drop.id,
+      },
+      select: { id: true },
+    });
+    const seenPostOps: string[] = [];
+    let sawSchedFailed: string | undefined;
+    let sawSchedRetryCleared: Date | null | undefined;
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCancel = socialPosts.cancelSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "cancelSocialPost")
+      .mockImplementationOnce(async (input, tx) => {
+        const res = await realCancel(input, tx);
+        const mid = await read(qSched.id);
+        sawSchedFailed = mid.status;
+        sawSchedRetryCleared = mid.nextAttemptAt;
+        // Force commit rollback right after cancel succeeds!
+        await prisma.marketingStrategy.update({
+          where: { id: world.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const outcome = await applyCmoChange({
+        candidateId: world.candidateId,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: world.baseUpdatedAt,
+        },
+        ownerAuthorization: {
+          ownerMessage: "Apply the requested plan updates including drop.",
+          verify: async ({ candidateSummary }) => {
+            seenPostOps.push(...candidateSummary.postOps);
+            return { approved: true, costUsd: 0.00001 };
+          },
+        },
+      });
+      expect(outcome.applied).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    // Verifier saw BOTH dependent quotes on the cancel op!
+    expect(seenPostOps).toContainEqual(
+      expect.stringContaining(
+        `also flags/fails dependent quotes: ${qSched.id} (SCHEDULED), ${qDraft.id} (DRAFT)`,
+      ),
+    );
+    // Cancel did mark qSched FAILED with null retry during apply.
+    expect(sawSchedFailed).toBe("FAILED");
+    expect(sawSchedRetryCleared).toBeNull();
+    // Rollback restored drop AND restored qSched to SCHEDULED + exact retry time + cleared warnings!
+    expect((await read(world.posts.drop.id)).status).toBe("DRAFT");
+    const schedAfter = await read(qSched.id);
+    expect(schedAfter.status).toBe("SCHEDULED");
+    expect(schedAfter.nextAttemptAt?.toISOString()).toBe(
+      qRetryAt.toISOString(),
+    );
+    expect(schedAfter.lastError).toBeNull();
+    expect(schedAfter.needsAttentionReason).toBeNull();
+    const draftAfter = await read(qDraft.id);
+    expect(draftAfter.status).toBe("DRAFT");
+    expect(draftAfter.lastError).toBeNull();
+    expect(draftAfter.needsAttentionReason).toBeNull();
+  });
+
+  it("refuses rewriting a linked video copy or moving a dependent quote added after verification (C8b)", async () => {
+    const world = await seed();
+    const talkingBase: CmoCalendarEntry = {
+      ...entry("talk-b", 3, "linkedin"),
+      format: "video",
+      script: "Try our free tier today with zero setup.",
+      presenter: "Ada",
+      voice: "warm",
+    };
+    const talkingNext: CmoCalendarEntry = {
+      ...talkingBase,
+      script: "Try our paid plan today with zero setup.",
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput(plan([entry("move", 2, "x"), talkingBase])),
+      },
+      select: { updatedAt: true },
+    });
+    const videoMedia = [
+      {
+        fileUrl: "https://example.test/c8b.mp4",
+        kind: "video",
+        mimeType: "video/mp4",
+        name: "c8b.mp4",
+        pathname: "drive/users/apply/c8b.mp4",
+        size: 1024,
+      },
+    ];
+    await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        text: "Spoken main v1",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({
+          id: "talk-b",
+          title: "Piece talk-b",
+          format: "video",
+          script: talkingBase.script,
+          presenter: "Ada",
+          voice: "warm",
+        }),
+      },
+    });
+    const verifiedCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Verified copy v1",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({
+          id: "talk-b@x",
+          videoOf: "talk-b",
+          title: "Piece talk-b",
+          format: "video",
+          script: talkingBase.script,
+          presenter: "Ada",
+          voice: "warm",
+        }),
+      },
+      select: { id: true },
+    });
+    const cand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([entry("move", 5, "x"), talkingNext])),
+      },
+      select: { id: true },
+    });
+
+    let lateAddedCopyId: string | undefined;
+    const socialPosts = await import("@/services/social-posts.service");
+    const realUpdate = socialPosts.updateSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "updateSocialPost")
+      .mockImplementationOnce(async (input, tx) => {
+        const res = await realUpdate(input, tx);
+        // After verification AND after Op 1 (move) runs, an owner adds a brand-new
+        // videoOf copy that the verifier NEVER saw!
+        const created = await prisma.socialPost.create({
+          data: {
+            projectId: world.projectId,
+            workspaceId: world.workspaceId,
+            provider: "tiktok",
+            text: "Brand-new copy added after verify",
+            status: "DRAFT",
+            scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+            timezone: "UTC",
+            creatorUserId: world.ownerId,
+            marketingStrategyId: world.baseId,
+            media: jsonInput(videoMedia),
+            planning: jsonInput({
+              id: "talk-b@tiktok",
+              videoOf: "talk-b",
+              title: "Piece talk-b",
+              format: "video",
+              script: talkingBase.script,
+              presenter: "Ada",
+              voice: "warm",
+            }),
+          },
+          select: { id: true },
+        });
+        lateAddedCopyId = created.id;
+        return res;
+      });
+    try {
+      const outcome = await applyCmoChange({
+        candidateId: cand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+        ownerAuthorization: {
+          ownerMessage:
+            "Move the X post to day 5 and update the talking video.",
+          verify: async () => ({ approved: true, costUsd: 0.00001 }),
+        },
+      });
+      expect(outcome.applied).toBe(true);
+      if (outcome.applied) {
+        // Op 2 (update talking video) was REFUSED with 409 because lateAddedCopy was never verified!
+        expect(outcome.refused).toHaveLength(1);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lateAddedCopyId).toBeDefined();
+    // Both the verified copy AND the late-added unverified copy kept their media untouched!
+    expect((await read(verifiedCopy.id)).media).toEqual(videoMedia);
+    expect((await read(lateAddedCopyId!)).media).toEqual(videoMedia);
+  });
 });

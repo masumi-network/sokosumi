@@ -341,11 +341,65 @@ export async function moveSocialPostQuotes(
   return moved;
 }
 
+export interface FlaggedQuoteAudit {
+  postId: string;
+  prior: {
+    status: SocialPostStatus;
+    nextAttemptAt: Date | null;
+    lastError: string | null;
+    needsAttentionReason: string | null;
+    revision: number;
+  };
+  revision: number;
+}
+
+/**
+ * Lists every dependent quoting post that `flagSocialPostQuotes` would flag or
+ * fail when `quotedPostId` is canceled, without mutating anything. Used by CMO
+ * change apply to verify, snapshot prior state, and bind revisions before cancel.
+ */
+export async function previewDependentQuotesToFlag(
+  quotedPostId: string,
+  tx: Prisma.TransactionClient,
+): Promise<FlaggedQuoteAudit[]> {
+  const dependents = await tx.socialPost.findMany({
+    where: {
+      quotedPostId,
+      publishedExternalId: null,
+      status: { notIn: ["PUBLISHED", "CANCELED"] },
+    },
+    select: {
+      id: true,
+      status: true,
+      nextAttemptAt: true,
+      lastError: true,
+      needsAttentionReason: true,
+      revision: true,
+    },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+  });
+  return dependents.map((post) => ({
+    postId: post.id,
+    prior: {
+      status: post.status,
+      nextAttemptAt: post.nextAttemptAt,
+      lastError: post.lastError,
+      needsAttentionReason: post.needsAttentionReason,
+      revision: post.revision,
+    },
+    revision: post.revision + 1,
+  }));
+}
+
 /** Drafts keep approval ownership; queued dependents stop and require a human retry. */
 export async function flagSocialPostQuotes(
   quotedPostId: string,
   reason: string,
   tx: Prisma.TransactionClient,
+  options?: {
+    expectedQuoteRevisions?: Readonly<Record<string, number>>;
+    onFlagged?: (audit: FlaggedQuoteAudit) => void;
+  },
 ): Promise<void> {
   const where = {
     quotedPostId,
@@ -353,8 +407,71 @@ export async function flagSocialPostQuotes(
   };
   const dependents = await tx.socialPost.findMany({
     where: { ...where, status: { notIn: ["PUBLISHED", "CANCELED"] } },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      status: true,
+      nextAttemptAt: true,
+      lastError: true,
+      needsAttentionReason: true,
+      revision: true,
+    },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
   });
+  if (options?.expectedQuoteRevisions || options?.onFlagged) {
+    if (options.expectedQuoteRevisions) {
+      for (const dep of dependents) {
+        const expectedRev = options.expectedQuoteRevisions[dep.id];
+        if (expectedRev === undefined || dep.revision !== expectedRev) {
+          throw conflict(
+            "Dependent quoting post changed; reload before canceling",
+            {
+              kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+            },
+          );
+        }
+      }
+    }
+    const baseData = {
+      needsAttentionReason: reason,
+      lastError: reason,
+      nextAttemptAt: null,
+      leaseToken: null,
+      leaseExpiresAt: null,
+      revision: { increment: 1 },
+    };
+    for (const dep of dependents) {
+      const isDraft = ["DRAFT", "NEEDS_APPROVAL"].includes(dep.status);
+      const written = await tx.socialPost.updateMany({
+        where: {
+          ...where,
+          id: dep.id,
+          revision: dep.revision,
+          status: dep.status,
+        },
+        data: isDraft ? baseData : { ...baseData, status: "FAILED" },
+      });
+      if (written.count !== 1) {
+        throw conflict(
+          "Dependent quoting post changed; reload before canceling",
+          {
+            kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+          },
+        );
+      }
+      options.onFlagged?.({
+        postId: dep.id,
+        prior: {
+          status: dep.status,
+          nextAttemptAt: dep.nextAttemptAt,
+          lastError: dep.lastError,
+          needsAttentionReason: dep.needsAttentionReason,
+          revision: dep.revision,
+        },
+        revision: dep.revision + 1,
+      });
+    }
+    return;
+  }
   const drafts = dependents.filter((post) =>
     ["DRAFT", "NEEDS_APPROVAL"].includes(post.status),
   );

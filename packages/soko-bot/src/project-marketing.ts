@@ -1141,6 +1141,22 @@ const cmoApplyQuoteAfterSchema = z.object({
   revision: z.number().int(),
 });
 
+/** A dependent quoting post flagged or failed when its quoted post was canceled. */
+const cmoApplyFlaggedQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable(),
+  needsAttentionReason: z.string().max(400).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyFlaggedQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyFlaggedQuotePriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
 /** Durable record of what rollback wrote for an op, so sequential/resumed undos chain revisions safely. */
 const cmoApplyUndoneSchema = z.object({
   revision: z.number().int().nullable(),
@@ -1154,6 +1170,15 @@ const cmoApplyUndoneSchema = z.object({
     .max(20)
     .optional(),
   quotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(50)
+    .optional(),
+  flaggedQuotes: z
     .array(
       z.object({
         postId: z.string().max(64),
@@ -1179,6 +1204,11 @@ export const cmoApplyOpSchema = z.object({
   copyPriors: z.array(cmoApplyCopyPriorSchema).max(20).optional(),
   /** For move ops: snapshots of dependent quoting posts that cascade-move with this post. */
   quotePriors: z.array(cmoApplyQuotePriorSchema).max(50).optional(),
+  /** For cancel/swap ops: snapshots of dependent quoting posts flagged or failed when this post is canceled. */
+  flaggedQuotePriors: z
+    .array(cmoApplyFlaggedQuotePriorSchema)
+    .max(50)
+    .optional(),
   state: z.enum(CMO_APPLY_OP_STATES),
   reason: z.string().max(400).optional(),
   after: z
@@ -1193,6 +1223,11 @@ export const cmoApplyOpSchema = z.object({
       copies: z.array(cmoApplyCopyAfterSchema).max(20).optional(),
       /** Dependent quoting posts cascade-moved with this post, with prior state and post-write revision. */
       quotes: z.array(cmoApplyQuoteAfterSchema).max(50).optional(),
+      /** Dependent quoting posts flagged/failed when this post was canceled, with prior state and post-write revision. */
+      flaggedQuotes: z
+        .array(cmoApplyFlaggedQuoteAfterSchema)
+        .max(50)
+        .optional(),
     })
     .optional(),
   undone: cmoApplyUndoneSchema.optional(),
