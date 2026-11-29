@@ -141,7 +141,9 @@ describe("SEO monitor card", () => {
       ),
     ).toBeVisible();
     expect(within(card).getByText(/Completed,/)).toBeVisible();
-    expect(within(card).getByText("2 runs")).toBeVisible();
+    // The term names the unit once: "Runs left", then the count alone.
+    const left = within(card).getByText("Runs left");
+    expect(left.nextElementSibling).toHaveTextContent("2");
     expect(within(card).getByText(t.change.none)).toBeVisible();
     expect(
       within(card).getByRole("button", { name: t.createAnother }),
@@ -220,6 +222,16 @@ describe("SEO monitor card", () => {
     const summary = within(card).getByRole("button", {
       name: "Since the last run: 1 new failure, 1 fixed, and 1 ranking drop",
     });
+    // Each part carries its own tone: only the bad news is red.
+    const parts = within(summary);
+    expect(summary).not.toHaveClass("text-status-destructive");
+    expect(parts.getByText("1 new failure")).toHaveClass(
+      "text-status-destructive",
+    );
+    expect(parts.getByText("1 fixed")).toHaveClass("text-status-success");
+    expect(parts.getByText("1 ranking drop")).toHaveClass(
+      "text-status-destructive",
+    );
     expect(within(card).queryByText("Title too long")).toBeNull();
     await user.click(summary);
     expect(within(card).getByText("Title too long")).toBeVisible();

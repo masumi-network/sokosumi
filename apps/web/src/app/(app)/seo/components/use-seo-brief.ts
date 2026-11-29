@@ -104,6 +104,7 @@ export function useSeoBrief(
       : query.data,
     invalidate: () => client.invalidateQueries({ queryKey: key, exact: true }),
     error: query.isError,
+    retrying: query.isPending && query.errorUpdatedAt > 0,
     reload: query.refetch,
     saveWithRevision,
     save: async (body: SaveSeoAuditBriefRequest) => {

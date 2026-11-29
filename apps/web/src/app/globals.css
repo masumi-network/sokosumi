@@ -2,6 +2,7 @@
 @plugin "@tailwindcss/typography";
 
 @import "tw-animate-css";
+@import "./native-checkbox.css";
 
 @custom-variant dark (&:is(.dark *));
 /* Set before paint while a returning reader's Unreads filter is not yet

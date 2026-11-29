@@ -641,17 +641,19 @@ function sent(log: Awaited<ReturnType<typeof observing>>["log"]): Phase[] {
  * `observed`'s phases in `base`'s order where only Prisma's order differs:
  * two autocommit statements may change places when both are the catalog's
  * Agent read's own (`agentReads`). Any other change of order, text or value,
- * a write's included, sent at once or not, is left as observed, and `after`
- * (a timing) is dropped from both.
+ * a write's included, sent at once or not, is left as observed. Keep the
+ * baseline's answer-before-send dependencies for autocommit writes.
  */
 function inBaseOrder(observed: Phase[], base: Phase[]) {
+  const isWrite = (sql: string) => /^(INSERT|UPDATE|DELETE)\b/i.test(sql);
   const strip = (phases: Phase[]) =>
     phases.map((phase) =>
       "autocommit" in phase
         ? {
-            autocommit: phase.autocommit.map(({ sql, values }) => ({
+            autocommit: phase.autocommit.map(({ sql, values, after }) => ({
               sql,
               values,
+              ...(isWrite(sql) && { after }),
             })),
           }
         : phase,
@@ -687,7 +689,18 @@ function inBaseOrder(observed: Phase[], base: Phase[]) {
       }
     return {
       autocommit: phase.autocommit
-        .map((one, i) => ({ one, at: place[i] ?? 0 }))
+        .map((one, i) => {
+          const at = place[i] ?? 0;
+          const required = there.autocommit[at]?.after ?? [];
+          const answered = new Set(one.after.map((index) => place[index]));
+          return {
+            at,
+            one: {
+              ...one,
+              after: required.filter((index) => answered.has(index)),
+            },
+          };
+        })
         .sort((a, b) => a.at - b.at)
         .map(({ one }) => one),
     };
@@ -1273,6 +1286,7 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
     it.skipIf(onSplitLayout)(
       `refuses an explicit Preprod header on the ${route} route while Preprod is off, before any Network read`,
       async () => {
+        const before = await rowsLeft();
         const observed = await observe(request);
         if (recording) {
           if (route === "Agent")
@@ -1289,9 +1303,8 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
         expect(observed.outside).toEqual([]);
         expect(observed.node).toEqual([]);
         expect(catalogReadOn(observed)).toEqual([]);
-        const before = recorded()["route answers an unknown Network header"];
-        // Renamed: the Task route's statements name other ids first.
-        expect(renamed(observed.rows)).toEqual(renamed(before?.rows));
+        // Compare this request's rows with its own fixture immediately before it.
+        expect(await rowsLeft()).toEqual(before);
       },
       CASE_TIMEOUT,
     );
@@ -1331,6 +1344,16 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
       ).toBe(false);
       expect(same(swapped(0, true)), "a write sent at once").toBe(false);
       expect(same(swapped(0, false)), "a write awaited").toBe(false);
+      const overlapping = structuredClone(base);
+      const firstOverlap = overlapping[0];
+      if (!firstOverlap || !("autocommit" in firstOverlap))
+        throw new Error("No group");
+      const write = firstOverlap.autocommit[1];
+      if (!write) throw new Error("No write");
+      write.after = [];
+      expect(same(overlapping), "a write sent early in the same order").toBe(
+        false,
+      );
       // The catalog's two reads before the Agent's, awaited in order.
       const costs = group.findIndex(
         (one, i) =>
