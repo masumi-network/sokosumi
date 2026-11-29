@@ -18,16 +18,21 @@ import {
  */
 export type OutboundGuardMode = "record" | "enforce";
 
-/** Hosts a local eval run may reach: the ChatGPT plan, the Gateway (whose
- * own guard lets only real Jev through on plan runs) and this machine. */
-const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
+/** The model hosts a local eval run may reach: the ChatGPT plan and the
+ * Gateway (whose own guard lets only real Jev through on plan runs). */
+const MODEL_HOSTS: ReadonlySet<string> = new Set([
   "api.openai.com",
   "auth.openai.com",
   "ai-gateway.vercel.sh",
+]);
+/** This machine, always allowed. */
+const LOCAL_HOSTS: ReadonlySet<string> = new Set([
   "localhost",
   "127.0.0.1",
   "::1",
 ]);
+/** Off for a run that must make no model call at all (B2's world check). */
+let modelHostsAllowed = true;
 
 export class EvalOutboundCallError extends Error {
   constructor(host: string) {
@@ -52,7 +57,10 @@ export function outboundAttempts(): readonly { host: string; via: string }[] {
  * is refused like any other third party (coordinator, 2026-11-27).
  */
 export function outboundAllowed(host: string): boolean {
-  return ALLOWED_HOSTS.has(host.replace(/^\[|\]$/g, ""));
+  const bare = host.replace(/^\[|\]$/g, "");
+  if (LOCAL_HOSTS.has(bare)) return true;
+  if (MODEL_HOSTS.has(bare)) return modelHostsAllowed;
+  return false;
 }
 
 function note(logFile: string | undefined, host: string, via: string): void {
@@ -172,11 +180,16 @@ function toLocalBlobServer(args: unknown[]): unknown[] {
 export function installEvalOutboundGuard(
   mode: OutboundGuardMode,
   logFile?: string,
+  options: {
+    /** false: the plan and Gateway hosts count as attempts too (no-model runs). */
+    modelHosts?: boolean;
+  } = {},
 ): OutboundGuardMode {
   if (process.env.VERCEL)
     throw new Error("The eval outbound guard is local only");
   if (installed) return installed;
   installed = mode;
+  modelHostsAllowed = options.modelHosts ?? true;
 
   const send = globalThis.fetch;
   globalThis.fetch = (input, init) => {

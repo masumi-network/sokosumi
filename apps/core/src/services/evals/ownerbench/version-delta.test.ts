@@ -42,6 +42,8 @@ describe("versionDelta", () => {
       stepsPassed: 3,
       inputTokensPerTurn: 100,
       pricedUsdPerTurn: expect.closeTo(0.0001, 12),
+      // R10-B: $0.0004 over 1 pass.
+      pricedUsdPerPass: expect.closeTo(0.0004, 12),
     });
     expect(delta.candidate).toEqual({
       passed: 2,
@@ -51,6 +53,8 @@ describe("versionDelta", () => {
       stepsPassed: 4,
       inputTokensPerTurn: 95,
       pricedUsdPerTurn: expect.closeTo(0.000095, 12),
+      // $0.00038 over 2 passes: cheaper per pass.
+      pricedUsdPerPass: expect.closeTo(0.00019, 12),
     });
     expect(delta.meetsBar).toBe(true);
   });
