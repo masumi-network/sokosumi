@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
+      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>.",
+      "signIn": "By continuing, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Back to Sokosumi",

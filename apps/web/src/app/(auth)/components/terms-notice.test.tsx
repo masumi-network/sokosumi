@@ -7,11 +7,11 @@ import TermsNotice from "./terms-notice";
 vi.mock("next-intl", () => ({
   useTranslations: () => ({
     rich: (
-      _key: string,
+      key: string,
       tags: Record<string, (chunks: ReactNode) => ReactNode>,
     ) => (
       <>
-        {tags.terms("Terms of Service")} {tags.privacy("Privacy Policy")}
+        {key} {tags.terms("Terms of Service")} {tags.privacy("Privacy Policy")}
       </>
     ),
   }),
@@ -19,7 +19,7 @@ vi.mock("next-intl", () => ({
 
 describe("TermsNotice", () => {
   it("links to the Terms of Service and the Privacy Policy", () => {
-    render(<TermsNotice />);
+    render(<TermsNotice mode="signUp" />);
 
     expect(
       screen.getByRole("link", { name: "Terms of Service" }),
@@ -28,8 +28,14 @@ describe("TermsNotice", () => {
       screen.getByRole("link", { name: "Privacy Policy" }),
     ).toHaveAttribute("href", "https://www.sokosumi.com/privacy-policy");
   });
+  it("says continuing, not creating an account, on Log in", () => {
+    const { rerender } = render(<TermsNotice mode="signIn" />);
+    expect(screen.getByText(/^signIn/)).toBeInTheDocument();
+    rerender(<TermsNotice mode="signUp" />);
+    expect(screen.getByText(/^text/)).toBeInTheDocument();
+  });
   it("uses CMO's policies for a CMO OAuth request", () => {
-    render(<TermsNotice brand="cmo" />);
+    render(<TermsNotice mode="signUp" brand="cmo" />);
     expect(
       screen.getByRole("link", { name: "Terms of Service" }),
     ).toHaveAttribute("href", "https://www.cmo.xyz/terms");

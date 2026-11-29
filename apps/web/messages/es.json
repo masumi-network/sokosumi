@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "Al crear una cuenta, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>."
+      "text": "Al crear una cuenta, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>.",
+      "signIn": "Al continuar, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Volver a Sokosumi",
