@@ -3,7 +3,10 @@ import { conflict } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -52,6 +55,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { reason } = c.req.valid("json");
     const operator = requireAdminAuthContext(c.var.authContext);
     requireMainnetMasumiPayment(c.var.networkScope);
+    // On the split layout the Mainnet scope below reaches Mainnet's own claims:
+    // a request naming a Network the middleware refused gets its refusal first.
+    if (!networkUsesSharedSchema()) void c.var.networkScope.network;
     if (
       !(await retryReviewedTaskPaymentClaim(
         // shortcut: operator tools act on Mainnet's claims; 29-4 gives them the request's Network.

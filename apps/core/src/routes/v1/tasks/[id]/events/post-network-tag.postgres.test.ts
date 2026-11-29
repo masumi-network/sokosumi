@@ -110,13 +110,26 @@ const SETUP_TIMEOUT = 60_000;
 const CASE_TIMEOUT = 120_000;
 const DAY = 86_400_000;
 
+type Preprod = "on" | "off" | "degraded";
+
 /** Core loaded afresh for one deployment `NETWORK`; `undefined` leaves it unset. */
-async function load(network: "Mainnet" | "Preprod" | undefined) {
+async function load(
+  network: "Mainnet" | "Preprod" | undefined,
+  // Core starts with Preprod on only on the split layout.
+  preprod: Preprod = onSplitLayout ? "on" : "off",
+) {
   delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
   vi.resetModules();
   vi.unstubAllEnvs();
-  // Core starts with Preprod on only on the split layout.
-  vi.stubEnv("NETWORK_PREPROD_ENABLED", onSplitLayout ? "true" : "false");
+  vi.stubEnv("NETWORK_PREPROD_ENABLED", preprod === "off" ? "false" : "true");
+  if (preprod === "degraded") {
+    // `env.ts` switches Preprod off in production when its Masumi settings are missing.
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("PREPROD_PAYMENT_API_URL", undefined);
+    // Production refuses the test defaults' in-memory Soko Bot runtime and Turnstile secret.
+    vi.stubEnv("SOKO_BOT_ENABLED", "false");
+    vi.stubEnv("TURNSTILE_SECRET_KEY", undefined);
+  }
   vi.stubEnv("NETWORK", network);
   // The request's deferred purchase does not run: each claim stays PENDING for
   // the claim worker this file calls. Registered per load: a hoisted mock's
@@ -141,8 +154,13 @@ async function load(network: "Mainnet" | "Preprod" | undefined) {
     typeof import("@/services/task-payment-claim.service")
   >("@/services/task-payment-claim.service");
   const { getEnv } = await import("@/config/env");
+  const { isNetworkRoutingEnabled, isPreprodOn } = await import(
+    "@/lib/network"
+  );
   return {
     fixture,
+    isNetworkRoutingEnabled,
+    isPreprodOn,
     prisma,
     createNetworkScope,
     createPersonalWorkspace,
@@ -168,12 +186,16 @@ function world() {
     vendorId: "",
     userIds: [] as string[],
     taskIds: [] as string[],
+    oauthClientIds: [] as string[],
     removals: [] as (() => Promise<unknown>)[],
   };
   const mainnet = () => state.loaded.createNetworkScope("mainnet");
 
-  async function setUp(network: "Mainnet" | "Preprod" | undefined) {
-    state.loaded = await load(network);
+  async function setUp(
+    network: "Mainnet" | "Preprod" | undefined,
+    preprod?: Preprod,
+  ) {
+    state.loaded = await load(network, preprod);
     const { prisma, fixture } = state.loaded;
     const key = await fixture.createCoworkerKey();
     state.vendorId = key.vendorId;
@@ -236,6 +258,10 @@ function world() {
     await prisma.subscription.deleteMany({
       where: { referenceId: { in: state.userIds } },
     });
+    const oauth = { where: { clientId: { in: state.oauthClientIds } } };
+    await prisma.oauthAccessToken.deleteMany(oauth);
+    await prisma.oauthConsent.deleteMany(oauth);
+    await prisma.oauthClient.deleteMany(oauth);
     await prisma.user.deleteMany({ where: { id: { in: state.userIds } } });
     await prisma.coworker.deleteMany({ where: { vendorId: state.vendorId } });
     await prisma.vendor.deleteMany({ where: { id: state.vendorId } });
@@ -331,6 +357,49 @@ function world() {
     return found.id;
   }
 
+  /** An operator's reviewed action on a claim, the request naming `network`. */
+  async function operate(
+    action: "retry" | "refund" | "resolve",
+    claimId: string,
+    network: "mainnet" | "preprod",
+  ) {
+    const { fixture } = state.loaded;
+    const user = await fixture.createPasswordUser("Claim operator", "admin");
+    state.userIds.push(user.id);
+    const oauth = await fixture.createOAuthToken(user.id);
+    state.oauthClientIds.push(oauth.clientId);
+    const response = await state.loaded.app.request(
+      `${fixture.ORIGIN}/v1/admin/task-payment-claims/${claimId}/${action}`,
+      {
+        method: "POST",
+        headers: {
+          origin: fixture.ORIGIN,
+          "content-type": "application/json",
+          authorization: `Bearer ${oauth.token}`,
+          "x-sokosumi-network": network,
+        },
+        body: JSON.stringify({ reason: `operator ${action}` }),
+      },
+    );
+    while (outside.background.length > 0) {
+      await Promise.allSettled(outside.background.splice(0));
+    }
+    const body = (await response.json()) as {
+      data?: unknown;
+      kind?: string;
+    };
+    const actions = await mainnet().networkDb.taskPaymentClaimAction.findMany({
+      where: { claimId },
+      select: { action: true },
+    });
+    return {
+      status: response.status,
+      data: body.data ?? null,
+      kind: body.kind ?? null,
+      actions: actions.map((row) => row.action),
+    };
+  }
+
   const claim = (id: string) =>
     mainnet().networkDb.taskPaymentClaim.findUniqueOrThrow({
       where: { id },
@@ -412,6 +481,7 @@ function world() {
     payer,
     task,
     pay,
+    operate,
     claim,
     preprodRows,
   };
@@ -654,6 +724,109 @@ describe.runIf(enabled)(
           processingToken: null,
         });
         expect(outside.node).toEqual(["mainnet", "mainnet lookup", "mainnet"]);
+      },
+      CASE_TIMEOUT,
+    );
+  },
+);
+
+describe.runIf(enabled).each(
+  // Core refuses to start on today's layout while Preprod is on.
+  onSplitLayout ? (["off", "degraded"] as const) : (["off"] as const),
+)(
+  "An operator's action on a reviewed Mainnet claim, the request naming Preprod, Preprod %s",
+  (preprod) => {
+    const fixture = world();
+    beforeAll(() => fixture.setUp("Mainnet", preprod), SETUP_TIMEOUT);
+    afterAll(() => fixture.tearDown(), SETUP_TIMEOUT);
+
+    it.each(["retry", "refund", "resolve"] as const)(
+      "%s",
+      async (action) => {
+        const { loaded } = fixture.state;
+        expect([
+          loaded.isPreprodOn(),
+          loaded.isNetworkRoutingEnabled(),
+        ]).toEqual(preprod === "off" ? [false, false] : [false, true]);
+        const owner = await fixture.payer(10);
+        const claimId = await fixture.pay(await fixture.task(owner));
+        const db = fixture.mainnet().networkDb;
+        await db.taskPaymentClaim.update({
+          where: { id: claimId },
+          data: { reviewRequiredAt: new Date() },
+        });
+        const ledger = () =>
+          Promise.all([
+            db.taskPaymentClaim.findUniqueOrThrow({ where: { id: claimId } }),
+            db.creditBucket.findMany({
+              where: { userId: owner.userId },
+              orderBy: { id: "asc" },
+            }),
+            db.transaction.findMany({
+              where: { userId: owner.userId },
+              orderBy: { id: "asc" },
+            }),
+          ]);
+        const before = await ledger();
+        outside.node.length = 0;
+
+        const answer = await fixture.operate(action, claimId, "preprod");
+
+        if (onSplitLayout) {
+          // The Task charge route's answer for a Network the middleware refused.
+          expect(answer).toEqual({
+            status: 403,
+            data: null,
+            kind: "preprod_off",
+            actions: [],
+          });
+          expect(await ledger()).toEqual(before);
+          expect(outside.node).toEqual([]);
+          return;
+        }
+        // Today's layout keeps `origin/main`'s answer: the header is not read
+        // while routing is off, and the action takes the Mainnet claim.
+        const today = {
+          retry: {
+            data: { status: "retry_scheduled", reason: "operator retry" },
+            node: [],
+            claim: { status: "PENDING", reviewRequiredAt: null },
+          },
+          refund: {
+            data: {
+              status: "refunded",
+              reason: expect.stringMatching(
+                /^Administrator .+ refunded claim: operator refund$/,
+              ),
+              compensated: true,
+            },
+            node: [],
+            claim: {
+              status: "REFUNDED",
+              refundTransactionId: expect.any(String),
+            },
+          },
+          resolve: {
+            data: {
+              status: "refunded",
+              reason: "Operator resolve confirmed not_found: no purchase yet",
+              compensated: true,
+            },
+            node: ["mainnet lookup"],
+            claim: {
+              status: "REFUNDED",
+              refundTransactionId: expect.any(String),
+            },
+          },
+        }[action];
+        expect(answer).toEqual({
+          status: 200,
+          data: today.data,
+          kind: null,
+          actions: [action],
+        });
+        expect(outside.node).toEqual(today.node);
+        expect((await ledger())[0]).toMatchObject(today.claim);
       },
       CASE_TIMEOUT,
     );
