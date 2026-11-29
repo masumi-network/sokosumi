@@ -1467,6 +1467,28 @@ it("downloads the shown rows as an Excel workbook named after the table", async 
   vi.restoreAllMocks();
 });
 
+it("says a cell is too long for Excel and offers CSV instead of downloading", async () => {
+  f.query.mockResolvedValue({
+    rows: [{ ...f.row, values: { [f.column.id]: "a".repeat(32_768) } }],
+    nextCursor: null,
+  });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  render(<TableEditor id={f.column.tableId} />);
+  fireEvent.pointerDown(screen.getByRole("button", { name: "tableMenu" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "exportXlsx" }));
+
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("errors.xlsxCell"),
+  );
+  expect(click).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
 it("archive and restore confirm in their own words, not Save", async () => {
   render(<TableEditor id={f.column.tableId} />);
   fireEvent.pointerDown(screen.getByRole("button", { name: "tableMenu" }), {

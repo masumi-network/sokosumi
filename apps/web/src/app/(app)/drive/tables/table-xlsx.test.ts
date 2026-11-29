@@ -2,6 +2,7 @@ import type { TableColumn } from "@sokosumi/core-client";
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import { readSpreadsheet } from "@/lib/spreadsheet-file";
+import { tableError } from "./table-value";
 import { encodeTableXlsx } from "./table-xlsx";
 
 const columns = [
@@ -28,9 +29,18 @@ const rows: unknown[][] = [
   [null, "=1+1", -1.5, null, true, [], null],
 ];
 
-async function sheetXml(blob: Blob): Promise<string> {
+async function sheetXml(
+  blob: Blob,
+  part = "xl/worksheets/sheet1.xml",
+): Promise<string> {
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-  return (await zip.file("xl/worksheets/sheet1.xml")?.async("string")) ?? "";
+  return (await zip.file(part)?.async("string")) ?? "";
+}
+
+async function sheetName(title: string): Promise<string | undefined> {
+  const blob = await encodeTableXlsx(title, columns, [rows[0] ?? []]);
+  const [sheet] = await readSpreadsheet("xlsx", await blob.arrayBuffer());
+  return sheet?.name;
 }
 
 describe("encodeTableXlsx", () => {
@@ -70,5 +80,59 @@ describe("encodeTableXlsx", () => {
     const [sheet] = await readSpreadsheet("xlsx", await blob.arrayBuffer());
 
     expect(sheet?.name).toBe("Sheet1");
+  });
+
+  it("names the frozen header's view in the workbook", async () => {
+    const blob = await encodeTableXlsx("Leads", columns, rows);
+
+    expect(await sheetXml(blob)).toContain('workbookViewId="0"');
+    expect(await sheetXml(blob, "xl/workbook.xml")).toMatch(
+      /<bookViews><workbookView\/><\/bookViews><sheets>/,
+    );
+  });
+
+  it("keeps dates before 1 March 1900 as text, past Excel's leap-day bug", async () => {
+    const dates = [columns[3]] as TableColumn[];
+    const xml = await sheetXml(
+      await encodeTableXlsx("Dates", dates, [
+        ["Due"],
+        ["1899-12-31"],
+        ["1900-01-01"],
+        ["1900-02-28"],
+        ["1900-03-01"],
+      ]),
+    );
+
+    for (const [ref, date] of [
+      ["A2", "1899-12-31"],
+      ["A3", "1900-01-01"],
+      ["A4", "1900-02-28"],
+    ])
+      expect(xml).toContain(
+        `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${date}</t></is></c>`,
+      );
+    // Excel counts 1900-02-29, a day that never was, so 1 March is day 61.
+    expect(xml).toContain('<c r="A5" s="2"><v>61</v></c>');
+  });
+
+  it("refuses a cell longer than Excel's 32,767 characters and points to CSV", async () => {
+    const text = [columns[1]] as TableColumn[];
+    await expect(
+      encodeTableXlsx("Notes", text, [["Note"], ["a".repeat(32_767)]]),
+    ).resolves.toBeInstanceOf(Blob);
+
+    const error = await encodeTableXlsx("Notes", text, [
+      ["Note"],
+      ["a".repeat(32_768)],
+    ]).catch((caught: unknown) => caught);
+    expect(tableError(error, (key) => key)).toBe("errors.xlsxCell");
+  });
+
+  it("drops edge apostrophes and Excel's reserved History from sheet names", async () => {
+    expect(await sheetName("'Q4 leads'")).toBe("Q4 leads");
+    expect(await sheetName(`${"a".repeat(30)}'b`)).toBe("a".repeat(30));
+    expect(await sheetName("History")).toBe("Sheet1");
+    expect(await sheetName(" history ")).toBe("Sheet1");
+    expect(await sheetName("''")).toBe("Sheet1");
   });
 });

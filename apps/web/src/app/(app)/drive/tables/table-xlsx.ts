@@ -32,6 +32,16 @@ function columnName(index: number): string {
   return name;
 }
 
+/** Excel's limit on the characters in one cell. */
+const EXCEL_CELL_LIMIT = 32_767;
+/** Thrown for a longer cell; `tableError` translates it and points to CSV. */
+export const XLSX_CELL_ERROR = "Cell exceeds Excel's 32,767 characters";
+/**
+ * 1900-03-01: Excel counts a 29 February 1900 that never was, so earlier
+ * serials are a day off, and dates before 1900 have none. Those stay text.
+ */
+const EXCEL_LEAP_BUG_END = Date.UTC(1900, 2, 1);
+
 /** Days since Excel's 1900 epoch, with the time of day as a fraction. */
 function serial(ms: number): number {
   return ms / 86_400_000 + 25_569;
@@ -45,27 +55,32 @@ function cell(ref: string, column: TableColumn, value: unknown): string {
     return `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
   if (column.type === "date" && typeof value === "string") {
     const ms = Date.parse(`${value}T00:00:00Z`);
-    if (Number.isFinite(ms))
+    if (ms >= EXCEL_LEAP_BUG_END)
       return `<c r="${ref}" s="2"><v>${serial(ms)}</v></c>`;
   }
   if (column.type === "last_updated" && typeof value === "string") {
     const ms = Date.parse(value);
-    if (Number.isFinite(ms))
+    if (ms >= EXCEL_LEAP_BUG_END)
       return `<c r="${ref}" s="3"><v>${serial(ms)}</v></c>`;
   }
   // Everything else, IDs with leading zeros and "=..." included, stays text.
   const text = Array.isArray(value) ? value.join("; ") : String(value);
+  if (text.length > EXCEL_CELL_LIMIT) throw new Error(XLSX_CELL_ERROR);
   return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escape(text)}</t></is></c>`;
 }
 
-/** Excel's sheet names: at most 31 characters, none of `[]:*?/\`. */
+/**
+ * Excel's sheet names: at most 31 characters, none of `[]:*?/\\`, no
+ * apostrophe at either end, and never its reserved `History`.
+ */
 function sheetName(title: string): string {
-  return (
-    title
-      .replace(/[[\]:*?/\\]/g, "")
-      .trim()
-      .slice(0, 31) || "Sheet1"
-  );
+  const name = title
+    .replace(/[[\]:*?/\\]/g, "")
+    .trim()
+    .slice(0, 31)
+    .replace(/^'+|'+$/g, "")
+    .trim();
+  return name && name.toLowerCase() !== "history" ? name : "Sheet1";
 }
 
 /**
@@ -106,7 +121,7 @@ export async function encodeTableXlsx(
   );
   zip.file(
     "xl/workbook.xml",
-    `${XML}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets><sheet name="${escape(sheetName(title))}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    `${XML}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><bookViews><workbookView/></bookViews><sheets><sheet name="${escape(sheetName(title))}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
   );
   zip.file(
     "xl/_rels/workbook.xml.rels",

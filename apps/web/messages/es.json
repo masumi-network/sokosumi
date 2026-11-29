@@ -12363,6 +12363,7 @@
         "csvLimit": "Los archivos CSV pueden tener hasta 5 MB.",
         "csvColumns": "Los archivos CSV pueden contener hasta 100 columnas.",
         "csvRows": "Los archivos CSV pueden contener hasta 10.000 filas de datos.",
+        "xlsxCell": "Una celda supera el límite de Excel (32.767 caracteres). Exporta en CSV.",
         "csv": "Comprueba las comillas y los separadores del archivo CSV.",
         "sheet": "No se pudo leer este archivo de Excel. Comprueba que se abre en Excel y vuelve a intentarlo.",
         "csvHeaders": "Asigna un encabezado no vacío a cada columna del CSV.",

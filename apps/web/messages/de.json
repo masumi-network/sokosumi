@@ -12363,6 +12363,7 @@
         "csvLimit": "CSV-Dateien dürfen bis zu 5 MB groß sein.",
         "csvColumns": "CSV-Dateien dürfen bis zu 100 Spalten enthalten.",
         "csvRows": "CSV-Dateien dürfen bis zu 10.000 Datenzeilen enthalten.",
+        "xlsxCell": "Eine Zelle ist länger, als Excel erlaubt (32.767 Zeichen). Exportiere stattdessen als CSV.",
         "csv": "Prüfe die Anführungszeichen und Trennzeichen in der CSV-Datei.",
         "sheet": "Diese Excel-Datei konnte nicht gelesen werden. Prüfe, ob sie sich in Excel öffnen lässt, und versuche es erneut.",
         "csvHeaders": "Gib jeder CSV-Spalte eine nicht leere Überschrift.",
