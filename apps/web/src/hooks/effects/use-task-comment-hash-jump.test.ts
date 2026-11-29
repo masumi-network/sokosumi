@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   taskCommentIdFromHash,
@@ -19,6 +19,10 @@ describe("taskCommentIdFromHash", () => {
 });
 
 describe("useTaskCommentHashJump", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("jumps to the comment named in the hash on mount", () => {
     window.history.replaceState(null, "", "/tasks/SOK-1#comment-ev_7");
     const onJump = vi.fn();
@@ -90,18 +94,49 @@ describe("useTaskCommentHashJump", () => {
     expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_4");
   });
 
-  it("without the Navigation API, catches a router push after a link click", async () => {
+  it("without the Navigation API, catches a router push that commits late", async () => {
+    vi.useFakeTimers();
     vi.stubGlobal("navigation", undefined);
     window.history.replaceState(null, "", "/tasks/SOK-1");
     const onJump = vi.fn();
     renderHook(() => useTaskCommentHashJump(onJump));
 
     document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    // The router writes the URL a little later, with no event.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    // The router commits well after the click, with no event of its own.
+    await act(() => vi.advanceTimersByTimeAsync(3000));
     window.history.pushState(null, "", "/tasks/SOK-1#comment-ev_5");
+    expect(onJump).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(300));
 
-    await waitFor(() => expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_5"));
+    expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_5");
+  });
+
+  it("without the Navigation API, catches a programmatic router push", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigation", undefined);
+    window.history.replaceState(null, "", "/tasks/SOK-1");
+    const onJump = vi.fn();
+    renderHook(() => useTaskCommentHashJump(onJump));
+
+    window.history.pushState(null, "", "/tasks/SOK-1#comment-ev_8");
+    await act(() => vi.advanceTimersByTimeAsync(300));
+
+    expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_8");
+  });
+
+  it("stops polling after unmount", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("navigation", undefined);
+    window.history.replaceState(null, "", "/tasks/SOK-1");
+    const onJump = vi.fn();
+    const { unmount } = renderHook(() => useTaskCommentHashJump(onJump));
+    unmount();
+
+    window.history.pushState(null, "", "/tasks/SOK-1#comment-ev_9");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(onJump).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("without the Navigation API, jumps on back and forward", async () => {

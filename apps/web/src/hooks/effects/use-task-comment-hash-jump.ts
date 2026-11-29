@@ -3,9 +3,11 @@
 import { useEffect, useEffectEvent } from "react";
 
 const COMMENT_HASH_PREFIX = "#comment-";
-/** How long a link click is watched for the router to write its URL. */
-const CLICK_WATCH_MS = 1000;
-const CLICK_POLL_MS = 50;
+/**
+ * Without the Navigation API nothing announces a router `pushState`, so the
+ * hash is compared on this interval while the Task is open. One string compare.
+ */
+const HASH_POLL_MS = 250;
 
 /** The hash a link to one Task comment ends with. */
 export function taskCommentHash(eventId: string): string {
@@ -24,9 +26,9 @@ export function taskCommentIdFromHash(hash: string): string | null {
  * Next's router writes a same-page link with `pushState` inside an insertion
  * effect, where React forbids updates, and fires no `hashchange`. So every
  * check runs on a later task, after the router commits: on the Navigation
- * API's `currententrychange` where the browser has it, otherwise after a click
- * (watched briefly until the URL changes) and on `popstate`. A URL rewrite that
- * keeps the hash (canonical path, refresh) does not jump.
+ * API's `currententrychange` where the browser has it, otherwise on a short
+ * interval, plus `hashchange` and `popstate`. A URL rewrite that keeps the
+ * hash (canonical path, refresh) does not jump.
  */
 export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
   const jump = useEffectEvent(onJump);
@@ -43,23 +45,9 @@ export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
       if (eventId) jump(eventId);
     }
     // One pending check at a time; the cleanup clears it.
-    function schedule(check: () => void, delay: number) {
-      clearTimeout(timer);
-      timer = setTimeout(check, delay);
-    }
     function checkLater() {
-      schedule(jumpToHash, 0);
-    }
-    function watchAfterClick() {
-      const until = Date.now() + CLICK_WATCH_MS;
-      const tick = () => {
-        if (window.location.hash !== lastHash || Date.now() > until) {
-          jumpToHash();
-          return;
-        }
-        schedule(tick, CLICK_POLL_MS);
-      };
-      schedule(tick, 0);
+      clearTimeout(timer);
+      timer = setTimeout(jumpToHash, 0);
     }
 
     jumpToHash();
@@ -70,11 +58,11 @@ export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
     window.addEventListener("popstate", checkLater, { signal });
     if (navigation) {
       navigation.addEventListener("currententrychange", checkLater, { signal });
-    } else {
-      document.addEventListener("click", watchAfterClick, { signal });
     }
+    const poll = navigation ? undefined : setInterval(jumpToHash, HASH_POLL_MS);
     return () => {
       clearTimeout(timer);
+      clearInterval(poll);
       listeners.abort();
     };
   }, []);

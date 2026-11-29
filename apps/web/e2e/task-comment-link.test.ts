@@ -74,14 +74,14 @@ function inViewport(page: Page, eventId: string) {
 }
 
 /** Posts one comment and waits until it is saved and the composer is free. */
-async function comment(page: Page, text: string) {
+async function comment(page: Page, text: string, shown = text) {
   const box = page.getByRole("textbox", { name: "Write a comment..." });
   await box.click();
   await box.pressSequentially(text);
   await page.keyboard.press("Enter");
   await page
     .locator('[data-message-id]:not([data-message-id^="optimistic:"])')
-    .filter({ hasText: text })
+    .filter({ hasText: shown })
     .first()
     .waitFor();
   await page.waitForFunction(
@@ -104,6 +104,16 @@ for (const { name: size, ...viewport } of PROJECTS) {
       page.setDefaultTimeout(60_000);
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      // React reports an update inside the router's insertion effect on the
+      // console. Avatar probes 404 by design and are not app errors.
+      page.on("console", (message) => {
+        if (
+          message.type() === "error" &&
+          !message.text().startsWith("Failed to load resource")
+        ) {
+          errors.push(message.text());
+        }
+      });
 
       await page.goto(`${BASE_URL}/signup`);
       await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
@@ -160,13 +170,23 @@ for (const { name: size, ...viewport } of PROJECTS) {
         .filter({ hasText: LATER[3] })
         .filter({ visible: true })
         .getAttribute("data-message-id");
-      const photosLink = `${new URL(link).origin}${new URL(link).pathname}#comment-${photosId}`;
+      // Origin-relative, so Markdown renders a Next Link and the router's
+      // pushState path runs, not a native fragment jump.
+      const photosLink = `${new URL(link).pathname}#comment-${photosId}`;
       await page.evaluate(() => {
         (window as unknown as { e2eSameDocument: boolean }).e2eSameDocument =
           true;
       });
-      await comment(page, `Photos: ${photosLink}`);
-      await page.getByRole("link", { name: photosLink }).last().click();
+      await comment(
+        page,
+        `See [the photos note](${photosLink})`,
+        "See the photos note",
+      );
+      const photosAnchor = page
+        .getByRole("link", { name: "the photos note" })
+        .last();
+      assert.equal(await photosAnchor.getAttribute("href"), photosLink);
+      await photosAnchor.click();
       await page
         .locator(`[data-search-landed="true"][data-message-id="${photosId}"]`)
         .waitFor();
@@ -184,7 +204,7 @@ for (const { name: size, ...viewport } of PROJECTS) {
         "jumped without a reload",
       );
 
-      assert.deepEqual(errors, [], "page errors");
+      assert.deepEqual(errors, [], "page and console errors");
       await context.close();
     });
   });
