@@ -1041,6 +1041,76 @@ it("moves between plan tabs with the arrow keys", async () => {
   expect(text()).not.toContain("Connect your numbers");
 });
 
+it("omits Your month for example-only strategies and falls back to Your funnel if month was selected", async () => {
+  const renderWithStrategy = (
+    nextStrategy: NonNullable<CmoOverview["strategy"]>,
+  ) =>
+    root.render(
+      <PlanStep
+        overview={cmoOverview({
+          onboardingStep: "strategy",
+          viewerCanApprove: true,
+          strategy: nextStrategy,
+        })}
+        phase="review"
+        onRequest={async () => null}
+        onSetAds={async () => null}
+        onAnswer={noop}
+        onUpdate={async () => null}
+        onApprove={noop}
+      />,
+    );
+
+  const tabLabels = () =>
+    [...container.querySelectorAll('[role="tab"]')].map(
+      (element) => element.textContent,
+    );
+  const selected = () =>
+    container.querySelector('[role="tab"][aria-selected="true"]');
+
+  // Start with a full-month strategy and select "Your month".
+  await act(async () => renderWithStrategy(strategy));
+  expect(tabLabels()).toEqual([
+    "Your funnel",
+    "Your month",
+    "How we know it works",
+  ]);
+  await act(async () =>
+    [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find((tab) => tab.textContent === "Your month")
+      ?.click(),
+  );
+  expect(selected()?.textContent).toBe("Your month");
+  expect(text()).toContain("Up first");
+
+  // Re-render as example-only: "Your month" disappears and selection falls back to "Your funnel".
+  await act(async () =>
+    renderWithStrategy({
+      ...strategy,
+      monthWriter: { state: "examples", attempts: 0 },
+    }),
+  );
+  expect(tabLabels()).toEqual(["Your funnel", "How we know it works"]);
+  expect(text()).not.toContain("Your month");
+  expect(text()).not.toContain("Up first");
+  expect(selected()?.textContent).toBe("Your funnel");
+  expect(container.querySelector("#ob-tabpanel-plan")).not.toBeNull();
+
+  // Keyboard navigation wraps cleanly between the two remaining tabs.
+  await act(async () => {
+    selected()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("How we know it works");
+  await act(async () => {
+    selected()?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+    );
+  });
+  expect(selected()?.textContent).toBe("Your funnel");
+});
+
 // Asking for the plan: no second offer while the request is in flight.
 
 it("holds Plan as writing once the plan is requested, until Core reports it", async () => {

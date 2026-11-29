@@ -29,7 +29,6 @@ import {
   EXAMPLE_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
-  workChecklist,
   workNow,
 } from "./checklist";
 import { CusoScene } from "./cuso-scene";
@@ -37,6 +36,7 @@ import {
   MonthPanel,
   PlanPanel,
   type PlanTab,
+  planTabs,
   ResultsPanel,
   TABS,
 } from "./plan-tabs";
@@ -61,15 +61,17 @@ type FeedRow = Omit<Step, "at">;
 export function planTabAfterKey(
   event: Pick<KeyboardEvent<HTMLButtonElement>, "key">,
   index: number,
+  count = TABS.length,
 ): number | null {
+  if (count <= 0) return null;
   if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-    return (index + 1) % TABS.length;
+    return (index + 1) % count;
   }
   if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-    return (index - 1 + TABS.length) % TABS.length;
+    return (index - 1 + count) % count;
   }
   if (event.key === "Home") return 0;
-  if (event.key === "End") return TABS.length - 1;
+  if (event.key === "End") return count - 1;
   return null;
 }
 
@@ -121,7 +123,11 @@ export function planningRows(
       kind: "strategy",
       label: !strategy
         ? "Choosing your idea, channels and pillars"
-        : "Writing four weeks, day by day",
+        : strategy.calendar.length > 0
+          ? "Checking the strategy against your brand"
+          : calendarIsExamples(strategy)
+            ? "Writing example posts"
+            : "Writing four weeks, day by day",
       url: null,
       status: "running",
     });
@@ -129,10 +135,20 @@ export function planningRows(
   return rows;
 }
 
+function hasStrategyCore(strategy: Strategy | null): boolean {
+  if (!strategy) return false;
+  return (
+    strategy.channels.length > 0 ||
+    strategy.pillars.length > 0 ||
+    (strategy.funnel?.length ?? 0) > 0 ||
+    strategy.summary.trim().length > 0
+  );
+}
+
 /**
- * The planning checklist. Once the plan's idea and channels are saved, Cuso
- * is on the calendar, whatever steps Core has reported so far; the checklist
- * then agrees with the feed below it.
+ * The planning checklist, strictly forward-only from real Core tool calls and
+ * saved strategy fields: channels reviewed -> core strategy saved -> posts
+ * saved -> final checks until the turn finishes.
  */
 export function planningChecklist(
   steps: Step[],
@@ -143,11 +159,22 @@ export function planningChecklist(
     strategy && calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
-  const items = workChecklist(steps, phases, running);
-  if (!running || !strategy) return items;
-  return items.map((item, at) => ({
-    ...item,
-    state: at === items.length - 1 ? "working" : "done",
+  const hasCalendar = Boolean(strategy && strategy.calendar.length > 0);
+  const hasCore = hasCalendar || hasStrategyCore(strategy);
+  const hasStrategyStep = steps.some((step) => step.kind === "strategy");
+  const channelsDone =
+    hasCore ||
+    hasStrategyStep ||
+    steps.some((step) => step.kind === "other" && step.status === "done");
+  const completed = hasCalendar ? 3 : hasCore ? 2 : channelsDone ? 1 : 0;
+  return phases.map((phase, index) => ({
+    label: phase.label,
+    state:
+      index < completed
+        ? "done"
+        : index === completed && running
+          ? "working"
+          : "next",
   }));
 }
 
@@ -417,7 +444,11 @@ export function PlanReview({
   skip = null,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
+  const tabs = planTabs(strategy);
   const [tab, selectTab] = useState<PlanTab>("plan");
+  const activeTab: PlanTab = tabs.some((candidate) => candidate.id === tab)
+    ? tab
+    : "plan";
   // The plan's detail, folded until asked for. On the app's Strategy page
   // the plan is the page, so it starts open.
   const [full, setFull] = useState(readOnly);
@@ -809,7 +840,7 @@ export function PlanReview({
             >
               <span>The full strategy</span>
               <span className="ob-small">
-                {TABS.map((candidate) => candidate.label).join(" · ")}
+                {tabs.map((candidate) => candidate.label).join(" · ")}
               </span>
             </button>
           </h2>
@@ -824,24 +855,23 @@ export function PlanReview({
               transition={{ type: "spring", bounce: 0, duration: 0.5 }}
             >
               <div className="ob-tabs" role="tablist" aria-label="Strategy">
-                {TABS.map((candidate, index) => (
+                {tabs.map((candidate, index) => (
                   <button
                     key={candidate.id}
                     type="button"
                     role="tab"
                     id={`ob-tab-${candidate.id}`}
-                    aria-selected={tab === candidate.id}
+                    aria-selected={activeTab === candidate.id}
                     aria-controls={`ob-tabpanel-${candidate.id}`}
-                    tabIndex={tab === candidate.id ? 0 : -1}
+                    tabIndex={activeTab === candidate.id ? 0 : -1}
                     onClick={() => selectTab(candidate.id)}
                     onKeyDown={(event) => {
-                      const next = planTabAfterKey(event, index);
+                      const next = planTabAfterKey(event, index, tabs.length);
                       if (next === null) return;
                       event.preventDefault();
-                      selectTab(TABS[next]!.id);
-                      document
-                        .getElementById(`ob-tab-${TABS[next]!.id}`)
-                        ?.focus();
+                      const nextTab = tabs[next]!;
+                      selectTab(nextTab.id);
+                      document.getElementById(`ob-tab-${nextTab.id}`)?.focus();
                     }}
                   >
                     {candidate.label}
@@ -851,10 +881,10 @@ export function PlanReview({
               <div
                 className="ob-tabpanel"
                 role="tabpanel"
-                id={`ob-tabpanel-${tab}`}
-                aria-labelledby={`ob-tab-${tab}`}
+                id={`ob-tabpanel-${activeTab}`}
+                aria-labelledby={`ob-tab-${activeTab}`}
               >
-                {tab === "plan" ? (
+                {activeTab === "plan" ? (
                   <PlanPanel
                     overview={overview}
                     strategy={strategy}
@@ -865,7 +895,7 @@ export function PlanReview({
                             send(label ?? text, () => onRequest(text))
                     }
                   />
-                ) : tab === "month" ? (
+                ) : activeTab === "month" ? (
                   <MonthPanel
                     strategy={strategy}
                     onOpen={setOpen}

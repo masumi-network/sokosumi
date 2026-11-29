@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { elapsedLabel, workChecklist } from "./checklist";
+import {
+  EXAMPLE_PLANNING_PHASES,
+  elapsedLabel,
+  PLANNING_PHASES,
+  workChecklist,
+} from "./checklist";
 
 const PHASES = [
-  { kinds: ["other"], label: "Your channels" },
-  { kinds: ["strategy"], label: "Four weeks, day by day" },
+  { kinds: ["other"], label: "Reviewing your channels" },
+  { kinds: ["strategy"], label: "Mapping your positioning and topics" },
 ] as const;
 
 type Step = Parameters<typeof workChecklist>[0][number];
@@ -32,6 +37,21 @@ describe("workChecklist", () => {
     expect(states([step("strategy", "running")], true)).toEqual([
       "done",
       "working",
+    ]);
+  });
+
+  it("defines four clear phases for both full-month and example-only strategy waits", () => {
+    expect(PLANNING_PHASES.map((phase) => phase.label)).toEqual([
+      "Reviewing your channels",
+      "Mapping your positioning and topics",
+      "Planning four weeks, day by day",
+      "Checking the strategy against your brand",
+    ]);
+    expect(EXAMPLE_PLANNING_PHASES.map((phase) => phase.label)).toEqual([
+      "Reviewing your channels",
+      "Mapping your positioning and topics",
+      "Writing example posts",
+      "Checking the strategy against your brand",
     ]);
   });
 });
