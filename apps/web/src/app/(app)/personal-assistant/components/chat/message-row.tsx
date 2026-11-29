@@ -267,7 +267,7 @@ export function TurnRows({
         </div>
       ) : null}
       <UserRow
-        content={askedText(turn)}
+        content={askedText(turn, t("askedChanged"))}
         createdAt={turn.createdAt}
         userImageUrl={turn.requestedBy ? turn.requestedBy.image : userImageUrl}
         userName={turn.requestedBy ? turn.requestedBy.name : userName}

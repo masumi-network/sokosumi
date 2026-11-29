@@ -11553,6 +11553,7 @@
           "inRoom": "en #{room}",
           "event": "Activado por cambio de trabajo"
         },
+        "askedChanged": "Mensaje editado o eliminado después de la pregunta",
         "thinkingMessages": {
           "0": "Pensando",
           "1": "Cargando tu contexto",

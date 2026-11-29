@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   getStateMock,
+  lockMock,
   memberFindFirstMock,
   resolveMock,
   roomUpdateManyMock,
   updateManyMock,
 } = vi.hoisted(() => ({
   getStateMock: vi.fn(),
+  lockMock: vi.fn(),
   memberFindFirstMock: vi.fn(),
   resolveMock: vi.fn(),
   roomUpdateManyMock: vi.fn(),
@@ -80,13 +82,21 @@ vi.mock("@/services/soko-bot-state.service", () => ({
   listSharedSokoBots: vi.fn(),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  // Bot and room are written in one transaction, after the bot row is locked
+  // and read again (`lockMock` answers that read).
+  const tx = {
+    $queryRaw: lockMock,
     sokoBot: { updateMany: updateManyMock },
     chatRoom: { updateMany: roomUpdateManyMock },
-    member: { findFirst: memberFindFirstMock },
-  },
-}));
+  };
+  return {
+    default: {
+      $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+      member: { findFirst: memberFindFirstMock },
+    },
+  };
+});
 
 import { errorHandler } from "@/helpers/error-handler";
 import type { EnvVariables } from "@/lib/hono";
@@ -161,6 +171,7 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
     vi.clearAllMocks();
     updateManyMock.mockResolvedValue({ count: 1 });
     roomUpdateManyMock.mockResolvedValue({ count: 1 });
+    lockMock.mockResolvedValue([{ name: "Atlas", sharedRoomId: null }]);
   });
 
   it("renames the owner's bot with the trimmed name", async () => {
@@ -252,6 +263,9 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
       sharedRoomId: "room_1",
     });
     memberFindFirstMock.mockResolvedValue({ role: "owner" });
+    lockMock.mockResolvedValue([
+      { name: "Team Helper", sharedRoomId: "room_1" },
+    ]);
     getStateMock.mockResolvedValue(botState("Studio Helper", null));
 
     const response = await put(`/${BOT_ID}/name`, { name: "Studio Helper" });
@@ -262,6 +276,51 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
       where: { id: "room_1", name: "Team Helper" },
       data: { name: "Studio Helper" },
     });
+  });
+
+  it("matches the room against the name read under the lock, not the one read before it", async () => {
+    // Another admin renamed the bot to "Helper B" between this request's first
+    // read and its lock; the room carries "Helper B" now.
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "admin" });
+    lockMock.mockResolvedValue([{ name: "Helper B", sharedRoomId: "room_1" }]);
+    getStateMock.mockResolvedValue(botState("Helper C", null));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Helper C" });
+
+    expect(response.status).toBe(200);
+    expect(roomUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "room_1", name: "Helper B" },
+      data: { name: "Helper C" },
+    });
+  });
+
+  it("fails the rename when the room write fails, so nothing is left half done", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "owner" });
+    lockMock.mockResolvedValue([
+      { name: "Team Helper", sharedRoomId: "room_1" },
+    ]);
+    roomUpdateManyMock.mockRejectedValue(new Error("room write failed"));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Studio Helper" });
+
+    // The transaction rolls the bot's own write back with it (the PostgreSQL
+    // case is in name.postgres.test.ts).
+    expect(response.status).toBe(500);
+    expect(getStateMock).not.toHaveBeenCalled();
   });
 
   it("leaves rooms alone for a personal bot", async () => {
@@ -286,10 +345,11 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
       userId: USER_ID,
       workspaceId: WORKSPACE_ID,
     });
-    updateManyMock.mockResolvedValue({ count: 0 });
+    lockMock.mockResolvedValue([]);
 
     const response = await put("/me/name", { name: "Atlas" });
 
     expect(response.status).toBe(404);
+    expect(updateManyMock).not.toHaveBeenCalled();
   });
 });

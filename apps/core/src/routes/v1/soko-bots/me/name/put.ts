@@ -1,4 +1,5 @@
 import { createRoute, type z } from "@hono/zod-openapi";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -60,7 +61,7 @@ const renameByIdRoute = createRoute({
  * Renaming is managing, like changing the avatar: a personal bot's owner, or
  * an organization owner or admin for a shared bot. Every place a bot is shown
  * reads `name` live, so one write renames it everywhere. The one copy is a
- * shared bot's room name, which is renamed with it below.
+ * shared bot's room name, which is renamed with it, in the same transaction.
  */
 async function handle(
   c: Context<EnvVariables>,
@@ -72,19 +73,30 @@ async function handle(
   const bot = await memberSokoBot(auth.userId, workspace.workspaceId, selector);
   if (!bot) throw notFound("Soko Bot not found");
   await assertSokoBotManagement(auth.userId, bot, "rename");
-  const updated = await prisma.sokoBot.updateMany({
-    where: { id: bot.id, archivedAt: null },
-    data: { name: input.name },
-  });
-  if (updated.count === 0) throw notFound("Soko Bot not found");
-  // A shared bot's room was named after it at creation; it follows the bot
-  // unless someone has renamed the room since.
-  if (bot.sharedRoomId && bot.name) {
-    await prisma.chatRoom.updateMany({
-      where: { id: bot.sharedRoomId, name: bot.name },
+  await prisma.$transaction(async (tx) => {
+    // Locked and read again here: two renames that both read the old name
+    // before writing would leave the room on the first one's new name.
+    const [current] = await tx.$queryRaw<
+      { name: string | null; sharedRoomId: string | null }[]
+    >`
+      SELECT "name", "sharedRoomId" FROM ${sharedTable("soko_bot")}
+      WHERE "id" = ${bot.id}::uuid AND "archivedAt" IS NULL
+      FOR UPDATE
+    `;
+    if (!current) throw notFound("Soko Bot not found");
+    await tx.sokoBot.updateMany({
+      where: { id: bot.id, archivedAt: null },
       data: { name: input.name },
     });
-  }
+    // A shared bot's room was named after it at creation; it follows the bot
+    // unless someone has renamed the room since.
+    if (current.sharedRoomId && current.name) {
+      await tx.chatRoom.updateMany({
+        where: { id: current.sharedRoomId, name: current.name },
+        data: { name: input.name },
+      });
+    }
+  });
   const refreshed = await getSokoBotState(
     auth.userId,
     workspace.workspaceId,

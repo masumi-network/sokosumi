@@ -108,6 +108,30 @@ type TurnWithAttribution = Awaited<
   ReturnType<typeof sokoBotControlPlane.listTurns>
 >["turns"][number];
 
+type AskingMessage = NonNullable<
+  NonNullable<TurnWithAttribution["chatMention"]>["message"]
+>;
+
+/**
+ * What the person wrote, as it stood when the bot was asked, for a viewer in
+ * the room it was written in. `changed` when it was deleted or edited since:
+ * the live text is no longer what the bot answered. A viewer outside the room
+ * gets neither, and reads the turn's own prompt as before.
+ */
+function askedFrom(
+  message: Partial<AskingMessage> | null | undefined,
+  askedAt: Date | undefined,
+): { askedMessage: string | null; askedMessageChanged: boolean } {
+  const none = { askedMessage: null, askedMessageChanged: false };
+  if (!message?.room?.userMembers?.length) return none;
+  const changed =
+    message.deletedAt != null ||
+    (message.editedAt != null &&
+      (askedAt === undefined || message.editedAt > askedAt));
+  if (changed) return { askedMessage: null, askedMessageChanged: true };
+  return { ...none, askedMessage: message.content ?? null };
+}
+
 /**
  * Flatten the mention → message → room chain into `chatRoom` (and the
  * message itself into `askedMessage`), and the
@@ -118,14 +142,15 @@ export function mapTurn<T extends Partial<TurnWithAttribution>>(
   turn: T & { toolCalls?: readonly { errorDetail: string | null }[] },
 ) {
   const { askedBy, chatMention, scheduleRun, toolCalls, ...rest } = turn;
+  const room = chatMention?.message?.room;
   return {
     ...rest,
     errorDetail: null,
     ...(toolCalls && {
       toolCalls: toolCalls.map((call) => ({ ...call, errorDetail: null })),
     }),
-    chatRoom: chatMention?.message?.room ?? null,
-    askedMessage: chatMention?.message?.content ?? null,
+    chatRoom: room ? { id: room.id, name: room.name, kind: room.kind } : null,
+    ...askedFrom(chatMention?.message, turn.createdAt),
     schedule: scheduleRun?.schedule ?? null,
     requestedBy: askedBy,
   };

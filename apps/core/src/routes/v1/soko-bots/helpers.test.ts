@@ -95,34 +95,88 @@ describe("mapTurn", () => {
     expect(turn.errorDetail).toBe("Raw provider diagnostic");
   });
 
+  const askedAt = new Date("2026-11-29T10:00:00.000Z");
+  const room = { id: "room-1", name: "general", kind: "channel" };
+  const viewerInRoom = { ...room, userMembers: [{ userId: "viewer" }] };
+  const prompt = "CONTEXT (last 1 messages in #general):\n…";
+
+  function asked(message: Record<string, unknown>) {
+    return mapTurn({
+      createdAt: askedAt,
+      userMessage: prompt,
+      chatMention: {
+        message: {
+          room: viewerInRoom,
+          content: "@bot-1:helper what is new?",
+          editedAt: null,
+          deletedAt: null,
+          ...message,
+        },
+      },
+    } as Parameters<typeof mapTurn>[0]);
+  }
+
   it("returns the teammate who asked as requestedBy and the room as chatRoom", () => {
     const teammate = { id: "teammate", name: "Tea Mate", image: null };
-    const room = { id: "room-1", name: "general", kind: "channel" };
 
     const mapped = mapTurn({
       askedBy: teammate,
-      chatMention: { message: { room, content: "hi" } },
+      chatMention: {
+        message: {
+          room: viewerInRoom,
+          content: "hi",
+          editedAt: null,
+          deletedAt: null,
+        },
+      },
     });
 
     expect(mapped.requestedBy).toEqual(teammate);
+    // The viewer's membership row stays off the wire.
     expect(mapped.chatRoom).toEqual(room);
     expect(mapped).not.toHaveProperty("askedBy");
   });
 
   it("returns what the person wrote as askedMessage, apart from the prompt built around it", () => {
-    const room = { id: "room-1", name: "general", kind: "channel" };
-
-    const mapped = mapTurn({
-      userMessage: "CONTEXT (last 1 messages in #general):\n…",
-      chatMention: { message: { room, content: "@bot-1:helper what is new?" } },
-    });
+    const mapped = asked({});
 
     expect(mapped.askedMessage).toBe("@bot-1:helper what is new?");
-    expect(mapped.userMessage).toBe(
-      "CONTEXT (last 1 messages in #general):\n…",
-    );
-    expect(mapped.chatRoom).toEqual(room);
+    expect(mapped.askedMessageChanged).toBe(false);
+    expect(mapped.userMessage).toBe(prompt);
     expect(mapTurn({}).askedMessage).toBeNull();
+  });
+
+  it("keeps a message edited before the bot was asked", () => {
+    const mapped = asked({ editedAt: new Date("2026-11-29T09:59:00.000Z") });
+
+    expect(mapped.askedMessage).toBe("@bot-1:helper what is new?");
+  });
+
+  it.each([
+    [
+      "edited after the bot was asked",
+      { editedAt: new Date("2026-11-29T10:05:00.000Z") },
+    ],
+    [
+      "deleted",
+      { content: "", deletedAt: new Date("2026-11-29T10:05:00.000Z") },
+    ],
+  ])(
+    "sends no text for a message %s, only that it changed",
+    (_label, change) => {
+      const mapped = asked(change);
+
+      expect(mapped.askedMessage).toBeNull();
+      expect(mapped.askedMessageChanged).toBe(true);
+      expect(mapped.userMessage).toBe(prompt);
+    },
+  );
+
+  it("sends no chat text to a viewer outside the room it was written in", () => {
+    const mapped = asked({ room: { ...room, userMembers: [] } });
+
+    expect(mapped.askedMessage).toBeNull();
+    expect(mapped.askedMessageChanged).toBe(false);
   });
 
   it("names the schedule a scheduled turn ran for, and null for other turns", () => {

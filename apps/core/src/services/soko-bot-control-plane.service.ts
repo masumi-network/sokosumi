@@ -685,26 +685,43 @@ export function safeEventProjection(
 
 /**
  * Who asked and where, for chat-started turns, and the schedule a scheduled
- * turn ran for (console attribution).
+ * turn ran for (console attribution). The asking message comes with what
+ * `mapTurn` needs to show it only as it stood when the bot was asked, and only
+ * to a `viewerUserId` who is in its room.
  */
-const TURN_CHAT_ATTRIBUTION_INCLUDE = {
-  askedBy: { select: { id: true, name: true, image: true } },
-  scheduleRun: {
-    select: { schedule: { select: { name: true, systemKey: true } } },
-  },
-  chatMention: {
-    select: {
-      message: {
-        // `content` is what the person wrote; the turn's `userMessage` is the
-        // prompt built around it (room context, who asked).
-        select: {
-          content: true,
-          room: { select: { id: true, name: true, kind: true } },
+function turnChatAttributionInclude(viewerUserId: string) {
+  return {
+    askedBy: { select: { id: true, name: true, image: true } },
+    scheduleRun: {
+      select: { schedule: { select: { name: true, systemKey: true } } },
+    },
+    chatMention: {
+      select: {
+        message: {
+          // `content` is what the person wrote; the turn's `userMessage` is
+          // the prompt built around it (room context, who asked).
+          select: {
+            content: true,
+            editedAt: true,
+            deletedAt: true,
+            room: {
+              select: {
+                id: true,
+                name: true,
+                kind: true,
+                userMembers: {
+                  where: { userId: viewerUserId },
+                  select: { userId: true },
+                  take: 1,
+                },
+              },
+            },
+          },
         },
       },
     },
-  },
-} as const;
+  } as const;
+}
 
 /**
  * Whether the turn was for a change. Chat turns a person asked for carry every
@@ -1688,7 +1705,7 @@ export class SokoBotControlPlane {
         ? { cursor: { id: options.cursor }, skip: 1 }
         : undefined),
       include: {
-        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
+        ...turnChatAttributionInclude(userId),
         toolCalls: {
           where: { capability: "preview_result", status: "COMPLETED" },
           select: { result: true },
@@ -1751,7 +1768,7 @@ export class SokoBotControlPlane {
         },
         toolCalls: { orderBy: { createdAt: "asc" } },
         contextSnapshot: { select: { packet: true } },
-        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
+        ...turnChatAttributionInclude(userId),
       },
     });
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");

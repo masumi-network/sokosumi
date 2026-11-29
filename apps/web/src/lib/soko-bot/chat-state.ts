@@ -100,9 +100,12 @@ export interface ChatTurn {
   chatRoom: { id: string; name: string | null; kind: string } | null;
   /**
    * What the person wrote in chat; `userMessage` is the prompt Core built
-   * around it. Null for turns no chat message started.
+   * around it. Null for turns no chat message started, and for a viewer
+   * outside the chat it was written in.
    */
   askedMessage?: string | null;
+  /** The chat message was edited or deleted after the bot was asked. */
+  askedMessageChanged?: boolean;
   /** Schedule a scheduled turn ran for; null otherwise or once deleted. */
   schedule: { name: string; systemKey: string | null } | null;
   /** Judge model's 1–5 overall score, once graded. */
@@ -247,11 +250,15 @@ function toDelegation(delegation: SokoBotDelegation): ChatDelegation {
 
 /**
  * What the person asked, as they wrote it: a mention token
- * (`@<id>:<handle>`) reads as `@handle`. Falls back to the stored message.
+ * (`@<id>:<handle>`) reads as `@handle`. `changedLabel` stands in for a
+ * message edited or deleted since the bot was asked. Falls back to the stored
+ * message.
  */
 export function askedText(
-  turn: Pick<ChatTurn, "askedMessage" | "userMessage">,
+  turn: Pick<ChatTurn, "askedMessage" | "askedMessageChanged" | "userMessage">,
+  changedLabel: string,
 ): string {
+  if (turn.askedMessageChanged) return changedLabel;
   const asked = turn.askedMessage;
   if (!asked) return turn.userMessage;
   let text = "";
@@ -287,6 +294,7 @@ function toChatTurn(turn: SokoBotTurn): ChatTurn {
     requestedBy: turn.requestedBy ?? null,
     chatRoom: turn.chatRoom ?? null,
     askedMessage: turn.askedMessage ?? null,
+    askedMessageChanged: turn.askedMessageChanged ?? false,
     schedule: turn.schedule ?? null,
     qualityScore: turn.qualityScore ?? null,
   };

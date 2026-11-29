@@ -5630,6 +5630,9 @@ export const SokoBotTurnSchema = {
                 'null'
             ]
         },
+        askedMessageChanged: {
+            type: 'boolean'
+        },
         chatRoom: {
             type: [
                 'object',

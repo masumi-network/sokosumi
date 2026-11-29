@@ -115,6 +115,24 @@ it("shows what was written in chat, not the prompt Core built around it", async 
   expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
 });
 
+it("says the message changed when it was edited or deleted after the bot was asked", async () => {
+  renderList([
+    turn({
+      userMessage: "CONTEXT (last 1 messages in #team):\n- Ada: Hi",
+      askedMessage: null,
+      askedMessageChanged: true,
+    }),
+  ]);
+
+  const row = rowButton(/^Message edited or deleted after it was asked · Done/);
+  await userEvent.click(row);
+
+  expect(
+    await screen.findAllByText("Message edited or deleted after it was asked"),
+  ).toHaveLength(2);
+  expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
+});
+
 it.each([
   ["FAILED", "Didn't finish"],
   ["CANCELLED", "Cancelled"],

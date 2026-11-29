@@ -274,10 +274,16 @@ export const sokoBotTurnSchema = z
       .nullable()
       .optional(),
     /**
-     * What the person wrote in chat, for chat-started turns. `userMessage` is
-     * the prompt built around it (room context, who asked).
+     * What the person wrote in chat, for chat-started turns, as it stood when
+     * the bot was asked. Only for a viewer in that chat; `userMessage` is the
+     * prompt built around it (room context, who asked).
      */
     askedMessage: z.string().nullable().optional(),
+    /**
+     * The chat message was deleted or edited after the bot was asked, so its
+     * text is not sent: it is not what the bot answered.
+     */
+    askedMessageChanged: z.boolean().optional(),
     /** Room the turn was asked in, for chat-started turns. */
     chatRoom: z
       .object({
