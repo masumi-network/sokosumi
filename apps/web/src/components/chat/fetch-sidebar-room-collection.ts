@@ -126,6 +126,21 @@ export async function fetchSidebarRoomCollection(
       return (await getChatsRoomsElsewhereResponseTransformer(data)).data;
     }
     const page = await getChatsRoomsResponseTransformer(data);
+    // SOKD-543 DEBUG (remove before fix)
+    console.info(
+      "[sokd543] rooms",
+      JSON.stringify(
+        page.data.map((r) => ({
+          id: r.id.slice(0, 6),
+          u: r.unreadCount,
+          c: r.channelUnreadCount,
+          t: r.threadUnreadCount,
+          m: r.unreadMentionCount,
+          mk: r.markedUnread,
+          muted: r.mutedAt != null,
+        })),
+      ),
+    );
     return {
       rooms: page.data,
       nextCursor: page.meta.pagination.nextCursor,
