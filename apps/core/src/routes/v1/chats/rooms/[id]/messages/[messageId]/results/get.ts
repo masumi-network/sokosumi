@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { assertChatMessageReadBudget } from "@/helpers/chat-message-read-budget";
+import { readMessageResultSnapshots } from "@/helpers/chat-result-metadata";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
@@ -9,13 +10,9 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
-import { requestNamesMainnet } from "@/middleware/network-scope";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
-import {
-  hydrateChatResultSnapshots,
-  preloadChatResultHydration,
-  readRoomMessageResults,
-} from "@/services/chat-result-preview.service";
+import { hydrateChatResultSnapshots } from "@/services/chat-result-preview.service";
 import { requireChatRoomUserMembership } from "../../../../helpers";
 
 const route = withOrganizationSlugHeaderParameter(
@@ -51,24 +48,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       select: { metadata: true },
     });
     if (!message) throw notFound("Message not found");
-    const {
-      messages: [{ snapshots }],
-      preprod,
-    } = await readRoomMessageResults(
-      [{ id: messageId, metadata: message.metadata }],
-      requestNamesMainnet(c),
-    );
     return ok(
       c,
       await hydrateChatResultSnapshots(
-        snapshots,
+        readMessageResultSnapshots(message.metadata),
         auth.userId,
-        await preloadChatResultHydration(
-          snapshots,
-          auth.userId,
-          prisma,
-          preprod,
-        ),
+        undefined,
+        undefined,
+        // A Preprod Job card reads live only on a Preprod request's own scope.
+        requestPreprodScope(c),
       ),
     );
   });

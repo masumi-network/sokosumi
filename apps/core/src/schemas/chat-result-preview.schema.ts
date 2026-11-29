@@ -172,20 +172,35 @@ const chatResultSnapshotFields = z.object({
 export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotFields> & {
   /** Set by a Preprod turn only; a snapshot without it is Mainnet's. */
   network?: "preprod";
+  /**
+   * A Preprod Job card's parent Task when it was captured, null for none:
+   * shown saved only while that Task exists and is visible to the viewer.
+   */
+  parentTaskId?: string | null;
 };
 
 /**
- * Only the exact Preprod marker on a Job card is kept: a Job is the one card
- * kind whose row lives on a Network, every other kind is a shared row read as
- * on Mainnet. Any other `network` value is dropped, as before the tag existed,
- * so a snapshot that read before still reads.
+ * Only the exact Preprod marker on a Job card is kept, with the Job's parent
+ * Task at capture: a Job is the one card kind whose row lives on a Network,
+ * every other kind is a shared row read as on Mainnet. Any other `network`
+ * value is dropped, as before the tag existed, so a snapshot that read before
+ * still reads.
  */
 export const chatResultSnapshotSchema = chatResultSnapshotFields
-  .extend({ network: z.unknown().optional() })
+  .extend({
+    network: z.unknown().optional(),
+    parentTaskId: z.unknown().optional(),
+  })
   .transform(
-    ({ network, ...snapshot }): ChatResultSnapshot =>
+    ({ network, parentTaskId, ...snapshot }): ChatResultSnapshot =>
       network === "preprod" && snapshot.reference.kind === "job"
-        ? { ...snapshot, network }
+        ? {
+            ...snapshot,
+            network,
+            ...(typeof parentTaskId === "string" || parentTaskId === null
+              ? { parentTaskId }
+              : {}),
+          }
         : snapshot,
   );
 
