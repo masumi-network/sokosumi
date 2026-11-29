@@ -8965,15 +8965,22 @@
       "AuthorizedClients": {
         "title": "Aplicaciones autorizadas",
         "description": "Aplicaciones con acceso a tu cuenta",
-        "loading": "Cargando...",
-        "error": "Error: {error}",
-        "noApplications": "No se ha autorizado ninguna aplicación.",
+        "loadErrorTitle": "No se pudieron cargar las apps conectadas",
+        "loadError": "Comprueba tu conexión e inténtalo de nuevo.",
+        "retry": "Reintentar",
+        "loadingStatus": "Cargando apps conectadas…",
+        "loadedStatus": "Apps conectadas cargadas",
+        "noApplications": "Aún no hay apps conectadas",
+        "noApplicationsDescription": "Aquí aparecen las apps a las que das acceso a tu cuenta, como un cliente MCP.",
+        "setUpMcp": "Configurar MCP",
         "authorized": "Autorizado: {date}",
         "revokeAccess": "Revocar acceso",
-        "confirmRevoke": "¿Seguro que quieres revocar el acceso a esta aplicación?",
+        "revokeTitle": "¿Revocar el acceso de {name}?",
+        "revokeDescription": "{name} pierde el acceso a tu cuenta de Sokosumi de inmediato. Puedes volver a conectarla más tarde.",
+        "revokeConfirm": "Revocar acceso",
+        "cancel": "Cancelar",
         "revokeSuccess": "Acceso revocado correctamente",
-        "revokeError": "No se pudo revocar el acceso",
-        "fetchError": "No se pudieron cargar los clientes autorizados"
+        "revokeError": "No se pudo revocar el acceso"
       },
       "OAuthConsent": {
         "invalidRequest": {
