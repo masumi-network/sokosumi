@@ -864,8 +864,9 @@ describe("Mainnet, on each layout", () => {
 
     expect(result).toMatchObject({ scanned: total, woken: 1, failed: 0 });
     const jobBindCounts = recorded.texts.flatMap((sql, index) =>
-      sql.includes('FROM "public"."Job"') ||
-      sql.includes('FROM "mainnet"."Job"')
+      !sql.includes(SPLIT_PAGE_MARK) &&
+      (sql.includes('FROM "public"."Job"') ||
+        sql.includes('FROM "mainnet"."Job"'))
         ? [recorded.statements[index].length]
         : [],
     );
@@ -879,6 +880,33 @@ describe("Mainnet, on each layout", () => {
       expect(jobBindCounts).toEqual([]);
       expect(pageBindCounts).toHaveLength(3);
       for (const binds of pageBindCounts) expect(binds).toBeLessThanOrEqual(10);
+      // Each page is bounded before any relation joins, so no relation is
+      // read for more rows than the page holds (500).
+      const external = new Pool({ connectionString: process.env.DATABASE_URL });
+      try {
+        for (const [index, sql] of recorded.texts.entries()) {
+          if (!sql.includes(SPLIT_PAGE_MARK)) continue;
+          const { rows } = await external.query(
+            `EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`,
+            recorded.statements[index],
+          );
+          const plan: PlanNode = rows[0]["QUERY PLAN"][0].Plan;
+          for (const limit of planNodes(plan).filter((node) =>
+            relationsUnder(node).has("soko_bot_delegation"),
+          ))
+            if (limit["Node Type"] === "Limit")
+              expect([...relationsUnder(limit)].sort()).toEqual([
+                "soko_bot",
+                "soko_bot_delegation",
+                "soko_bot_turn",
+              ]);
+          const read = rowsRead(plan);
+          for (const relation of ["Job", "jobEvent", "task", "taskEvent"])
+            expect(read[relation] ?? 0).toBeLessThanOrEqual(500);
+        }
+      } finally {
+        await external.end();
+      }
     } else {
       // Prisma binds each page's Job IDs plus its OFFSET parameter (at most 501).
       expect(jobBindCounts).toEqual([501, 501, 2]);
@@ -1238,7 +1266,148 @@ describe("Mainnet, on each layout", () => {
       "fulfilled",
     ]);
   });
+
+  it.each([
+    ["an empty", "", [1, 0]],
+    ["no", null, [1, 0]],
+    ["a valid", "ffffffff-ffff-4fff-bfff-ffffffffffff", [0, 1]],
+  ] as const)(
+    "resumes the global scan from %s stored cursor as origin/main does",
+    async (_, cursorId, wakes) => {
+      const { botId } = await waitingFirstRow();
+      await storeCursor(cursorId);
+      recordStarts();
+
+      expect(await ticksWaking(botId, () => tick())).toEqual(wakes);
+    },
+  );
+
+  it("reads an empty bot id as an unscoped scan as origin/main does", async () => {
+    const { botId } = await waitingFirstRow();
+    await storeCursor(null);
+    recordStarts();
+
+    expect(
+      await ticksWaking(botId, () =>
+        sokoBotEventsSyncService.syncDelegatedWork({
+          abortSignal: new AbortController().signal,
+          shouldContinue: () => true,
+          sokoBotId: "",
+        }),
+      ),
+    ).toEqual([1, 0]);
+  });
+
+  it.each([
+    ["stored cursor", { cursorId: "not-a-uuid" }],
+    ["bot id", { sokoBotId: "not-a-uuid" }],
+  ] as const)(
+    "rejects a malformed %s before any write, as origin/main does",
+    async (_, malformed) => {
+      const { botId } = await waitingFirstRow();
+      await storeCursor("cursorId" in malformed ? malformed.cursorId : null);
+      recordStarts();
+      const scan = () =>
+        prisma.syncMetadata.findUniqueOrThrow({
+          where: { key: SOKO_EVENTS_SYNC_KEY },
+        });
+      const before = await scan();
+
+      for (let index = 0; index < 2; index++)
+        await expect(
+          sokoBotEventsSyncService.syncDelegatedWork({
+            abortSignal: new AbortController().signal,
+            shouldContinue: () => true,
+            ...("sokoBotId" in malformed
+              ? { sokoBotId: malformed.sokoBotId }
+              : {}),
+          }),
+        ).rejects.toThrow(/uuid/i);
+      expect(starts.filter((start) => start.sokoBotId === botId)).toEqual([]);
+      expect(await scan()).toEqual(before);
+    },
+  );
 });
+
+interface PlanNode {
+  "Node Type": string;
+  "Relation Name"?: string;
+  "Actual Rows": number;
+  "Actual Loops": number;
+  "Rows Removed by Filter"?: number;
+  Plans?: PlanNode[];
+}
+
+const planNodes = (node: PlanNode): PlanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(planNodes),
+];
+
+const relationsUnder = (node: PlanNode) =>
+  new Set(planNodes(node).flatMap((child) => child["Relation Name"] ?? []));
+
+/** Rows each relation's scans read, returned or filtered, over all loops. */
+function rowsRead(plan: PlanNode) {
+  const read: Record<string, number> = {};
+  for (const node of planNodes(plan)) {
+    const relation = node["Relation Name"];
+    if (!relation) continue;
+    read[relation] =
+      (read[relation] ?? 0) +
+      (node["Actual Rows"] + (node["Rows Removed by Filter"] ?? 0)) *
+        node["Actual Loops"];
+  }
+  return read;
+}
+
+/** A waiting Mainnet Job delegation that sorts before every other row. */
+async function waitingFirstRow() {
+  const bot = await createBot(owner);
+  const job = await createJob("mainnet", { name: "First in the scan" });
+  await prisma.sokoBotDelegation.create({
+    data: {
+      id: `00000000-0000-0000-0000-${randomUUID().slice(-12)}`,
+      turnId: bot.turnId,
+      toolCallId: randomUUID(),
+      kind: "JOB",
+      action: "delegate",
+      network: "mainnet",
+      lastSeenStatus: "RUNNING",
+      jobId: job.id,
+    },
+  });
+  return bot;
+}
+
+/** Stores the global scan's cursor until the test ends. */
+async function storeCursor(cursorId: string | null) {
+  const { cursorId: before } = await prisma.syncMetadata.findUniqueOrThrow({
+    where: { key: SOKO_EVENTS_SYNC_KEY },
+  });
+  cleanUps.push(() =>
+    prisma.syncMetadata.update({
+      where: { key: SOKO_EVENTS_SYNC_KEY },
+      data: { cursorId: before },
+    }),
+  );
+  await prisma.syncMetadata.update({
+    where: { key: SOKO_EVENTS_SYNC_KEY },
+    data: { cursorId },
+  });
+}
+
+/** The bot's starts on each of two ticks. */
+async function ticksWaking(botId: string, run: () => Promise<unknown>) {
+  const wakes: number[] = [];
+  for (let index = 0; index < 2; index++) {
+    const before = starts.length;
+    await run();
+    wakes.push(
+      starts.slice(before).filter((start) => start.sokoBotId === botId).length,
+    );
+  }
+  return wakes;
+}
 
 async function runContendedDeletionCheck(
   botId: string,

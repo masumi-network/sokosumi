@@ -614,11 +614,48 @@ export async function readSplitDelegationPage(
   input: Pick<SokoBotEventsSyncInput, "sokoBotId" | "turnIds">,
   cursor?: string | null,
 ) {
+  // An empty cursor or bot id means none, as today's layout reads them.
+  const after = cursor || null;
+  const sokoBotId = input.sokoBotId || null;
+  const turnIds = input.turnIds ? [...input.turnIds] : null;
+  // The page is chosen from the delegation and its required turn and bot
+  // first; the optional relations join to those rows only. A missing Task,
+  // Job or parent never drops a delegation from the page.
   const rows = await prisma.$queryRaw<SplitPageRow[]>`
+    WITH page AS MATERIALIZED (
+      SELECT
+        d."id", d."turnId", d."kind", d."network", d."taskId", d."jobId",
+        d."lastSeenStatus", d."lastSeenEventId", d."lastSeenEventAt",
+        d."followUp", d."followUpAllows", d."authority", d."followUpTurnId",
+        t."sokoBotId" AS "turnSokoBotId",
+        t."requestedByUserId" AS "turnRequestedByUserId",
+        b."userId" AS "botUserId", b."projectId" AS "botProjectId",
+        t."workspaceId" AS "turnWorkspaceId", t."versionId" AS "turnVersionId",
+        t."parentTurnId" AS "turnParentTurnId",
+        t."status" AS "turnStatus", t."source" AS "turnSource",
+        t."chainDepth" AS "turnChainDepth",
+        t."askedByUserId" AS "turnAskedByUserId",
+        t."capabilityNames" AS "turnCapabilityNames"
+      FROM ${sharedTable("soko_bot_delegation")} d
+      JOIN ${sharedTable("soko_bot_turn")} t ON t."id" = d."turnId"
+      JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
+      WHERE (${after}::uuid IS NULL OR d."id" > ${after}::uuid)
+        AND (${turnIds}::uuid[] IS NULL OR d."turnId" = ANY(${turnIds}::uuid[]))
+        AND (d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
+          AND (NOT ${freshPreprodTurnsDeferred()}::boolean
+            OR d."network" = 'mainnet' OR d."network" IS NULL)))
+        AND d."action" <> ${INVOLVING_DELEGATION.action.not}
+        AND (${sokoBotId}::uuid IS NULL OR t."sokoBotId" = ${sokoBotId}::uuid)
+        AND b."archivedAt" IS NULL
+        AND b."adminPausedAt" IS NULL
+        AND b."proactivePaused" = false
+      ORDER BY d."id" ASC
+      LIMIT ${BATCH_SIZE}
+    )
     SELECT
-      d."id", d."turnId", d."kind"::text AS "kind", d."network",
-      d."lastSeenStatus", d."lastSeenEventId", d."lastSeenEventAt",
-      d."followUp", d."followUpAllows", d."authority", d."followUpTurnId",
+      p."id", p."turnId", p."kind"::text AS "kind", p."network",
+      p."lastSeenStatus", p."lastSeenEventId", p."lastSeenEventAt",
+      p."followUp", p."followUpAllows", p."authority", p."followUpTurnId",
       dt."id" AS "taskId", dt."name" AS "taskName",
       dt."status"::text AS "taskStatus",
       dt."visibility"::text AS "taskVisibility",
@@ -634,23 +671,22 @@ export async function readSplitDelegationPage(
       jt."ownerId" AS "jobTaskOwnerId", jt."projectId" AS "jobTaskProjectId",
       je."id" AS "jobEventId", je."status"::text AS "jobEventStatus",
       je."createdAt" AS "jobEventCreatedAt",
-      t."sokoBotId" AS "turnSokoBotId",
-      t."requestedByUserId" AS "turnRequestedByUserId",
-      b."userId" AS "botUserId", b."projectId" AS "botProjectId",
-      t."workspaceId" AS "turnWorkspaceId", t."versionId" AS "turnVersionId",
-      t."parentTurnId" AS "turnParentTurnId",
-      t."status"::text AS "turnStatus", t."source"::text AS "turnSource",
-      t."chainDepth" AS "turnChainDepth",
-      t."askedByUserId" AS "turnAskedByUserId",
-      t."capabilityNames" AS "turnCapabilityNames",
+      p."turnSokoBotId", p."turnRequestedByUserId",
+      p."botUserId", p."botProjectId",
+      p."turnWorkspaceId", p."turnVersionId", p."turnParentTurnId",
+      p."turnStatus"::text AS "turnStatus",
+      p."turnSource"::text AS "turnSource",
+      p."turnChainDepth", p."turnAskedByUserId", p."turnCapabilityNames",
       pt."id" AS "parentId", pt."source"::text AS "parentSource",
       pt."chainDepth" AS "parentChainDepth",
       pt."askedByUserId" AS "parentAskedByUserId",
       pt."requestedByUserId" AS "parentRequestedByUserId"
-    FROM ${sharedTable("soko_bot_delegation")} d
-    JOIN ${sharedTable("soko_bot_turn")} t ON t."id" = d."turnId"
-    JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
-    LEFT JOIN ${sharedTable("task")} dt ON dt."id" = d."taskId"
+    FROM page p
+    -- Each relation is a lookup per page row: LIMIT keeps the planner from
+    -- inlining the subquery and hashing the whole table for one page.
+    LEFT JOIN LATERAL (
+      SELECT x.* FROM ${sharedTable("task")} x WHERE x."id" = p."taskId" LIMIT 1
+    ) dt ON TRUE
     LEFT JOIN LATERAL (
       SELECT e."id", e."comment", e."createdAt", e."sokoBotId"
       FROM ${sharedTable("taskEvent")} e
@@ -658,8 +694,12 @@ export async function readSplitDelegationPage(
       ORDER BY e."createdAt" DESC, e."id" DESC
       LIMIT 1
     ) te ON TRUE
-    LEFT JOIN ${netTable("mainnet", "Job")} j ON j."id" = d."jobId"
-    LEFT JOIN ${sharedTable("task")} jt ON jt."id" = j."taskId"
+    LEFT JOIN LATERAL (
+      SELECT x.* FROM ${netTable("mainnet", "Job")} x WHERE x."id" = p."jobId" LIMIT 1
+    ) j ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT x.* FROM ${sharedTable("task")} x WHERE x."id" = j."taskId" LIMIT 1
+    ) jt ON TRUE
     LEFT JOIN LATERAL (
       SELECT e."id", e."status", e."createdAt"
       FROM ${netTable("mainnet", "jobEvent")} e
@@ -667,21 +707,11 @@ export async function readSplitDelegationPage(
       ORDER BY e."createdAt" DESC, e."id" DESC
       LIMIT 1
     ) je ON TRUE
-    LEFT JOIN ${sharedTable("soko_bot_turn")} pt ON pt."id" = t."parentTurnId"
-    WHERE (${cursor ?? null}::uuid IS NULL OR d."id" > ${cursor ?? null}::uuid)
-      AND (${input.turnIds ? [...input.turnIds] : null}::uuid[] IS NULL
-        OR d."turnId" = ANY(${input.turnIds ? [...input.turnIds] : null}::uuid[]))
-      AND (d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
-        AND (NOT ${freshPreprodTurnsDeferred()}::boolean
-          OR d."network" = 'mainnet' OR d."network" IS NULL)))
-      AND d."action" <> ${INVOLVING_DELEGATION.action.not}
-      AND (${input.sokoBotId ?? null}::uuid IS NULL
-        OR t."sokoBotId" = ${input.sokoBotId ?? null}::uuid)
-      AND b."archivedAt" IS NULL
-      AND b."adminPausedAt" IS NULL
-      AND b."proactivePaused" = false
-    ORDER BY d."id" ASC
-    LIMIT ${BATCH_SIZE}
+    LEFT JOIN LATERAL (
+      SELECT x.* FROM ${sharedTable("soko_bot_turn")} x
+      WHERE x."id" = p."turnParentTurnId" LIMIT 1
+    ) pt ON TRUE
+    ORDER BY p."id" ASC
   `;
   // The shape Prisma's relation loader returns on today's layout; a related
   // row is absent exactly when its primary key is NULL.
