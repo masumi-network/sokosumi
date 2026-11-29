@@ -177,11 +177,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(retryReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "Payment node recovered",
-    });
+    expect(retryReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "Payment node recovered",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "retry_scheduled" },
     });
@@ -237,11 +240,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(resolveReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "Confirmed on chain",
-    });
+    expect(resolveReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "Confirmed on chain",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "purchased", purchaseId: "purchase-1" },
     });
@@ -261,11 +267,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(refundReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "invalid payload",
-    });
+    expect(refundReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "invalid payload",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "refunded", compensated: true },
     });

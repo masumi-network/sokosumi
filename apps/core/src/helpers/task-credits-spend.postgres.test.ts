@@ -211,7 +211,6 @@ import {
 } from "@/services/contact-suggestions.service";
 import { inContactTransaction } from "@/services/contacts.service";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
-import { expectCoreLog } from "@/test/core-log";
 import { pngBytes } from "@/test/image-bytes";
 import { onSplitLayout } from "@/test/split-layout";
 import {
@@ -818,21 +817,6 @@ async function event(
 
 let app: ReturnType<typeof createCoreApp>;
 
-/**
- * Where the route stops on the split layout, as on `origin/main`: the event's
- * response read joins Transaction on the default client, which has no Network
- * table there until ticket 27, so the request answers 500 and its
- * transaction, debit included, rolls back. Each such request logs this once.
- */
-function stopsOnTheSplitLayout(requests: number) {
-  if (onSplitLayout)
-    expectCoreLog(
-      "error",
-      "Kept a database schema mismatch out of Sentry",
-      requests,
-    );
-}
-
 describe.skipIf(!enabled)(
   "the Task writer's charge, as on origin/main (PostgreSQL)",
   () => {
@@ -903,7 +887,6 @@ describe.skipIf(!enabled)(
           where: { coworkerId: (await theCoworker()).id },
           data: { lastUsedAt: null },
         });
-        stopsOnTheSplitLayout(1);
         const payer = await person("funded person");
         const taskId = await task(payer, "funded person's Task");
 
@@ -920,7 +903,6 @@ describe.skipIf(!enabled)(
     it(
       "charges an Owner in an Organization, the Project's credits first",
       async () => {
-        stopsOnTheSplitLayout(1);
         const payer = await organization("Owner's Organization");
         const taskId = await task(payer, "Organization Task");
 
@@ -937,7 +919,6 @@ describe.skipIf(!enabled)(
     it(
       "charges work without an Owner to the Organization pool with no member",
       async () => {
-        stopsOnTheSplitLayout(1);
         const payer = await organization("ownerless Organization");
         const taskId = await task(
           { ...payer, ownerId: null },
@@ -957,7 +938,6 @@ describe.skipIf(!enabled)(
     it(
       "pauses a running Task whose credits fall short, then a top-up wakes it and the charge lands",
       async () => {
-        stopsOnTheSplitLayout(2);
         // Half a credit and a later full one: two credits do not fit.
         const payer = await person("short person");
         const taskId = await task(payer, "short person's Task");
@@ -1032,7 +1012,6 @@ describe.skipIf(!enabled)(
     it(
       "rolls the debit back with the event when the request fails after the charge",
       async () => {
-        stopsOnTheSplitLayout(1);
         const payer = await person("rolled back person");
         const taskId = await task(payer, "rolled back person's Task");
 
@@ -1052,7 +1031,6 @@ describe.skipIf(!enabled)(
     it(
       "charges a Masumi payment and writes its claim",
       async () => {
-        stopsOnTheSplitLayout(2);
         const payer = await person("paying person", 10n * CREDIT);
         const taskId = await task(payer, "paying person's Task");
         const payment = await masumiPayment("payment");
@@ -1072,7 +1050,6 @@ describe.skipIf(!enabled)(
     it.each(["first", "second"] as const)(
       "lets one of two requests spend the same credits when the %s commits first",
       async (winner) => {
-        stopsOnTheSplitLayout(2);
         // One and a half credits: one charge of one credit fits, two do not.
         const payer = await person(`racing person, ${winner} first`);
         const tasks = {

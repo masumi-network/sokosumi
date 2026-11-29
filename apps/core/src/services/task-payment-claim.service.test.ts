@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import {
   CreditBucketReferenceType,
   TaskPaymentClaimStatus,
@@ -72,6 +73,7 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { expectCoreLog } from "@/test/core-log";
 import {
   createTaskPaymentClaim,
@@ -84,6 +86,8 @@ import {
   syncPendingTaskPaymentClaims,
   TASK_PAYMENT_CLAIM_REVIEW_ATTEMPTS,
 } from "./task-payment-claim.service";
+
+const mainnet = { network: "mainnet" } as NetworkScope;
 
 const purchasePayload = {
   blockchainIdentifier: "aa00",
@@ -123,12 +127,16 @@ describe("task payment claims", () => {
     const create = vi.fn().mockResolvedValue({ id: "claim-1" });
 
     const claimId = await createTaskPaymentClaim({
-      network: "Preprod",
+      // The old Preprod deployment (NETWORK "Preprod", Preprod off): its claims keep its tag.
+      scope: mainnet,
+      deploymentNetwork: "Preprod",
       blockchainIdentifier: "chain-1",
       purchasePayload,
       taskEventId: "event-1",
       transactionId: "transaction-1",
-      tx: { taskPaymentClaim: { create } },
+      tx: {
+        taskPaymentClaim: { create },
+      } as unknown as Prisma.TransactionClient,
     });
 
     expect(claimId).toBe("claim-1");
@@ -147,7 +155,7 @@ describe("task payment claims", () => {
   it("marks a pending claim purchased", async () => {
     claimUpdateManyMock.mockResolvedValue({ count: 1 });
 
-    await markTaskPaymentClaimPurchased("claim-1", "purchase-1");
+    await markTaskPaymentClaimPurchased(mainnet, "claim-1", "purchase-1");
 
     expect(claimUpdateManyMock).toHaveBeenCalledWith({
       where: { id: "claim-1", status: TaskPaymentClaimStatus.PENDING },
@@ -179,7 +187,11 @@ describe("task payment claims", () => {
     claimUpdateMock.mockResolvedValue(undefined);
 
     expect(
-      await refundFailedTaskPaymentClaim("claim-1", "node rejected request"),
+      await refundFailedTaskPaymentClaim(
+        mainnet,
+        "claim-1",
+        "node rejected request",
+      ),
     ).toBe(true);
 
     expect(refundClaimUpdateManyMock).toHaveBeenCalledWith({
@@ -236,7 +248,11 @@ describe("task payment claims", () => {
     claimUpdateMock.mockResolvedValue(undefined);
 
     expect(
-      await refundFailedTaskPaymentClaim("claim-1", "node rejected request"),
+      await refundFailedTaskPaymentClaim(
+        mainnet,
+        "claim-1",
+        "node rejected request",
+      ),
     ).toBe(true);
 
     const refund = transactionCreateMock.mock.calls[0]?.[0].data;
@@ -260,7 +276,11 @@ describe("task payment claims", () => {
     });
 
     expect(
-      await refundFailedTaskPaymentClaim("claim-1", "duplicate callback"),
+      await refundFailedTaskPaymentClaim(
+        mainnet,
+        "claim-1",
+        "duplicate callback",
+      ),
     ).toBe(false);
     expect(claimUpdateMock).not.toHaveBeenCalled();
   });
@@ -279,7 +299,12 @@ describe("task payment claims", () => {
     });
 
     await expect(
-      refundFailedTaskPaymentClaim("claim-1", "worker failed", "lease-1"),
+      refundFailedTaskPaymentClaim(
+        mainnet,
+        "claim-1",
+        "worker failed",
+        "lease-1",
+      ),
     ).rejects.toThrow(
       "Task payment claim claim-1 could not be refunded (status PENDING; lease no longer owned)",
     );
@@ -300,7 +325,12 @@ describe("task payment claims", () => {
     });
 
     await expect(
-      refundFailedTaskPaymentClaim("claim-1", "worker failed", "lease-1"),
+      refundFailedTaskPaymentClaim(
+        mainnet,
+        "claim-1",
+        "worker failed",
+        "lease-1",
+      ),
     ).rejects.toThrow("Task payment claim claim-1 is already purchased");
     expect(claimUpdateMock).not.toHaveBeenCalled();
   });
@@ -333,7 +363,9 @@ describe("task payment claims", () => {
       },
     });
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toMatchObject({
+    await expect(
+      processTaskPaymentClaim(mainnet, "claim-1"),
+    ).resolves.toMatchObject({
       status: "refunded",
       compensated: true,
     });
@@ -362,7 +394,9 @@ describe("task payment claims", () => {
       err({ kind: "ambiguous", message: "resolver unavailable" }),
     );
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toMatchObject({
+    await expect(
+      processTaskPaymentClaim(mainnet, "claim-1"),
+    ).resolves.toMatchObject({
       status: "retry_scheduled",
     });
     expect(prismaTransactionMock).not.toHaveBeenCalled();
@@ -392,7 +426,7 @@ describe("task payment claims", () => {
       ok({ id: "purchase-existing" } as { id: string }),
     );
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toEqual({
+    await expect(processTaskPaymentClaim(mainnet, "claim-1")).resolves.toEqual({
       status: "purchased",
       purchaseId: "purchase-existing",
     });
@@ -423,7 +457,7 @@ describe("task payment claims", () => {
       err({ kind: "ambiguous", message: "resolver unavailable" }),
     );
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toEqual({
+    await expect(processTaskPaymentClaim(mainnet, "claim-1")).resolves.toEqual({
       status: "review_required",
       reason: "resolver unavailable",
     });
@@ -455,7 +489,9 @@ describe("task payment claims", () => {
       reviewRequiredAt: null,
     });
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toMatchObject({
+    await expect(
+      processTaskPaymentClaim(mainnet, "claim-1"),
+    ).resolves.toMatchObject({
       status: "review_required",
     });
     expect(
@@ -469,7 +505,7 @@ describe("task payment claims", () => {
   it("does not automatically reacquire claims requiring review", async () => {
     claimUpdateManyMock.mockResolvedValueOnce({ count: 0 });
 
-    await expect(processTaskPaymentClaim("claim-1")).resolves.toEqual({
+    await expect(processTaskPaymentClaim(mainnet, "claim-1")).resolves.toEqual({
       status: "skipped",
     });
     expect(claimUpdateManyMock).toHaveBeenCalledWith(
@@ -511,7 +547,7 @@ describe("task payment claims", () => {
     });
 
     await expect(
-      resolveReviewedTaskPaymentClaim({
+      resolveReviewedTaskPaymentClaim(mainnet, {
         claimId: "claim-1",
         operatorId: "admin-1",
         reason: "Verified out of band",
@@ -540,7 +576,7 @@ describe("task payment claims", () => {
     );
 
     await expect(
-      resolveReviewedTaskPaymentClaim({
+      resolveReviewedTaskPaymentClaim(mainnet, {
         claimId: "claim-1",
         operatorId: "admin-1",
         reason: "Verified out of band",
@@ -583,7 +619,7 @@ describe("task payment claims", () => {
     });
 
     await expect(
-      refundReviewedTaskPaymentClaim({
+      refundReviewedTaskPaymentClaim(mainnet, {
         claimId: "claim-1",
         operatorId: "admin-1",
         reason: "stored payload is corrupt",
@@ -616,7 +652,7 @@ describe("task payment claims", () => {
     claimUpdateManyMock.mockResolvedValue({ count: 1 });
 
     await expect(
-      retryReviewedTaskPaymentClaim({
+      retryReviewedTaskPaymentClaim(mainnet, {
         claimId: "claim-1",
         operatorId: "admin-1",
         reason: "Node recovered",
@@ -643,7 +679,7 @@ describe("task payment claims", () => {
     claimUpdateManyMock.mockResolvedValue({ count: 0 });
     claimCountMock.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
-    await expect(syncPendingTaskPaymentClaims()).resolves.toEqual({
+    await expect(syncPendingTaskPaymentClaims(mainnet)).resolves.toEqual({
       processed: 1,
       eligible: 1,
       reviewRequired: 0,
@@ -663,7 +699,7 @@ describe("task payment claims", () => {
     claimFindManyMock.mockResolvedValue([]);
     claimCountMock.mockResolvedValueOnce(51).mockResolvedValueOnce(3);
 
-    await expect(syncPendingTaskPaymentClaims()).resolves.toEqual({
+    await expect(syncPendingTaskPaymentClaims(mainnet)).resolves.toEqual({
       processed: 0,
       eligible: 51,
       reviewRequired: 3,
@@ -694,7 +730,7 @@ describe("task payment claims", () => {
       .mockRejectedValueOnce(new Error("connection terminated"))
       .mockResolvedValue({ count: 0 });
 
-    await expect(syncPendingTaskPaymentClaims()).resolves.toEqual({
+    await expect(syncPendingTaskPaymentClaims(mainnet)).resolves.toEqual({
       processed: 1,
       eligible: 2,
       reviewRequired: 0,
@@ -743,7 +779,7 @@ describe("task payment claims", () => {
     // never sees, so nothing would otherwise back the row off.
     createPurchaseMock.mockRejectedValue(new Error("socket hang up"));
 
-    await syncPendingTaskPaymentClaims();
+    await syncPendingTaskPaymentClaims(mainnet);
 
     const escalation = claimUpdateManyMock.mock.calls.find(
       (call) =>
@@ -773,7 +809,7 @@ describe("task payment claims", () => {
     claimFindManyMock.mockResolvedValue([]);
     claimCountMock.mockResolvedValueOnce(50).mockResolvedValueOnce(0);
 
-    await syncPendingTaskPaymentClaims();
+    await syncPendingTaskPaymentClaims(mainnet);
 
     expect(captureMessageMock).not.toHaveBeenCalledWith(
       "Task payment claim backlog is growing",

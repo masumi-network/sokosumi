@@ -3,17 +3,24 @@ import * as Sentry from "@sentry/node";
 import { type Prisma, TaskPaymentClaimStatus } from "@sokosumi/database";
 import type { MasumiTaskPurchaseInput } from "@sokosumi/masumi/clients";
 import { createError } from "evlog";
-import { v4 as uuidv4 } from "uuid";
+import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 
 import { masumiClients } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
+import { conflict } from "@/helpers/error";
 import {
   COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
   refund,
 } from "@/lib/credits/refund";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  assertMainnetScope,
+  type NetworkDb,
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
+import type { Network } from "@/lib/network";
 
 const MAX_FAILURE_REASON_LENGTH = 2_000;
 const PROCESSING_LEASE_MS = 2 * 60 * 1_000;
@@ -41,17 +48,49 @@ const taskPurchasePayloadSchema = z.object({
 });
 
 interface CreateTaskPaymentClaimInput {
-  network: "Preprod" | "Mainnet";
+  /** The Network of the payment: the claim is written in its schema. */
+  scope: NetworkScope;
+  /** The deployment's `NETWORK`, as the route reads it: the claim's tag on today's layout only. */
+  deploymentNetwork: "Preprod" | "Mainnet";
   blockchainIdentifier: string;
   purchasePayload: MasumiTaskPurchaseInput;
   taskEventId: string;
   transactionId: string;
-  tx: {
-    taskPaymentClaim: Pick<
-      Prisma.TransactionClient["taskPaymentClaim"],
-      "create"
-    >;
-  };
+  /** The open shared-side transaction of the debit and the event. */
+  tx: Prisma.TransactionClient;
+}
+
+/**
+ * The client of a Network's claims: on today's layout `origin/main`'s default
+ * client, whose tables are Mainnet's; on the split layout the Network's own.
+ */
+function claimDb(scope: NetworkScope): NetworkDb {
+  return networkUsesSharedSchema()
+    ? (prisma as unknown as NetworkDb)
+    : scope.networkDb;
+}
+
+/**
+ * The `network` a claim stores on the split layout: the scope's own Network.
+ * Never the deployment's `NETWORK` there: on the one deployment it says
+ * nothing about the request's Network, and it defaults to "Preprod".
+ */
+const CLAIM_NETWORK = {
+  mainnet: "Mainnet",
+  preprod: "Preprod",
+} as const satisfies Record<Network, "Preprod" | "Mainnet">;
+
+/**
+ * Today's layout keeps `origin/main`'s tag, the deployment's `NETWORK` (the
+ * old Preprod deployment writes "Preprod" into its own tables); the route
+ * passes the value it reads, as before.
+ */
+function claimNetwork(
+  scope: NetworkScope,
+  deployment?: "Preprod" | "Mainnet",
+): "Preprod" | "Mainnet" {
+  if (!networkUsesSharedSchema()) return CLAIM_NETWORK[scope.network];
+  return deployment ?? getEnv().NETWORK;
 }
 
 interface ProcessTaskPaymentClaimOptions {
@@ -124,25 +163,51 @@ function serializePurchasePayload(
 export async function createTaskPaymentClaim(
   input: CreateTaskPaymentClaimInput,
 ): Promise<string> {
-  const claim = await input.tx.taskPaymentClaim.create({
-    data: {
-      network: input.network,
-      blockchainIdentifier: input.blockchainIdentifier,
-      purchasePayload: serializePurchasePayload(input.purchasePayload),
-      taskEventId: input.taskEventId,
-      transactionId: input.transactionId,
-    },
-    select: { id: true },
-  });
-  return claim.id;
+  const { scope, tx } = input;
+  if (networkUsesSharedSchema()) {
+    const claim = await tx.taskPaymentClaim.create({
+      data: {
+        network: claimNetwork(scope, input.deploymentNetwork),
+        blockchainIdentifier: input.blockchainIdentifier,
+        purchasePayload: serializePurchasePayload(input.purchasePayload),
+        taskEventId: input.taskEventId,
+        transactionId: input.transactionId,
+      },
+      select: { id: true },
+    });
+    return claim.id;
+  }
+  // The split layout: the claim goes to its Network's schema in the same
+  // transaction as the debit and the event. A reference already claimed there
+  // writes nothing and is the same 409 as the unique key's on today's layout.
+  const id = uuidv7();
+  const now = new Date();
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO ${scope.networkTable("task_payment_claim")}
+      (id, "createdAt", "updatedAt", "network", "blockchainIdentifier",
+       "purchasePayload", "nextAttemptAt", "taskEventId", "transactionId")
+    VALUES (${id}, ${now}, ${now}, ${claimNetwork(scope, input.deploymentNetwork)},
+      ${input.blockchainIdentifier},
+      ${JSON.stringify(serializePurchasePayload(input.purchasePayload))}::jsonb,
+      ${now}, ${input.taskEventId}, ${input.transactionId})
+    ON CONFLICT ("network", "blockchainIdentifier") DO NOTHING
+    RETURNING id`;
+  const claimed = rows[0];
+  if (!claimed) {
+    throw conflict(
+      "A task payment with this blockchainIdentifier already exists",
+    );
+  }
+  return claimed.id;
 }
 
 export async function markTaskPaymentClaimPurchased(
+  scope: NetworkScope,
   claimId: string,
   externalPurchaseId: string,
   processingToken?: string,
 ): Promise<void> {
-  const updated = await prisma.taskPaymentClaim.updateMany({
+  const updated = await claimDb(scope).taskPaymentClaim.updateMany({
     where: {
       id: claimId,
       status: TaskPaymentClaimStatus.PENDING,
@@ -167,11 +232,27 @@ export async function markTaskPaymentClaimPurchased(
  * repeated calls are no-ops after the first refund.
  */
 export async function refundFailedTaskPaymentClaim(
+  scope: NetworkScope,
   claimId: string,
   failureReason: string,
   processingToken?: string,
 ): Promise<boolean> {
-  return await prisma.$transaction(async (tx) => {
+  // shortcut: a Preprod claim cannot exist before 29-3c, which closes one
+  // without a credit refund; until then a Preprod scope throws here, before
+  // anything is read or written.
+  assertMainnetScope(scope);
+  const inTransaction = <T>(
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> =>
+    networkUsesSharedSchema()
+      ? prisma.$transaction(work)
+      : // The claim, its debit and its consumptions are all the Network's.
+        // One attempt with Prisma's default timeout, as on today's layout.
+        scope.netTransactionOnce(
+          (tx) => work(tx as unknown as Prisma.TransactionClient),
+          { timeout: 5_000 },
+        );
+  return await inTransaction(async (tx) => {
     const claimed = await tx.taskPaymentClaim.updateMany({
       where: {
         id: claimId,
@@ -225,9 +306,7 @@ export async function refundFailedTaskPaymentClaim(
     }
 
     const refundId = await refund({
-      // shortcut: the legacy transaction writes this deployment's own ledger;
-      // ticket 29 passes the claim's Network.
-      scope: createNetworkScope("mainnet"),
+      scope,
       tx,
       charge: claim.transaction,
       referenceId: `task-payment:${claim.id}`,
@@ -255,13 +334,16 @@ export interface ReviewedTaskPaymentClaimActionInput {
  * column. Written before the action for `resolve` and after a successful
  * `retry`, so a crash mid-action still leaves the intent recorded.
  */
-async function recordTaskPaymentClaimAction(entry: {
-  claimId: string;
-  action: "resolve" | "retry" | "refund";
-  operatorId: string;
-  reason: string;
-}): Promise<void> {
-  await prisma.taskPaymentClaimAction.create({
+async function recordTaskPaymentClaimAction(
+  scope: NetworkScope,
+  entry: {
+    claimId: string;
+    action: "resolve" | "retry" | "refund";
+    operatorId: string;
+    reason: string;
+  },
+): Promise<void> {
+  await claimDb(scope).taskPaymentClaimAction.create({
     data: {
       claimId: entry.claimId,
       action: entry.action,
@@ -277,16 +359,17 @@ interface AcquireTaskPaymentClaimOptions {
 }
 
 async function acquireTaskPaymentClaim(
+  scope: NetworkScope,
   claimId: string,
   options: AcquireTaskPaymentClaimOptions = {},
 ) {
   const now = new Date();
   const processingToken = uuidv4();
   const leaseExpiredAt = new Date(now.getTime() - PROCESSING_LEASE_MS);
-  const acquired = await prisma.taskPaymentClaim.updateMany({
+  const acquired = await claimDb(scope).taskPaymentClaim.updateMany({
     where: {
       id: claimId,
-      network: getEnv().NETWORK,
+      network: claimNetwork(scope),
       status: TaskPaymentClaimStatus.PENDING,
       ...(options.ignoreSchedule ? {} : { nextAttemptAt: { lte: now } }),
       ...(options.requireReview
@@ -308,7 +391,7 @@ async function acquireTaskPaymentClaim(
     return null;
   }
 
-  return await prisma.taskPaymentClaim.findFirst({
+  return await claimDb(scope).taskPaymentClaim.findFirst({
     where: { id: claimId, processingToken },
     select: {
       id: true,
@@ -321,6 +404,7 @@ async function acquireTaskPaymentClaim(
 }
 
 async function scheduleTaskPaymentClaimRetry(
+  scope: NetworkScope,
   claimId: string,
   processingToken: string,
   attemptCount: number,
@@ -334,7 +418,7 @@ async function scheduleTaskPaymentClaimRetry(
     reviewRequiredAt !== null ||
     attemptCount >= TASK_PAYMENT_CLAIM_REVIEW_ATTEMPTS;
   const newlyRequiresReview = shouldRequireReview && reviewRequiredAt === null;
-  const released = await prisma.taskPaymentClaim.updateMany({
+  const released = await claimDb(scope).taskPaymentClaim.updateMany({
     where: {
       id: claimId,
       status: TaskPaymentClaimStatus.PENDING,
@@ -366,11 +450,13 @@ async function scheduleTaskPaymentClaimRetry(
 }
 
 async function finalizePermanentFailure(
+  scope: NetworkScope,
   claimId: string,
   processingToken: string,
   reason: string,
 ): Promise<TaskPaymentClaimProcessResult> {
   const compensated = await refundFailedTaskPaymentClaim(
+    scope,
     claimId,
     reason,
     processingToken,
@@ -379,6 +465,7 @@ async function finalizePermanentFailure(
 }
 
 async function finalizeAmbiguousFailure(
+  scope: NetworkScope,
   claim: {
     id: string;
     attemptCount: number;
@@ -389,6 +476,7 @@ async function finalizeAmbiguousFailure(
   requireReview: boolean = false,
 ): Promise<TaskPaymentClaimProcessResult> {
   const requiresReview = await scheduleTaskPaymentClaimRetry(
+    scope,
     claim.id,
     processingToken,
     claim.attemptCount,
@@ -407,10 +495,11 @@ async function finalizeAmbiguousFailure(
  * runtime crash after the remote POST cannot create or refund a live purchase.
  */
 export async function processTaskPaymentClaim(
+  scope: NetworkScope,
   claimId: string,
   options: ProcessTaskPaymentClaimOptions = {},
 ): Promise<TaskPaymentClaimProcessResult> {
-  const claim = await acquireTaskPaymentClaim(claimId);
+  const claim = await acquireTaskPaymentClaim(scope, claimId);
   if (!claim) {
     return { status: "skipped" };
   }
@@ -420,12 +509,18 @@ export async function processTaskPaymentClaim(
   }
 
   try {
-    return await runAcquiredTaskPaymentClaim(claim, processingToken, options);
+    return await runAcquiredTaskPaymentClaim(
+      scope,
+      claim,
+      processingToken,
+      options,
+    );
   } catch (error) {
     // The throw skipped scheduleTaskPaymentClaimRetry, so nothing has backed
     // this row off or made it visible to an operator. Do both here, under the
     // token we still own, then let the caller report the failure.
     await escalateUnprocessableTaskPaymentClaim(
+      scope,
       claim.id,
       processingToken,
       error instanceof Error ? error.message : String(error),
@@ -435,6 +530,7 @@ export async function processTaskPaymentClaim(
 }
 
 async function runAcquiredTaskPaymentClaim(
+  scope: NetworkScope,
   claim: NonNullable<Awaited<ReturnType<typeof acquireTaskPaymentClaim>>>,
   processingToken: string,
   options: ProcessTaskPaymentClaimOptions,
@@ -445,10 +541,16 @@ async function runAcquiredTaskPaymentClaim(
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     // Stored payload corruption cannot heal through another network retry.
-    return await finalizeAmbiguousFailure(claim, processingToken, reason, true);
+    return await finalizeAmbiguousFailure(
+      scope,
+      claim,
+      processingToken,
+      reason,
+      true,
+    );
   }
 
-  const client = masumiClients("mainnet").payment;
+  const client = masumiClients(scope.network).payment;
 
   if (claim.attemptCount > 1) {
     const resolved = await client.resolveMasumiTaskPaymentPurchase(payload, {
@@ -456,6 +558,7 @@ async function runAcquiredTaskPaymentClaim(
     });
     if (resolved.isOk()) {
       await markTaskPaymentClaimPurchased(
+        scope,
         claim.id,
         resolved.value.id,
         processingToken,
@@ -464,6 +567,7 @@ async function runAcquiredTaskPaymentClaim(
     }
     if (resolved.error.kind === "mismatch") {
       return await finalizePermanentFailure(
+        scope,
         claim.id,
         processingToken,
         resolved.error.message,
@@ -471,6 +575,7 @@ async function runAcquiredTaskPaymentClaim(
     }
     if (resolved.error.kind === "ambiguous") {
       return await finalizeAmbiguousFailure(
+        scope,
         claim,
         processingToken,
         resolved.error.message,
@@ -483,6 +588,7 @@ async function runAcquiredTaskPaymentClaim(
   });
   if (created.isOk()) {
     await markTaskPaymentClaimPurchased(
+      scope,
       claim.id,
       created.value.id,
       processingToken,
@@ -491,6 +597,7 @@ async function runAcquiredTaskPaymentClaim(
   }
   if (created.error.kind === "permanent") {
     return await finalizePermanentFailure(
+      scope,
       claim.id,
       processingToken,
       created.error.message,
@@ -502,6 +609,7 @@ async function runAcquiredTaskPaymentClaim(
   });
   if (resolved.isOk()) {
     await markTaskPaymentClaimPurchased(
+      scope,
       claim.id,
       resolved.value.id,
       processingToken,
@@ -510,12 +618,14 @@ async function runAcquiredTaskPaymentClaim(
   }
   if (resolved.error.kind === "mismatch") {
     return await finalizePermanentFailure(
+      scope,
       claim.id,
       processingToken,
       resolved.error.message,
     );
   }
   return await finalizeAmbiguousFailure(
+    scope,
     claim,
     processingToken,
     `${created.error.message}; reconciliation: ${resolved.error.message}`,
@@ -527,14 +637,15 @@ async function runAcquiredTaskPaymentClaim(
  * single writer that performs the remote POST, preserving lease safety.
  */
 export async function retryReviewedTaskPaymentClaim(
+  scope: NetworkScope,
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<boolean> {
   const { claimId, operatorId, reason } = input;
   const leaseExpiredAt = new Date(Date.now() - PROCESSING_LEASE_MS);
-  const updated = await prisma.taskPaymentClaim.updateMany({
+  const updated = await claimDb(scope).taskPaymentClaim.updateMany({
     where: {
       id: claimId,
-      network: getEnv().NETWORK,
+      network: claimNetwork(scope),
       status: TaskPaymentClaimStatus.PENDING,
       reviewRequiredAt: { not: null },
       OR: [
@@ -557,7 +668,7 @@ export async function retryReviewedTaskPaymentClaim(
   }
   // `failureReason` above is cleared by design, so the operator decision would
   // otherwise leave no trace at all once the retry succeeds.
-  await recordTaskPaymentClaimAction({
+  await recordTaskPaymentClaimAction(scope, {
     claimId,
     action: "retry",
     operatorId,
@@ -572,9 +683,10 @@ export async function retryReviewedTaskPaymentClaim(
  * not inspect purchasePayload, so corrupted rows can still be compensated.
  */
 export async function refundReviewedTaskPaymentClaim(
+  scope: NetworkScope,
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<TaskPaymentClaimProcessResult> {
-  const claim = await acquireTaskPaymentClaim(input.claimId, {
+  const claim = await acquireTaskPaymentClaim(scope, input.claimId, {
     ignoreSchedule: true,
     requireReview: true,
   });
@@ -586,7 +698,7 @@ export async function refundReviewedTaskPaymentClaim(
     throw new Error(`Task payment claim ${claim.id} has no processing token`);
   }
 
-  await recordTaskPaymentClaimAction({
+  await recordTaskPaymentClaimAction(scope, {
     claimId: claim.id,
     action: "refund",
     operatorId: input.operatorId,
@@ -594,6 +706,7 @@ export async function refundReviewedTaskPaymentClaim(
   });
 
   return await finalizePermanentFailure(
+    scope,
     claim.id,
     processingToken,
     `Administrator ${input.operatorId} refunded claim: ${input.reason}`,
@@ -606,10 +719,11 @@ export async function refundReviewedTaskPaymentClaim(
  * and ambiguous lookup failures remain held for operator review.
  */
 export async function resolveReviewedTaskPaymentClaim(
+  scope: NetworkScope,
   input: ReviewedTaskPaymentClaimActionInput,
 ): Promise<TaskPaymentClaimProcessResult> {
   const { claimId, operatorId, reason } = input;
-  const claim = await acquireTaskPaymentClaim(claimId, {
+  const claim = await acquireTaskPaymentClaim(scope, claimId, {
     ignoreSchedule: true,
     requireReview: true,
   });
@@ -626,7 +740,7 @@ export async function resolveReviewedTaskPaymentClaim(
   // not exist or for a claim another worker holds. Writing only once the lease
   // is ours keeps the log to decisions that actually took effect. Still before
   // the remote call, so a crash mid-resolve leaves the intent recorded.
-  await recordTaskPaymentClaimAction({
+  await recordTaskPaymentClaimAction(scope, {
     claimId: claim.id,
     action: "resolve",
     operatorId,
@@ -640,6 +754,7 @@ export async function resolveReviewedTaskPaymentClaim(
     const parseFailureReason =
       error instanceof Error ? error.message : String(error);
     return await finalizeAmbiguousFailure(
+      scope,
       claim,
       processingToken,
       parseFailureReason,
@@ -648,12 +763,13 @@ export async function resolveReviewedTaskPaymentClaim(
   }
 
   const resolved = await masumiClients(
-    "mainnet",
+    scope.network,
   ).payment.resolveMasumiTaskPaymentPurchase(payload, {
     signal: getRequestSignal(),
   });
   if (resolved.isOk()) {
     await markTaskPaymentClaimPurchased(
+      scope,
       claim.id,
       resolved.value.id,
       processingToken,
@@ -665,12 +781,14 @@ export async function resolveReviewedTaskPaymentClaim(
     resolved.error.kind === "mismatch"
   ) {
     return await finalizePermanentFailure(
+      scope,
       claim.id,
       processingToken,
       `Operator resolve confirmed ${resolved.error.kind}: ${resolved.error.message}`,
     );
   }
   return await finalizeAmbiguousFailure(
+    scope,
     claim,
     processingToken,
     resolved.error.message,
@@ -700,12 +818,13 @@ export async function resolveReviewedTaskPaymentClaim(
  * error than looping silently on a charged-but-unpaid debit.
  */
 async function escalateUnprocessableTaskPaymentClaim(
+  scope: NetworkScope,
   claimId: string,
   processingToken: string,
   reason: string,
 ): Promise<void> {
   try {
-    const escalated = await prisma.taskPaymentClaim.updateMany({
+    const escalated = await claimDb(scope).taskPaymentClaim.updateMany({
       where: {
         id: claimId,
         status: TaskPaymentClaimStatus.PENDING,
@@ -755,14 +874,16 @@ async function escalateUnprocessableTaskPaymentClaim(
  */
 const TASK_PAYMENT_CLAIM_BACKLOG_ALERT_THRESHOLD = SYNC_BATCH_SIZE * 5;
 
-/** Reconciles retry-eligible PENDING rows for current deployment network. */
+/** Reconciles retry-eligible PENDING rows of the scope's Network. */
 export async function syncPendingTaskPaymentClaims(
+  scope: NetworkScope,
   options: SyncPendingTaskPaymentClaimsOptions = {},
 ): Promise<{ processed: number; eligible: number; reviewRequired: number }> {
+  const db = claimDb(scope);
   const now = new Date();
   const leaseExpiredAt = new Date(now.getTime() - PROCESSING_LEASE_MS);
   const eligibleWhere: Prisma.TaskPaymentClaimWhereInput = {
-    network: getEnv().NETWORK,
+    network: claimNetwork(scope),
     status: TaskPaymentClaimStatus.PENDING,
     reviewRequiredAt: null,
     nextAttemptAt: { lte: now },
@@ -772,16 +893,16 @@ export async function syncPendingTaskPaymentClaims(
     ],
   };
   const [pending, eligible, reviewRequired] = await Promise.all([
-    prisma.taskPaymentClaim.findMany({
+    db.taskPaymentClaim.findMany({
       where: eligibleWhere,
       orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }],
       take: SYNC_BATCH_SIZE,
       select: { id: true },
     }),
-    prisma.taskPaymentClaim.count({ where: eligibleWhere }),
-    prisma.taskPaymentClaim.count({
+    db.taskPaymentClaim.count({ where: eligibleWhere }),
+    db.taskPaymentClaim.count({
       where: {
-        network: getEnv().NETWORK,
+        network: claimNetwork(scope),
         status: TaskPaymentClaimStatus.PENDING,
         reviewRequiredAt: { not: null },
       },
@@ -802,7 +923,7 @@ export async function syncPendingTaskPaymentClaims(
       break;
     }
     try {
-      await processTaskPaymentClaim(claim.id, {
+      await processTaskPaymentClaim(scope, claim.id, {
         abortSignal: options.abortSignal,
       });
       processed += 1;
