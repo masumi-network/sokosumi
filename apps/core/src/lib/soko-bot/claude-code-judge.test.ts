@@ -115,6 +115,25 @@ describe("runClaudeCodeJudge", () => {
     await expect(judge()).rejects.toThrow("Not logged in");
   });
 
+  it("extracts JSON stdout api_error/result when stderr is empty", async () => {
+    cliAnswers(
+      Object.assign(new Error("Command failed"), { code: 1 }),
+      JSON.stringify([
+        { type: "system" },
+        {
+          type: "result",
+          is_error: true,
+          api_error: "usage_limit_reached",
+          result: "You've hit your weekly limit",
+        },
+      ]),
+      "",
+    );
+    await expect(judge()).rejects.toThrow(
+      "usage_limit_reached: You've hit your weekly limit",
+    );
+  });
+
   it("says so when the CLI timed out", async () => {
     cliAnswers(Object.assign(new Error("killed"), { killed: true }), "");
     await expect(judge()).rejects.toThrow("timed out after 90000 ms");

@@ -28,6 +28,23 @@ function subscriptionEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+function stdoutErrorDetail(stdout: string): string | null {
+  const trimmed = stdout.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    const last: unknown = Array.isArray(parsed) ? parsed.at(-1) : parsed;
+    if (typeof last !== "object" || last === null) return null;
+    const rec = last as Record<string, unknown>;
+    const code = typeof rec.api_error === "string" ? rec.api_error.trim() : "";
+    const msg = typeof rec.result === "string" ? rec.result.trim() : "";
+    const combined = [code, msg].filter(Boolean).join(": ");
+    return combined ? combined.slice(0, 300) : null;
+  } catch {
+    return null;
+  }
+}
+
 function runClaude(
   args: string[],
   input: string,
@@ -48,7 +65,9 @@ function runClaude(
         if (!error) return resolve(stdout);
         const reason = error.killed
           ? `timed out after ${timeoutMs} ms`
-          : stderr.trim().slice(0, 300) || String(error.code ?? error.message);
+          : stderr.trim().slice(0, 300) ||
+            stdoutErrorDetail(stdout) ||
+            String(error.code ?? error.message);
         reject(new Error(`The claude CLI did not return a verdict: ${reason}`));
       },
     );
