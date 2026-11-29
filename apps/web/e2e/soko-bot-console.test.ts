@@ -22,20 +22,55 @@ const PROJECTS = [
   { name: "desktop", width: 1440, height: 900, isMobile: false },
 ];
 
+/**
+ * Taps until the page reaches `url`, up to three times. Right after sign-up a
+ * tab-bar tap can land before it is live, and the tablet panel re-renders its
+ * rows as it opens; either way the tap is lost, not wrong.
+ */
+async function tapUntil(page: Page, tap: () => Promise<void>, url: RegExp) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await tap().catch(() => {});
+    const arrived = await page
+      .waitForURL(url, { timeout: 10_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (arrived) return;
+  }
+  throw new Error(`did not reach ${url}`);
+}
+
+/**
+ * Agents through the app's own navigation: the phone's You tab and the
+ * tablet rail's Work section list it; the desktop sidebar has a Soko Bots row.
+ * A brand-new user has no rooms, and the phone's empty chat list carries no
+ * Soko Bots row.
+ */
 async function openAgents(page: Page, name: string) {
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  const agents = page.getByRole("link", { name: "Agents", exact: true });
+  const agentsUrl = /\/agents(\?.*)?$/;
   if (name === "phone") {
-    await page
-      .getByRole("navigation", { name: "Main navigation" })
-      .getByRole("link", { name: "Chats" })
-      .click();
+    await tapUntil(
+      page,
+      () => nav.getByRole("link", { name: "You" }).click(),
+      /\/you(\?.*)?$/,
+    );
+    await tapUntil(page, () => agents.click({ timeout: 10_000 }), agentsUrl);
+  } else if (name === "tablet") {
+    const work = nav.getByRole("button", { name: "Work" });
+    await tapUntil(
+      page,
+      async () => {
+        if ((await work.getAttribute("aria-pressed")) !== "true")
+          await work.click();
+        await agents.first().click({ timeout: 10_000 });
+      },
+      agentsUrl,
+    );
+  } else {
+    await page.getByRole("link", { name: "Soko Bots" }).first().click();
+    await page.waitForURL(agentsUrl);
   }
-  // The tablet layout keeps the sidebar behind a toggle.
-  const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-  if (name === "tablet" && (await showSidebar.isVisible())) {
-    await showSidebar.click();
-  }
-  await page.getByRole("link", { name: "Soko Bots" }).first().click();
-  await page.waitForURL(`${BASE_URL}/agents`);
 }
 
 for (const { name, isMobile, ...viewport } of PROJECTS) {
@@ -66,13 +101,23 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("heading", { name: "Team Helper" }).waitFor();
 
       // Where am I: Work on the rail, Agents behind the phone's back.
+      // The rail marks the page's section as its location (pressed also
+      // follows an open panel); it follows the client navigation a moment later.
       const workPressed =
         name === "phone"
           ? null
           : await page
-              .getByRole("navigation", { name: "Main navigation" })
-              .getByRole("button", { name: "Work" })
-              .getAttribute("aria-pressed");
+              .waitForFunction(
+                () =>
+                  document
+                    .querySelector('nav[aria-label="Main navigation"]')
+                    ?.querySelector('[aria-current="location"]')
+                    ?.textContent?.trim() === "Work",
+                null,
+                { timeout: 10_000 },
+              )
+              .then(() => "true")
+              .catch(() => "false");
       const phoneBack =
         name === "phone"
           ? await page
@@ -89,9 +134,9 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.getByText("Name saved.").waitFor();
       await page.getByRole("button", { name: "Open chat" }).click();
       await page.waitForURL(/\/chat\/rooms\//);
+      // The room's own header names it (in the top bar on a phone or tablet).
       const roomHeader = page
-        .getByRole("main")
-        .getByRole("button", { name: "Studio Helper" })
+        .getByRole("button", { name: "Studio Helper", exact: true })
         .first();
       await roomHeader.waitFor();
 
