@@ -9,7 +9,6 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useSeoAgentLeadFocusRecovery } from "@/hooks/effects/use-seo-agent-lead-focus-recovery";
 import { useSeoAgentVerdictFocus } from "@/hooks/effects/use-seo-agent-verdict-focus";
 import {
@@ -341,12 +340,15 @@ function SeoAgentPanel({
       </div>
     ) : null;
   const planDiff = message ? runDiffFold(selectedPlan.report?.id) : null;
-  const hasPlanFigures = Boolean(
-    planDiff || auditReport || numbers.keywords || numbers.searches || traffic,
-  );
   const graphic = seoAgentGraphicAvailable(model);
-  // A phone starts with the picture folded; the first screen belongs to the plan's first step.
-  const phone = useIsMobileMedia();
+  const hasPlanFigures = Boolean(
+    planDiff ||
+      auditReport ||
+      numbers.keywords ||
+      numbers.searches ||
+      traffic ||
+      graphic,
+  );
   // The line above the figures names the period of the data they show. The audit's own Search Console read
   // asked for a window whose end is not necessarily a day Google reported, so it is named as a window. Synced
   // statistics end on the last day Google actually reported, which lies before the audit: Google reports late.
@@ -358,11 +360,16 @@ function SeoAgentPanel({
     : null;
   const searchThrough = auditWindow
     ? null
-    : (seoReportedPeriod(
+    : (traffic?.period.to ??
+      seoReportedPeriod(
         latestSeoMeasurements(model.data.metrics).filter(
-          (metric) => metric.source === "search_console",
+          (metric) =>
+            metric.source === "search_console" &&
+            metric.key === "clicks" &&
+            metric.coverage !== "unavailable",
         ),
-      )?.to ?? null);
+      )?.to ??
+      null);
   const dataEnd = auditWindow?.to ?? searchThrough;
   const day = (value: string) =>
     format.dateTime(new Date(`${value}T12:00:00Z`), {
@@ -433,12 +440,10 @@ function SeoAgentPanel({
             trafficLead={false}
           />
           {graphic ? (
-            // The full picture takes a phone's first screen from the plan's first step, so it opens on request
-            // there. The dates above stay outside it: they describe the figures, which are always on show.
-            <details
-              className="border-border group min-w-0 border-t"
-              open={phone !== true}
-            >
+            // The full picture would take the first screen on a phone and most of it on a desk, so it opens on
+            // request on every width. The dates above stay outside it: they describe the figures, which are
+            // always on show, and the fold's closed state is the same in the markup the server sends.
+            <details className="border-border group min-w-0 border-t">
               <SeoFoldSummary className="hover:text-foreground text-muted-foreground min-h-11 justify-between gap-4 py-2 text-xs font-medium">
                 {t("agent.viewSearchTrend")}
               </SeoFoldSummary>
@@ -446,14 +451,12 @@ function SeoAgentPanel({
                 <SeoAgentGraphics
                   model={model}
                   plain
-                  showObservedPeriod={Boolean(auditWindow)}
+                  labelledThrough={searchThrough}
                 />
               </div>
             </details>
           ) : null}
         </section>
-      ) : graphic ? (
-        <SeoAgentGraphics model={model} />
       ) : null}
       {setup ? null : message ? (
         <SeoPlanMessage

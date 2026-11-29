@@ -9593,6 +9593,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
       name: "Web search performance for the entire property",
     }),
   ).toBeVisible();
+  await user.click(within(search).getByText("View search trend"));
   expect(
     within(screen.getByTestId("seo-agent-graphics")).getByText(
       "Google Search data through Jan 2, 2026",
@@ -9703,6 +9704,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   };
   // Without the audit's own read, the synced statistics are on show and name their last reported day.
   workspace.auditSearchConsole = undefined;
+  for (const metric of workspace.metrics) {
+    metric.previous = { from: "2025-12-29", to: "2025-12-31", value: 1 };
+  }
   renderWorkspace(workspace);
   expect(
     await screen.findByRole("region", { name: "Your plan" }),
@@ -9710,11 +9714,47 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     within(
       screen.getByRole("region", { name: "Search performance" }),
-    ).getByText("Google Search data through Jan 2, 2026"),
+    ).getByText("Google Search data through Jan 3, 2026"),
   ).toBeVisible();
   expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
+});
+
+it("keeps the clicks chart behind the trend control when totals are missing", async () => {
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  audit.auditPlan = {
+    summary: "Check the price.",
+    steps: [
+      {
+        action: "Check the price",
+        why: "Two prices were recorded.",
+        nextCheck: "Verify the price on the home page.",
+        actionIds: [],
+      },
+    ],
+  };
+  workspace.metrics = [
+    {
+      ...seoTestMetric(),
+      points: [
+        { date: "2026-01-01", value: 0 },
+        { date: "2026-01-02", value: 1 },
+      ],
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+  );
+  renderWorkspace(workspace);
+  const plot = await screen.findByTestId("seo-agent-graphics");
+  const disclosure = plot.closest("details");
+  expect(disclosure).toBeInstanceOf(HTMLDetailsElement);
+  expect(disclosure?.open).toBe(false);
 });
 
 it("keeps an older plan's guide action out of the home step, in its text and in its copied instructions", async () => {

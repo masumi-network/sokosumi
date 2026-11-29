@@ -55,20 +55,19 @@ export function seoAgentGraphicAvailable(
 export function SeoAgentGraphics({
   model,
   plain = false,
-  showObservedPeriod = false,
+  labelledThrough,
 }: {
   model: SeoWorkspaceModel;
   /** Without the card of its own, inside a card that already has a frame. */
   plain?: boolean;
   /** Audit totals and synced clicks can refer to different days. */
-  showObservedPeriod?: boolean;
+  labelledThrough?: string | null;
 }) {
   const t = useTranslations("App.Seo");
   const format = useFormatter();
   const clicks = seoAgentClicks(model);
   const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
-  const lastClickDay =
-    showObservedPeriod && clicks ? seoReportedPeriod([clicks])?.to : null;
+  const lastClickDay = plain && clicks ? seoReportedPeriod([clicks])?.to : null;
   const hasClicks = Boolean(
     clicks?.points.some((point) => (point.value ?? 0) > 0),
   );
@@ -118,7 +117,9 @@ export function SeoAgentGraphics({
           {t("metrics.clicks")}
         </p>
       ) : null}
-      {shown === "clicks" && lastClickDay ? (
+      {shown === "clicks" &&
+      lastClickDay &&
+      lastClickDay !== labelledThrough ? (
         <p className="text-muted-foreground text-xs">
           {t("agent.searchThrough", {
             day: format.dateTime(new Date(`${lastClickDay}T12:00:00Z`), {
