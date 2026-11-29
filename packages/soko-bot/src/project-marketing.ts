@@ -1157,6 +1157,11 @@ const cmoApplyFlaggedQuoteAfterSchema = z.object({
   revision: z.number().int(),
 });
 
+/** Max persisted linked records per apply op and ops per apply log. */
+export const CMO_APPLY_MAX_COPIES = 20;
+export const CMO_APPLY_MAX_QUOTES = 50;
+export const CMO_APPLY_MAX_OPS = 2_000;
+
 /** Durable record of what rollback wrote for an op, so sequential/resumed undos chain revisions safely. */
 const cmoApplyUndoneSchema = z.object({
   revision: z.number().int().nullable(),
@@ -1167,7 +1172,7 @@ const cmoApplyUndoneSchema = z.object({
         revision: z.number().int(),
       }),
     )
-    .max(20)
+    .max(CMO_APPLY_MAX_COPIES)
     .optional(),
   quotes: z
     .array(
@@ -1176,7 +1181,7 @@ const cmoApplyUndoneSchema = z.object({
         revision: z.number().int(),
       }),
     )
-    .max(50)
+    .max(CMO_APPLY_MAX_QUOTES)
     .optional(),
   flaggedQuotes: z
     .array(
@@ -1185,7 +1190,7 @@ const cmoApplyUndoneSchema = z.object({
         revision: z.number().int(),
       }),
     )
-    .max(50)
+    .max(CMO_APPLY_MAX_QUOTES)
     .optional(),
 });
 
@@ -1201,13 +1206,19 @@ export const cmoApplyOpSchema = z.object({
   /** For move ops: the intended scheduledAt ISO time, so intent crash recovery proves ownership. */
   targetScheduledAt: z.string().max(40).nullable().optional(),
   /** For update ops: snapshots of videoOf copies before planSocialPost runs (crash-recovery safe). */
-  copyPriors: z.array(cmoApplyCopyPriorSchema).max(20).optional(),
+  copyPriors: z
+    .array(cmoApplyCopyPriorSchema)
+    .max(CMO_APPLY_MAX_COPIES)
+    .optional(),
   /** For move ops: snapshots of dependent quoting posts that cascade-move with this post. */
-  quotePriors: z.array(cmoApplyQuotePriorSchema).max(50).optional(),
+  quotePriors: z
+    .array(cmoApplyQuotePriorSchema)
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
   /** For cancel/swap ops: snapshots of dependent quoting posts flagged or failed when this post is canceled. */
   flaggedQuotePriors: z
     .array(cmoApplyFlaggedQuotePriorSchema)
-    .max(50)
+    .max(CMO_APPLY_MAX_QUOTES)
     .optional(),
   state: z.enum(CMO_APPLY_OP_STATES),
   reason: z.string().max(400).optional(),
@@ -1220,13 +1231,19 @@ export const cmoApplyOpSchema = z.object({
       /** Initial revision of the created post so undo never cancels a later owner edit. */
       createdRevision: z.number().int().nullable().optional(),
       /** Video copies planSocialPost modified, with their exact prior state and post-write revision. */
-      copies: z.array(cmoApplyCopyAfterSchema).max(20).optional(),
+      copies: z
+        .array(cmoApplyCopyAfterSchema)
+        .max(CMO_APPLY_MAX_COPIES)
+        .optional(),
       /** Dependent quoting posts cascade-moved with this post, with prior state and post-write revision. */
-      quotes: z.array(cmoApplyQuoteAfterSchema).max(50).optional(),
+      quotes: z
+        .array(cmoApplyQuoteAfterSchema)
+        .max(CMO_APPLY_MAX_QUOTES)
+        .optional(),
       /** Dependent quoting posts flagged/failed when this post was canceled, with prior state and post-write revision. */
       flaggedQuotes: z
         .array(cmoApplyFlaggedQuoteAfterSchema)
-        .max(50)
+        .max(CMO_APPLY_MAX_QUOTES)
         .optional(),
     })
     .optional(),
@@ -1246,7 +1263,7 @@ export const cmoApplyLogSchema = z.object({
   /** Refreshed on every write: a live apply keeps it recent, a crashed one doesn't. */
   updatedAt: z.string().max(40),
   endedAt: z.string().max(40).optional(),
-  ops: z.array(cmoApplyOpSchema).max(2_000).default([]),
+  ops: z.array(cmoApplyOpSchema).max(CMO_APPLY_MAX_OPS).default([]),
 });
 export type CmoApplyLog = z.infer<typeof cmoApplyLogSchema>;
 

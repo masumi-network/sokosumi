@@ -2716,4 +2716,404 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect((await read(verifiedCopy.id)).media).toEqual(videoMedia);
     expect((await read(lateAddedCopyId!)).media).toEqual(videoMedia);
   });
+
+  it("refuses canceling a post with 51 scheduled quotes before touching Social, and rolls back 50 quotes cleanly (C9a)", async () => {
+    // Part 1: 51 scheduled quotes (> 50 cap) -> refused before any Social write, log stays readable.
+    const world51 = await seed();
+    await prisma.socialPost.update({
+      where: { id: world51.posts.drop.id },
+      data: { provider: "x", socialConnectionId: world51.xConnectionId },
+    });
+    const quotes51 = await Promise.all(
+      Array.from({ length: 51 }, (_, index) =>
+        prisma.socialPost.create({
+          data: {
+            projectId: world51.projectId,
+            workspaceId: world51.workspaceId,
+            provider: "x",
+            text: `Quote ${index + 1} of drop51`,
+            status: "SCHEDULED",
+            scheduledAt: new Date(
+              `${day(5)}T10:${String(index).padStart(2, "0")}:00Z`,
+            ),
+            nextAttemptAt: new Date(
+              `${day(5)}T10:${String(index).padStart(2, "0")}:00Z`,
+            ),
+            timezone: "UTC",
+            creatorUserId: world51.ownerId,
+            scheduledByUserId: world51.ownerId,
+            socialConnectionId: world51.xConnectionId,
+            quotedPostId: world51.posts.drop.id,
+          },
+          select: { id: true },
+        }),
+      ),
+    );
+    const outcome51 = await applyCmoChange({
+      candidateId: world51.candidateId,
+      userId: world51.ownerId,
+      expectedBase: {
+        versionId: world51.baseId,
+        updatedAt: world51.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Apply the requested plan updates including drop.",
+        verify: async () => ({ approved: true, costUsd: 0.00001 }),
+      },
+    });
+    expect(outcome51.applied).toBe(true);
+    if (outcome51.applied) {
+      expect(outcome51.refused).toContainEqual(
+        expect.stringContaining("too many dependent quotes (51, max 50)"),
+      );
+    }
+    // Source post was NOT canceled and all 51 quotes stayed SCHEDULED!
+    expect((await read(world51.posts.drop.id)).status).toBe("DRAFT");
+    const failed51 = await prisma.socialPost.count({
+      where: {
+        id: { in: quotes51.map((q) => q.id) },
+        status: { not: "SCHEDULED" },
+      },
+    });
+    expect(failed51).toBe(0);
+    const cand51 = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world51.candidateId },
+      select: { plan: true },
+    });
+    const log51 = cmoApplyLogOf(cand51.plan);
+    expect(log51?.state).toBe("applied");
+    expect(log51?.ops.find((op) => op.entryId === "drop")?.state).toBe(
+      "refused",
+    );
+
+    // Part 2: exactly 50 scheduled quotes (at the cap) -> cancels, logs validly, and rollback restores all 50!
+    const world50 = await seed();
+    await prisma.socialPost.update({
+      where: { id: world50.posts.drop.id },
+      data: { provider: "x", socialConnectionId: world50.xConnectionId },
+    });
+    const quotes50 = await Promise.all(
+      Array.from({ length: 50 }, (_, index) =>
+        prisma.socialPost.create({
+          data: {
+            projectId: world50.projectId,
+            workspaceId: world50.workspaceId,
+            provider: "x",
+            text: `Quote ${index + 1} of drop50`,
+            status: "SCHEDULED",
+            scheduledAt: new Date(
+              `${day(5)}T11:${String(index).padStart(2, "0")}:00Z`,
+            ),
+            nextAttemptAt: new Date(
+              `${day(5)}T11:${String(index).padStart(2, "0")}:00Z`,
+            ),
+            timezone: "UTC",
+            creatorUserId: world50.ownerId,
+            scheduledByUserId: world50.ownerId,
+            socialConnectionId: world50.xConnectionId,
+            quotedPostId: world50.posts.drop.id,
+          },
+          select: { id: true },
+        }),
+      ),
+    );
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCancel = socialPosts.cancelSocialPost;
+    let sawAll50Failed = false;
+    const spy = vi
+      .spyOn(socialPosts, "cancelSocialPost")
+      .mockImplementationOnce(async (input, tx) => {
+        const res = await realCancel(input, tx);
+        const failedMid = await prisma.socialPost.count({
+          where: {
+            id: { in: quotes50.map((q) => q.id) },
+            status: "FAILED",
+          },
+        });
+        sawAll50Failed = failedMid === 50;
+        // Force rollback after cancel succeeds.
+        await prisma.marketingStrategy.update({
+          where: { id: world50.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const outcome50 = await applyCmoChange({
+        candidateId: world50.candidateId,
+        userId: world50.ownerId,
+        expectedBase: {
+          versionId: world50.baseId,
+          updatedAt: world50.baseUpdatedAt,
+        },
+        ownerAuthorization: {
+          ownerMessage: "Apply the requested plan updates including drop.",
+          verify: async () => ({ approved: true, costUsd: 0.00001 }),
+        },
+      });
+      expect(outcome50.applied).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(sawAll50Failed).toBe(true);
+    expect((await read(world50.posts.drop.id)).status).toBe("DRAFT");
+    const notRestored50 = await prisma.socialPost.count({
+      where: {
+        id: { in: quotes50.map((q) => q.id) },
+        status: { not: "SCHEDULED" },
+      },
+    });
+    expect(notRestored50).toBe(0);
+    const cand50 = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world50.candidateId },
+      select: { plan: true },
+    });
+    expect(cmoApplyLogOf(cand50.plan)?.state).toBe("undone");
+  });
+
+  it("preserves a newly attached quote during both rollback undo and swap compensation (C9b)", async () => {
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCreate = socialPosts.createPlannedSocialPost;
+
+    // Part 1: rollback undo after another writer attaches a scheduled quote to a newly created X draft.
+    const worldUndo = await seed();
+    const addXEntry = entry("add-x", 6, "x");
+    const candUndo = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldUndo.projectId,
+        plan: jsonInput(plan([...BASE, addXEntry])),
+      },
+      select: { id: true },
+    });
+    let createdDraftId: string | undefined;
+    let attachedQuoteId: string | undefined;
+    const undoSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const created = await realCreate(input);
+        createdDraftId = created.id;
+        // Another writer attaches a scheduled quote (source revision stays unchanged!).
+        const quote = await prisma.socialPost.create({
+          data: {
+            projectId: worldUndo.projectId,
+            workspaceId: worldUndo.workspaceId,
+            provider: "x",
+            text: "Quote added after create",
+            status: "SCHEDULED",
+            scheduledAt: new Date(`${day(7)}T10:00:00Z`),
+            nextAttemptAt: new Date(`${day(7)}T10:00:00Z`),
+            timezone: "UTC",
+            creatorUserId: worldUndo.ownerId,
+            scheduledByUserId: worldUndo.ownerId,
+            socialConnectionId: worldUndo.xConnectionId,
+            quotedPostId: created.id,
+          },
+          select: { id: true },
+        });
+        attachedQuoteId = quote.id;
+        // Trigger base conflict so apply rolls back.
+        await prisma.marketingStrategy.update({
+          where: { id: worldUndo.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return created;
+      });
+    try {
+      const res = await applyCmoChange({
+        candidateId: candUndo.id,
+        userId: worldUndo.ownerId,
+        expectedBase: {
+          versionId: worldUndo.baseId,
+          updatedAt: worldUndo.baseUpdatedAt,
+        },
+      });
+      expect(res.applied).toBe(false);
+    } finally {
+      undoSpy.mockRestore();
+    }
+    expect(createdDraftId).toBeDefined();
+    expect(attachedQuoteId).toBeDefined();
+    // Both the newly created draft AND the newly attached quote stay preserved (never CANCELED / FAILED)!
+    expect((await read(createdDraftId!)).status).toBe("DRAFT");
+    expect((await read(attachedQuoteId!)).status).toBe("SCHEDULED");
+    const candUndoAfter = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: candUndo.id },
+      select: { plan: true },
+    });
+    expect(cmoApplyLogOf(candUndoAfter.plan)?.state).toBe("undone");
+
+    // Part 2: swap compensation when cancel of original post conflicts after a quote attaches to replacement.
+    const worldSwap = await seed();
+    const swapped = BASE.map((item) =>
+      item.id === "drop" ? { ...item, channel: "x", date: day(6) } : item,
+    );
+    const candSwap = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldSwap.projectId,
+        plan: jsonInput(plan(swapped)),
+      },
+      select: { id: true },
+    });
+    let swapReplacementId: string | undefined;
+    let swapQuoteId: string | undefined;
+    const swapSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const created = await realCreate(input);
+        swapReplacementId = created.id;
+        // Attach a quote to the replacement draft AND bump original post revision to trigger 409 compensation.
+        const quote = await prisma.socialPost.create({
+          data: {
+            projectId: worldSwap.projectId,
+            workspaceId: worldSwap.workspaceId,
+            provider: "x",
+            text: "Quote on swap replacement",
+            status: "SCHEDULED",
+            scheduledAt: new Date(`${day(7)}T10:00:00Z`),
+            nextAttemptAt: new Date(`${day(7)}T10:00:00Z`),
+            timezone: "UTC",
+            creatorUserId: worldSwap.ownerId,
+            scheduledByUserId: worldSwap.ownerId,
+            socialConnectionId: worldSwap.xConnectionId,
+            quotedPostId: created.id,
+          },
+          select: { id: true },
+        });
+        swapQuoteId = quote.id;
+        await prisma.socialPost.update({
+          where: { id: worldSwap.posts.drop.id },
+          data: { text: "Concurrent edit", revision: { increment: 1 } },
+        });
+        return created;
+      });
+    try {
+      const res = await applyCmoChange({
+        candidateId: candSwap.id,
+        userId: worldSwap.ownerId,
+        expectedBase: {
+          versionId: worldSwap.baseId,
+          updatedAt: worldSwap.baseUpdatedAt,
+        },
+      });
+      expect(res.applied).toBe(false);
+    } finally {
+      swapSpy.mockRestore();
+    }
+    expect(swapReplacementId).toBeDefined();
+    expect(swapQuoteId).toBeDefined();
+    // Compensation refused to cancel the quoted replacement; quote stays SCHEDULED, original stays DRAFT!
+    expect((await read(swapReplacementId!)).status).toBe("DRAFT");
+    expect((await read(swapQuoteId!)).status).toBe("SCHEDULED");
+    expect((await read(worldSwap.posts.drop.id)).status).toBe("DRAFT");
+  });
+
+  it("stops apply for re-verification when a verified post publishes during ownerAuthorization (C9c)", async () => {
+    const world = await seed();
+    let verifiedCount = 0;
+    const outcome = await applyCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Apply all four calendar changes.",
+        verify: async ({ candidateSummary }) => {
+          verifiedCount = candidateSummary.postOps.length;
+          // Selected post publishes while verification is in flight.
+          await prisma.socialPost.update({
+            where: { id: world.posts.drop.id },
+            data: { status: "PUBLISHED", publishedAt: new Date() },
+          });
+          return { approved: true, costUsd: 0.00001 };
+        },
+      },
+    });
+    expect(verifiedCount).toBe(4);
+    expect(outcome).toMatchObject({
+      applied: false,
+      reason: "upcoming posts changed while verifying the owner's request",
+    });
+    // Base stayed approved, candidate stayed unapproved, and NONE of the other posts moved/rewrote!
+    const [baseAfter, candAfter, moveAfter, priceAfter] = await Promise.all([
+      prisma.marketingStrategy.findUniqueOrThrow({
+        where: { id: world.baseId },
+        select: { approvedAt: true },
+      }),
+      prisma.marketingStrategy.findUniqueOrThrow({
+        where: { id: world.candidateId },
+        select: { approvedAt: true, plan: true },
+      }),
+      read(world.posts.move.id),
+      read(world.posts.price.id),
+    ]);
+    expect(baseAfter.approvedAt).not.toBeNull();
+    expect(candAfter.approvedAt).toBeNull();
+    expect(cmoApplyLogOf(candAfter.plan)?.state).toBe("undone");
+    expect(moveAfter.scheduledAt?.toISOString()).toBe(
+      `${day(2)}T09:00:00.000Z`,
+    );
+    expect(priceAfter.text).toContain("Words of price");
+  });
+
+  it("persists approved entry.draft wording (provider-clipped) on both created and swapped Social drafts (C9d)", async () => {
+    const world = await seed();
+    const longXDraft = `Approved X launch copy: ${"w".repeat(300)}`;
+    const swapXDraft = "Approved X replacement copy for the pricing swap.";
+    const nextCalendar: CmoCalendarEntry[] = [
+      ...BASE.map((item) =>
+        item.id === "drop"
+          ? {
+              ...item,
+              channel: "x",
+              date: day(6),
+              draft: swapXDraft,
+            }
+          : item,
+      ),
+      {
+        ...entry("add-draft", 7, "x"),
+        brief: "Short brief placeholder that should not replace approved draft",
+        draft: longXDraft,
+      },
+    ];
+    const cand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan(nextCalendar)),
+      },
+      select: { id: true },
+    });
+    const outcome = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage:
+          "Swap drop to X and add the new launch draft with this wording.",
+        verify: async () => ({ approved: true, costUsd: 0.00001 }),
+      },
+    });
+    expect(outcome.applied).toBe(true);
+    if (outcome.applied) {
+      expect(outcome.refused).toEqual([]);
+    }
+    const createdPosts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: cand.id, status: "DRAFT" },
+      select: { id: true, text: true, planning: true },
+    });
+    const added = createdPosts.find(
+      (post) => (post.planning as { id?: string } | null)?.id === "add-draft",
+    );
+    const swapped = createdPosts.find(
+      (post) => (post.planning as { id?: string } | null)?.id === "drop",
+    );
+    expect(added?.text).toBe(longXDraft.slice(0, 280));
+    expect(added?.text).toHaveLength(280);
+    expect(swapped?.text).toBe(swapXDraft);
+  });
 });

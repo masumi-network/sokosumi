@@ -5,6 +5,7 @@ import {
   type CmoApplyLog,
   type CmoApplyOp,
   cmoApplyLogSchema,
+  cmoApplyOpSchema,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -72,13 +73,17 @@ async function writeLog(
   now: Date,
   extra: Prisma.MarketingStrategyUncheckedUpdateInput = {},
 ) {
+  const validated = cmoApplyLogSchema.parse({
+    ...log,
+    updatedAt: now.toISOString(),
+  });
   await tx.marketingStrategy.update({
     where: { id: candidate.id },
     data: {
       ...extra,
       plan: jsonInput({
         ...candidate.plan,
-        applyLog: { ...log, updatedAt: now.toISOString() },
+        applyLog: validated,
       }),
     },
   });
@@ -254,15 +259,18 @@ export async function recordCmoApplyOp(
   op: CmoApplyOp,
   now: Date = new Date(),
 ): Promise<void> {
+  const validatedOp = cmoApplyOpSchema.parse(op);
   await prisma.$transaction(async (tx) => {
     const candidate = await lockCandidate(tx, candidateId);
     const log = candidate?.plan.applyLog;
     if (!candidate || !log) throw new Error("No apply is open on that version");
     if (!(OPEN_STATES as readonly string[]).includes(log.state))
       throw new Error(`The apply is ${log.state}; it takes no more ops`);
-    const ops = log.ops.some((item) => item.opId === op.opId)
-      ? log.ops.map((item) => (item.opId === op.opId ? op : item))
-      : [...log.ops, op];
+    const ops = log.ops.some((item) => item.opId === validatedOp.opId)
+      ? log.ops.map((item) =>
+          item.opId === validatedOp.opId ? validatedOp : item,
+        )
+      : [...log.ops, validatedOp];
     await writeLog(tx, candidate, { ...log, ops }, now);
   });
 }

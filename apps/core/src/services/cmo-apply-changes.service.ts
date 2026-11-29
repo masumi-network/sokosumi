@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@sokosumi/database";
 import {
+  CMO_APPLY_MAX_COPIES,
+  CMO_APPLY_MAX_OPS,
+  CMO_APPLY_MAX_QUOTES,
   type CmoApplyOp,
   type CmoCalendarEntry,
+  cmoApplyOpSchema,
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
@@ -356,6 +360,7 @@ async function cancelUneditedCreatedPost(
     ...base,
     postId,
     revision: expectedRevision,
+    expectedQuoteRevisions: {},
   });
 }
 
@@ -423,6 +428,7 @@ async function runOp(
       plannedAt: at,
       timezone: timeZone,
       planning: entryPlanning(entry, null),
+      ...(entry.draft?.trim() ? { text: entry.draft } : {}),
       applyOpId: opId,
     });
   };
@@ -854,26 +860,32 @@ async function undoOp(
       madePost.status !== "CANCELED" &&
       madePost.revision === expectedCreatedRev
     ) {
-      if (scope.userId) {
-        await cancelSocialPost(
-          {
-            projectId: scope.projectId,
-            workspaceId: scope.workspaceId,
-            userId: scope.userId,
-            postId: madePost.id,
-            revision: expectedCreatedRev,
-          },
-          tx,
-        );
-      } else {
-        await tx.socialPost.updateMany({
-          where: { id: madePost.id, revision: expectedCreatedRev },
-          data: {
-            status: "CANCELED",
-            canceledAt: new Date(),
-            revision: { increment: 1 },
-          },
-        });
+      // Another writer may have attached a quote after creation without
+      // bumping madePost.revision; preserve both if any dependent quote exists.
+      const dependents = await previewDependentQuotesToFlag(madePost.id, tx);
+      if (dependents.length === 0) {
+        if (scope.userId) {
+          await cancelSocialPost(
+            {
+              projectId: scope.projectId,
+              workspaceId: scope.workspaceId,
+              userId: scope.userId,
+              postId: madePost.id,
+              revision: expectedCreatedRev,
+              expectedQuoteRevisions: {},
+            },
+            tx,
+          );
+        } else {
+          await tx.socialPost.updateMany({
+            where: { id: madePost.id, revision: expectedCreatedRev },
+            data: {
+              status: "CANCELED",
+              canceledAt: new Date(),
+              revision: { increment: 1 },
+            },
+          });
+        }
       }
     }
   }
@@ -1635,7 +1647,7 @@ export async function applyCmoChange(input: {
   const timeZone = await planTimeZone(candidate.projectId);
   const candidateDigest = candidatePlanDigest(nextPlan);
   let authorizationCostUsd = 0;
-  let authorizedOpKeys: Set<string> | null = null;
+  let authorizedOpKeys: string[] | null = null;
   let verifiedPostRevisions: Map<string, number> | null = null;
   let verifiedCopyRevisions: Map<string, Map<string, number>> | null = null;
   let verifiedQuoteRevisions: Map<string, Map<string, number>> | null = null;
@@ -1748,7 +1760,7 @@ export async function applyCmoChange(input: {
         ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
       };
     }
-    authorizedOpKeys = new Set(previewOps.map(plannedOpKey));
+    authorizedOpKeys = previewOps.map(plannedOpKey).sort();
   }
   const started = await beginCmoChangeApply({
     candidateId: input.candidateId,
@@ -1791,13 +1803,21 @@ export async function applyCmoChange(input: {
   const receipts: string[] = [];
   const refused: string[] = [];
   try {
-    if (
-      authorizedOpKeys &&
-      ops.some((op) => !authorizedOpKeys.has(plannedOpKey(op)))
-    ) {
+    if (ops.length > CMO_APPLY_MAX_OPS) {
       throw new Error(
-        "upcoming posts changed while verifying the owner's request",
+        `too many post changes in one apply (${ops.length}, max ${CMO_APPLY_MAX_OPS}); approve this change manually`,
       );
+    }
+    if (authorizedOpKeys) {
+      const actualOpKeys = ops.map(plannedOpKey).sort();
+      if (
+        actualOpKeys.length !== authorizedOpKeys.length ||
+        actualOpKeys.some((key, index) => key !== authorizedOpKeys[index])
+      ) {
+        throw new Error(
+          "upcoming posts changed while verifying the owner's request",
+        );
+      }
     }
     // Pin the exact linked copy/quote membership and initial revisions once
     // before executing any op: when ownerAuthorization ran, every set MUST match
@@ -2038,6 +2058,30 @@ export async function applyCmoChange(input: {
               ),
             )
           : undefined;
+      const oversizeReason =
+        copyPriors.length > CMO_APPLY_MAX_COPIES
+          ? `too many linked video copies (${copyPriors.length}, max ${CMO_APPLY_MAX_COPIES}) to update automatically`
+          : quotePriors.length > CMO_APPLY_MAX_QUOTES
+            ? `too many dependent quotes (${quotePriors.length}, max ${CMO_APPLY_MAX_QUOTES}) to move automatically`
+            : flaggedQuotePriors.length > CMO_APPLY_MAX_QUOTES
+              ? `too many dependent quotes (${flaggedQuotePriors.length}, max ${CMO_APPLY_MAX_QUOTES}) to cancel automatically`
+              : null;
+      if (oversizeReason) {
+        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
+        await recordCmoApplyOp(input.candidateId, {
+          opId: randomUUID(),
+          entryId: op.entryId,
+          kind: LOG_KIND[op.kind],
+          postId: "post" in op ? op.post.id : null,
+          prior: "post" in op ? prior(op.post) : null,
+          state: "refused",
+          reason: oversizeReason.slice(0, 400),
+        });
+        refused.push(
+          `${cmoApplyReceipt(op, timeZone)}: not done, ${oversizeReason}`,
+        );
+        continue;
+      }
       const logged: CmoApplyOp = {
         opId: randomUUID(),
         entryId: op.entryId,
@@ -2052,6 +2096,22 @@ export async function applyCmoChange(input: {
         ...(flaggedQuotePriors.length > 0 ? { flaggedQuotePriors } : {}),
         state: "intent",
       };
+      if (!cmoApplyOpSchema.safeParse(logged).success) {
+        const reason =
+          "the operation could not be logged safely for rollback; apply it manually";
+        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
+        await recordCmoApplyOp(input.candidateId, {
+          opId: logged.opId,
+          entryId: op.entryId,
+          kind: LOG_KIND[op.kind],
+          postId: "post" in op ? op.post.id : null,
+          prior: null,
+          state: "refused",
+          reason,
+        });
+        refused.push(`${cmoApplyReceipt(op, timeZone)}: not done, ${reason}`);
+        continue;
+      }
       await recordCmoApplyOp(input.candidateId, logged);
       try {
         const after = await runOp(

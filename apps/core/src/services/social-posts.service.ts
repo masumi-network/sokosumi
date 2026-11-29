@@ -38,6 +38,7 @@ import {
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
 import {
+  clipText,
   placeholderText,
   postWritten,
   spokenChanged,
@@ -2494,15 +2495,18 @@ export interface CreatePlannedSocialPostInput
   plannedAt: Date;
   timezone: string;
   planning: SocialPostPlanning;
+  /** Optional approved wording from the calendar entry; clipped to provider limits when non-empty. */
+  text?: string;
   /** The owner's change op that makes it: a retry finds it instead of making another. */
   applyOpId: string;
 }
 
 /**
  * A calendar entry's post, made as a draft at its planned time, its words
- * the entry's placeholder, for production to write and schedule. Made once
- * per op: a retry of the same op returns the post it made, whatever was
- * written on it since.
+ * the supplied entry draft (clipped to provider limits) or the entry's
+ * placeholder, for production to write and schedule. Made once per op: a
+ * retry of the same op returns the post it made, whatever was written on it
+ * since.
  */
 export async function createPlannedSocialPost(
   input: CreatePlannedSocialPostInput,
@@ -2527,6 +2531,7 @@ export async function createPlannedSocialPost(
       : null;
     if (connection && connection.provider !== input.provider)
       throw conflict("That connection is on another network");
+    const suppliedText = input.text?.trim();
     const post = await tx.socialPost.create({
       data: {
         projectId: input.projectId,
@@ -2534,7 +2539,9 @@ export async function createPlannedSocialPost(
         marketingStrategyId: input.marketingStrategyId,
         socialConnectionId: connection?.id ?? null,
         provider: requireProvider(input.provider),
-        text: placeholderText(input.planning, input.provider),
+        text: suppliedText
+          ? clipText(suppliedText, input.provider)
+          : placeholderText(input.planning, input.provider),
         status: "DRAFT",
         scheduledAt: input.plannedAt,
         timezone: input.timezone,
