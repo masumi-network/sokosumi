@@ -452,20 +452,85 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     expect(legacyLowConfExport.availableAtExecution).toBeUndefined();
     expect(legacyLowConfExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
 
-    // Historical receipt where HIRE_AGENT WAS selected and valid proves live
-    // availability at execution and retains HIRE_AGENT with explicit empty
-    // unobservedAtExecution marker so JSONL round-trips remain verified.
-    const legacyValidHireReceipt = {
+    // Historical c294b3a8c0-style valid HIRE_AGENT receipt (no availableAtExecution)
+    // proved only that the bot had the hire_agent capability, never that a live
+    // marketplace agent was online; exporter must mark HIRE_AGENT unobserved.
+    const gen1ValidHireReceipt = {
       ...legacyNonHireReceipt,
-      receiptId: "rcpt_legacy_valid_hire",
+      receiptId: "rcpt_gen1_c294_valid_hire",
+      choice: "HIRE_AGENT",
+      validation: {
+        status: "valid" as const,
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: { applied: false, effectiveChoice: "HIRE_AGENT" },
+    };
+    const gen1ValidHireExport = receiptToReplayScenario(gen1ValidHireReceipt);
+    expect(gen1ValidHireExport.availableAtExecution).toBeUndefined();
+    expect(gen1ValidHireExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    // Historical 9627255aad-style receipt where HIRE_AGENT WAS selected and
+    // live-checked (availableAtExecution populated) preserves live availability
+    // with explicit empty unobservedAtExecution marker.
+    const gen2ValidHireReceipt = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_gen2_valid_hire",
       choice: "HIRE_AGENT",
       fallback: { applied: false, effectiveChoice: "HIRE_AGENT" },
     };
-    const legacyValidHireExport = receiptToReplayScenario(
-      legacyValidHireReceipt,
+    const gen2ValidHireExport = receiptToReplayScenario(gen2ValidHireReceipt);
+    expect(gen2ValidHireExport.availableAtExecution).toContain("HIRE_AGENT");
+    expect(gen2ValidHireExport.unobservedAtExecution).toEqual([]);
+
+    // Historical 9627255aad-style low-confidence raw HIRE_AGENT abstention DID
+    // run the live marketplace check and saved the result in availableAtExecution.
+    // Preserve BOTH positive (HIRE_AGENT present) and negative (excluded) results.
+    const gen2LowConfHireOnline = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_gen2_low_conf_hire_online",
+      choice: "HIRE_AGENT",
+      abstain: true,
+      abstainReason: "confidence 0.55 below 0.80",
+      validation: {
+        status: "abstained" as const,
+        rejectedChoice: "HIRE_AGENT",
+        reason: "confidence 0.55 below 0.80",
+        availableAtExecution:
+          observedTrueReceipt.validation.availableAtExecution,
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: {
+        applied: true,
+        reason: "low_confidence" as const,
+        effectiveChoice: "CLARIFY",
+        policy: "read_only_clarify",
+      },
+    };
+    const gen2LowConfOnlineExport = receiptToReplayScenario(
+      gen2LowConfHireOnline,
     );
-    expect(legacyValidHireExport.availableAtExecution).toContain("HIRE_AGENT");
-    expect(legacyValidHireExport.unobservedAtExecution).toEqual([]);
+    expect(gen2LowConfOnlineExport.availableAtExecution).toContain(
+      "HIRE_AGENT",
+    );
+    expect(gen2LowConfOnlineExport.unobservedAtExecution).toEqual([]);
+
+    const gen2LowConfHireOffline = {
+      ...gen2LowConfHireOnline,
+      receiptId: "rcpt_gen2_low_conf_hire_offline",
+      validation: {
+        ...gen2LowConfHireOnline.validation,
+        availableAtExecution: (
+          observedTrueReceipt.validation.availableAtExecution ?? []
+        ).filter((id) => id !== "HIRE_AGENT"),
+      },
+    };
+    const gen2LowConfOfflineExport = receiptToReplayScenario(
+      gen2LowConfHireOffline,
+    );
+    expect(gen2LowConfOfflineExport.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(gen2LowConfOfflineExport.unobservedAtExecution).toEqual([]);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

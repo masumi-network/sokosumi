@@ -666,11 +666,26 @@ export function compareReplayRuns(
   candidatePolicyId: string,
   candidateScores: readonly ReplayCaseScore[],
 ): ReplayComparison {
+  const seenBaselineIds = new Set<string>();
+  for (const score of baselineScores) {
+    if (seenBaselineIds.has(score.scenarioId)) {
+      throw new Error(
+        `Duplicate baseline scenarioId "${score.scenarioId}" in replay comparison`,
+      );
+    }
+    seenBaselineIds.add(score.scenarioId);
+  }
+  const byId = new Map<string, ReplayCaseScore>();
+  for (const score of candidateScores) {
+    if (byId.has(score.scenarioId)) {
+      throw new Error(
+        `Duplicate candidate scenarioId "${score.scenarioId}" in replay comparison`,
+      );
+    }
+    byId.set(score.scenarioId, score);
+  }
   const baseline = summarizeReplayRun(baselinePolicyId, baselineScores);
   const candidate = summarizeReplayRun(candidatePolicyId, candidateScores);
-  const byId = new Map(
-    candidateScores.map((score) => [score.scenarioId, score]),
-  );
   const improved: string[] = [];
   const regressed: string[] = [];
   const flips: ReplayFlip[] = [];

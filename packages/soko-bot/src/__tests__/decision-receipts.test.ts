@@ -280,6 +280,26 @@ describe("Keel replay scoring invariants", () => {
     expect(rejected.regressed).toEqual(["clear-act"]);
 
     // Effective passes rising via fallbacks while selector wins drop must require review, never auto-approve.
+    const actScenario2: ReplayScenario = { ...actScenario, id: "clear-act-2" };
+    const baseFail2 = scoreReplayCase(
+      actScenario2,
+      resolveSelectorDecision({
+        receiptId: "b2",
+        kind: "route",
+        turnId: "t2",
+        policyVersion: "base",
+        model: "typesafe-ai/jev",
+        candidates: actScenario2.candidates,
+        rawChoice: "CLARIFY",
+        probabilities: { CLARIFY: 0.63, MANAGE_WORK: 0.37 },
+        fallbackChoice: "CLARIFY",
+        fallbackPolicy: "read_only_clarify",
+        latencyMs: 300,
+        costUsd: 0.00004,
+        input: actScenario2.input,
+      }),
+      "base",
+    );
     const fallbackPass = scoreReplayCase(
       actScenario,
       resolveSelectorDecision({
@@ -300,15 +320,47 @@ describe("Keel replay scoring invariants", () => {
       }),
       "fb",
     );
+    const fallbackPass2 = scoreReplayCase(
+      actScenario2,
+      resolveSelectorDecision({
+        receiptId: "f2",
+        kind: "route",
+        turnId: "t2",
+        policyVersion: "fb",
+        model: "typesafe-ai/jev",
+        candidates: actScenario2.candidates,
+        rawChoice: "ABSTAIN",
+        abstainOptionId: "ABSTAIN",
+        probabilities: { ABSTAIN: 0.9 },
+        fallbackChoice: "MANAGE_WORK",
+        fallbackPolicy: "act_fallback",
+        latencyMs: 250,
+        costUsd: 0.00004,
+        input: actScenario2.input,
+      }),
+      "fb",
+    );
     const maskedByFallback = compareReplayRuns(
       "base",
-      [candWin, baseFail],
+      [candWin, baseFail2],
       "fb",
-      [fallbackPass, fallbackPass],
+      [fallbackPass, fallbackPass2],
     );
     expect(maskedByFallback.effectivePassDelta).toBe(1);
     expect(maskedByFallback.selectorWinDelta).toBe(-1);
     expect(maskedByFallback.verdict).toBe("review");
+
+    // Reject duplicate scenarioIds so identical policies with fail+pass rows
+    // sharing one ID can never pair both baseline rows against the last pass.
+    expect(() =>
+      compareReplayRuns("base", [baseFail, candWin], "cand", [
+        baseFail,
+        candWin,
+      ]),
+    ).toThrow(/Duplicate baseline scenarioId "clear-act"/);
+    expect(() =>
+      compareReplayRuns("base", [baseFail], "cand", [baseFail, candWin]),
+    ).toThrow(/Duplicate candidate scenarioId "clear-act"/);
   });
 
   it("leaves unlabelled exported receipts unscored while still reporting policy flips", () => {

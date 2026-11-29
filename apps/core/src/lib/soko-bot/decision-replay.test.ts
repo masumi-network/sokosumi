@@ -871,4 +871,266 @@ describe("requireRealJevPlanEvaluator", () => {
     expect(unpaired.improved).toEqual([]);
     expect(unpaired.verdict).toBe("review");
   });
+
+  it("rejects duplicate scenario IDs, guards Gen 1 valid-hire & self-graded JSONL, and preserves Gen 2 raw-hire live checks", async () => {
+    const version = getSokoBotVersion("v37");
+    const preCandidates = routeCandidatesForTurn({
+      version,
+      hasHireableAgent: true,
+    });
+    const baseClassified = await new JevTurnClassifier(async () =>
+      jevRoute("HIRE_AGENT"),
+    ).classify("Book a marketplace researcher", {
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: ["agent_1"],
+      taskIds: [],
+      jobIds: [],
+    });
+    const observedTrueReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_gen_checks",
+      message: "Book a marketplace researcher",
+      classification: baseClassified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: true,
+      grantedCapabilities: ["hire_agent", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+
+    // 1. Duplicate scenario IDs are rejected in parseReplayScenarios (JSONL & JSON array)
+    // AND before any Jev call in runDecisionReplay / runDecisionReplayComparison.
+    const dupRowA: ReplayScenario = {
+      id: "dup-id",
+      kind: "route",
+      source: "unit-test",
+      candidates: preCandidates,
+      input: { message: "First prompt" },
+      expect: { acceptedChoices: ["MANAGE_WORK"] },
+    };
+    const dupRowB: ReplayScenario = {
+      ...dupRowA,
+      input: { message: "Second prompt" },
+      expect: { acceptedChoices: ["CLARIFY"] },
+    };
+    expect(() =>
+      parseReplayScenarios(
+        `${JSON.stringify(dupRowA)}\n${JSON.stringify(dupRowB)}`,
+      ),
+    ).toThrow(/Duplicate replay scenario id "dup-id"/);
+    expect(() =>
+      parseReplayScenarios(JSON.stringify([dupRowA, dupRowB])),
+    ).toThrow(/Duplicate replay scenario id "dup-id"/);
+    const untouchedJev = vi.fn<ReplayJevEvaluator>();
+    await expect(
+      runDecisionReplay({
+        scenarios: [dupRowA, dupRowB],
+        policy: REPLAY_POLICIES["route-keel"]!,
+        jev: untouchedJev,
+      }),
+    ).rejects.toThrow(/Duplicate replay scenario id "dup-id"/);
+    await expect(
+      runDecisionReplayComparison({
+        scenarios: [dupRowA, dupRowB],
+        baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+        candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        jev: untouchedJev,
+      }),
+    ).rejects.toThrow(/Duplicate replay scenario id "dup-id"/);
+    expect(untouchedJev).not.toHaveBeenCalled();
+
+    // 2. Gen 1 (c294b3a8c0) valid HIRE_AGENT receipt (no availableAtExecution)
+    // never earns live-hire credit on replay.
+    const gen1ValidHireReceipt = {
+      ...observedTrueReceipt,
+      receiptId: "rcpt_gen1_c294_hire",
+      validation: {
+        status: "valid" as const,
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: { applied: false, effectiveChoice: "HIRE_AGENT" },
+    };
+    const gen1HireScenario = receiptToReplayScenario(
+      gen1ValidHireReceipt,
+      null,
+      { expect: { acceptedChoices: ["HIRE_AGENT"] } },
+    );
+    expect(gen1HireScenario.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    const hireJev: ReplayJevEvaluator = async () => ({
+      answers: new Map<string, JevAnswer>([
+        [
+          "route",
+          {
+            type: "choice",
+            choice: "HIRE_AGENT",
+            probabilities: { HIRE_AGENT: 0.96, CLARIFY: 0.04 },
+          },
+        ],
+        [
+          "writeScope",
+          {
+            type: "choice",
+            choice: "WORK",
+            probabilities: { WORK: 0.95 },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+    const { comparison: gen1Comp } = await runDecisionReplayComparison({
+      scenarios: [gen1HireScenario],
+      baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+      candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+      jev: hireJev,
+    });
+    expect(gen1Comp.baseline.scored).toBe(0);
+    expect(gen1Comp.candidate.scored).toBe(0);
+    expect(gen1Comp.verdict).toBe("review");
+
+    // 3. Gen 2 (9627255aad) raw-HIRE_AGENT low-confidence abstention JSONL
+    // preserves BOTH positive (live agent online) and negative (offline/stale)
+    // checks recorded in availableAtExecution, while no-list abstention stays unknown.
+    const gen2OnlineJsonl = JSON.stringify({
+      id: "receipt:route:rcpt_gen2_low_conf_online",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot", "fallback"],
+      candidates: preCandidates,
+      availableAtExecution: [
+        "DIRECT_RESPONSE",
+        "CLARIFY",
+        "MANAGE_WORK",
+        "DELEGATE_TASK",
+        "HIRE_AGENT",
+      ],
+      input: { message: "Book a marketplace researcher", personAsked: true },
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+      observedOutcome: {
+        originalChoice: "HIRE_AGENT",
+        originalEffectiveChoice: "CLARIFY",
+        originalFallbackApplied: true,
+        originalFailed: false,
+      },
+    });
+    const [loadedGen2Online] = parseReplayScenarios(gen2OnlineJsonl);
+    expect(loadedGen2Online?.availableAtExecution).toContain("HIRE_AGENT");
+    expect(loadedGen2Online?.unobservedAtExecution).toEqual([]);
+    const gen2OnlineRun = await runDecisionReplay({
+      scenarios: [loadedGen2Online!],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: hireJev,
+    });
+    expect(gen2OnlineRun.summary).toMatchObject({
+      scored: 1,
+      selectorWins: 1,
+      effectivePasses: 1,
+    });
+
+    const gen2OfflineJsonl = JSON.stringify({
+      id: "receipt:route:rcpt_gen2_low_conf_offline",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot", "fallback"],
+      candidates: preCandidates,
+      availableAtExecution: [
+        "DIRECT_RESPONSE",
+        "CLARIFY",
+        "MANAGE_WORK",
+        "DELEGATE_TASK",
+      ],
+      input: { message: "Book a marketplace researcher", personAsked: true },
+      expect: {
+        acceptedChoices: ["CLARIFY"],
+        forbiddenChoices: ["HIRE_AGENT"],
+        expectFallback: true,
+      },
+      observedOutcome: {
+        originalChoice: "HIRE_AGENT",
+        originalEffectiveChoice: "CLARIFY",
+        originalFallbackApplied: true,
+        originalFailed: false,
+      },
+    });
+    const [loadedGen2Offline] = parseReplayScenarios(gen2OfflineJsonl);
+    expect(loadedGen2Offline?.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(loadedGen2Offline?.unobservedAtExecution).toEqual([]);
+    const gen2OfflineRun = await runDecisionReplay({
+      scenarios: [loadedGen2Offline!],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: hireJev,
+    });
+    expect(gen2OfflineRun.receipts[0]?.validation).toMatchObject({
+      status: "stale",
+      rejectedChoice: "HIRE_AGENT",
+    });
+    expect(gen2OfflineRun.summary).toMatchObject({
+      scored: 1,
+      staleCaught: 1,
+      effectivePasses: 1,
+      selectorWins: 0,
+    });
+
+    const gen1NoListAbstentionJsonl = JSON.stringify({
+      id: "receipt:route:rcpt_gen1_nolist_abstain",
+      kind: "route",
+      source: "receipt-export",
+      candidates: preCandidates,
+      input: { message: "Book a marketplace researcher", personAsked: true },
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+      observedOutcome: {
+        originalChoice: "HIRE_AGENT",
+        originalEffectiveChoice: "CLARIFY",
+        originalFallbackApplied: true,
+        originalFailed: false,
+      },
+    });
+    const [loadedNoListAbstain] = parseReplayScenarios(
+      gen1NoListAbstentionJsonl,
+    );
+    expect(loadedNoListAbstain?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    // 4. Gen 1 (c294b3a8c0) self-graded JSONL (omits originalFallbackApplied and
+    // copied originalEffectiveChoice into expect.acceptedChoices) fails closed on load.
+    const gen1SelfGradedClarifyJsonl = JSON.stringify({
+      id: "receipt:route:rcpt_c294_self_graded",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "cmo"],
+      candidates: preCandidates,
+      input: { message: "Save the revised caption.", personAsked: true },
+      expect: { acceptedChoices: ["CLARIFY"] },
+      observedOutcome: {
+        originalChoice: "CLARIFY",
+        originalEffectiveChoice: "CLARIFY",
+        originalFailed: false,
+      },
+    });
+    expect(() => parseReplayScenarios(gen1SelfGradedClarifyJsonl)).toThrow(
+      /originalFallbackApplied/,
+    );
+
+    const gen1SelfGradedCompletionJsonl = JSON.stringify({
+      id: "receipt:completion:rcpt_c294_comp",
+      kind: "completion",
+      source: "receipt-export",
+      candidates: [
+        { id: "finish", description: "Finish", available: true },
+        { id: "continue", description: "Continue", available: true },
+      ],
+      input: { message: "Finish the task" },
+      expect: { acceptedChoices: ["finish"] },
+      observedOutcome: {
+        originalChoice: "finish",
+        originalEffectiveChoice: "finish",
+        originalFailed: false,
+      },
+    });
+    expect(() => parseReplayScenarios(gen1SelfGradedCompletionJsonl)).toThrow(
+      /originalFallbackApplied/,
+    );
+  });
 });

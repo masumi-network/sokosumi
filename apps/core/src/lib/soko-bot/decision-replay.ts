@@ -92,27 +92,39 @@ function isReceiptDerivedScenario(scenario: ReplayScenario): boolean {
     scenario.id.startsWith("receipt:") ||
     scenario.source === "receipt-export" ||
     scenario.source.startsWith("dev-eval:") ||
-    scenario.observedOutcome?.originalEffectiveChoice !== undefined ||
-    scenario.observedOutcome?.originalChoice !== undefined ||
     scenario.observedOutcome?.originalFallbackApplied !== undefined ||
     scenario.observedOutcome?.originalFailed !== undefined
   );
 }
 
 /**
- * Legacy JSONL files exported before `unobservedAtExecution` existed could list
- * an unchecked `HIRE_AGENT` in `availableAtExecution` (or omit availability on
- * a low-confidence fallback). Unless the saved scenario carries the observation
- * marker or proves `HIRE_AGENT` was executed cleanly or rejected as stale, mark
- * `HIRE_AGENT` unknown on load so old JSONL cannot bypass the receipt guard.
+ * Normalizes and validates legacy receipt-export JSONL scenarios on load:
+ * - Gen 1 (`c294b3a8c0`) JSONL omitted `observedOutcome.originalFallbackApplied`
+ *   and copied `originalEffectiveChoice` into `expect.acceptedChoices`. Fail
+ *   closed if `expect` is present without the current format so self-graded
+ *   exports require a fresh export and independent labels.
+ * - Gen 2 (`9627255aad`) JSONL recorded live marketplace availability in
+ *   `availableAtExecution` iff `originalChoice` or `originalEffectiveChoice`
+ *   was `HIRE_AGENT` (including low-confidence fallbacks to `CLARIFY`). Keep
+ *   that recorded availability (positive or negative) and mark unchecked
+ *   non-hire turns or no-list legacy exports unknown.
  */
 function normalizeLoadedReplayScenario(
   scenario: ReplayScenario,
 ): ReplayScenario {
+  if (!isReceiptDerivedScenario(scenario)) {
+    return scenario;
+  }
+  const isLegacyGen1Export =
+    scenario.observedOutcome?.originalFallbackApplied === undefined;
+  if (isLegacyGen1Export && scenario.expect !== undefined) {
+    throw new Error(
+      `Legacy receipt-export scenario "${scenario.id}" omits observedOutcome.originalFallbackApplied and may carry a self-graded expect label; re-export from the database and attach independent labels.`,
+    );
+  }
   if (
     scenario.unobservedAtExecution !== undefined ||
-    scenario.kind !== "route" ||
-    !isReceiptDerivedScenario(scenario)
+    scenario.kind !== "route"
   ) {
     return scenario;
   }
@@ -120,14 +132,15 @@ function normalizeLoadedReplayScenario(
     (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
   );
   if (!hireOffered) return scenario;
-  const provenValidHire =
-    scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT" &&
-    scenario.observedOutcome.originalFallbackApplied === false &&
-    scenario.observedOutcome.originalFailed === false;
-  const provenStaleHire =
-    scenario.availableAtExecution !== undefined &&
-    !scenario.availableAtExecution.includes("HIRE_AGENT");
-  if (provenValidHire || provenStaleHire) {
+  const hasRecordedAvailability = scenario.availableAtExecution !== undefined;
+  const gen2CheckedHire =
+    !isLegacyGen1Export &&
+    hasRecordedAvailability &&
+    scenario.observedOutcome?.originalFailed !== true &&
+    (scenario.observedOutcome?.originalChoice === "HIRE_AGENT" ||
+      scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT" ||
+      !scenario.availableAtExecution!.includes("HIRE_AGENT"));
+  if (gen2CheckedHire) {
     return { ...scenario, unobservedAtExecution: [] };
   }
   return {
@@ -143,6 +156,18 @@ function normalizeLoadedReplayScenario(
   };
 }
 
+function assertUniqueScenarioIds(scenarios: readonly ReplayScenario[]): void {
+  const seen = new Set<string>();
+  for (const scenario of scenarios) {
+    if (seen.has(scenario.id)) {
+      throw new Error(
+        `Duplicate replay scenario id "${scenario.id}"; every scenario must have a distinct id`,
+      );
+    }
+    seen.add(scenario.id);
+  }
+}
+
 /** Parses JSONL (one scenario per line) or a JSON array of replay scenarios. */
 export function parseReplayScenarios(raw: string): ReplayScenario[] {
   const trimmed = raw.trim();
@@ -152,11 +177,13 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
     if (!Array.isArray(parsed)) {
       throw new Error("Expected JSON array of replay scenarios");
     }
-    return parsed.map((item) =>
+    const scenarios = parsed.map((item) =>
       normalizeLoadedReplayScenario(replayScenarioSchema.parse(item)),
     );
+    assertUniqueScenarioIds(scenarios);
+    return scenarios;
   }
-  return trimmed
+  const scenarios = trimmed
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith("#"))
@@ -172,6 +199,8 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
         );
       }
     });
+  assertUniqueScenarioIds(scenarios);
+  return scenarios;
 }
 
 /** Serializes replay scenarios as JSONL (one compact object per line). */
@@ -770,6 +799,7 @@ export async function runDecisionReplay(options: {
   jev?: ReplayJevEvaluator;
   concurrency?: number;
 }): Promise<ReplayRunResult> {
+  assertUniqueScenarioIds(options.scenarios);
   const jev = options.jev ?? requireRealJevPlanEvaluator();
   const limit = pLimit(Math.max(1, options.concurrency ?? 4));
   const matching = options.scenarios.filter(
@@ -805,6 +835,7 @@ export async function runDecisionReplayComparison(options: {
   baselineReceipts: DecisionReceipt[];
   candidateReceipts: DecisionReceipt[];
 }> {
+  assertUniqueScenarioIds(options.scenarios);
   const baseByKind = new Map(
     options.baselinePolicies.map((policy) => [policy.kind, policy]),
   );

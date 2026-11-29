@@ -255,10 +255,7 @@ export function buildRouteDecisionReceipt(
       if (params.liveHasHireableAgent === false) {
         continue;
       }
-      if (
-        params.liveHasHireableAgent === undefined &&
-        effectiveRoute !== "HIRE_AGENT"
-      ) {
+      if (params.liveHasHireableAgent === undefined) {
         unobservedAtExecution.push(id);
         continue;
       }
@@ -528,8 +525,10 @@ export function receiptToReplayScenario(
   if (outcome?.routeDisagreed) tags.push("route-disagreed");
   const hasCompleteDispatchObservations =
     receipt.validation.unobservedAtExecution !== undefined;
+  const hasRecordedAvailability =
+    receipt.validation.availableAtExecution !== undefined;
   const legacyStale =
-    receipt.validation.availableAtExecution === undefined &&
+    !hasRecordedAvailability &&
     receipt.validation.status === "stale" &&
     Boolean(receipt.validation.rejectedChoice);
   const hireOffered =
@@ -537,39 +536,49 @@ export function receiptToReplayScenario(
     receipt.candidates.some(
       (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
     );
-  const legacyProvenValidHire =
-    receipt.validation.status === "valid" &&
-    receipt.fallback.effectiveChoice === "HIRE_AGENT";
-  const legacyProvenStaleHire =
+  // Gen 1 receipts (c294b3a8c0 / fdf6b38d46) omitted `availableAtExecution` and
+  // never queried the live marketplace (only checked granted `hire_agent`), so
+  // even `status: "valid"` on `HIRE_AGENT` proves only capability possession;
+  // only `status: "stale"` with `rejectedChoice: "HIRE_AGENT"` proves
+  // unavailability.
+  //
+  // Gen 2 receipts (9627255aad / 2a84e8c5cc) always populated
+  // `availableAtExecution` and queried the live marketplace iff `choice` or
+  // `effectiveChoice` was `HIRE_AGENT` (including low-confidence abstentions
+  // where raw `HIRE_AGENT` fell back to `CLARIFY`), saving the exact live
+  // result in `availableAtExecution`. Non-hire Gen 2 turns never checked the
+  // marketplace, so `HIRE_AGENT` on them must be stripped and marked unknown.
+  const gen1ProvenStaleHire =
+    !hasRecordedAvailability &&
     receipt.validation.status === "stale" &&
     receipt.validation.rejectedChoice === "HIRE_AGENT";
-  // Historical route receipts written before `unobservedAtExecution` existed
-  // only checked the marketplace when `HIRE_AGENT` reached dispatch (status
-  // "valid" with effectiveChoice "HIRE_AGENT", or status "stale" with
-  // rejectedChoice "HIRE_AGENT"). Low-confidence fallbacks (status
-  // "abstained", rejectedChoice "HIRE_AGENT") and non-hire turns never checked
-  // the marketplace, so an offered `HIRE_AGENT` on them must stay unknown.
+  const gen2CheckedHire =
+    hasRecordedAvailability &&
+    receipt.validation.status !== "error" &&
+    (receipt.choice === "HIRE_AGENT" ||
+      receipt.fallback.effectiveChoice === "HIRE_AGENT" ||
+      (receipt.validation.status === "stale" &&
+        receipt.validation.rejectedChoice === "HIRE_AGENT"));
   const legacyUnobservedHire =
     !hasCompleteDispatchObservations &&
     hireOffered &&
-    !legacyProvenValidHire &&
-    !legacyProvenStaleHire;
-  const rawAvailableAtExecution =
-    receipt.validation.availableAtExecution !== undefined
-      ? [...receipt.validation.availableAtExecution]
-      : legacyStale
-        ? receipt.candidates
-            .filter(
-              (candidate) =>
-                candidate.available &&
-                candidate.id !== receipt.validation.rejectedChoice &&
-                candidate.id !== "HIRE_AGENT",
-            )
-            .map((candidate) => candidate.id)
-        : undefined;
+    !gen1ProvenStaleHire &&
+    !gen2CheckedHire;
+  const rawAvailableAtExecution = hasRecordedAvailability
+    ? [...(receipt.validation.availableAtExecution ?? [])]
+    : legacyStale
+      ? receipt.candidates
+          .filter(
+            (candidate) =>
+              candidate.available &&
+              candidate.id !== receipt.validation.rejectedChoice &&
+              candidate.id !== "HIRE_AGENT",
+          )
+          .map((candidate) => candidate.id)
+      : undefined;
   const availableAtExecution =
     rawAvailableAtExecution !== undefined
-      ? legacyUnobservedHire || legacyProvenStaleHire
+      ? legacyUnobservedHire
         ? rawAvailableAtExecution.filter((id) => id !== "HIRE_AGENT")
         : rawAvailableAtExecution
       : undefined;
