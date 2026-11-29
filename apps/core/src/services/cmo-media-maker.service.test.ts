@@ -1790,7 +1790,21 @@ describe("advanceCmoMedia", () => {
       createImageJob.mockClear();
       fileUpdateMany.mockClear();
       const newKeyB = cmoVisualKey(updatedMetaOrderB);
+      const detachedOldJob0B = {
+        id: "job-old-0-b",
+        idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${cmoVisualKey(oldMetaOrderB)}:1`,
+        status: "SUCCEEDED",
+        prompt: "old slide 1",
+        error: null,
+        settings: {
+          cmoDetachedForKey: newKeyB,
+          cmoDetachedMedia: ["file-owner-1"],
+        },
+        asset: { id: "asset-old-0-b", contentType: "image/png" },
+        createdAt: new Date(0),
+      };
       jobFindMany.mockResolvedValue([
+        detachedOldJob0B,
         {
           id: "job-new-0-failed",
           idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${newKeyB}:1`,
@@ -1799,6 +1813,12 @@ describe("advanceCmoMedia", () => {
           error: "provider timeout",
           asset: null,
           createdAt: new Date(1),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-1",
+          sourceId: "users/org/org-1/drive/owner-uploads/custom-slide-1.png",
         },
       ]);
       await advanceCmoMedia(context, [
@@ -1823,6 +1843,7 @@ describe("advanceCmoMedia", () => {
         name: studioAssetFileName("new slide 1", "job-new-0", "image/png"),
       });
       jobFindMany.mockResolvedValue([
+        detachedOldJob0B,
         {
           id: "job-new-0",
           idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${newKeyB}:1`,
@@ -2326,6 +2347,7 @@ describe("advanceCmoMedia", () => {
         ]),
       );
       fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      jobs.update.mockClear();
       jobs.updateMany.mockClear();
       jobCount.mockResolvedValue(99); // Studio at capacity!
       await advanceCmoMedia(context, [capNew]);
@@ -2334,15 +2356,19 @@ describe("advanceCmoMedia", () => {
           data: expect.objectContaining({ mediaFileIds: ["file-owner-1"] }),
         }),
       );
-      expect(jobs.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: { in: ["job-cap-old-0"] } },
-          data: { error: `Superseded picture detached:${newCapKey}` },
-        }),
-      );
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-cap-old-0" },
+        data: {
+          settings: {
+            cmoDetachedForKey: newCapKey,
+            cmoDetachedMedia: ["file-owner-1"],
+          },
+        },
+      });
+      expect(jobs.updateMany).not.toHaveBeenCalled();
       expect(createImageJob).not.toHaveBeenCalled();
 
-      // Pass 2: capacity frees up; persisted detached marker routes to slot 0!
+      // Pass 2: capacity frees up; persisted settings detach metadata routes to slot 0!
       createImageJob.mockClear();
       jobCount.mockResolvedValue(0);
       jobFindMany.mockResolvedValue([
@@ -2351,7 +2377,11 @@ describe("advanceCmoMedia", () => {
           idempotencyKey: `cmo-media:version-1:meta-cap-1:0:image:${oldCapKey}:1`,
           status: "SUCCEEDED",
           prompt: "old cover",
-          error: `Superseded picture detached:${newCapKey}`,
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: newCapKey,
+            cmoDetachedMedia: ["file-owner-1"],
+          },
           asset: { id: "asset-cap-old-0", contentType: "image/png" },
           createdAt: new Date(0),
         },
@@ -2406,7 +2436,11 @@ describe("advanceCmoMedia", () => {
           idempotencyKey: `cmo-media:version-1:meta-three-1:0:image:${threeOldKey}:1`,
           status: "SUCCEEDED",
           prompt: "old 1",
-          error: `Superseded picture detached:${threeNewKey}`,
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: threeNewKey,
+            cmoDetachedMedia: ["file-owner-2"],
+          },
           asset: { id: "asset-three-old-0", contentType: "image/png" },
           createdAt: new Date(0),
         },
@@ -2415,7 +2449,11 @@ describe("advanceCmoMedia", () => {
           idempotencyKey: `cmo-media:version-1:meta-three-1:1:image:${threeOldKey}:1`,
           status: "SUCCEEDED",
           prompt: "old 2",
-          error: `Superseded picture detached:${threeNewKey}`,
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: threeNewKey,
+            cmoDetachedMedia: ["file-owner-2"],
+          },
           asset: { id: "asset-three-old-1", contentType: "image/png" },
           createdAt: new Date(1),
         },
@@ -2485,18 +2523,31 @@ describe("advanceCmoMedia", () => {
 
       // Finding 4c: 8 failed cover attempts at slot 0 on [owner1] -> cmoMediaState
       // MUST report "failed" (NOT "making")!
-      const failedCoverJobs = Array.from({ length: 8 }, (_, idx) =>
+      const failedCoverJobs = [
         job({
-          id: `fail-cover-${idx + 1}`,
+          id: "job-cap-old-0",
           pieceId: "meta-cap-1",
           slot: 0,
-          visualKey: newCapKey,
-          status: "FAILED",
-          assetId: null,
-          attempt: String(idx + 1),
-          createdAt: new Date(idx),
+          visualKey: oldCapKey,
+          status: "SUCCEEDED",
+          assetId: "asset-cap-old-0",
+          detachedForKey: newCapKey,
+          detachedMedia: ["file-owner-1"],
+          createdAt: new Date(0),
         }),
-      );
+        ...Array.from({ length: 8 }, (_, idx) =>
+          job({
+            id: `fail-cover-${idx + 1}`,
+            pieceId: "meta-cap-1",
+            slot: 0,
+            visualKey: newCapKey,
+            status: "FAILED",
+            assetId: null,
+            attempt: String(idx + 1),
+            createdAt: new Date(idx + 1),
+          }),
+        ),
+      ];
       expect(
         cmoMediaState(
           {
@@ -2598,10 +2649,11 @@ describe("advanceCmoMedia", () => {
 
       // Finding 5: Stale Social worker observed 1 card at rev 7, while owner
       // already saved rev 8 with both cards (2/2 complete). Worker MUST abort
-      // with 0 updateSocialPost and 0 scheduleSocialPost calls!
+      // inside attachFile with 0 updateSocialPost and 0 scheduleSocialPost calls!
       updateSocialPost.mockClear();
       scheduleSocialPost.mockClear();
       ensureDriveFile.mockClear();
+      postFindUnique.mockClear();
       const socialTwoCard = piece({
         id: "social-stale-2",
         socialPostId: "post-social-stale-2",
@@ -2615,19 +2667,19 @@ describe("advanceCmoMedia", () => {
       const socialTwoKey = cmoVisualKey(socialTwoCard);
       jobFindMany.mockResolvedValue([
         {
-          id: "job-social-cover-0",
-          idempotencyKey: `cmo-media:version-1:social-stale-2:0:image:${socialTwoKey}:1`,
+          id: "job-social-slide-1",
+          idempotencyKey: `cmo-media:version-1:social-stale-2:1:image:${socialTwoKey}:1`,
           status: "SUCCEEDED",
-          prompt: "new cover",
+          prompt: "second slide",
           error: null,
-          asset: { id: "asset-social-cover-0", contentType: "image/png" },
+          asset: { id: "asset-social-slide-1", contentType: "image/png" },
           createdAt: new Date(0),
         },
       ]);
       ensureDriveFile.mockResolvedValueOnce({
-        id: "file-social-cover-0",
-        name: "cover.png",
-        pathname: "users/org/org-1/drive/Content Studio/cover.png",
+        id: "file-social-slide-1",
+        name: "slide-1.png",
+        pathname: "users/org/org-1/drive/Content Studio/slide-1.png",
         mimeType: "image/png",
         size: 512,
       });
@@ -2669,15 +2721,17 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia({ ...context, connected: new Set(["linkedin"]) }, [
         socialTwoCard,
       ]);
+      expect(postFindUnique).toHaveBeenCalledTimes(1);
       expect(updateSocialPost).not.toHaveBeenCalled();
       expect(scheduleSocialPost).not.toHaveBeenCalled();
 
       // Defense-in-depth: even without socialPostRevision, an already-full
       // 2-card carousel (media.length >= targetSlots) aborts without adding a 3rd card!
+      postFindUnique.mockClear();
       ensureDriveFile.mockResolvedValueOnce({
-        id: "file-social-cover-0",
-        name: "cover.png",
-        pathname: "users/org/org-1/drive/Content Studio/cover.png",
+        id: "file-social-slide-1",
+        name: "slide-1.png",
+        pathname: "users/org/org-1/drive/Content Studio/slide-1.png",
         mimeType: "image/png",
         size: 512,
       });
@@ -2719,11 +2773,13 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia({ ...context, connected: new Set(["linkedin"]) }, [
         { ...socialTwoCard, socialPostRevision: undefined },
       ]);
+      expect(postFindUnique).toHaveBeenCalledTimes(1);
       expect(updateSocialPost).not.toHaveBeenCalled();
       expect(scheduleSocialPost).not.toHaveBeenCalled();
 
       // Also aborts on a 3-card carousel when owner concurrently added a card
       // (observed 1 card -> live post has 2 cards, even though 2 < 3).
+      postFindUnique.mockClear();
       const socialThreeCard = piece({
         id: "social-stale-3",
         socialPostId: "post-social-stale-3",
@@ -2736,19 +2792,19 @@ describe("advanceCmoMedia", () => {
       });
       jobFindMany.mockResolvedValue([
         {
-          id: "job-social-3-cover-0",
-          idempotencyKey: `cmo-media:version-1:social-stale-3:0:image:${cmoVisualKey(socialThreeCard)}:1`,
+          id: "job-social-3-slide-1",
+          idempotencyKey: `cmo-media:version-1:social-stale-3:1:image:${cmoVisualKey(socialThreeCard)}:1`,
           status: "SUCCEEDED",
-          prompt: "new cover",
+          prompt: "second slide",
           error: null,
-          asset: { id: "asset-social-3-cover-0", contentType: "image/png" },
+          asset: { id: "asset-social-3-slide-1", contentType: "image/png" },
           createdAt: new Date(0),
         },
       ]);
       ensureDriveFile.mockResolvedValueOnce({
-        id: "file-social-3-cover-0",
-        name: "cover3.png",
-        pathname: "users/org/org-1/drive/Content Studio/cover3.png",
+        id: "file-social-3-slide-1",
+        name: "slide3-1.png",
+        pathname: "users/org/org-1/drive/Content Studio/slide3-1.png",
         mimeType: "image/png",
         size: 512,
       });
@@ -2790,8 +2846,321 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia({ ...context, connected: new Set(["linkedin"]) }, [
         socialThreeCard,
       ]);
+      expect(postFindUnique).toHaveBeenCalledTimes(1);
       expect(updateSocialPost).not.toHaveBeenCalled();
       expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+      // Finding 5a (0fedc55208 / Codex #4a): LinkedIn 2-card carousel where
+      // owner replaced Studio's cover in slot 0 with their own upload and still
+      // needs slot 1. Fresh run MUST NOT prepend old Studio cover or schedule;
+      // it MUST request slot 1!
+      createImageJob.mockClear();
+      updateSocialPost.mockClear();
+      scheduleSocialPost.mockClear();
+      ensureDriveFile.mockClear();
+      const liOwnerCover = piece({
+        id: "li-owner-cover-2",
+        socialPostId: "post-li-owner-cover-2",
+        channel: "linkedin",
+        format: "images",
+        visual: "Two card LinkedIn walkthrough",
+        slides: ["Cover slide", "Detail slide"],
+        media: ["users/org/org-1/drive/owner-uploads/owner-cover-0.png"],
+        socialPostRevision: 4,
+      });
+      const liOwnerCoverKey = cmoVisualKey(liOwnerCover);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-li-old-studio-cover-0",
+          idempotencyKey: `cmo-media:version-1:li-owner-cover-2:0:image:${liOwnerCoverKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "studio cover",
+          error: null,
+          asset: {
+            id: "asset-li-old-studio-cover-0",
+            contentType: "image/png",
+          },
+          createdAt: new Date(0),
+        },
+      ]);
+      await advanceCmoMedia({ ...context, connected: new Set(["linkedin"]) }, [
+        liOwnerCover,
+      ]);
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      expect(scheduleSocialPost).not.toHaveBeenCalled();
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:li-owner-cover-2:1:image:${liOwnerCoverKey}:1`,
+      });
+
+      // Finding 5b (0fedc55208 / Codex #4b + neon5 #4): Multi-edit K1 -> K2 -> K3
+      // Meta ad carousel: stale K2 detach marker on slot 0 MUST be ignored under
+      // K3, requesting slot 1 instead; AND when the owner replaces media after
+      // cleanup, the earlier slot 0 vacancy clears cleanly.
+      createImageJob.mockClear();
+      const metaK3 = makeCarousel(
+        "meta-multi-k3",
+        ["Cover", "Second"],
+        ["K3 cover", "K3 second"],
+        ["file-owner-0"],
+      );
+      const keyK1 = cmoVisualKey({
+        ...metaK3,
+        slideHeadlines: ["K1 cover", "K1 second"],
+      });
+      const keyK2 = cmoVisualKey({
+        ...metaK3,
+        slideHeadlines: ["K2 cover", "K2 second"],
+      });
+      const keyK3 = cmoVisualKey(metaK3);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-k1-slot-0",
+          idempotencyKey: `cmo-media:version-1:meta-multi-k3:0:image:${keyK1}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 cover",
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: keyK2,
+            cmoDetachedMedia: ["file-owner-1"],
+          },
+          asset: { id: "asset-k1-0", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-k2-slot-1",
+          idempotencyKey: `cmo-media:version-1:meta-multi-k3:1:image:${keyK2}:1`,
+          status: "SUCCEEDED",
+          prompt: "k2 second",
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: keyK3,
+            cmoDetachedMedia: ["file-owner-0"],
+          },
+          asset: { id: "asset-k2-1", contentType: "image/png" },
+          createdAt: new Date(1),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-0",
+          sourceId: "users/org/org-1/drive/owner-uploads/owner-cover-0.png",
+        },
+      ]);
+      await advanceCmoMedia(context, [metaK3]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-multi-k3:1:image:${keyK3}:1`,
+      });
+
+      // Owner-cleared vacancy under the SAME brief K2: slot 0 detached with
+      // detachedMedia: ["file-owner-1"], then owner replaced media with
+      // ["file-owner-0"] -> slot 0 vacancy clears, worker requests slot 1!
+      createImageJob.mockClear();
+      const metaK2OwnerReplaced = makeCarousel(
+        "meta-k2-cleared",
+        ["Cover", "Second"],
+        ["K2 cover", "K2 second"],
+        ["file-owner-0"],
+      );
+      const keyK2ClearedOld = cmoVisualKey({
+        ...metaK2OwnerReplaced,
+        slideHeadlines: ["K1 cover", "K1 second"],
+      });
+      const keyK2ClearedNew = cmoVisualKey(metaK2OwnerReplaced);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-k2-cleared-0",
+          idempotencyKey: `cmo-media:version-1:meta-k2-cleared:0:image:${keyK2ClearedOld}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 cover",
+          error: "Style passed: logo top-left",
+          settings: {
+            cmoDetachedForKey: keyK2ClearedNew,
+            cmoDetachedMedia: ["file-owner-1"],
+          },
+          asset: { id: "asset-k2-cleared-0", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-0",
+          sourceId: "users/org/org-1/drive/owner-uploads/owner-cover-0.png",
+        },
+      ]);
+      await advanceCmoMedia(context, [metaK2OwnerReplaced]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-k2-cleared:1:image:${keyK2ClearedNew}:1`,
+      });
+
+      // Finding 6 (0fedc55208 / Codex #5): Detaching a styled image preserves
+      // its verdict (`error: "Style passed: logo top-left"`) untouched and
+      // writes detachment metadata into `settings` only; returning to the
+      // original brief K1 reuses the preserved verdict with ZERO paid style checks!
+      checkStyledPicture.mockClear();
+      jobs.update.mockClear();
+      jobs.updateMany.mockClear();
+      fileUpdateMany.mockClear();
+      ensureDriveFile.mockClear();
+      const styledK1 = piece({
+        id: "styled-revert-1",
+        socialPostId: undefined,
+        channel: "meta_ads",
+        format: "image_ad",
+        visual: "Clean desk product hero",
+        headline: "Original K1 headline",
+        styleReferenceId: styleRef,
+        media: ["file-k1-0"],
+        fileMediaFileIds: ["file-k1-0"],
+      });
+      const styledK2 = {
+        ...styledK1,
+        headline: "Edited K2 headline",
+      };
+      const k1Key = cmoVisualKey(styledK1);
+      const k2Key = cmoVisualKey(styledK2);
+      const k1Path = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("k1 hero", "job-styled-k1", "image/png"),
+      });
+      const k2Path = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("k2 hero", "job-styled-k2", "image/png"),
+      });
+      // Step 1: K1 -> K2 detaches K1 while preserving K1's `error` verdict and existing `settings`.
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-styled-k1",
+          idempotencyKey: `cmo-media:version-1:styled-revert-1:0:image:${k1Key}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 hero",
+          error: "Style passed: logo top-left",
+          settings: { aspectRatio: "4:5" },
+          asset: { id: "asset-styled-k1", contentType: "image/png" },
+          createdAt: new Date(1000),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-k1-0", sourceId: k1Path },
+      ]);
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "styled-revert-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: styledK2.title,
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: styledK2.visual,
+            headline: styledK2.headline,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      jobCount.mockResolvedValue(99);
+      await advanceCmoMedia(context, [styledK2]);
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-styled-k1" },
+        data: {
+          settings: {
+            aspectRatio: "4:5",
+            cmoDetachedForKey: k2Key,
+            cmoDetachedMedia: [],
+          },
+        },
+      });
+      expect(jobs.updateMany).not.toHaveBeenCalled();
+
+      // Step 2: Brief reverts K2 -> K1 while K2's picture is attached: detaches K2
+      // and reattaches K1 across two wakes with ZERO repeat `checkStyledPicture` calls!
+      jobCount.mockResolvedValue(0);
+      jobs.update.mockClear();
+      fileUpdateMany.mockClear();
+      const revertedPiece = {
+        ...styledK1,
+        media: ["file-k2-0"],
+        fileMediaFileIds: ["file-k2-0"],
+      };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-styled-k1",
+          idempotencyKey: `cmo-media:version-1:styled-revert-1:0:image:${k1Key}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 hero",
+          error: "Style passed: logo top-left",
+          settings: {
+            aspectRatio: "4:5",
+            cmoDetachedForKey: k2Key,
+            cmoDetachedMedia: [],
+          },
+          asset: { id: "asset-styled-k1", contentType: "image/png" },
+          createdAt: new Date(1000),
+        },
+        {
+          id: "job-styled-k2",
+          idempotencyKey: `cmo-media:version-1:styled-revert-1:0:image:${k2Key}:1`,
+          status: "SUCCEEDED",
+          prompt: "k2 hero",
+          error: "Style passed: logo bottom-right",
+          settings: { aspectRatio: "4:5" },
+          asset: { id: "asset-styled-k2", contentType: "image/png" },
+          createdAt: new Date(2000),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-k2-0", sourceId: k2Path },
+      ]);
+      strategyFindUnique.mockResolvedValue(
+        strategyWithCalendar([
+          {
+            id: "styled-revert-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: styledK1.title,
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: styledK1.visual,
+            headline: styledK1.headline,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValue({ count: 1 });
+      jobs.findUnique.mockResolvedValue({
+        error: "Style passed: logo top-left",
+      });
+      ensureDriveFile.mockResolvedValue({
+        id: "file-k1-0",
+        name: studioAssetFileName("k1 hero", "job-styled-k1", "image/png"),
+        pathname: k1Path,
+        mimeType: "image/png",
+        size: 512,
+      });
+      await advanceCmoMedia(context, [revertedPiece]);
+      expect(checkStyledPicture).not.toHaveBeenCalled();
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-styled-k2" },
+        data: {
+          settings: {
+            aspectRatio: "4:5",
+            cmoDetachedForKey: k1Key,
+            cmoDetachedMedia: [],
+          },
+        },
+      });
+      expect(fileUpdateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ mediaFileIds: ["file-k1-0"] }),
+        }),
+      );
     });
   });
 

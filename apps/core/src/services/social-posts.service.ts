@@ -2743,14 +2743,16 @@ export async function createPlannedSocialPost(
         ) {
           return false;
         }
-        // A settled FAILED/MISSED/PUBLISHED row on the base strategy from an
-        // outgoing month or for a different destination/format does not carry
-        // over and must not block creating a new post.
+        // A settled FAILED/MISSED/PUBLISHED row (or outgoing-month in-flight
+        // PUBLISHING lease) on the base strategy from an outgoing month or for
+        // a different destination/format does not carry over and must not block
+        // creating a new post.
         if (
           row.marketingStrategyId === input.baseMarketingStrategyId &&
           (row.status === "FAILED" ||
             row.status === "MISSED" ||
-            row.status === "PUBLISHED") &&
+            row.status === "PUBLISHED" ||
+            (!sameMonthAsBase && row.status === "PUBLISHING")) &&
           (!sameMonthAsBase ||
             row.provider !== input.provider ||
             (parsed.format ?? "post") !== (input.planning.format ?? "post"))
@@ -2823,6 +2825,8 @@ export interface PlanSocialPostInput extends ProjectScope {
   applyOpId: string;
   /** A written post's words are to be written again for the new plan. */
   rewrite?: boolean;
+  /** Optional explicit replacement caption requested by the owner on this edit. */
+  text?: string;
   /**
    * Expected revisions for linked videoOf copies, carried forward from earlier
    * ops in the same apply: if a copy was edited meanwhile, refuse with 409
@@ -2861,7 +2865,26 @@ export async function planSocialPost(
     const stored = socialPostPlanningSchema.safeParse(post.planning).data;
     // A post without a plan holds the words someone wrote.
     const written = !stored || postWritten(post, stored);
-    const rewrite = Boolean(input.rewrite) && written;
+    const suppliedText = input.text?.trim();
+    if (suppliedText) {
+      const scopedProvider = requireProvider(post.provider);
+      const connection = post.socialConnectionId
+        ? await tx.projectSocialConnection.findUnique({
+            where: { id: post.socialConnectionId },
+            select: { subscriptionType: true },
+          })
+        : null;
+      const limit = socialPostTextLimit(
+        scopedProvider,
+        connection?.subscriptionType,
+      );
+      if (socialPostTextLength(scopedProvider, suppliedText) > limit) {
+        throw unprocessableEntity(
+          `Text must be at most ${limit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(scopedProvider)}`,
+        );
+      }
+    }
+    const rewrite = !suppliedText && Boolean(input.rewrite) && written;
     const videoChanged = videoInputsChanged(stored, input.planning);
     const mediaChanged =
       videoChanged || mediaInputsChanged(stored, input.planning);
@@ -2874,14 +2897,21 @@ export async function planSocialPost(
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(written && !rewrite ? { textAuthored: true } : {}),
+          ...(suppliedText || (written && !rewrite)
+            ? { textAuthored: true }
+            : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
         }),
-        ...(!written || rewrite
-          ? { text: placeholderText(input.planning, post.provider) }
-          : {}),
-        ...(rewrite || recorded || (mediaChanged && post.status === "SCHEDULED")
+        ...(suppliedText
+          ? { text: suppliedText }
+          : !written || rewrite
+            ? { text: placeholderText(input.planning, post.provider) }
+            : {}),
+        ...(suppliedText ||
+        rewrite ||
+        recorded ||
+        (mediaChanged && post.status === "SCHEDULED")
           ? UNWRITE
           : {}),
         ...(recorded ? { media: [] } : {}),
@@ -2889,11 +2919,14 @@ export async function planSocialPost(
       tx,
     );
     const copies =
-      videoChanged && stored && post.marketingStrategyId
+      videoChanged &&
+      stored &&
+      post.marketingStrategyId &&
+      !input.planning.videoOf
         ? await respeakCopies(
             tx,
             post.marketingStrategyId,
-            stored.id,
+            input.planning.id,
             input.planning,
             input.applyOpId,
             input.expectedCopyRevisions,

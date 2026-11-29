@@ -423,7 +423,8 @@ export async function commitCmoChangeApply(input: {
         if (
           (row.status === "FAILED" ||
             row.status === "MISSED" ||
-            row.status === "PUBLISHED") &&
+            row.status === "PUBLISHED" ||
+            (!sameMonth && row.status === "PUBLISHING")) &&
           (!sameMonth ||
             !failedOrMissedPostMatchesEntries(row, candidateEntries, shapes))
         ) {
@@ -453,7 +454,9 @@ export async function commitCmoChangeApply(input: {
       where: {
         marketingStrategyId: log.baseVersionId,
         status: {
-          in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING"],
+          in: sameMonth
+            ? [...UNPUBLISHED_POST_STATUSES, "PUBLISHING"]
+            : [...UNPUBLISHED_POST_STATUSES],
         },
       },
       data: { marketingStrategyId: input.candidateId },

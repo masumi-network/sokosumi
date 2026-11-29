@@ -1538,8 +1538,9 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       }),
     ]);
 
-    // Finding 4: promoting an existing LinkedIn copy to primary carries its
-    // bound socialConnectionId and authored caption into the primary swap.
+    // Finding 4 / Finding 3 (0fedc55208): promoting an existing LinkedIn copy to
+    // primary updates it IN PLACE so its bound socialConnectionId, media,
+    // firstComment, and authored caption survive a role-only change intact.
     const opsPromoteCopy = cmoChangeOps({
       base: [baseEntry],
       candidate: [{ ...baseEntry, channel: "linkedin", alsoOn: undefined }],
@@ -1549,17 +1550,42 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     });
     expect(opsPromoteCopy).toEqual([
       expect.objectContaining({
-        kind: "swap",
+        kind: "update",
         entryId: "tv-pub",
-        post: ytParentPost,
-        provider: "linkedin",
-        preferredConnectionId: "conn-li-2",
-        preservedText: "Authored LinkedIn caption.",
+        post: liCopyPost,
+        rewrite: false,
+        promoteToPrimary: true,
       }),
       expect.objectContaining({
         kind: "cancel",
         entryId: "tv-pub",
+        post: ytParentPost,
+      }),
+    ]);
+
+    // Swapping two editable destinations (YouTube primary + LinkedIn copy ->
+    // LinkedIn primary + YouTube copy) preserves BOTH posts in place!
+    const opsRoleSwapEditable = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, channel: "linkedin", alsoOn: ["youtube"] }],
+      posts: [ytParentPost, liCopyPost],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsRoleSwapEditable).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "tv-pub",
         post: liCopyPost,
+        rewrite: false,
+        promoteToPrimary: true,
+      }),
+      expect.objectContaining({
+        kind: "update",
+        entryId: "tv-pub@youtube",
+        post: ytParentPost,
+        rewrite: false,
+        demoteToCopy: true,
       }),
     ]);
 
@@ -1662,22 +1688,21 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     });
     expect(opsPromoteReel).toEqual([
       expect.objectContaining({
-        kind: "swap",
+        kind: "update",
+        entryId: "vid-ig-shapes",
+        post: igReelCopy,
+        rewrite: false,
+        promoteToPrimary: true,
+      }),
+      expect.objectContaining({
+        kind: "cancel",
         entryId: "vid-ig-shapes",
         post: tiktokParent,
-        provider: "instagram",
-        preferredConnectionId: "conn-ig-reel",
-        preservedText: "Instagram Reel caption.",
       }),
       expect.objectContaining({
         kind: "cancel",
         entryId: "vid-ig-shapes",
         post: igFeedCopy,
-      }),
-      expect.objectContaining({
-        kind: "cancel",
-        entryId: "vid-ig-shapes",
-        post: igReelCopy,
       }),
     ]);
 
@@ -1792,9 +1817,14 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     });
     expect(opsPublishedYtPromote).toEqual([]);
 
-    // Finding 2b (f3007cccce): promoting an editable authored YouTube copy on
-    // the owner's 2nd channel after the primary Reel fails swaps that copy
-    // atomically, preserving both its selected channel and authored caption.
+    // Finding 3 (0fedc55208): promoting an editable authored YouTube copy on
+    // the owner's 2nd channel after the primary Reel fails updates that copy
+    // IN PLACE — preserving its row ID, channel, media, firstComment, and
+    // authored caption even when the base Instagram plan had an inherited draft!
+    const failedReelWithInheritedDraft: CmoCalendarEntry = {
+      ...failedReelWithYtBase,
+      draft: "Inherited Instagram Reel draft caption.",
+    };
     const ytDraftCopy: CmoApplyPost = {
       id: "post-copy-yt-2",
       provider: "youtube",
@@ -1802,6 +1832,7 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       status: "DRAFT",
       revision: 3,
       text: "Owner authored YouTube Short caption.",
+      media: [{ pathname: "users/org/org-1/drive/uploads/short.mp4" }],
       scheduledAt: new Date("2026-12-12T10:00:00Z"),
       planning: {
         id: "failed-reel-promote-yt@youtube",
@@ -1815,20 +1846,76 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       publishedExternalId: null,
     };
     const opsPromoteDraftYt = cmoChangeOps({
-      base: [failedReelWithYtBase],
-      candidate: [promotedYtCandidate],
+      base: [failedReelWithInheritedDraft],
+      candidate: [
+        {
+          ...promotedYtCandidate,
+          draft: "Inherited Instagram Reel draft caption.",
+        },
+      ],
       posts: [ytDraftCopy],
       timeZone: "UTC",
       now: new Date("2026-12-01T00:00:00Z"),
     });
     expect(opsPromoteDraftYt).toEqual([
       expect.objectContaining({
-        kind: "swap",
+        kind: "update",
         entryId: "failed-reel-promote-yt",
         post: ytDraftCopy,
-        provider: "youtube",
-        preferredConnectionId: "conn-yt-2",
-        preservedText: "Owner authored YouTube Short caption.",
+        rewrite: false,
+        promoteToPrimary: true,
+      }),
+    ]);
+    expect(
+      opsPromoteDraftYt[0]?.kind === "update"
+        ? opsPromoteDraftYt[0].explicitText
+        : undefined,
+    ).toBeUndefined();
+
+    // Clearing the old Instagram draft on promotion also preserves YouTube's authored caption!
+    const opsPromoteDraftYtClearedOldDraft = cmoChangeOps({
+      base: [failedReelWithInheritedDraft],
+      candidate: [
+        {
+          ...promotedYtCandidate,
+          draft: undefined,
+        },
+      ],
+      posts: [ytDraftCopy],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPromoteDraftYtClearedOldDraft).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "failed-reel-promote-yt",
+        post: ytDraftCopy,
+        rewrite: false,
+        promoteToPrimary: true,
+      }),
+    ]);
+
+    // When the owner explicitly edits `draft` during promotion, apply that new caption!
+    const opsPromoteDraftYtNewText = cmoChangeOps({
+      base: [failedReelWithInheritedDraft],
+      candidate: [
+        {
+          ...promotedYtCandidate,
+          draft: "Explicit brand-new YouTube Short caption.",
+        },
+      ],
+      posts: [ytDraftCopy],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPromoteDraftYtNewText).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "failed-reel-promote-yt",
+        post: ytDraftCopy,
+        rewrite: false,
+        promoteToPrimary: true,
+        explicitText: "Explicit brand-new YouTube Short caption.",
       }),
     ]);
   });

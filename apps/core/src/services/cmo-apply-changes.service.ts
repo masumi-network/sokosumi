@@ -11,7 +11,6 @@ import {
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { isCmoShapedVideoFormat, isCmoTalkingFormat } from "@sokosumi/utils";
-import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -40,6 +39,7 @@ import {
   cmoVideoCopies,
   cusoPostsVideoShapes,
   failedOrMissedPostMatchesEntries,
+  isCopyPublishedInDelivery,
   isEntryPublishedInDelivery,
   loadScopedPublishedDelivery,
   mayApproveMarketingStrategy,
@@ -47,7 +47,6 @@ import {
   planEntryFormat,
   plannedAt,
   planTimeZone,
-  publishedCopyKey,
   publishedPrimaryKey,
   socialPostProvider,
   UNPUBLISHED_POST_STATUSES,
@@ -157,6 +156,12 @@ export type CmoPlannedOp =
       baseEntry?: CmoCalendarEntry;
       /** True when wording changed (rewrites caption to draft); false for production-only edits. */
       rewrite?: boolean;
+      /** True when promoting an existing editable videoOf copy in place to primary. */
+      promoteToPrimary?: boolean;
+      /** True when demoting an existing editable primary in place to a non-shaped videoOf copy. */
+      demoteToCopy?: boolean;
+      /** Optional explicit new caption requested by the owner on this edit. */
+      explicitText?: string;
     }
   | {
       kind: "create";
@@ -172,10 +177,8 @@ export type CmoPlannedOp =
       post: CmoApplyPost;
       entry: CmoCalendarEntry;
       provider: string;
-      /** Preferred active connection id (e.g. preserved from a same-provider post or promoted videoOf copy). */
+      /** Preferred active connection id (e.g. preserved from a same-provider post). */
       preferredConnectionId?: string | null;
-      /** Authored caption preserved from a promoted destination videoOf copy when wording did not change. */
-      preservedText?: string;
     };
 
 function planningOf(post: CmoApplyPost) {
@@ -385,12 +388,63 @@ export function cmoChangeOps(input: {
         nextWanted.targets,
       );
       const needsWords = worded(old, next);
+      const promotedNeedsWords = WORDED_FIELDS.some(
+        (field) =>
+          field !== "draft" &&
+          JSON.stringify(old[field]) !== JSON.stringify(next[field]),
+      );
+      const at = plannedAt(next, input.timeZone);
+      const nextDraft = next.draft?.trim();
+      const oldDraft = old.draft?.trim();
+      const explicitNewDraft =
+        nextDraft && nextDraft !== oldDraft ? nextDraft : undefined;
+      const postFormat = planningOf(post)?.format ?? oldWanted.parentFormat;
+      const findDemotableTarget = () =>
+        !isCmoShapedVideoFormat(post.provider, postFormat)
+          ? nextWanted.targets.find((target) => {
+              const copyId = videoCopyId(entryId, target.name);
+              return (
+                !matchedTargetIds.has(copyId) &&
+                !blockedCopyKeys.has(videoCopyKey(entryId, copyId)) &&
+                target.channel === post.provider &&
+                !isCmoShapedVideoFormat(target.channel, target.format) &&
+                target.format === postFormat
+              );
+            })
+          : undefined;
+      let promotedCopy: CmoApplyPost | undefined;
+      let demotedPost = false;
       if (publishedEntryIds.has(entryId)) {
         // Target destination is already published (e.g. a published videoOf copy
-        // promoted to primary): cancel the replaced primary without duplicating.
-        ops.push({ kind: "cancel", entryId, post });
+        // promoted to primary): preserve the replaced primary in place if it is
+        // now kept as an unsent alsoOn copy, otherwise cancel it.
+        const demotedTarget = findDemotableTarget();
+        if (demotedTarget) {
+          demotedPost = true;
+          const demotedEntry = buildVideoCopyEntry(
+            next,
+            provider,
+            nextWanted.parentFormat,
+            demotedTarget,
+          );
+          matchedTargetIds.add(demotedEntry.id);
+          if (at && (next.date !== old.date || next.time !== old.time)) {
+            ops.push({ kind: "move", entryId, post, scheduledAt: at });
+          }
+          ops.push({
+            kind: "update",
+            entryId: demotedEntry.id,
+            post,
+            entry: demotedEntry,
+            baseEntry: old,
+            rewrite: needsWords,
+            demoteToCopy: true,
+          });
+        } else {
+          ops.push({ kind: "cancel", entryId, post });
+        }
       } else {
-        const promotedCopy =
+        promotedCopy =
           provider !== post.provider
             ? removed.find((copy) => {
                 const copyPlan = planningOf(copy);
@@ -400,34 +454,78 @@ export function cmoChangeOps(input: {
                 ) {
                   return false;
                 }
+                const copyFormat = copyPlan.format ?? "video";
+                if (isCmoShapedVideoFormat(copy.provider, copyFormat)) {
+                  return false;
+                }
                 return (
-                  copyPlan.format === nextWanted.parentFormat ||
-                  copyPlan.format === next.format
+                  copyFormat === nextWanted.parentFormat ||
+                  copyFormat === next.format
                 );
               })
             : undefined;
-        const preferredSwapConnectionId =
-          provider === post.provider
-            ? post.socialConnectionId
-            : (promotedCopy?.socialConnectionId ?? null);
-        const preservedSwapText =
-          promotedCopy &&
-          !next.draft?.trim() &&
-          !needsWords &&
-          postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
-            ? promotedCopy.text
-            : undefined;
-        ops.push({
-          kind: "swap",
-          entryId,
-          post,
-          entry: next,
-          provider,
-          ...(preferredSwapConnectionId
-            ? { preferredConnectionId: preferredSwapConnectionId }
-            : {}),
-          ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
-        });
+        if (promotedCopy) {
+          // Promote the existing editable destination copy in place FIRST so its
+          // bound channel, uploaded media, first comment, and authored caption
+          // survive a role-only change intact (and any linked-copy respeak runs
+          // before a demoted primary joins videoOf === entryId).
+          const demotedTarget = findDemotableTarget();
+          if (at && (next.date !== old.date || next.time !== old.time)) {
+            ops.push({
+              kind: "move",
+              entryId,
+              post: promotedCopy,
+              scheduledAt: at,
+            });
+          }
+          ops.push({
+            kind: "update",
+            entryId,
+            post: promotedCopy,
+            entry: next,
+            baseEntry: old,
+            rewrite: promotedNeedsWords && !explicitNewDraft,
+            promoteToPrimary: true,
+            ...(explicitNewDraft ? { explicitText: explicitNewDraft } : {}),
+          });
+          if (demotedTarget) {
+            demotedPost = true;
+            const demotedEntry = buildVideoCopyEntry(
+              next,
+              provider,
+              nextWanted.parentFormat,
+              demotedTarget,
+            );
+            matchedTargetIds.add(demotedEntry.id);
+            if (at && (next.date !== old.date || next.time !== old.time)) {
+              ops.push({ kind: "move", entryId, post, scheduledAt: at });
+            }
+            ops.push({
+              kind: "update",
+              entryId: demotedEntry.id,
+              post,
+              entry: demotedEntry,
+              baseEntry: old,
+              rewrite: promotedNeedsWords,
+              demoteToCopy: true,
+            });
+          } else {
+            ops.push({ kind: "cancel", entryId, post });
+          }
+        } else {
+          const preferredSwapConnectionId =
+            provider === post.provider ? post.socialConnectionId : null;
+          ops.push({
+            kind: "swap",
+            entryId,
+            post,
+            entry: next,
+            provider,
+            ...(preferredSwapConnectionId
+              ? { preferredConnectionId: preferredSwapConnectionId }
+              : {}),
+          });
+        }
       }
       const canceledCopyIds = new Set<string>();
       const canceledConnectionByTarget = new Map<string, string>();
@@ -450,6 +548,7 @@ export function cmoChangeOps(input: {
         canceledConnectionsByProvider.set(copyProvider, set);
       };
       for (const copy of removed) {
+        if (copy === promotedCopy) continue;
         ops.push({ kind: "cancel", entryId, post: copy });
         const copyPlan = planningOf(copy);
         if (copyPlan?.id) canceledCopyIds.add(copyPlan.id);
@@ -459,14 +558,15 @@ export function cmoChangeOps(input: {
           copy.socialConnectionId,
         );
       }
-      recordCanceledConnection(
-        post.provider,
-        planningOf(post)?.format ?? oldWanted.parentFormat,
-        post.socialConnectionId,
-      );
+      if (!demotedPost) {
+        recordCanceledConnection(
+          post.provider,
+          postFormat,
+          post.socialConnectionId,
+        );
+      }
       // Retained cross-post destinations stay on their existing posts so they
       // preserve their bound Social account and authored caption.
-      const at = plannedAt(next, input.timeZone);
       const prodChanged = copyProductionChanged(old, next);
       for (const { copy, target } of matched) {
         if (at && (next.date !== old.date || next.time !== old.time)) {
@@ -701,30 +801,43 @@ export function cmoChangeOps(input: {
           if (copy.provider !== provider || copyPlan?.videoOf !== entryId) {
             return false;
           }
+          const copyFormat = copyPlan.format ?? "video";
+          if (isCmoShapedVideoFormat(copy.provider, copyFormat)) {
+            return false;
+          }
           return (
-            copyPlan.format === nextWanted.parentFormat ||
-            copyPlan.format === next.format
+            copyFormat === nextWanted.parentFormat || copyFormat === next.format
           );
         })
       : undefined;
     if (promotedCopy) {
       matchedPrimaryEntryIds.add(entryId);
-      const preservedSwapText =
-        !next.draft?.trim() &&
-        !needsWords &&
-        postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
-          ? promotedCopy.text
-          : undefined;
+      if (at && (next.date !== old.date || next.time !== old.time)) {
+        ops.push({
+          kind: "move",
+          entryId,
+          post: promotedCopy,
+          scheduledAt: at,
+        });
+      }
+      const nextDraft = next.draft?.trim();
+      const oldDraft = old.draft?.trim();
+      const explicitNewDraft =
+        nextDraft && nextDraft !== oldDraft ? nextDraft : undefined;
+      const promotedNeedsWords = WORDED_FIELDS.some(
+        (field) =>
+          field !== "draft" &&
+          JSON.stringify(old[field]) !== JSON.stringify(next[field]),
+      );
       ops.push({
-        kind: "swap",
+        kind: "update",
         entryId,
         post: promotedCopy,
         entry: next,
-        provider,
-        ...(promotedCopy.socialConnectionId
-          ? { preferredConnectionId: promotedCopy.socialConnectionId }
-          : {}),
-        ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
+        baseEntry: old,
+        rewrite: promotedNeedsWords && !explicitNewDraft,
+        promoteToPrimary: true,
+        ...(explicitNewDraft ? { explicitText: explicitNewDraft } : {}),
       });
     }
     for (const copy of removed) {
@@ -904,6 +1017,7 @@ function entryPlanning(
   entry: CmoCalendarEntry,
   stored: unknown,
   baseEntry?: CmoCalendarEntry,
+  roleChange?: "promoteToPrimary" | "demoteToCopy",
 ) {
   const kept = socialPostPlanningSchema.safeParse(stored).data;
   const format = entry.videoOf
@@ -944,16 +1058,40 @@ function entryPlanning(
         }
       }
     }
-    if (baseParsed.videoOfTalking !== parsed.videoOfTalking) {
+    if (roleChange === "promoteToPrimary") {
+      delete merged.videoOf;
+      delete merged.videoOfTalking;
+      merged.format = parsed.format;
+      if (parsed.alsoOn === undefined) {
+        delete merged.alsoOn;
+      } else {
+        merged.alsoOn = parsed.alsoOn;
+      }
+    } else if (roleChange === "demoteToCopy") {
+      delete merged.alsoOn;
+      merged.format = parsed.format;
+      merged.videoOf = parsed.videoOf;
+      if (parsed.videoOfTalking === undefined) {
+        delete merged.videoOfTalking;
+      } else {
+        merged.videoOfTalking = parsed.videoOfTalking;
+      }
+    } else if (baseParsed.videoOfTalking !== parsed.videoOfTalking) {
       if (parsed.videoOfTalking === undefined) {
         delete merged.videoOfTalking;
       } else {
         merged.videoOfTalking = parsed.videoOfTalking;
       }
     }
+    const nextVideoOf =
+      roleChange === "promoteToPrimary"
+        ? undefined
+        : roleChange === "demoteToCopy"
+          ? parsed.videoOf
+          : kept.videoOf;
     return {
       ...(merged as typeof parsed),
-      id: kept.id ?? entry.id,
+      id: roleChange ? entry.id : (kept.id ?? entry.id),
       ...(kept.applyOpId !== undefined ? { applyOpId: kept.applyOpId } : {}),
       ...(kept.applyCreateOpId !== undefined
         ? { applyCreateOpId: kept.applyCreateOpId }
@@ -961,15 +1099,23 @@ function entryPlanning(
       ...(kept.textAuthored !== undefined
         ? { textAuthored: kept.textAuthored }
         : {}),
-      ...(kept.videoOf !== undefined ? { videoOf: kept.videoOf } : {}),
+      ...(nextVideoOf !== undefined ? { videoOf: nextVideoOf } : {}),
     };
   }
   const fresh = Object.fromEntries(
     Object.entries(parsed).filter(([, value]) => value !== undefined),
   ) as typeof parsed;
+  const fallbackVideoOf =
+    roleChange === "promoteToPrimary"
+      ? undefined
+      : (fresh.videoOf ?? kept?.videoOf);
+  const fallbackVideoOfTalking =
+    roleChange === "promoteToPrimary"
+      ? undefined
+      : (fresh.videoOfTalking ?? kept?.videoOfTalking);
   return {
     ...fresh,
-    id: kept?.id ?? entry.id,
+    id: roleChange ? entry.id : (kept?.id ?? entry.id),
     ...(kept?.applyOpId !== undefined ? { applyOpId: kept.applyOpId } : {}),
     ...(kept?.applyCreateOpId !== undefined
       ? { applyCreateOpId: kept.applyCreateOpId }
@@ -977,11 +1123,9 @@ function entryPlanning(
     ...(kept?.textAuthored !== undefined
       ? { textAuthored: kept.textAuthored }
       : {}),
-    ...(fresh.videoOf === undefined && kept?.videoOf !== undefined
-      ? { videoOf: kept.videoOf }
-      : {}),
-    ...(fresh.videoOfTalking === undefined && kept?.videoOfTalking !== undefined
-      ? { videoOfTalking: kept.videoOfTalking }
+    ...(fallbackVideoOf !== undefined ? { videoOf: fallbackVideoOf } : {}),
+    ...(fallbackVideoOfTalking !== undefined
+      ? { videoOfTalking: fallbackVideoOfTalking }
       : {}),
   };
 }
@@ -1179,11 +1323,9 @@ async function runOp(
     provider: string,
     socialConnectionId: string | null,
     guardBaseStrategyId?: string,
-    fallbackText?: string,
   ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
-    const suppliedText = entry.draft?.trim() ? entry.draft : fallbackText;
     return createPlannedSocialPost({
       ...base,
       organizationId,
@@ -1199,7 +1341,7 @@ async function runOp(
       plannedAt: at,
       timezone: timeZone,
       planning: entryPlanning(entry, null),
-      ...(suppliedText ? { text: suppliedText } : {}),
+      ...(entry.draft?.trim() ? { text: entry.draft } : {}),
       applyOpId: opId,
     });
   };
@@ -1271,14 +1413,25 @@ async function runOp(
       };
     }
     case "update": {
+      const roleChange = op.promoteToPrimary
+        ? "promoteToPrimary"
+        : op.demoteToCopy
+          ? "demoteToCopy"
+          : undefined;
       const post = await planSocialPost({
         projectId,
         workspaceId,
         postId: op.post.id,
         revision: op.post.revision,
-        planning: entryPlanning(op.entry, op.post.planning, op.baseEntry),
+        planning: entryPlanning(
+          op.entry,
+          op.post.planning,
+          op.baseEntry,
+          roleChange,
+        ),
         applyOpId: opId,
         rewrite: op.rewrite ?? true,
+        ...(op.explicitText ? { text: op.explicitText } : {}),
         expectedCopyRevisions: expectedCopyRevisions ?? {},
       });
       return {
@@ -1347,13 +1500,7 @@ async function runOp(
           `${op.provider} has no active account connected to this Project`,
         );
       }
-      const made = await create(
-        op.entry,
-        op.provider,
-        connectionId,
-        planningOf(op.post)?.videoOf ? baseVersionId : undefined,
-        op.preservedText,
-      );
+      const made = await create(op.entry, op.provider, connectionId);
       try {
         const flaggedQuotes: FlaggedQuoteAudit[] = [];
         const old = await cancelSocialPost({
@@ -2137,7 +2284,16 @@ function plannedOpKey(op: CmoPlannedOp): string {
   const provider = "provider" in op ? op.provider : "";
   const format = "entry" in op ? op.entry.format : "";
   const rewrite = op.kind === "update" ? String(op.rewrite ?? true) : "";
-  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}|${rewrite}`;
+  const role =
+    op.kind === "update"
+      ? op.promoteToPrimary
+        ? "promote"
+        : op.demoteToCopy
+          ? "demote"
+          : ""
+      : "";
+  const explicitText = op.kind === "update" ? (op.explicitText ?? "") : "";
+  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}|${rewrite}|${role}|${explicitText}`;
 }
 
 export type CmoSummaryFieldDiff = {
@@ -2359,10 +2515,12 @@ function revisionMapsEqual(
 async function loadEditableVideoCopies(
   marketingStrategyId: string,
   entryId: string,
+  excludePostId?: string,
 ): Promise<CmoApplyPost[]> {
   return prisma.socialPost.findMany({
     where: {
       marketingStrategyId,
+      ...(excludePostId ? { id: { not: excludePostId } } : {}),
       planning: { path: ["videoOf"], equals: entryId },
       status: { in: [...EDITABLE_SOCIAL_POST_STATUSES] },
       leaseToken: null,
@@ -2375,6 +2533,7 @@ async function loadEditableVideoCopies(
 async function loadBaseStrategyAncestorIds(
   projectId: string,
   marketingStrategyId: string,
+  targetMonth?: string,
 ): Promise<string[]> {
   const ancestors: string[] = [];
   const visited = new Set<string>([marketingStrategyId]);
@@ -2390,6 +2549,16 @@ async function loadBaseStrategyAncestorIds(
     )?.baseVersionId;
     if (!baseVersionId || visited.has(baseVersionId)) break;
     visited.add(baseVersionId);
+    if (targetMonth) {
+      const ancestor = await prisma.marketingStrategy.findFirst({
+        where: { id: baseVersionId, projectId },
+        select: { plan: true },
+      });
+      const ancestorMonth = parseMarketingPlan(ancestor?.plan)?.month;
+      if (ancestorMonth && ancestorMonth !== targetMonth) {
+        break;
+      }
+    }
     ancestors.push(baseVersionId);
     currentId = baseVersionId;
   }
@@ -2412,10 +2581,13 @@ async function loadNonCanceledBasePostKeys(
     !basePlan.month ||
     !candidatePlan.month ||
     basePlan.month === candidatePlan.month;
-  const ancestorIds = await loadBaseStrategyAncestorIds(
-    projectId,
-    marketingStrategyId,
-  );
+  const ancestorIds = sameMonth
+    ? await loadBaseStrategyAncestorIds(
+        projectId,
+        marketingStrategyId,
+        candidatePlan.month || basePlan.month,
+      )
+    : [];
   const [rows, publishedDelivery] = await Promise.all([
     prisma.socialPost.findMany({
       where: {
@@ -2451,6 +2623,9 @@ async function loadNonCanceledBasePostKeys(
   const copyKeys = new Set<string>();
   const publishedEntryIds = new Set<string>();
   for (const row of rows) {
+    if (!sameMonth && row.status === "PUBLISHING") {
+      continue;
+    }
     if (
       (row.status === "FAILED" || row.status === "MISSED") &&
       (!sameMonth ||
@@ -2481,8 +2656,12 @@ async function loadNonCanceledBasePostKeys(
     for (const target of wanted.targets) {
       const copyId = videoCopyId(entry.id, target.name);
       if (
-        publishedDelivery.copyKeys.has(
-          publishedCopyKey(entry.id, copyId, target.channel, target.format),
+        isCopyPublishedInDelivery(
+          entry.id,
+          copyId,
+          target.channel,
+          target.format,
+          publishedDelivery,
         )
       ) {
         copyKeys.add(videoCopyKey(entry.id, copyId));
@@ -2619,6 +2798,7 @@ export async function applyCmoChange(input: {
         const copies = await loadEditableVideoCopies(
           base.id,
           previewOp.entryId,
+          previewOp.post.id,
         );
         const copyMap = new Map(
           copies.map((copy) => [copy.id, copy.revision] as const),
@@ -2792,7 +2972,11 @@ export async function applyCmoChange(input: {
     }
     for (const planned of ops) {
       if (planned.kind === "update") {
-        const copies = await loadEditableVideoCopies(base.id, planned.entryId);
+        const copies = await loadEditableVideoCopies(
+          base.id,
+          planned.entryId,
+          planned.post.id,
+        );
         const actualCopies = new Map(
           copies.map((copy) => [copy.id, copy.revision] as const),
         );
@@ -2941,9 +3125,9 @@ export async function applyCmoChange(input: {
           : undefined;
       const copyRows =
         op.kind === "update"
-          ? (await loadEditableVideoCopies(base.id, op.entryId)).filter(
-              (copy) => pinnedCopies?.has(copy.id) ?? false,
-            )
+          ? (
+              await loadEditableVideoCopies(base.id, op.entryId, op.post.id)
+            ).filter((copy) => pinnedCopies?.has(copy.id) ?? false)
           : [];
       const copyPriors = copyRows.map(copyPriorOf);
       const expectedCopyRevisions =

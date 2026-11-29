@@ -362,21 +362,6 @@ export async function approveMarketingStrategy(
       !parsedVersionPlan?.month ||
       !parsedReplacedPlan?.month ||
       parsedVersionPlan.month === parsedReplacedPlan.month;
-    const carryEntries = (parsedVersionPlan?.calendar ?? []).filter(
-      (entry) =>
-        entry.date >= today &&
-        entry.status !== "skipped" &&
-        (entry.status !== "published" || (entry.alsoOn?.length ?? 0) > 0),
-    );
-    if (replaced) {
-      await carryOverMadePieces(tx, {
-        from: replaced,
-        toId: version.id,
-        projectId: input.projectId,
-        entries: carryEntries,
-        sameMonth,
-      });
-    }
     const publishedDelivery = await loadScopedPublishedDelivery(tx, {
       projectId: input.projectId,
       targetStrategyId: version.id,
@@ -406,13 +391,24 @@ export async function approveMarketingStrategy(
         : undefined;
     // Keep upcoming published primaries with `alsoOn` destinations so newly
     // added linked copies still get planned while the delivered primary itself
-    // is skipped inside `planMarketingStrategyPosts`.
+    // is skipped inside `planMarketingStrategyPosts`. Compute this BEFORE
+    // `carryOverMadePieces` so removed unsent `alsoOn` copies on already-
+    // published primaries are canceled instead of carried over and orphaned.
     const entriesToPlan = approvedCalendar.filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "skipped" &&
         (entry.status !== "published" || (entry.alsoOn?.length ?? 0) > 0),
     );
+    if (replaced) {
+      await carryOverMadePieces(tx, {
+        from: replaced,
+        toId: version.id,
+        projectId: input.projectId,
+        entries: entriesToPlan,
+        sameMonth,
+      });
+    }
     await tx.marketingStrategy.updateMany({
       where: { projectId: input.projectId, approvedAt: { not: null } },
       data: { approvedAt: null, approvedByUserId: null },
@@ -440,6 +436,9 @@ export async function approveMarketingStrategy(
       workspaceId: input.workspaceId,
       entries: entriesToPlan,
       publishedDelivery,
+      ...(parsedReplacedPlan?.calendar
+        ? { replacedCalendar: parsedReplacedPlan.calendar }
+        : {}),
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
@@ -489,6 +488,32 @@ export function isEntryPublishedInDelivery(
   if (!provider) return false;
   return delivery.primaryKeys.has(
     publishedPrimaryKey(entry.id, provider, entry.format),
+  );
+}
+
+/**
+ * Symmetric, shape-safe delivery check for derived `videoOf` copies:
+ * matches explicit `copyKeys` AND, for non-shaped destinations (e.g. YouTube
+ * Short, Instagram Reel, TikTok video), also matches `primaryKeys` when a
+ * primary and copy swap roles. Shaped copies (`instagram feed_video`,
+ * `youtube video`, `facebook feed_video`, `linkedin wide_video`) never collide
+ * with primary keys.
+ */
+export function isCopyPublishedInDelivery(
+  videoOf: string,
+  copyId: string,
+  provider: string,
+  format: string,
+  delivery: ScopedPublishedDelivery,
+): boolean {
+  if (
+    delivery.copyKeys.has(publishedCopyKey(videoOf, copyId, provider, format))
+  ) {
+    return true;
+  }
+  return (
+    !isCmoShapedVideoFormat(provider, format) &&
+    delivery.primaryKeys.has(publishedPrimaryKey(videoOf, provider, format))
   );
 }
 
@@ -589,23 +614,24 @@ export async function loadScopedPublishedDelivery(
       const planning = parseSocialPostPlanning(row.planning);
       if (!planning?.id) continue;
       if (planning.videoOf) {
+        const copyFormat = planning.format ?? "video";
         copyKeys.add(
           publishedCopyKey(
             planning.videoOf,
             planning.id,
             row.provider,
-            planning.format ?? "video",
+            copyFormat,
           ),
         );
-        // Promoting an already-delivered linked video copy to primary must not
-        // create a duplicate draft on that destination either.
-        primaryKeys.add(
-          publishedPrimaryKey(
-            planning.videoOf,
-            row.provider,
-            planning.format ?? "video",
-          ),
-        );
+        // Only non-shaped videoOf copies can share a primary destination when
+        // roles swap; shaped copies (`instagram feed_video`, `youtube video`,
+        // `facebook feed_video`, `linkedin wide_video`) must never collapse
+        // onto primary keys via `normalizedCarryFormat`.
+        if (!isCmoShapedVideoFormat(row.provider, copyFormat)) {
+          primaryKeys.add(
+            publishedPrimaryKey(planning.videoOf, row.provider, copyFormat),
+          );
+        }
       } else {
         primaryKeys.add(
           publishedPrimaryKey(
@@ -723,9 +749,11 @@ export async function carryOverMadePieces(
     const planning = parseSocialPostPlanning(post.planning);
     const rootEntryId = planning?.videoOf ?? planning?.id ?? post.id;
     if (post.status === "PUBLISHING") {
-      // An actively leased post cannot be canceled; carry it to the live
-      // approved version without touching its lease, status, or revision.
-      movedInFlightOrSettled.push(post.id);
+      // Only carry actively leased posts within the same plan month; an
+      // outgoing month's in-flight publish stays on its own month.
+      if (sameMonth) {
+        movedInFlightOrSettled.push(post.id);
+      }
       continue;
     }
     if (post.status === "FAILED" || post.status === "MISSED") {
@@ -741,8 +769,47 @@ export async function carryOverMadePieces(
       }
       continue;
     }
-    // A talking video's post on another network moves with its entry.
+    // A talking video's post on another network moves with its entry, as does
+    // an editable non-shaped copy whose destination is being promoted to primary.
     if (same(rootEntryId, planning?.title)) {
+      const target = input.entries.find((entry) => entry.id === rootEntryId);
+      const targetProvider = target?.channel
+        ? socialPostProvider(target.channel)
+        : null;
+      if (target && targetProvider && target.format && planning) {
+        const expectedPrimaryFormat = normalizedCarryFormat(
+          targetProvider,
+          target.format,
+        );
+        const postFormat = planning.format ?? "post";
+        const matchesPrimary =
+          post.provider === targetProvider &&
+          (!planning.videoOf ||
+            (!isCmoShapedVideoFormat(post.provider, postFormat) &&
+              normalizedCarryFormat(post.provider, postFormat) ===
+                expectedPrimaryFormat));
+        const matchesCopy = cmoVideoCopies(
+          {
+            channel: targetProvider,
+            format: expectedPrimaryFormat,
+            alsoOn: target.alsoOn,
+          },
+          await resolveShapes(),
+        ).some((copy) =>
+          planning.videoOf
+            ? copy.channel === post.provider &&
+              copy.format === postFormat &&
+              videoCopyId(planning.videoOf, copy.name) === planning.id
+            : copy.channel === post.provider &&
+              !isCmoShapedVideoFormat(post.provider, postFormat) &&
+              !isCmoShapedVideoFormat(copy.channel, copy.format) &&
+              normalizedCarryFormat(post.provider, postFormat) ===
+                normalizedCarryFormat(copy.channel, copy.format),
+        );
+        if (!matchesPrimary && !matchesCopy) {
+          continue;
+        }
+      }
       movedUnpublished.push(post.id);
     }
   }
@@ -1031,6 +1098,12 @@ export async function planMarketingStrategyPosts(
      */
     publishedDelivery?: ScopedPublishedDelivery;
     /**
+     * Optional replaced strategy calendar, used when promoting an editable
+     * `videoOf` copy to primary so an inherited primary draft caption never
+     * overwrites the copy's authored caption.
+     */
+    replacedCalendar?: readonly CmoCalendarEntry[];
+    /**
      * Called with ONLY the post/entry revisions written, canceled, or created by
      * this save so direct production turns advance their own written receipts
      * without ever adopting unread revisions for untouched posts.
@@ -1235,6 +1308,51 @@ export async function planMarketingStrategyPosts(
   };
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
+  const replacedEntryById = new Map(
+    (input.replacedCalendar ?? []).map((item) => [item.id, item] as const),
+  );
+  const findPromotableCopy = (
+    entry: CmoCalendarEntry,
+    provider: string,
+    sentFormat: string,
+  ): PlannedPostRow | undefined =>
+    posts.find((candidate) => {
+      if (!unpublished(candidate.status)) return false;
+      if (candidate.provider !== provider) return false;
+      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+      if (!candidatePlanning || candidatePlanning.videoOf !== entry.id) {
+        return false;
+      }
+      const copyFormat = candidatePlanning.format ?? "video";
+      if (isCmoShapedVideoFormat(candidate.provider, copyFormat)) {
+        return false;
+      }
+      return (
+        normalizedCarryFormat(candidate.provider, copyFormat) ===
+        normalizedCarryFormat(provider, sentFormat)
+      );
+    });
+  const findDemotablePrimary = (
+    entry: CmoCalendarEntry,
+    provider: string,
+  ): PlannedPostRow | undefined => {
+    if (!entry.videoOf || isCmoShapedVideoFormat(provider, entry.format)) {
+      return undefined;
+    }
+    const candidate = byStandaloneEntry.get(entry.videoOf);
+    if (!candidate || !unpublished(candidate.status)) return undefined;
+    if (candidate.provider !== provider) return undefined;
+    const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+    if (!candidatePlanning || candidatePlanning.videoOf) return undefined;
+    const candidateFormat = candidatePlanning.format ?? "post";
+    if (isCmoShapedVideoFormat(candidate.provider, candidateFormat)) {
+      return undefined;
+    }
+    return normalizedCarryFormat(candidate.provider, candidateFormat) ===
+      normalizedCarryFormat(provider, entry.format)
+      ? candidate
+      : undefined;
+  };
   const entries = [...input.entries];
   // The posts Core plans here for a talking video's other networks.
   const copies = new Set<CmoCalendarEntry>();
@@ -1244,16 +1362,45 @@ export async function planMarketingStrategyPosts(
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
     const isDerivedCopy = copies.has(entry);
-    const post = resolveTargetPost(entry, isDerivedCopy);
+    let post = resolveTargetPost(entry, isDerivedCopy);
+    let isPromotedCopy = false;
+    let isDemotedPrimary = false;
+    if (!isDerivedCopy && !entry.videoOf) {
+      if (post && post.provider !== provider && post.id !== entry.id) {
+        post = undefined;
+      }
+      if (!post || post.status === "CANCELED") {
+        const promoted = findPromotableCopy(
+          entry,
+          provider,
+          planEntryFormat({ ...entry, channel: provider }),
+        );
+        if (promoted) {
+          post = promoted;
+          isPromotedCopy = true;
+        }
+      }
+    } else if (isDerivedCopy && (!post || post.status === "CANCELED")) {
+      const demoted = findDemotablePrimary(entry, provider);
+      if (demoted) {
+        post = demoted;
+        isDemotedPrimary = true;
+      }
+    }
     const stored = parseSocialPostPlanning(post?.planning);
     if (post && !updatedInBatch.has(post.id)) {
-      assertPostObserved(isDerivedCopy ? post.id : entry.id, post, stored);
+      assertPostObserved(
+        isDerivedCopy || isPromotedCopy ? post.id : entry.id,
+        post,
+        stored,
+      );
     }
     // A video's other shape stands only on the post Core made for it, found
     // by its post id or plan id; anywhere else it is held to the plan's
     // formats, as a plan save is.
     const sentFormat =
-      copies.has(entry) || (stored?.videoOf && stored.format === entry.format)
+      copies.has(entry) ||
+      (!isPromotedCopy && stored?.videoOf && stored.format === entry.format)
         ? entry.format
         : planEntryFormat({ ...entry, channel: provider });
     const planning = {
@@ -1262,28 +1409,47 @@ export async function planMarketingStrategyPosts(
         ...withoutUndefined(
           socialPostPlanningSchema.parse({ ...entry, format: sentFormat }),
         ),
-        // What a copy speaks is its entry's: a save of the copy changes its
-        // own caption and plan only.
-        ...(stored?.videoOf && !copies.has(entry)
+        // Promoting an editable videoOf copy to primary clears its copy-link
+        // metadata in place so its channel, media, firstComment, and authored
+        // caption survive intact; demoting a primary to a non-shaped copy does
+        // the symmetric update in place.
+        ...(isPromotedCopy
           ? {
-              // Core chose the copy's format (its network's shape).
-              format: stored.format,
-              // A short video's copy is the same file: its picture plan too.
-              visual: stored.visual,
-              visualFileIds: stored.visualFileIds,
-              script: stored.script,
-              presenter: stored.presenter,
-              voice: stored.voice,
-              shortFormat: stored.shortFormat,
-              hookLine: stored.hookLine,
-              languageCode: stored.languageCode,
-              alsoOn: undefined,
-              videoOf: stored.videoOf,
-              videoOfTalking: stored.videoOfTalking,
+              alsoOn: entry.alsoOn,
+              videoOf: undefined,
+              videoOfTalking: undefined,
             }
-          : {}),
+          : isDemotedPrimary
+            ? {
+                alsoOn: undefined,
+                videoOf: entry.videoOf,
+                videoOfTalking: entry.videoOfTalking,
+              }
+            : stored?.videoOf && !copies.has(entry)
+              ? {
+                  // What a copy speaks is its entry's: a save of the copy changes
+                  // its own caption and plan only.
+                  // Core chose the copy's format (its network's shape).
+                  format: stored.format,
+                  // A short video's copy is the same file: its picture plan too.
+                  visual: stored.visual,
+                  visualFileIds: stored.visualFileIds,
+                  script: stored.script,
+                  presenter: stored.presenter,
+                  voice: stored.voice,
+                  shortFormat: stored.shortFormat,
+                  hookLine: stored.hookLine,
+                  languageCode: stored.languageCode,
+                  alsoOn: undefined,
+                  videoOf: stored.videoOf,
+                  videoOfTalking: stored.videoOfTalking,
+                }
+              : {}),
       }),
-      id: stored?.id ?? entry.id,
+      id:
+        isPromotedCopy || isDemotedPrimary
+          ? entry.id
+          : (stored?.id ?? entry.id),
     };
     if (!planning.videoOf) {
       const wanted = cmoVideoCopies(
@@ -1331,6 +1497,7 @@ export async function planMarketingStrategyPosts(
       // A copy is its planning id: a network can carry two (a Reel and a
       // feed video), and taking one off the list cancels only that one.
       for (const copy of posts) {
+        if (copy.id === post?.id) continue;
         const copyPlanning = parseSocialPostPlanning(copy.planning);
         if (
           copyPlanning?.videoOf === planning.id &&
@@ -1379,13 +1546,12 @@ export async function planMarketingStrategyPosts(
       if (entry.status === "skipped" || entry.status === "published") continue;
       if (isDerivedCopy && entry.videoOf) {
         if (
-          publishedDelivery.copyKeys.has(
-            publishedCopyKey(
-              entry.videoOf,
-              entry.id,
-              provider,
-              planning.format ?? entry.format,
-            ),
+          isCopyPublishedInDelivery(
+            entry.videoOf,
+            entry.id,
+            provider,
+            planning.format ?? entry.format,
+            publishedDelivery,
           )
         ) {
           continue;
@@ -1435,9 +1601,14 @@ export async function planMarketingStrategyPosts(
       { text: post.text ?? "", provider: post.provider },
       stored,
     );
+    const replacedDraft = replacedEntryById.get(entry.id)?.draft?.trim();
+    const effectiveEntryDraft =
+      isPromotedCopy && existingWritten && entryDraft === replacedDraft
+        ? undefined
+        : entryDraft;
     const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
     const updatedPlanning =
-      (draft && Boolean(entryDraft)) || existingWritten
+      (draft && Boolean(effectiveEntryDraft)) || existingWritten
         ? { ...cleanPlanning, textAuthored: true }
         : cleanPlanning;
     const postSubscriptionType = post.socialConnectionId
@@ -1454,8 +1625,8 @@ export async function planMarketingStrategyPosts(
         : unchangedSinceFor(entry.id, post, stored);
     const postTargetRevision = postExpectedRev ?? post.revision;
     const nextText =
-      draft && entryDraft
-        ? clipText(entryDraft, post.provider, postSubscriptionType)
+      draft && effectiveEntryDraft
+        ? clipText(effectiveEntryDraft, post.provider, postSubscriptionType)
         : draft && !existingWritten
           ? placeholderText(
               {
