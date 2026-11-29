@@ -407,9 +407,45 @@ export async function commitCmoChangeApply(input: {
       data: { approvedAt: null, approvedByUserId: null },
     });
     if (demoted.count !== 1) return "base_changed";
+    const publishedBasePosts = await tx.socialPost.findMany({
+      where: {
+        marketingStrategyId: log.baseVersionId,
+        status: { in: ["PUBLISHED", "PUBLISHING"] },
+      },
+      select: { planning: true },
+    });
+    const publishedEntryIds = new Set<string>(
+      (fresh.plan?.calendar ?? [])
+        .filter((entry) => entry.status === "published")
+        .map((entry) => entry.id),
+    );
+    for (const row of publishedBasePosts) {
+      const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+      if (planning && !planning.videoOf) {
+        publishedEntryIds.add(planning.id);
+      }
+    }
+    const candidateToApprove =
+      publishedEntryIds.size > 0 &&
+      candidate.plan.calendar.some(
+        (entry) =>
+          publishedEntryIds.has(entry.id) && entry.status !== "published",
+      )
+        ? {
+            ...candidate,
+            plan: {
+              ...candidate.plan,
+              calendar: candidate.plan.calendar.map((entry) =>
+                publishedEntryIds.has(entry.id)
+                  ? { ...entry, status: "published" as const }
+                  : entry,
+              ),
+            },
+          }
+        : candidate;
     await writeLog(
       tx,
-      candidate,
+      candidateToApprove,
       { ...log, state: "applied", endedAt: now.toISOString() },
       now,
       { approvedAt: now, approvedByUserId: input.approverUserId },

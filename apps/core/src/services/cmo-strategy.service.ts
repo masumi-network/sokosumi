@@ -1671,6 +1671,11 @@ export async function saveCmoStrategy(
       defaultAt: Date;
       byPostId?: ReadonlyMap<string, Date>;
     };
+    /** Core-internal (direct production save_strategy): receives ONLY revisions written by this save. */
+    onWrittenPostRevisions?: (written: {
+      revisions: Record<string, number>;
+      writtenAt: Date;
+    }) => void;
     /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
     candidateId?: string;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
@@ -1772,6 +1777,9 @@ export async function saveCmoStrategy(
           : {}),
         ...(options.expectedPostUnchangedSince
           ? { expectedPostUnchangedSince: options.expectedPostUnchangedSince }
+          : {}),
+        ...(options.onWrittenPostRevisions
+          ? { onWrittenPostRevisions: options.onWrittenPostRevisions }
           : {}),
       });
       return keepFilePieces(

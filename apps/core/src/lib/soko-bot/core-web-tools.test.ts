@@ -135,6 +135,28 @@ describe("runCoreWebTool", () => {
         sources: ["https://acme.io/"],
       }),
     );
+
+    // Oversized (>8,000 chars) or reader-clipped web_fetch marks truncated: true.
+    fetchPage.mockResolvedValueOnce({
+      url: "https://acme.io/pricing",
+      status: 200,
+      contentType: "text/html",
+      text: `${"Enterprise pricing details. ".repeat(350)} Wholesale: $19.`,
+    });
+    await runCoreWebTool({
+      ...base,
+      capability: "web_fetch",
+      toolCallId: "call-big",
+      toolInput: { url: "https://acme.io/pricing" },
+    });
+    expect(recordResult).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        toolCallId: "call-big",
+        status: "completed",
+        truncated: true,
+      }),
+    );
   });
 
   it("reports a failed fetch and rethrows it to the model", async () => {

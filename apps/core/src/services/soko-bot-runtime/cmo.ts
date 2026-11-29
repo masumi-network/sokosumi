@@ -559,22 +559,51 @@ export function namesAnyEntry(
   return named.split(", ").some((id) => ids.has(id.trim()));
 }
 
-/** Loads the latest production turn snapshot (version, approval time, post revisions) if recorded. */
+/** Loads the production turn's initial start snapshot (version, approval time, post revisions) if recorded. */
 export async function loadCmoProductionTurnSnapshot(
   turnId: string,
 ): Promise<CmoProductionTurnSnapshot | null> {
+  if (typeof prisma.sokoBotRuntimeEvent?.findMany === "function") {
+    const rows = await prisma.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+      orderBy: [{ startIndex: "asc" }],
+      select: { data: true },
+    });
+    for (const row of rows) {
+      const data = row.data as
+        | (Partial<CmoProductionTurnSnapshot> & { delta?: unknown })
+        | null
+        | undefined;
+      if (
+        data &&
+        data.delta !== true &&
+        typeof data.versionId === "string" &&
+        typeof data.approvedAtMs === "number" &&
+        data.postRevisions &&
+        typeof data.postRevisions === "object"
+      ) {
+        return {
+          versionId: data.versionId,
+          approvedAtMs: data.approvedAtMs,
+          postRevisions: data.postRevisions,
+        };
+      }
+    }
+    return null;
+  }
   if (typeof prisma.sokoBotRuntimeEvent?.findFirst !== "function") return null;
   const row = await prisma.sokoBotRuntimeEvent.findFirst({
     where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
-    orderBy: [{ startIndex: "desc" }],
+    orderBy: [{ startIndex: "asc" }],
     select: { data: true },
   });
   const data = row?.data as
-    | Partial<CmoProductionTurnSnapshot>
+    | (Partial<CmoProductionTurnSnapshot> & { delta?: unknown })
     | null
     | undefined;
   if (
     !data ||
+    data.delta === true ||
     typeof data.versionId !== "string" ||
     typeof data.approvedAtMs !== "number" ||
     !data.postRevisions ||
@@ -611,11 +640,80 @@ async function loadDirectProductionTurnGuards(
   if (!isProductionTurn) {
     return {};
   }
-  const snapshot = await loadCmoProductionTurnSnapshot(turnId);
-  const revisions: Record<string, number> = {
-    ...(snapshot?.postRevisions ?? {}),
-  };
+  let baseVersionId: string | undefined;
+  let snapshotApprovedAtMs: number | undefined;
+  let hasFullStartSnapshot = false;
+  const revisions: Record<string, number> = {};
   const ownWriteAt = new Map<string, Date>();
+
+  type TurnReceipt = {
+    at: Date;
+    seq: number;
+    entries: Array<[string, number]>;
+  };
+  const receipts: TurnReceipt[] = [];
+
+  if (typeof prisma.sokoBotRuntimeEvent?.findMany === "function") {
+    const events = await prisma.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+      orderBy: [{ startIndex: "asc" }],
+      select: { data: true, createdAt: true, startIndex: true },
+    });
+    for (const event of events) {
+      const data = event.data as
+        | (Partial<CmoProductionTurnSnapshot> & {
+            delta?: unknown;
+            writtenAt?: unknown;
+          })
+        | null
+        | undefined;
+      if (
+        !data ||
+        typeof data.versionId !== "string" ||
+        typeof data.approvedAtMs !== "number" ||
+        !data.postRevisions ||
+        typeof data.postRevisions !== "object"
+      ) {
+        continue;
+      }
+      if (data.delta !== true) {
+        if (!hasFullStartSnapshot) {
+          hasFullStartSnapshot = true;
+          baseVersionId = data.versionId;
+          snapshotApprovedAtMs = data.approvedAtMs;
+          for (const [key, rev] of Object.entries(data.postRevisions)) {
+            if (typeof rev === "number") revisions[key] = rev;
+          }
+        }
+      } else {
+        baseVersionId ??= data.versionId;
+        snapshotApprovedAtMs ??= data.approvedAtMs;
+        const parsedWrittenAt =
+          typeof data.writtenAt === "string"
+            ? new Date(data.writtenAt)
+            : undefined;
+        const at =
+          parsedWrittenAt && !Number.isNaN(parsedWrittenAt.getTime())
+            ? parsedWrittenAt
+            : event.createdAt;
+        const entries = Object.entries(data.postRevisions).filter(
+          (entry): entry is [string, number] => typeof entry[1] === "number",
+        );
+        if (entries.length > 0) {
+          receipts.push({ at, seq: event.startIndex, entries });
+        }
+      }
+    }
+  } else {
+    const snapshot = await loadCmoProductionTurnSnapshot(turnId);
+    if (snapshot) {
+      hasFullStartSnapshot = true;
+      baseVersionId = snapshot.versionId;
+      snapshotApprovedAtMs = snapshot.approvedAtMs;
+      Object.assign(revisions, snapshot.postRevisions);
+    }
+  }
+
   if (typeof prisma.sokoBotToolCall?.findMany === "function") {
     const priorCalls = await prisma.sokoBotToolCall.findMany({
       where: {
@@ -632,7 +730,7 @@ async function loadDirectProductionTurnGuards(
         updatedAt: true,
       },
     });
-    for (const call of priorCalls) {
+    for (const [index, call] of priorCalls.entries()) {
       const res = call.result as {
         id?: unknown;
         revision?: unknown;
@@ -647,27 +745,45 @@ async function loadDirectProductionTurnGuards(
             ? Number(call.observedVersion)
             : undefined;
       if (postId && rev !== undefined) {
-        revisions[postId] = rev;
+        const entries: Array<[string, number]> = [[postId, rev]];
         if (typeof res?.planning?.id === "string") {
-          revisions[res.planning.id] = rev;
+          entries.push([res.planning.id, rev]);
         }
-        ownWriteAt.set(postId, call.updatedAt);
-        if (typeof res?.planning?.id === "string") {
-          ownWriteAt.set(res.planning.id, call.updatedAt);
-        }
+        receipts.push({ at: call.updatedAt, seq: index, entries });
       }
     }
   }
+
+  // Apply write and read receipts in chronological order (on same-millisecond
+  // ties, higher revisions reflect the later sequential write on that post).
+  receipts.sort((left, right) => {
+    const timeDelta = left.at.getTime() - right.at.getTime();
+    if (timeDelta !== 0) return timeDelta;
+    const leftMaxRev = Math.max(...left.entries.map(([, rev]) => rev));
+    const rightMaxRev = Math.max(...right.entries.map(([, rev]) => rev));
+    if (leftMaxRev !== rightMaxRev) return leftMaxRev - rightMaxRev;
+    return left.seq - right.seq;
+  });
+  for (const receipt of receipts) {
+    for (const [key, rev] of receipt.entries) {
+      revisions[key] = rev;
+      const prevAt = ownWriteAt.get(key);
+      if (!prevAt || receipt.at.getTime() >= prevAt.getTime()) {
+        ownWriteAt.set(key, receipt.at);
+      }
+    }
+  }
+
   const hasRevisions = Object.keys(revisions).length > 0;
   return {
-    ...(snapshot?.versionId ? { baseVersionId: snapshot.versionId } : {}),
-    ...(snapshot?.approvedAtMs !== undefined
-      ? { expectedApprovedAtMs: snapshot.approvedAtMs }
+    ...(baseVersionId ? { baseVersionId } : {}),
+    ...(snapshotApprovedAtMs !== undefined
+      ? { expectedApprovedAtMs: snapshotApprovedAtMs }
       : turnApprovedAtMs !== undefined
         ? { expectedApprovedAtMs: turnApprovedAtMs }
         : {}),
     ...(hasRevisions ? { expectedPostRevisions: revisions } : {}),
-    ...(!snapshot && turn?.createdAt
+    ...(!hasFullStartSnapshot && turn?.createdAt
       ? {
           expectedPostUnchangedSince: {
             defaultAt: turn.createdAt,
@@ -833,8 +949,12 @@ export async function saveCmoRecord(
         const effectiveExpectedPostRevisions =
           input.cmoExpectedPostRevisions ??
           directProductionGuards.expectedPostRevisions;
-        const saved = await write((tx) =>
-          saveCmoStrategy(
+        let writtenReceipt:
+          | { revisions: Record<string, number>; writtenAt: Date }
+          | undefined;
+        const saved = await write((tx) => {
+          writtenReceipt = undefined;
+          return saveCmoStrategy(
             where,
             sent,
             {
@@ -856,6 +976,16 @@ export async function saveCmoRecord(
                       directProductionGuards.expectedPostUnchangedSince,
                   }
                 : {}),
+              ...(pieces &&
+              !input.cmoBaseVersionId &&
+              !input.cmoExpectedPostRevisions &&
+              turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
+                ? {
+                    onWrittenPostRevisions: (written) => {
+                      writtenReceipt = written;
+                    },
+                  }
+                : {}),
               ...(input.cmoCandidateId
                 ? { candidateId: input.cmoCandidateId }
                 : {}),
@@ -868,32 +998,25 @@ export async function saveCmoRecord(
               rules: !pieces && !executing,
             },
             tx,
-          ),
-        );
+          );
+        });
         if (
           pieces &&
+          !input.cmoBaseVersionId &&
           !input.cmoExpectedPostRevisions &&
           turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
           saved.approvedAt &&
-          typeof prisma.socialPost?.findMany === "function"
+          writtenReceipt &&
+          Object.keys(writtenReceipt.revisions).length > 0
         ) {
-          const freshPosts = await prisma.socialPost.findMany({
-            where: { marketingStrategyId: saved.id },
-            select: { id: true, revision: true, planning: true },
-          });
-          const nextRevisions: Record<string, number> = {};
-          for (const row of freshPosts) {
-            nextRevisions[row.id] = row.revision;
-            const entryId = (row.planning as { id?: unknown } | null)?.id;
-            if (typeof entryId === "string")
-              nextRevisions[entryId] = row.revision;
-          }
           await new RuntimeEventLog(authorized.turn.id, input.sessionId)
             .append(
               runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, {
                 versionId: saved.id,
                 approvedAtMs: saved.approvedAt.getTime(),
-                postRevisions: nextRevisions,
+                postRevisions: writtenReceipt.revisions,
+                delta: true,
+                writtenAt: writtenReceipt.writtenAt.toISOString(),
               }),
             )
             .catch(() => {});

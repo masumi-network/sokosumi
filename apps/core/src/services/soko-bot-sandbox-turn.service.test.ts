@@ -835,6 +835,30 @@ describe("sandbox turn service", () => {
     const redacted = toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data;
     expect(redacted.status).toBe("FAILED");
     expect(redacted.errorDetail).not.toContain("fake-test-credential");
+
+    // Oversized sandbox output (>12,288 bytes) or explicit truncated flag persists truncated: true.
+    await recordSandboxActionResult(claims, {
+      name: "web_fetch",
+      toolCallId: "c13",
+      status: "completed",
+      output: "x".repeat(13_000),
+      sources: ["https://example.com/pricing"],
+    });
+    expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "COMPLETED",
+      result: expect.objectContaining({ truncated: true }),
+    });
+    await recordSandboxActionResult(claims, {
+      name: "workspace_read",
+      toolCallId: "c14",
+      status: "completed",
+      output: '{"path":"prices.txt","content":"short","totalChars":9000}',
+      truncated: true,
+    });
+    expect(toolCallUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({
+      status: "COMPLETED",
+      result: expect.objectContaining({ truncated: true }),
+    });
   });
 
   it("settles only sandbox tools from the runner", async () => {

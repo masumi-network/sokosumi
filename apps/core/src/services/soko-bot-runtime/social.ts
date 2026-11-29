@@ -708,6 +708,31 @@ export async function executeSocialTool(
             userId,
             organizationId: workspace.organizationId,
           };
+          const resolveProductionApprovalGuard = async () => {
+            if (input.cmoBaseVersionId) {
+              return {
+                expectedMarketingStrategyId: input.cmoBaseVersionId,
+                expectedApprovedStrategy: true,
+              };
+            }
+            if (typeof tx.sokoBotTurn?.findUnique === "function") {
+              const turnRow = await tx.sokoBotTurn.findUnique({
+                where: { id: authorized.turn.id },
+                select: { clientTurnId: true },
+              });
+              const productionApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+                turnRow?.clientTurnId,
+                authorized.turn.sokoBotId,
+              );
+              if (productionApprovedAtMs !== undefined) {
+                return {
+                  expectedApprovedStrategy: true,
+                  expectedApprovedAtMs: productionApprovedAtMs,
+                };
+              }
+            }
+            return {};
+          };
           const post = await (async () => {
             switch (input.capability) {
               case "create_social_post": {
@@ -759,20 +784,7 @@ export async function executeSocialTool(
                   )) !== checkedAgainst.stamp
                 )
                   throw new MonthPostsChangedError();
-                let productionApprovedAtMs: number | undefined;
-                if (
-                  !input.cmoBaseVersionId &&
-                  typeof tx.sokoBotTurn?.findUnique === "function"
-                ) {
-                  const turnRow = await tx.sokoBotTurn.findUnique({
-                    where: { id: authorized.turn.id },
-                    select: { clientTurnId: true },
-                  });
-                  productionApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
-                    turnRow?.clientTurnId,
-                    authorized.turn.sokoBotId,
-                  );
-                }
+                const approvalGuard = await resolveProductionApprovalGuard();
                 return updateSocialPost(
                   {
                     ...params,
@@ -780,17 +792,7 @@ export async function executeSocialTool(
                     media,
                     threadParts,
                     sokoBotId: authorized.turn.sokoBotId,
-                    ...(input.cmoBaseVersionId
-                      ? {
-                          expectedMarketingStrategyId: input.cmoBaseVersionId,
-                          expectedApprovedStrategy: true,
-                        }
-                      : productionApprovedAtMs !== undefined
-                        ? {
-                            expectedApprovedStrategy: true,
-                            expectedApprovedAtMs: productionApprovedAtMs,
-                          }
-                        : {}),
+                    ...approvalGuard,
                   },
                   tx,
                 );
@@ -804,12 +806,14 @@ export async function executeSocialTool(
                   postId: params.postId,
                   workspaceId,
                 });
+                const approvalGuard = await resolveProductionApprovalGuard();
                 return scheduleSocialPost(
                   {
                     ...params,
                     ...scope,
                     media,
                     scheduledAt: new Date(params.scheduledAt),
+                    ...approvalGuard,
                   },
                   tx,
                 );
@@ -819,7 +823,11 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.cancel_social_post.parse(
                     input.input,
                   );
-                return cancelSocialPost({ ...params, ...scope }, tx);
+                const approvalGuard = await resolveProductionApprovalGuard();
+                return cancelSocialPost(
+                  { ...params, ...scope, ...approvalGuard },
+                  tx,
+                );
               }
               default:
                 throw new SokoBotRuntimeValidationError(

@@ -490,12 +490,20 @@ export async function recordSandboxActionResult(
     status?: "completed" | "failed";
     output?: string;
     sources?: string[];
+    truncated?: boolean;
   },
 ): Promise<void> {
   await authorizeTurn(claims);
   if (!isSokoBotSandboxCapability(input.name))
     throw forbidden("Not a sandbox tool");
   const failed = input.status === "failed";
+  const clippedOutput =
+    input.output === undefined
+      ? null
+      : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES);
+  const outputTruncated =
+    input.truncated === true ||
+    (input.output !== undefined && clippedOutput !== input.output);
   await prisma.sokoBotToolCall.updateMany({
     where: {
       turnId: claims.turnId,
@@ -511,11 +519,9 @@ export async function recordSandboxActionResult(
       // out the sources the answer's citations are checked against.
       result: jsonInput(
         sanitizePersistedValue({
-          output:
-            input.output === undefined
-              ? null
-              : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES),
+          output: clippedOutput,
           sources: input.sources ?? [],
+          ...(outputTruncated ? { truncated: true } : {}),
         }),
       ),
       // Redacted as Core's own tool errors are: a failed fetch can echo a URL

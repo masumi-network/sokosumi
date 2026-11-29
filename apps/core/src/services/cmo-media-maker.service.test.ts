@@ -219,6 +219,7 @@ function piece(patch: Partial<CmoMediaPiece> = {}): CmoMediaPiece {
     title: "Book.io's 130,000 NFT books",
     visual: "A reader holding a phone with a Book.io NFT cover",
     socialPostId: "post-1",
+    socialPostRevision: 0,
     media: [],
     ...patch,
   };
@@ -374,15 +375,24 @@ describe("a cmo-v20 short video piece", () => {
     ).toMatchObject({ step: "video" });
   });
 
-  it("starts over when its kind, script, hook line or scene changes", () => {
-    const before = cmoVisualKey(short());
+  it("starts over when its kind, script, hook line, scene, voice or language changes", () => {
+    const baseShort = short({ voice: "Sarah", languageCode: "en" });
+    const before = cmoVisualKey(baseShort);
     for (const patch of [
       { shortFormat: "voiceover" as const },
       { script: `${short().script} Now.` },
       { hookLine: "Another line" },
       { visual: "Another scene." },
-    ])
-      expect(cmoVisualKey(short(patch))).not.toBe(before);
+      { voice: "Roger" },
+      { languageCode: "de" },
+    ]) {
+      const nextShort = short({ voice: "Sarah", languageCode: "en", ...patch });
+      expect(cmoVisualKey(nextShort)).not.toBe(before);
+    }
+    // Unset languageCode normalizes to default "en".
+    expect(
+      cmoVisualKey(short({ voice: "Sarah", languageCode: undefined })),
+    ).toBe(before);
   });
 
   it("shows the site's section crops and photos as they are, never a whole page", () => {
@@ -444,12 +454,25 @@ describe("a talking video piece", () => {
     expect(cmoMediaState(talking(), [])).toBe("making");
   });
 
-  it("starts over when its script or presenter changes", () => {
-    const before = cmoVisualKey(talking());
-    expect(cmoVisualKey(talking({ presenter: "jonas" }))).not.toBe(before);
+  it("starts over when its script, presenter, voice or language changes", () => {
+    const baseTalking = talking({ voice: "Sarah", languageCode: "en" });
+    const before = cmoVisualKey(baseTalking);
+    for (const patch of [
+      { presenter: "jonas" },
+      { script: `${talking().script} Now.` },
+      { voice: "Roger" },
+      { languageCode: "de" },
+    ]) {
+      const nextTalking = talking({
+        voice: "Sarah",
+        languageCode: "en",
+        ...patch,
+      });
+      expect(cmoVisualKey(nextTalking)).not.toBe(before);
+    }
     expect(
-      cmoVisualKey(talking({ script: `${talking().script} Now.` })),
-    ).not.toBe(before);
+      cmoVisualKey(talking({ voice: "Sarah", languageCode: undefined })),
+    ).toBe(before);
   });
 });
 
@@ -731,7 +754,12 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia(context, [now]);
       expect(postUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ id: "post-1" }),
+          where: expect.objectContaining({
+            id: "post-1",
+            marketingStrategyId: "version-1",
+            marketingStrategy: { approvedAt: { not: null } },
+            revision: 0,
+          }),
           data: expect.objectContaining({ media: [], status: "DRAFT" }),
         }),
       );
@@ -745,6 +773,85 @@ describe("advanceCmoMedia", () => {
       expect(createImageJob.mock.calls[0]?.[0].prompt).toContain(
         '"What does the token grant?"',
       );
+    });
+
+    it("stops on conflict and preserves a concurrent owner picture or transferred post during stale-media cleanup", async () => {
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-1",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${oldJob.visualKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "prompt",
+          error: null,
+          asset: { id: "asset-1" },
+        },
+      ]);
+      // Conflict: owner uploaded a replacement picture (revision moved 4 -> 5)
+      // or strategy approval transferred -> updateMany matches 0 rows.
+      postUpdateMany.mockResolvedValueOnce({ count: 0 });
+      jobCount.mockResolvedValue(0);
+      const stale = {
+        ...made("What does the token grant?"),
+        status: "draft" as const,
+        socialPostRevision: 4,
+      };
+      await advanceCmoMedia({ ...context, connected: new Set(["x"]) }, [stale]);
+      expect(postUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: "post-1",
+            marketingStrategyId: "version-1",
+            marketingStrategy: { approvedAt: { not: null } },
+            revision: 4,
+          }),
+        }),
+      );
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+      // Missing expected revision fails closed without running an unguarded cleanup.
+      postUpdateMany.mockClear();
+      await advanceCmoMedia(context, [
+        {
+          ...made("What does the token grant?"),
+          socialPostRevision: undefined,
+        },
+      ]);
+      expect(postUpdateMany).not.toHaveBeenCalled();
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
+
+    it("regenerates instead of reusing a completed talking video when languageCode changes", async () => {
+      const enTalking = piece({
+        id: "tv-lang",
+        socialPostId: "post-tv-lang",
+        channel: "instagram",
+        format: "talking_video",
+        visual: undefined,
+        script: "Show the setup in thirty seconds.",
+        presenter: "maya",
+        voice: "Sarah",
+        languageCode: "en",
+      });
+      const deTalking = { ...enTalking, languageCode: "de" };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-en",
+          idempotencyKey: `cmo-media:version-1:video:0:talking:${cmoVisualKey(enTalking)}:1`,
+          status: "SUCCEEDED",
+          prompt: enTalking.script,
+          error: null,
+          asset: { id: "asset-en" },
+        },
+      ]);
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [deTalking]);
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      expect(createTalkingVideoJob).toHaveBeenCalledTimes(1);
+      expect(createTalkingVideoJob.mock.calls[0]?.[0]).toMatchObject({
+        languageCode: "de",
+        idempotencyKey: `cmo-media:version-1:video:0:talking:${cmoVisualKey(deTalking)}:1`,
+      });
     });
   });
 

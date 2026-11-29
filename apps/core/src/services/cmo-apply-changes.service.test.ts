@@ -1322,6 +1322,45 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         text: "Complete price list: $19/month.",
       }),
     ).toBe(false);
+    // Sandbox web_fetch / workspace_read stringified output truncation & nextPageToken.
+    expect(
+      hasSourceResultTruncation({
+        output: '{"url":"https://acme.io/pricing","text":"cut mid-json',
+        sources: ["https://acme.io/pricing"],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: JSON.stringify({
+          path: "prices.md",
+          content: "Retail $99",
+          totalChars: 5000,
+        }),
+        sources: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: "Retail $99\n… [412 more characters]",
+        sources: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        rows: [{ id: "1" }],
+        nextPageToken: "page-2",
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: JSON.stringify({
+          path: "prices.md",
+          content: "Wholesale $19",
+          totalChars: 13,
+        }),
+        sources: [],
+      }),
+    ).toBe(false);
   });
 
   it("reconciles unsent video copies when the parent video is already published and preserves retained copies on source swaps", () => {
@@ -1403,5 +1442,82 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       post: ytParentPost,
       provider: "instagram",
     });
+
+    // Finding 2: restoring an alsoOn destination on an already-published entry
+    // creates ONLY the cross-post copy, never a second parent draft.
+    const opsRestoreCopy = cmoChangeOps({
+      base: [{ ...baseEntry, status: "published", alsoOn: undefined }],
+      candidate: [{ ...baseEntry, alsoOn: ["linkedin"] }],
+      posts: [],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsRestoreCopy).toEqual([
+      expect.objectContaining({
+        kind: "create",
+        entryId: "tv-pub@linkedin",
+        provider: "linkedin",
+      }),
+    ]);
+
+    // Finding 3: editing script on a published parent emits a rewrite update for
+    // its retained unsent LinkedIn copy; presenter-only emits rewrite: false.
+    const opsPublishedScriptEdit = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, script: "Updated walkthrough script." }],
+      posts: [liCopyPost],
+      existingEntryIds: new Set(["tv-pub"]),
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPublishedScriptEdit).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "tv-pub@linkedin",
+        post: liCopyPost,
+        rewrite: true,
+      }),
+    ]);
+    const opsPublishedPresenterEdit = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, presenter: "jonas" }],
+      posts: [liCopyPost],
+      existingEntryIds: new Set(["tv-pub"]),
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPublishedPresenterEdit).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "tv-pub@linkedin",
+        post: liCopyPost,
+        rewrite: false,
+      }),
+    ]);
+
+    // Finding 4: promoting an existing LinkedIn copy to primary carries its
+    // bound socialConnectionId and authored caption into the primary swap.
+    const opsPromoteCopy = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, channel: "linkedin", alsoOn: undefined }],
+      posts: [ytParentPost, liCopyPost],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPromoteCopy).toEqual([
+      expect.objectContaining({
+        kind: "swap",
+        entryId: "tv-pub",
+        post: ytParentPost,
+        provider: "linkedin",
+        preferredConnectionId: "conn-li-2",
+        preservedText: "Authored LinkedIn caption.",
+      }),
+      expect.objectContaining({
+        kind: "cancel",
+        entryId: "tv-pub",
+        post: liCopyPost,
+      }),
+    ]);
   });
 });

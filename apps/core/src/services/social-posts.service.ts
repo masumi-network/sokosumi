@@ -395,6 +395,12 @@ export interface CancelSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote flagged/failed. */
   onFlaggedQuotes?: (audits: FlaggedQuoteAudit[]) => void;
+  /** Optional strategy id guard so stale production turns never cancel a post across approvals. */
+  expectedMarketingStrategyId?: string;
+  /** When true, the post's marketing strategy must still be approved at mutation time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approvedAt timestamp (ms) guard for direct production turns without a strategy id. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface ApproveSocialPostInput extends ProjectScope {
@@ -1437,7 +1443,7 @@ async function requireExpectedStrategyAndPlanning(
     expectedApprovedAtMs?: number;
     expectedPlanningMatches?: (planning: unknown) => boolean;
   },
-): Promise<void> {
+): Promise<string | undefined> {
   if (
     input.expectedMarketingStrategyId !== undefined &&
     post.marketingStrategyId !== input.expectedMarketingStrategyId
@@ -1446,6 +1452,7 @@ async function requireExpectedStrategyAndPlanning(
       kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
     });
   }
+  let pinnedStrategyId = input.expectedMarketingStrategyId;
   if (
     input.expectedApprovedStrategy ||
     input.expectedApprovedAtMs !== undefined
@@ -1470,6 +1477,7 @@ async function requireExpectedStrategyAndPlanning(
         kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
       });
     }
+    pinnedStrategyId = strategyId;
   }
   if (
     input.expectedPlanningMatches &&
@@ -1479,6 +1487,7 @@ async function requireExpectedStrategyAndPlanning(
       kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
     });
   }
+  return pinnedStrategyId;
 }
 
 async function writeWithRevision(
@@ -1899,7 +1908,11 @@ export async function updateSocialPost(
     );
   }
   requireRevision(post, input.revision);
-  await requireExpectedStrategyAndPlanning(tx, post, input);
+  const pinnedStrategyId = await requireExpectedStrategyAndPlanning(
+    tx,
+    post,
+    input,
+  );
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
   const data: Prisma.SocialPostUncheckedUpdateManyInput = repairingDisabledPost
@@ -2148,7 +2161,9 @@ export async function updateSocialPost(
   if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
 
   const updated = await writeWithRevision(
-    input,
+    pinnedStrategyId !== undefined
+      ? { ...input, expectedMarketingStrategyId: pinnedStrategyId }
+      : input,
     input.revision,
     {
       ...data,
@@ -2226,7 +2241,11 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
-  await requireExpectedStrategyAndPlanning(tx, post, input);
+  const pinnedStrategyId = await requireExpectedStrategyAndPlanning(
+    tx,
+    post,
+    input,
+  );
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
     throw conflict(
@@ -2298,7 +2317,9 @@ export async function scheduleSocialPost(
   return {
     ...mapSocialPost(
       await writeWithRevision(
-        input,
+        pinnedStrategyId !== undefined
+          ? { ...input, expectedMarketingStrategyId: pinnedStrategyId }
+          : input,
         input.revision,
         {
           // ADR 0077: an agent's schedule waits for a person's approval.
@@ -2402,9 +2423,16 @@ export async function cancelSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategyAndPlanning(
+    tx,
+    post,
+    input,
+  );
 
   const canceled = await writeWithRevision(
-    input,
+    pinnedStrategyId !== undefined
+      ? { ...input, expectedMarketingStrategyId: pinnedStrategyId }
+      : input,
     input.revision,
     {
       status: "CANCELED",
@@ -2790,7 +2818,9 @@ export async function planSocialPost(
         ...(!written || rewrite
           ? { text: placeholderText(input.planning, post.provider) }
           : {}),
-        ...(rewrite || recorded ? UNWRITE : {}),
+        ...(rewrite || recorded || (mediaChanged && post.status === "SCHEDULED")
+          ? UNWRITE
+          : {}),
         ...(recorded ? { media: [] } : {}),
       },
       tx,

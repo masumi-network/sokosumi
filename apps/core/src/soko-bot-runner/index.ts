@@ -256,14 +256,22 @@ async function sandboxTool<T>(
 ): Promise<T> {
   await callCore("/actions", { name, toolCallId, input });
   // What the tool returned, clipped: the audit trail of what the bot read.
-  const report = (status: "completed" | "failed", output: unknown) =>
-    callCore("/actions/result", {
+  const report = (status: "completed" | "failed", output: unknown) => {
+    const serialized = JSON.stringify(output ?? null);
+    const truncated =
+      serialized.length > ACTION_OUTPUT_LIMIT ||
+      (typeof output === "object" &&
+        output !== null &&
+        (output as { truncated?: unknown }).truncated === true);
+    return callCore("/actions/result", {
       name,
       toolCallId,
       status,
-      output: JSON.stringify(output ?? null).slice(0, ACTION_OUTPUT_LIMIT),
+      output: serialized.slice(0, ACTION_OUTPUT_LIMIT),
       sources: citableSources(name, output),
+      ...(truncated ? { truncated: true } : {}),
     }).catch(() => undefined);
+  };
   try {
     const output = await run();
     await report("completed", output);

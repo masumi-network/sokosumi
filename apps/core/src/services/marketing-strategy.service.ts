@@ -671,6 +671,15 @@ export async function planMarketingStrategyPosts(
       defaultAt: Date;
       byPostId?: ReadonlyMap<string, Date>;
     };
+    /**
+     * Called with ONLY the post/entry revisions written, canceled, or created by
+     * this save so direct production turns advance their own written receipts
+     * without ever adopting unread revisions for untouched posts.
+     */
+    onWrittenPostRevisions?: (written: {
+      revisions: Record<string, number>;
+      writtenAt: Date;
+    }) => void;
   },
 ): Promise<void> {
   const { version } = input;
@@ -795,6 +804,18 @@ export async function planMarketingStrategyPosts(
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
   const updatedInBatch = new Set<string>();
+  const writtenRevisions: Record<string, number> = {};
+  const recordWritten = (
+    postId: string | undefined,
+    revision: number | undefined,
+    ...entryIds: Array<string | undefined>
+  ) => {
+    if (revision === undefined) return;
+    if (postId) writtenRevisions[postId] = revision;
+    for (const id of entryIds) {
+      if (id) writtenRevisions[id] = revision;
+    }
+  };
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
   const entries = [...input.entries];
@@ -918,6 +939,7 @@ export async function planMarketingStrategyPosts(
           copy.status = "CANCELED";
           if (copyTargetRevision !== undefined) {
             copy.revision = copyTargetRevision + 1;
+            recordWritten(copy.id, copy.revision, copyPlanning.id);
           }
         }
       }
@@ -1045,11 +1067,43 @@ export async function planMarketingStrategyPosts(
     }
     if (postTargetRevision !== undefined) {
       post.revision = postTargetRevision + 1;
+      recordWritten(post.id, post.revision, stored?.id, planning.id);
     }
     post.updatedAt = now;
     updatedInBatch.add(post.id);
   }
-  if (drafts.length > 0) await db.socialPost.createMany({ data: drafts });
+  if (drafts.length > 0) {
+    await db.socialPost.createMany({ data: drafts });
+    if (input.onWrittenPostRevisions) {
+      const existingIds = posts.map((post) => post.id);
+      const createdRows = await db.socialPost.findMany({
+        where: {
+          marketingStrategyId: version.id,
+          ...(existingIds.length > 0 ? { id: { notIn: existingIds } } : {}),
+        },
+        select: { id: true, revision: true, planning: true },
+      });
+      for (const created of createdRows) {
+        const createdEntryId = parseSocialPostPlanning(created.planning)?.id;
+        recordWritten(created.id, created.revision, createdEntryId);
+      }
+      for (const draft of drafts) {
+        const draftEntryId = parseSocialPostPlanning(draft.planning)?.id;
+        if (draftEntryId && writtenRevisions[draftEntryId] === undefined) {
+          writtenRevisions[draftEntryId] = 0;
+        }
+      }
+    }
+  }
+  if (
+    input.onWrittenPostRevisions &&
+    Object.keys(writtenRevisions).length > 0
+  ) {
+    input.onWrittenPostRevisions({
+      revisions: writtenRevisions,
+      writtenAt: new Date(),
+    });
+  }
 }
 
 /** A version's Social post, as a calendar entry and the media it carries. */

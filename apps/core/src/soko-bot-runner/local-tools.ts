@@ -154,14 +154,22 @@ export async function readWorkspaceFile(input: {
   path: string;
   offset?: number;
   limit?: number;
-}): Promise<{ path: string; content: string; totalChars: number }> {
+}): Promise<{
+  path: string;
+  content: string;
+  totalChars: number;
+  truncated?: boolean;
+}> {
   const text = await readFile(workspacePath(input.path), "utf8");
   const offset = input.offset ?? 0;
   const limit = Math.min(input.limit ?? MAX_OUTPUT_CHARS * 2, 200_000);
+  const slice = text.slice(offset, offset + limit);
+  const truncated = offset > 0 || offset + slice.length < text.length;
   return {
     path: input.path,
-    content: redactSecrets(text.slice(offset, offset + limit)),
+    content: redactSecrets(slice),
     totalChars: text.length,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
@@ -318,12 +326,14 @@ export async function fetchWebPage(input: {
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let bodyTruncated = false;
   while (reader) {
     const { done, value } = await reader.read();
     if (done || !value) break;
     size += value.byteLength;
     chunks.push(value);
     if (size >= MAX_FETCH_BYTES) {
+      bodyTruncated = true;
       await reader.cancel();
       break;
     }
@@ -332,15 +342,16 @@ export async function fetchWebPage(input: {
   const contentType = response.headers.get("content-type") ?? "";
   const html = contentType.includes("html");
   const profiles = html ? socialLinks(raw) : [];
+  const fullText = html ? htmlToText(raw) : raw;
+  const maxChars = input.maxChars ?? DEFAULT_FETCH_CHARS;
+  const textTruncated = fullText.length > maxChars;
   return {
     url: response.url,
     status: response.status,
     contentType,
-    text: clip(
-      html ? htmlToText(raw) : raw,
-      input.maxChars ?? DEFAULT_FETCH_CHARS,
-    ),
+    text: clip(fullText, maxChars),
     ...(profiles.length > 0 ? { profiles } : {}),
+    ...(bodyTruncated || textTruncated ? { truncated: true } : {}),
   };
 }
 

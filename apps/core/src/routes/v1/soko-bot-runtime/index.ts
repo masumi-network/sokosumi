@@ -44,6 +44,7 @@ const actionSchema = z.object({
   status: z.enum(["completed", "failed"]).optional(),
   output: z.string().max(10_000).optional(),
   sources: z.array(z.string().max(2_000)).max(50).optional(),
+  truncated: z.boolean().optional(),
 });
 const uploadSchema = z.object({
   filename: z.string().min(1).max(200),

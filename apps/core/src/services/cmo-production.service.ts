@@ -124,7 +124,10 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 ]);
 
 /** A Social post of the approved version: its entry and its media files. */
-export type CmoPiece = CmoCalendarEntry & { media: readonly string[] };
+export type CmoPiece = CmoCalendarEntry & {
+  media: readonly string[];
+  socialPostRevision?: number;
+};
 
 /** Every picture a piece shows: its cover and, for a carousel, each slide. */
 function pieceFiles(piece: CmoPiece): string[] {
@@ -242,6 +245,7 @@ export function cmoProductionPieces(
   return [
     ...posts.map((post) => ({
       ...post.entry,
+      socialPostRevision: post.revision,
       media: post.media.map((file) => file.pathname),
     })),
     ...filePieces,
@@ -1084,6 +1088,7 @@ export async function advanceCmoProduction(
         cuso,
         versionId: version.id,
         connected,
+        postRevisions,
         schedulesEveryPost: await cmoCoreWritesMonth(cuso.sokoBotId),
         picksPictures: await cmoBotPicksPictures(cuso.sokoBotId),
       },

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@sokosumi/database";
+import { Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
   CMO_APPLY_MAX_COPIES,
   CMO_APPLY_MAX_OPS,
@@ -11,6 +11,7 @@ import {
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { isCmoShapedVideoFormat, isCmoTalkingFormat } from "@sokosumi/utils";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -166,6 +167,10 @@ export type CmoPlannedOp =
       post: CmoApplyPost;
       entry: CmoCalendarEntry;
       provider: string;
+      /** Preferred active connection id (e.g. preserved from a same-provider post or promoted videoOf copy). */
+      preferredConnectionId?: string | null;
+      /** Authored caption preserved from a promoted destination videoOf copy when wording did not change. */
+      preservedText?: string;
     };
 
 function planningOf(post: CmoApplyPost) {
@@ -189,6 +194,17 @@ function productionChanged(
 ): boolean {
   return PRODUCTION_FIELDS.some(
     (field) => JSON.stringify(left[field]) !== JSON.stringify(right[field]),
+  );
+}
+
+function copyProductionChanged(
+  left: CmoCalendarEntry,
+  right: CmoCalendarEntry,
+): boolean {
+  return PRODUCTION_FIELDS.some(
+    (field) =>
+      field !== "alsoOn" &&
+      JSON.stringify(left[field]) !== JSON.stringify(right[field]),
   );
 }
 
@@ -348,7 +364,6 @@ export function cmoChangeOps(input: {
       provider &&
       (next.channel !== old.channel || next.format !== old.format)
     ) {
-      ops.push({ kind: "swap", entryId, post, entry: next, provider });
       const oldProvider = socialPostProvider(old.channel) ?? provider;
       const oldWanted = wantedVideoTargets(old, oldProvider, videoShapes);
       const nextWanted = wantedVideoTargets(next, provider, videoShapes);
@@ -357,6 +372,33 @@ export function cmoChangeOps(input: {
         copies,
         nextWanted.targets,
       );
+      const needsWords = worded(old, next);
+      const promotedCopy =
+        provider !== post.provider
+          ? removed.find((copy) => copy.provider === provider)
+          : undefined;
+      const preferredSwapConnectionId =
+        provider === post.provider
+          ? post.socialConnectionId
+          : (promotedCopy?.socialConnectionId ?? null);
+      const preservedSwapText =
+        promotedCopy &&
+        !next.draft?.trim() &&
+        !needsWords &&
+        postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
+          ? promotedCopy.text
+          : undefined;
+      ops.push({
+        kind: "swap",
+        entryId,
+        post,
+        entry: next,
+        provider,
+        ...(preferredSwapConnectionId
+          ? { preferredConnectionId: preferredSwapConnectionId }
+          : {}),
+        ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
+      });
       const canceledCopyIds = new Set<string>();
       const canceledConnectionByProvider = new Map<string, string>();
       for (const copy of removed) {
@@ -373,11 +415,19 @@ export function cmoChangeOps(input: {
           );
         }
       }
+      if (
+        post.socialConnectionId &&
+        !canceledConnectionByProvider.has(post.provider)
+      ) {
+        canceledConnectionByProvider.set(
+          post.provider,
+          post.socialConnectionId,
+        );
+      }
       // Retained cross-post destinations stay on their existing posts so they
       // preserve their bound Social account and authored caption.
       const at = plannedAt(next, input.timeZone);
-      const needsWords = worded(old, next);
-      const prodChanged = productionChanged(old, next);
+      const prodChanged = copyProductionChanged(old, next);
       for (const { copy, target } of matched) {
         if (at && (next.date !== old.date || next.time !== old.time)) {
           ops.push({ kind: "move", entryId, post: copy, scheduledAt: at });
@@ -576,32 +626,71 @@ export function cmoChangeOps(input: {
       ops.push({ kind: "cancel", entryId, post: copy });
     }
     const at = plannedAt(next, input.timeZone);
-    if (at && (next.date !== old.date || next.time !== old.time)) {
-      for (const { copy } of matched) {
+    const needsWords = worded(old, next);
+    const prodChanged = copyProductionChanged(old, next);
+    for (const { copy, target } of matched) {
+      if (at && (next.date !== old.date || next.time !== old.time)) {
         ops.push({ kind: "move", entryId, post: copy, scheduledAt: at });
       }
-    }
-    for (const target of nextWanted.targets) {
-      const copyId = videoCopyId(entryId, target.name);
-      if (
-        matchedTargetIds.has(copyId) ||
-        oldWantedIds.has(copyId) ||
-        blockedCopyKeys.has(videoCopyKey(entryId, copyId))
-      ) {
-        continue;
-      }
-      const copyEntry = buildVideoCopyEntry(
+      const nextCopyEntry = buildVideoCopyEntry(
         next,
         provider,
         nextWanted.parentFormat,
         target,
       );
-      ops.push({
-        kind: "create",
-        entryId: copyEntry.id,
-        entry: copyEntry,
-        provider: target.channel,
-      });
+      const matchingOldTarget = oldWanted.targets.find(
+        (candidate) =>
+          videoCopyId(entryId, candidate.name) === nextCopyEntry.id ||
+          (candidate.channel === target.channel &&
+            candidate.format === target.format),
+      );
+      const oldCopyEntry = matchingOldTarget
+        ? buildVideoCopyEntry(
+            old,
+            oldProvider,
+            oldWanted.parentFormat,
+            matchingOldTarget,
+          )
+        : undefined;
+      const copyMetaChanged =
+        oldCopyEntry !== undefined
+          ? oldCopyEntry.videoOfTalking !== nextCopyEntry.videoOfTalking ||
+            oldCopyEntry.format !== nextCopyEntry.format
+          : false;
+      if (needsWords || prodChanged || copyMetaChanged) {
+        ops.push({
+          kind: "update",
+          entryId: nextCopyEntry.id,
+          post: copy,
+          entry: nextCopyEntry,
+          baseEntry: oldCopyEntry ?? old,
+          rewrite: needsWords,
+        });
+      }
+    }
+    if (next.date >= today) {
+      for (const target of nextWanted.targets) {
+        const copyId = videoCopyId(entryId, target.name);
+        if (
+          matchedTargetIds.has(copyId) ||
+          oldWantedIds.has(copyId) ||
+          blockedCopyKeys.has(videoCopyKey(entryId, copyId))
+        ) {
+          continue;
+        }
+        const copyEntry = buildVideoCopyEntry(
+          next,
+          provider,
+          nextWanted.parentFormat,
+          target,
+        );
+        ops.push({
+          kind: "create",
+          entryId: copyEntry.id,
+          entry: copyEntry,
+          provider: target.channel,
+        });
+      }
     }
   }
   for (const entry of input.candidate) {
@@ -613,10 +702,10 @@ export function cmoChangeOps(input: {
     // touching the published parent.
     if (
       old &&
-      blockedEntryIds.has(entry.id) &&
+      (blockedEntryIds.has(entry.id) || old.status === "published") &&
       !matchedEntryIds.has(entry.id)
     ) {
-      if (entry.status !== "skipped") {
+      if (entry.date >= today && entry.status !== "skipped") {
         const oldProvider = socialPostProvider(old.channel) ?? provider;
         const oldWantedIds = new Set(
           wantedVideoTargets(old, oldProvider, videoShapes).targets.map(
@@ -970,9 +1059,11 @@ async function runOp(
     provider: string,
     socialConnectionId: string | null,
     guardBaseStrategyId?: string,
+    fallbackText?: string,
   ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
+    const suppliedText = entry.draft?.trim() ? entry.draft : fallbackText;
     return createPlannedSocialPost({
       ...base,
       organizationId,
@@ -985,7 +1076,7 @@ async function runOp(
       plannedAt: at,
       timezone: timeZone,
       planning: entryPlanning(entry, null),
-      ...(entry.draft?.trim() ? { text: entry.draft } : {}),
+      ...(suppliedText ? { text: suppliedText } : {}),
       applyOpId: opId,
     });
   };
@@ -1119,14 +1210,23 @@ async function runOp(
       const connectionId = await resolveActiveConnectionId(
         projectId,
         op.provider,
-        op.provider === op.post.provider ? op.post.socialConnectionId : null,
+        op.preferredConnectionId ??
+          (op.provider === op.post.provider
+            ? op.post.socialConnectionId
+            : null),
       );
       if (!connectionId) {
         throw conflict(
           `${op.provider} has no active account connected to this Project`,
         );
       }
-      const made = await create(op.entry, op.provider, connectionId);
+      const made = await create(
+        op.entry,
+        op.provider,
+        connectionId,
+        undefined,
+        op.preservedText,
+      );
       try {
         const flaggedQuotes: FlaggedQuoteAudit[] = [];
         const old = await cancelSocialPost({
@@ -2145,13 +2245,54 @@ async function loadEditableVideoCopies(
   });
 }
 
+async function loadBaseStrategyAncestorIds(
+  projectId: string,
+  marketingStrategyId: string,
+): Promise<string[]> {
+  const ancestors: string[] = [];
+  const visited = new Set<string>([marketingStrategyId]);
+  let currentId: string | null = marketingStrategyId;
+  for (let depth = 0; depth < 50 && currentId; depth += 1) {
+    const version: { plan: unknown } | null =
+      await prisma.marketingStrategy.findFirst({
+        where: { id: currentId, projectId },
+        select: { plan: true },
+      });
+    const baseVersionId: string | undefined = cmoApplyLogOf(
+      version?.plan,
+    )?.baseVersionId;
+    if (!baseVersionId || visited.has(baseVersionId)) break;
+    visited.add(baseVersionId);
+    ancestors.push(baseVersionId);
+    currentId = baseVersionId;
+  }
+  return ancestors;
+}
+
 async function loadNonCanceledBasePostKeys(
+  projectId: string,
   marketingStrategyId: string,
 ): Promise<{ entryIds: Set<string>; copyKeys: Set<string> }> {
+  const ancestorIds = await loadBaseStrategyAncestorIds(
+    projectId,
+    marketingStrategyId,
+  );
   const rows = await prisma.socialPost.findMany({
     where: {
-      marketingStrategyId,
-      status: { not: "CANCELED" },
+      projectId,
+      OR: [
+        { marketingStrategyId, status: { not: "CANCELED" } },
+        ...(ancestorIds.length > 0
+          ? [
+              {
+                marketingStrategyId: { in: ancestorIds },
+                status: {
+                  in: ["PUBLISHED", "PUBLISHING"] as SocialPostStatus[],
+                },
+              },
+            ]
+          : []),
+      ],
     },
     select: { planning: true },
   });
@@ -2261,7 +2402,10 @@ export async function applyCmoChange(input: {
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
       select: APPLY_POST_SELECT,
     });
-    const previewExisting = await loadNonCanceledBasePostKeys(base.id);
+    const previewExisting = await loadNonCanceledBasePostKeys(
+      candidate.projectId,
+      base.id,
+    );
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
@@ -2396,7 +2540,10 @@ export async function applyCmoChange(input: {
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     select: APPLY_POST_SELECT,
   });
-  const existing = await loadNonCanceledBasePostKeys(base.id);
+  const existing = await loadNonCanceledBasePostKeys(
+    candidate.projectId,
+    base.id,
+  );
   const ops = cmoChangeOps({
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
@@ -3314,11 +3461,36 @@ export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
     return true;
   }
   if (
-    record.nextCursor !== undefined &&
-    record.nextCursor !== null &&
-    record.nextCursor !== ""
+    (record.nextCursor !== undefined &&
+      record.nextCursor !== null &&
+      record.nextCursor !== "") ||
+    (record.nextPageToken !== undefined &&
+      record.nextPageToken !== null &&
+      record.nextPageToken !== "")
   ) {
     return true;
+  }
+  if (
+    typeof record.totalChars === "number" &&
+    typeof record.content === "string" &&
+    record.content.length < record.totalChars
+  ) {
+    return true;
+  }
+  if (typeof record.output === "string") {
+    const trimmedOutput = record.output.trim();
+    if (/\n… \[\d+ more characters\]$/.test(trimmedOutput)) {
+      return true;
+    }
+    if (trimmedOutput.startsWith("{") || trimmedOutput.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmedOutput);
+        if (hasSourceResultTruncation(parsed, depth + 1)) return true;
+      } catch {
+        // Output JSON was sliced mid-object by an audit byte/char cap.
+        return true;
+      }
+    }
   }
   if (
     record.more === true ||

@@ -577,6 +577,8 @@ export interface CmoMediaPiece
   > {
   /** What is on it already: a post's file pathnames, a file piece's file ids. */
   media: readonly string[];
+  /** Revision of the SocialPost read when this piece was loaded, for atomic stale-media cleanup. */
+  socialPostRevision?: number;
 }
 
 /** One studio job Core started for a piece. */
@@ -644,21 +646,22 @@ export function cmoVisualKey(
     | "voice"
     | "shortFormat"
     | "hookLine"
+    | "languageCode"
   >,
 ): string {
-  // A short is cut from its scene picture, its script, kind and hook line.
+  // A short is cut from its scene picture, its script, kind, hook line, voice and language.
   if (piece.shortFormat)
     return createHash("sha256")
       .update(
-        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}`,
+        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}|${pieceVoice(piece)}|${pieceLanguageCode(piece)}`,
       )
       .digest("hex")
       .slice(0, 10);
-  // A talking video is made from its script and who speaks it.
+  // A talking video is made from its script, who speaks it, and its language.
   if (piece.script?.trim())
     return createHash("sha256")
       .update(
-        `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${piece.voice ?? ""}`,
+        `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${pieceVoice(piece)}|${pieceLanguageCode(piece)}`,
       )
       .digest("hex")
       .slice(0, 10);
@@ -1413,6 +1416,8 @@ interface MediaContext {
   cuso: Pick<Cuso, "projectId" | "workspaceId" | "sokoBotId" | "businessName">;
   versionId: string;
   connected: ReadonlySet<string>;
+  /** Expected SocialPost revisions captured when production read the approved month. */
+  postRevisions?: ReadonlyMap<string, number>;
   /**
    * Core schedules every finished post, words-only ones too (cmo-v6): Cuso
    * no longer schedules in a production run.
@@ -1897,37 +1902,68 @@ async function withoutOutdatedPictures(
     context.versionId,
   );
   const outdated = new Set<string>();
+  const conflicted = new Set<string>();
+  const nextRevisions = new Map<string, number>();
   for (const piece of candidates) {
     if (!cmoPictureOutdated(piece, jobs)) continue;
-    const dropped = piece.socialPostId
-      ? await prisma.socialPost.updateMany({
-          where: {
-            id: piece.socialPostId,
-            status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
-          },
-          data: {
-            media: [],
-            status: "DRAFT",
-            scheduledByUserId: null,
-            scheduledByCoworkerId: null,
-            revision: { increment: 1 },
-          },
-        })
-      : await prisma.marketingStrategyFile.updateMany({
-          where: { marketingStrategyId: context.versionId, entryId: piece.id },
-          data: { mediaFileIds: [] },
-        });
-    if (dropped.count > 0) outdated.add(piece.id);
-  }
-  return pieces.map((piece) =>
-    outdated.has(piece.id)
-      ? {
-          ...piece,
+    if (piece.socialPostId) {
+      const expectedRevision =
+        piece.socialPostRevision ??
+        context.postRevisions?.get(piece.socialPostId) ??
+        context.postRevisions?.get(piece.id);
+      if (expectedRevision === undefined) {
+        conflicted.add(piece.id);
+        continue;
+      }
+      const dropped = await prisma.socialPost.updateMany({
+        where: {
+          id: piece.socialPostId,
+          marketingStrategyId: context.versionId,
+          marketingStrategy: { approvedAt: { not: null } },
+          revision: expectedRevision,
+          status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
+        },
+        data: {
           media: [],
-          status: piece.status === "scheduled" ? "draft" : piece.status,
-        }
-      : piece,
-  );
+          status: "DRAFT",
+          scheduledByUserId: null,
+          scheduledByCoworkerId: null,
+          revision: { increment: 1 },
+        },
+      });
+      if (dropped.count === 1) {
+        outdated.add(piece.id);
+        nextRevisions.set(piece.id, expectedRevision + 1);
+      } else {
+        conflicted.add(piece.id);
+      }
+      continue;
+    }
+    const dropped = await prisma.marketingStrategyFile.updateMany({
+      where: {
+        marketingStrategyId: context.versionId,
+        marketingStrategy: { approvedAt: { not: null } },
+        entryId: piece.id,
+      },
+      data: { mediaFileIds: [] },
+    });
+    if (dropped.count > 0) outdated.add(piece.id);
+    else conflicted.add(piece.id);
+  }
+  return pieces.flatMap((piece) => {
+    if (conflicted.has(piece.id)) return [];
+    if (!outdated.has(piece.id)) return [piece];
+    return [
+      {
+        ...piece,
+        media: [],
+        status: piece.status === "scheduled" ? "draft" : piece.status,
+        ...(nextRevisions.has(piece.id)
+          ? { socialPostRevision: nextRevisions.get(piece.id) }
+          : {}),
+      },
+    ];
+  });
 }
 
 /**
@@ -1936,12 +1972,17 @@ async function withoutOutdatedPictures(
  * presenter and voice speak instead, so the month is not held up.
  */
 /** The stock voice a piece names, or the default one. */
-function pieceVoice(piece: CmoMediaPiece) {
+function pieceVoice(piece: Pick<CmoMediaPiece, "voice">) {
   return (SOKO_BOT_VOICEOVER_VOICES as readonly string[]).includes(
     piece.voice ?? "",
   )
     ? (piece.voice as (typeof SOKO_BOT_VOICEOVER_VOICES)[number])
     : DEFAULT_TALKING_VIDEO_VOICE;
+}
+
+/** The effective spoken language code for a short or talking video. */
+function pieceLanguageCode(piece: Pick<CmoMediaPiece, "languageCode">): string {
+  return piece.languageCode?.trim().toLowerCase() || "en";
 }
 
 async function talkingVoiceAndPresenter(
@@ -2004,7 +2045,7 @@ async function start(
         forCmoMonth: true,
         script: piece.script?.trim() ?? "",
         ...(await talkingVoiceAndPresenter(context, drive, piece)),
-        languageCode: piece.languageCode ?? "en",
+        languageCode: pieceLanguageCode(piece),
         // A month's videos carry music, and B-roll where the hook has room.
         music: true,
         broll: true,
@@ -2019,7 +2060,7 @@ async function start(
         script: piece.script?.trim() ?? "",
         hookLine: piece.hookLine ?? null,
         voice: pieceVoice(piece),
-        languageCode: piece.languageCode ?? "en",
+        languageCode: pieceLanguageCode(piece),
         // Its own scene first, then the brand's pictures; the site is
         // captured live, so no screenshot of it is among them.
         pictures: {
