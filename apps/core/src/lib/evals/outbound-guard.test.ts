@@ -34,7 +34,8 @@ describe("the eval outbound guard", () => {
       expect(outboundAllowed(host), host).toBe(false);
   });
 
-  it("refuses every real Vercel Blob store: lanes keep files on disk", () => {
+  it("refuses every real Vercel Blob store even when EVAL_BLOB_STORE_ID is set", () => {
+    vi.stubEnv("EVAL_BLOB_STORE_ID", "AbCd");
     for (const host of [
       "vercel.com",
       "blob.vercel-storage.com",

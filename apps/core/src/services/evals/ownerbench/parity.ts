@@ -30,6 +30,8 @@ export interface ParityReport {
     environment?: string | null;
     status?: string | null;
     label?: string | null;
+    commitSha?: string | null;
+    models?: unknown;
   };
   cases: {
     caseId: string;
