@@ -79,6 +79,13 @@ export interface SokoBotVersion {
    */
   parallelReads?: true;
   /**
+   * CMO only: appends concise chat guidance covering post-level statistics
+   * checks + confirmation on review asks, and plain disclosure + clarification
+   * on exploratory questions about unconnected channels (while keeping explicit
+   * preview planning unblocked). Omitted: existing Cuso prompt unchanged.
+   */
+  cmoChatGuidance?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification

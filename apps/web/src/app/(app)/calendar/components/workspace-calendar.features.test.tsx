@@ -782,6 +782,20 @@ describe("WorkspaceCalendar features", () => {
       );
     });
 
+    it("counts no active filter for the time zone alone", () => {
+      renderCalendar();
+
+      expect(desktopShowTrigger()).toHaveAccessibleName("showAndFilter");
+    });
+
+    it("counts a Task status as an active filter", () => {
+      renderCalendar({}, "?timezone=UTC&view=week&status=READY");
+
+      expect(desktopShowTrigger()).toHaveAccessibleName(
+        "showAndFilter, activeFilters",
+      );
+    });
+
     it("is named, and reached and opened from the keyboard", async () => {
       const user = userEvent.setup();
       renderCalendar();
