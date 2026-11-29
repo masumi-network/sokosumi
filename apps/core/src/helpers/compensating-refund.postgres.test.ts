@@ -3,17 +3,18 @@
  * `writeOffUnlessLiveCuso` on an archived Cuso Project (1,000 pairs under both
  * real and fixed same-ms clocks).
  *
- * On today's layout this passes. On the split layout it fails with P2021 on
- * `shared.Transaction` at `apps/core/src/helpers/compensating-refund.ts:90`
- * (pre-existing; listed in `src/test/split-layout-pending.txt` for the refund
- * conversion slice 25-5).
+ * The Job refund opens a Mainnet-side transaction on the split layout.
+ * The test exercises that connection as well as today's layout, where every
+ * model is in public and the default client uses the same delegates.
  */
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@sokosumi/database";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
+import { onSplitLayout } from "@/test/split-layout";
 
 const CREDIT = 10_000_000_000n;
 
@@ -80,6 +81,7 @@ describe.runIf(enabled)(
     }, 60_000);
 
     it("proves 1,000 createCompensatingRefund + writeOffUnlessLiveCuso pairs under real and fixed same-ms clocks always order refund before write-off", async () => {
+      const mainnet = createNetworkScope("mainnet");
       for (const mode of ["real", "fixed"] as const) {
         const userId = randomUUID();
         const orgId = `org-rw-${mode}-${randomUUID().slice(0, 8)}`;
@@ -127,7 +129,7 @@ describe.runIf(enabled)(
         }
         try {
           for (let i = 0; i < 1000; i++) {
-            const refundId = await prisma.$transaction((tx) =>
+            const refund = (tx: Prisma.TransactionClient) =>
               createCompensatingRefund(tx, {
                 amount: CREDIT,
                 actorUserId: userId,
@@ -136,21 +138,29 @@ describe.runIf(enabled)(
                 consumptions: [
                   { amount: CREDIT, bucket: { projectId: project.id } },
                 ],
-              }),
-            );
+              });
+            const refundId = onSplitLayout
+              ? await mainnet.netTransactionOnce(
+                  (tx) => refund(tx as unknown as Prisma.TransactionClient),
+                  { timeout: 5_000 },
+                )
+              : await prisma.$transaction(refund);
             expect(refundId[14]).toBe("7");
           }
         } finally {
           if (mode === "fixed") vi.useRealTimers();
         }
 
-        const allTx = await createNetworkScope(
-          "mainnet",
-        ).networkDb.transaction.findMany({
+        const allTx = await mainnet.networkDb.transaction.findMany({
           where: { organizationId: orgId },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         });
+        const buckets = await mainnet.networkDb.creditBucket.findMany({
+          where: { projectId: project.id, referenceType: "REFUND" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        });
         expect(allTx).toHaveLength(2000);
+        expect(buckets).toHaveLength(1000);
         for (let i = 0; i < 1000; i++) {
           const refundTx = allTx[i * 2]!;
           const writeOffTx = allTx[i * 2 + 1]!;
@@ -163,6 +173,34 @@ describe.runIf(enabled)(
           expect(uuidV7Ms(writeOffTx.id)).toBeLessThanOrEqual(
             writeOffTx.createdAt.getTime(),
           );
+          const bucket = buckets[i]!;
+          expect(bucket.sourceTransactionId).toBe(refundTx.id);
+          expect(bucket.createdAt).toEqual(refundTx.createdAt);
+          // Prisma on public may allocate the nested ID after stamping both rows.
+          if (onSplitLayout) {
+            expect(refundTx.id < bucket.id && bucket.id < writeOffTx.id).toBe(
+              true,
+            );
+            expect(uuidV7Ms(bucket.id)).toBeLessThanOrEqual(
+              bucket.createdAt.getTime(),
+            );
+            if (mode === "fixed") expect(uuidV7Ms(bucket.id)).toBe(fixedNow);
+          }
+        }
+
+        if (mode === "fixed") {
+          const refund = allTx[0]!;
+          const writeOff = allTx[1]!;
+          expect(refund.createdAt.getTime()).toBe(fixedNow);
+          expect(writeOff.createdAt).toEqual(refund.createdAt);
+          const next = await mainnet.networkDb.transaction.findMany({
+            where: { organizationId: orgId },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            cursor: { id: refund.id },
+            skip: 1,
+            take: 1,
+          });
+          expect(next).toEqual([writeOff]);
         }
       }
     }, 120_000);

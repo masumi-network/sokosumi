@@ -17,6 +17,7 @@ export default function mount(app: Hono) {
       JOBS_SYNC_LOCK_KEY,
       async (context) => {
         const result = await jobSyncService.syncUnfinishedJobs({
+          scope: context.scope,
           abortSignal: context.abortSignal,
           deadlineMs: context.deadlineMs,
           shouldContinue: context.shouldContinue,
@@ -25,7 +26,7 @@ export default function mount(app: Hono) {
 
         context.log.set({ result });
       },
-      { errorDetail: "safe-fields" },
+      { network: "mainnet", errorDetail: "safe-fields" },
     );
   });
 }
