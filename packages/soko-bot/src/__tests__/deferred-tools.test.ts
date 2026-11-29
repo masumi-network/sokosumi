@@ -88,6 +88,7 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       applyVersionCapabilities(cmo, SOKO_BOT_CAPABILITIES),
     );
     expect(cmoSplit.core.length).toBeLessThanOrEqual(30);
+    expect(cmoSplit.core).toContain("list_social_post_statistics");
     expect(cmoSplit.deferred).toContain("save_strategy");
     expect(cmoSplit.deferred).toContain("save_brand_brain");
   });

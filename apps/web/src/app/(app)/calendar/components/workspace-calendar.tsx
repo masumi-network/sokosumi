@@ -770,7 +770,7 @@ function CalendarView({
         <h2 className="text-muted-foreground px-3 text-xs font-medium">
           {t("agenda.upcoming")}
         </h2>
-        {items.length === 0 ? (
+        {items.length === 0 && emptyState ? (
           <div className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
             {emptyState}
           </div>
@@ -1183,24 +1183,6 @@ function WorkspaceCalendarView({
         state.assigneeUserId !== null ||
         state.status !== null)) ||
     (socialOnly && (state.postStatus !== null || state.provider !== null));
-  // A filter, or a feature hidden under Show, can empty a busy period; an
-  // empty one otherwise is a new workspace, so say what lands here and how.
-  const emptyState = socialOnly ? (
-    t("empty.socialOnly")
-  ) : filtersActive || shownTypes.length < availableTypes.length ? (
-    t("empty.filtered")
-  ) : (
-    <>
-      <span className="text-foreground block font-medium">
-        {t("empty.title", { view })}
-      </span>
-      <span className="mt-1 block">{t("empty.hint")}</span>
-      {canCreate ? (
-        <span className="block">{t("empty.createHint", { view })}</span>
-      ) : null}
-    </>
-  );
-
   useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
   useCalendarMobileAgendaDefault(isMobile, socialOnly);
 
@@ -1257,6 +1239,15 @@ function WorkspaceCalendarView({
   // but status itself, so pressing one does not hide the others.
   const inShownPeriod = (item: WorkspaceCalendarEntry) =>
     isInPeriod(getCalendarItemDateKey(item.scheduledAt, timeZone), date, view);
+  // Later pages may still hold this period, so never call it empty then.
+  // Grids drain them on their own; the agenda loads one when asked.
+  const morePages = nextCursor !== null && !loadMoreError;
+  const periodEmpty =
+    view === "agenda"
+      ? visibleItems.length === 0
+      : !visibleItems.some(inShownPeriod);
+  const loadingPeriod =
+    periodEmpty && morePages && (view !== "agenda" || isLoadingRuns);
   const statusCounts = new Map<
     Exclude<SocialPostStatusValue, "DRAFT">,
     number
@@ -1585,6 +1576,100 @@ function WorkspaceCalendarView({
     },
   ];
 
+  // What hides the period, named so one press can bring it back. The week,
+  // view and time zone stay: they say where to look, not what to hide.
+  const filterChips = filterSections.flatMap((section) =>
+    section.id === "timezone" ||
+    section.value === null ||
+    (section.id === "scope" && section.value !== "owned")
+      ? []
+      : [
+          {
+            id: section.id,
+            label: section.label,
+            value:
+              section.options.find((option) => option.value === section.value)
+                ?.label ?? section.value,
+          },
+        ],
+  );
+  if (!types && shownTypes.length < availableTypes.length) {
+    filterChips.push({
+      id: "types",
+      label: t("show.label"),
+      value: shownTypes.map((type) => t(`show.${type}`)).join(", "),
+    });
+  }
+  function clearFilters() {
+    void setState(
+      {
+        scope: null,
+        assigneeId: null,
+        assigneeUserId: null,
+        status: null,
+        ...(types ? {} : { types: null }),
+      },
+      { shallow: false },
+    );
+  }
+
+  // A filter, or a feature hidden under Show, can empty a busy period; an
+  // empty one otherwise is a new workspace, so say what lands here and how.
+  const emptyState = socialOnly ? (
+    t("empty.socialOnly")
+  ) : filtersActive || shownTypes.length < availableTypes.length ? (
+    <>
+      <span className="block">{t("empty.filtered")}</span>
+      {filterChips.length > 0 ? (
+        <>
+          <ul
+            aria-label={tFilters("activeFilters")}
+            className="mt-3 flex flex-wrap justify-center gap-2"
+          >
+            {filterChips.map((chip) => (
+              <li
+                key={chip.id}
+                className="text-foreground inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3"
+              >
+                <span className="text-muted-foreground">{chip.label}</span>
+                {chip.value}
+              </li>
+            ))}
+          </ul>
+          <Button className="mt-4" variant="outline" onClick={clearFilters}>
+            {tFilters("clear")}
+          </Button>
+        </>
+      ) : null}
+    </>
+  ) : (
+    <>
+      <span className="text-foreground block font-medium">
+        {t("empty.title", { view })}
+      </span>
+      <span className="mt-1 block">{t("empty.hint")}</span>
+      {canCreate ? (
+        <span className="block">
+          {isMobile
+            ? // Phones have only the + button; name it as drawn.
+              t.rich("empty.createHintMobile", {
+                plus: (chunks) => (
+                  <span className="bg-primary text-primary-foreground mx-0.5 inline-flex size-5 items-center justify-center rounded-full align-middle font-medium">
+                    {chunks}
+                  </span>
+                ),
+              })
+            : t("empty.createHint", { view })}
+        </span>
+      ) : null}
+    </>
+  );
+  const emptyOrLoading = loadingPeriod
+    ? t("agenda.loading")
+    : morePages
+      ? null
+      : emptyState;
+
   return (
     <div className="flex w-full flex-col gap-5 pb-6">
       {currentUserId && workspaceId ? (
@@ -1765,11 +1850,15 @@ function WorkspaceCalendarView({
             statuses={SOCIAL_POST_STATUSES}
           />
         ) : null}
+        {/* Mounted before loading starts, so its first message is read. */}
+        <p className="sr-only" data-testid="calendar-load-status" role="status">
+          {loadingPeriod ? t("agenda.loading") : null}
+        </p>
         {/* The grid's period, not the whole loaded range: an empty week next
             to a busy one still says so. */}
-        {view !== "agenda" && !visibleItems.some(inShownPeriod) ? (
+        {view !== "agenda" && periodEmpty && emptyOrLoading ? (
           <div className="bg-card-background text-muted-foreground rounded-xl p-8 text-center text-sm">
-            {emptyState}
+            {emptyOrLoading}
           </div>
         ) : null}
         <CalendarView
@@ -1777,7 +1866,7 @@ function WorkspaceCalendarView({
           canCreate={canCreate}
           coworkers={coworkers}
           date={date}
-          emptyState={emptyState}
+          emptyState={emptyOrLoading}
           items={visibleItems}
           onDateClick={handleDateClick}
           runHandlers={runHandlers}
