@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
@@ -30,13 +30,16 @@ function isEvalEmail(): boolean {
   return evalWorldWorkspace() !== null;
 }
 
-/** The id Resend would give, stable for the input; nothing is sent. */
+/** A simulated receipt. An explicit idempotency key identifies retries. */
 function evalEmailId(input: SendEmailInput): { id: string } {
-  const digest = createHash("sha1")
-    .update(`${[input.to].flat().join(",")}\n${input.subject}\n${input.tag}`)
-    .digest("hex")
-    .slice(0, 16);
-  return { id: `eval-email-${digest}` };
+  const receipt =
+    input.idempotencyKey === undefined
+      ? randomBytes(8)
+      : createHash("sha256")
+          .update(input.idempotencyKey)
+          .digest()
+          .subarray(0, 8);
+  return { id: `eval-email-${receipt.toString("hex")}` };
 }
 
 export function verifyEmailWebhook(
