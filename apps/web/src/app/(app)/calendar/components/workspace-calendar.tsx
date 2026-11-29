@@ -1201,6 +1201,14 @@ function WorkspaceCalendarView({
     </>
   );
 
+  // Later pages may still hold this period: say so rather than "nothing".
+  const emptyOrLoading =
+    nextCursor && !loadMoreError ? (
+      <span role="status">{t("agenda.loading")}</span>
+    ) : (
+      emptyState
+    );
+
   useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
   useCalendarMobileAgendaDefault(isMobile, socialOnly);
 
@@ -1769,7 +1777,7 @@ function WorkspaceCalendarView({
             to a busy one still says so. */}
         {view !== "agenda" && !visibleItems.some(inShownPeriod) ? (
           <div className="bg-card-background text-muted-foreground rounded-xl p-8 text-center text-sm">
-            {emptyState}
+            {emptyOrLoading}
           </div>
         ) : null}
         <CalendarView
@@ -1777,7 +1785,7 @@ function WorkspaceCalendarView({
           canCreate={canCreate}
           coworkers={coworkers}
           date={date}
-          emptyState={emptyState}
+          emptyState={emptyOrLoading}
           items={visibleItems}
           onDateClick={handleDateClick}
           runHandlers={runHandlers}
