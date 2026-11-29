@@ -685,8 +685,7 @@ export function safeEventProjection(
 
 /**
  * Who asked and where, for chat-started turns, and the schedule a scheduled
- * turn ran for (console attribution). The asking message comes with what
- * `mapTurn` needs to check it against the prompt dispatch stored.
+ * turn ran for (console attribution).
  */
 const TURN_CHAT_ATTRIBUTION_INCLUDE = {
   askedBy: { select: { id: true, name: true, image: true } },
@@ -696,16 +695,7 @@ const TURN_CHAT_ATTRIBUTION_INCLUDE = {
   chatMention: {
     select: {
       message: {
-        // `content` and `metadata` rebuild what dispatch put at the end of
-        // the turn's `userMessage`; `editedAt` and `deletedAt` say why it no
-        // longer matches.
-        select: {
-          content: true,
-          metadata: true,
-          editedAt: true,
-          deletedAt: true,
-          room: { select: { id: true, name: true, kind: true } },
-        },
+        select: { room: { select: { id: true, name: true, kind: true } } },
       },
     },
   },

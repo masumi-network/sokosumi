@@ -9,15 +9,12 @@ import { signUpWithOrganization } from "./sign-up.ts";
 
 /**
  * A new organization's first workspace bot, from Agents to its console and
- * room: the console sits under Work (phone back goes to Agents), a rename
- * reaches the bot's room, and its activity shows what the person asked, not
- * the prompt Core built around it.
+ * room: the console sits under Work (phone back goes to Agents), and a rename
+ * reaches the bot's room.
  */
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const CONSOLE_URL = /\/soko-bots\/[^/?]+(\?.*)?$/;
-// A bot answer can take a while on a cold preview.
-const ANSWER_TIMEOUT = 120_000;
 
 const PROJECTS = [
   { name: "phone", width: 375, height: 812, isMobile: true },
@@ -41,14 +38,6 @@ async function openAgents(page: Page, name: string) {
   await page.waitForURL(`${BASE_URL}/agents`);
 }
 
-/** Agents → the bot's profile → Open settings. */
-async function openConsole(page: Page, name: string, bot: string) {
-  await openAgents(page, name);
-  await page.getByRole("main").getByRole("link", { name: bot }).click();
-  await page.getByRole("link", { name: "Open settings" }).click();
-  await page.waitForURL(CONSOLE_URL);
-}
-
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
@@ -58,7 +47,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
     });
     after(() => browser.close());
 
-    test("a workspace bot's console, rename and activity", async () => {
+    test("a workspace bot's console and rename", async () => {
       const context = await browser.newContext({
         viewport,
         isMobile,
@@ -106,56 +95,17 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .first();
       await roomHeader.waitFor();
 
-      // Ask it something by name.
-      const composer = page.getByRole("textbox", { name: /^Message #/ });
-      await composer.click();
-      await composer.pressSequentially("@Stu");
-      await page.getByRole("option", { name: /Studio Helper/ }).click();
-      await composer.pressSequentially("what is your name?");
-      await composer.press("Enter");
-      // Sent: the composer clears once the message is in the room.
-      await page.waitForFunction(
-        () =>
-          !document
-            .querySelector('[role="textbox"][aria-label^="Message #"]')
-            ?.textContent?.trim(),
-      );
-
-      // Its activity names the question, not the prompt, once the turn ends.
-      await openConsole(page, name, "Studio Helper");
-      await page.getByRole("switch", { name: "Advanced" }).click();
-      const row = page.getByRole("button", {
-        name: /^@studio-helper what is your name\? · Done/,
-      });
-      // The console refreshes a running turn; reload while it is still going.
-      const deadline = Date.now() + ANSWER_TIMEOUT;
-      while (!(await row.isVisible())) {
-        if (Date.now() > deadline) throw new Error("turn did not finish");
-        await page.waitForTimeout(5_000);
-        await page.reload();
-      }
-      await row.click();
-      const turn = page.locator("li").filter({ has: row });
-      // The row title and the opened turn's own message.
-      const asked = turn.getByText("@studio-helper what is your name?", {
-        exact: true,
-      });
-      await asked.nth(1).waitFor();
-      const question = await asked.count();
-      const turnText = (await turn.textContent()) ?? "";
+      const roomName = await page
+        .getByRole("textbox", { name: /^Message #/ })
+        .getAttribute("aria-label");
       await page.screenshot({
-        path: `${RESULTS_DIR}${name}-soko-bot-console.png`,
+        path: `${RESULTS_DIR}${name}-soko-bot-room.png`,
       });
       await context.close();
 
       if (name !== "phone") assert.equal(workPressed, "true", "rail on Work");
       if (name === "phone") assert.equal(phoneBack, "/agents", "phone back");
-      assert.equal(question, 2, "question in the row and the opened turn");
-      assert.ok(!turnText.includes("CONTEXT"), "built prompt in the turn");
-      assert.ok(
-        !turnText.includes("mentioned you"),
-        "built prompt in the turn",
-      );
+      assert.equal(roomName, "Message #Studio Helper", "room renamed");
       assert.deepEqual(errors, []);
     });
   });

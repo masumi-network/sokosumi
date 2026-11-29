@@ -12,11 +12,7 @@ import { ResultPreviews } from "@/components/chat/result-previews";
 import { ContactMentionScope } from "@/components/contact-mention-card";
 import Markdown from "@/components/markdown";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  askedText,
-  type ChatDelegation,
-  type ChatTurn,
-} from "@/lib/soko-bot/chat-state";
+import type { ChatDelegation, ChatTurn } from "@/lib/soko-bot/chat-state";
 import { cn } from "@/lib/utils";
 
 import { AssistantAvatar } from "./assistant-avatar";
@@ -267,7 +263,7 @@ export function TurnRows({
         </div>
       ) : null}
       <UserRow
-        content={askedText(turn, t("askedChanged"))}
+        content={turn.userMessage}
         createdAt={turn.createdAt}
         userImageUrl={turn.requestedBy ? turn.requestedBy.image : userImageUrl}
         userName={turn.requestedBy ? turn.requestedBy.name : userName}

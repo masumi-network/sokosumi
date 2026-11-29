@@ -11553,7 +11553,6 @@
           "inRoom": "in #{room}",
           "event": "Woke by work update"
         },
-        "askedChanged": "Message edited or deleted after it was asked",
         "thinkingMessages": {
           "0": "Thinking",
           "1": "Pulling up your context",

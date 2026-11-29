@@ -11,8 +11,6 @@ import type {
   SokoBotTurnStatus,
 } from "@sokosumi/core-client";
 
-import { parseMentions } from "@/lib/utils/mention-parser";
-
 /**
  * JSON-safe projection of the Soko Bot chat surface. The server page renders
  * it once; the client polls `/api/personal-assistant/state` for the same
@@ -98,14 +96,6 @@ export interface ChatTurn {
   requestedBy: { id: string; name: string | null; image: string | null } | null;
   /** Room a chat-started turn came from. */
   chatRoom: { id: string; name: string | null; kind: string } | null;
-  /**
-   * What the person wrote in chat; `userMessage` is the prompt Core built
-   * around it. Null for turns no chat message started, and when Core cannot
-   * match the message to what the bot got.
-   */
-  askedMessage?: string | null;
-  /** The chat message was edited or deleted and no longer matches what the bot got. */
-  askedMessageChanged?: boolean;
   /** Schedule a scheduled turn ran for; null otherwise or once deleted. */
   schedule: { name: string; systemKey: string | null } | null;
   /** Judge model's 1–5 overall score, once graded. */
@@ -248,29 +238,6 @@ function toDelegation(delegation: SokoBotDelegation): ChatDelegation {
   };
 }
 
-/**
- * What the person asked, as they wrote it: a mention token
- * (`@<id>:<handle>`) reads as `@handle`. `changedLabel` stands in for a
- * message edited or deleted since the bot was asked. Falls back to the stored
- * message.
- */
-export function askedText(
-  turn: Pick<ChatTurn, "askedMessage" | "askedMessageChanged" | "userMessage">,
-  changedLabel: string,
-): string {
-  if (turn.askedMessageChanged) return changedLabel;
-  const asked = turn.askedMessage;
-  if (!asked) return turn.userMessage;
-  let text = "";
-  let last = 0;
-  for (const mention of parseMentions(asked)) {
-    if (!mention.hasLegacyFormat) continue;
-    text += `${asked.slice(last, mention.start)}@${mention.slug}`;
-    last = mention.end;
-  }
-  return text + asked.slice(last);
-}
-
 function toChatTurn(turn: SokoBotTurn): ChatTurn {
   return {
     id: turn.id,
@@ -293,8 +260,6 @@ function toChatTurn(turn: SokoBotTurn): ChatTurn {
     decisions: (turn.pendingDecisions ?? []).map(toDecision),
     requestedBy: turn.requestedBy ?? null,
     chatRoom: turn.chatRoom ?? null,
-    askedMessage: turn.askedMessage ?? null,
-    askedMessageChanged: turn.askedMessageChanged ?? false,
     schedule: turn.schedule ?? null,
     qualityScore: turn.qualityScore ?? null,
   };

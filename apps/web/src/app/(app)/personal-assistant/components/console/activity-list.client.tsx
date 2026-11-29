@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { askedText, type ChatTurn } from "@/lib/soko-bot/chat-state";
+import type { ChatTurn } from "@/lib/soko-bot/chat-state";
 import { cn } from "@/lib/utils";
 
 import { TurnRows } from "../chat/message-row";
@@ -30,10 +30,10 @@ type Translate = ReturnType<typeof useTranslations<"App.SokoBot.Console">>;
  * source carries the bot's own instructions in `userMessage`, which never
  * shows, so it reads as its kind or schedule name instead.
  */
-function runTitle(turn: ChatTurn, t: Translate, asked: string): string {
+function runTitle(turn: ChatTurn, t: Translate): string {
   switch (turn.source) {
     case "CHAT":
-      return asked.replace(/\s+/g, " ").trim();
+      return turn.userMessage.replace(/\s+/g, " ").trim();
     case "SCHEDULE":
       return turn.schedule?.name ?? t("Activity.scheduled");
     case "INGEST":
@@ -110,7 +110,7 @@ function ActivityRow({
             name; the browser drops it at a line start. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 text-sm">
           <span className="text-foreground max-w-full truncate">
-            {runTitle(turn, tConsole, askedText(turn, t("askedChanged")))}
+            {runTitle(turn, tConsole)}
           </span>
           <span className="text-muted-foreground max-w-full wrap-anywhere">
             {" · "}

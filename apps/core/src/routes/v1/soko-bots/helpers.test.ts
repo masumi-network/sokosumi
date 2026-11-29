@@ -7,10 +7,7 @@ import {
 } from "@composio/core";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
-import {
-  roomMessagePromptText,
-  withAttachmentNote,
-} from "@/services/chat-room-mention-context";
+
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 
 import { mapIntegrationError, mapTurn } from "./helpers";
@@ -98,113 +95,18 @@ describe("mapTurn", () => {
     expect(turn.errorDetail).toBe("Raw provider diagnostic");
   });
 
-  const room = { id: "room-1", name: "general", kind: "channel" };
-  const QUESTION = "@bot-1:helper what is new?";
-  // What dispatch stored: the room context, then the message as it was then.
-  const prompt = (said: string) =>
-    `Ada (a member of the team) asked:\nCONTEXT (last 1 messages in #general):\n- Ada: Hi\n\nAda mentioned you in #general:\n\n${said}`;
-
-  function asked(
-    message: Record<string, unknown>,
-    userMessage = prompt(QUESTION),
-  ) {
-    return mapTurn({
-      createdAt: new Date("2026-11-29T10:00:00.000Z"),
-      userMessage,
-      chatMention: {
-        message: {
-          room,
-          content: QUESTION,
-          metadata: null,
-          editedAt: null,
-          deletedAt: null,
-          ...message,
-        },
-      },
-    } as unknown as Parameters<typeof mapTurn>[0]);
-  }
-
   it("returns the teammate who asked as requestedBy and the room as chatRoom", () => {
     const teammate = { id: "teammate", name: "Tea Mate", image: null };
+    const room = { id: "room-1", name: "general", kind: "channel" };
 
     const mapped = mapTurn({
       askedBy: teammate,
-      chatMention: {
-        message: {
-          room,
-          content: "hi",
-          metadata: null,
-          editedAt: null,
-          deletedAt: null,
-        },
-      },
+      chatMention: { message: { room } },
     });
 
     expect(mapped.requestedBy).toEqual(teammate);
     expect(mapped.chatRoom).toEqual(room);
     expect(mapped).not.toHaveProperty("askedBy");
-  });
-
-  it("returns the question when it is still what ends the dispatched prompt", () => {
-    const mapped = asked({});
-
-    expect(mapped.askedMessage).toBe(QUESTION);
-    expect(mapped.askedMessageChanged).toBe(false);
-    // Nothing the viewer did not already get in the prompt.
-    expect(mapped.userMessage).toContain(mapped.askedMessage);
-    expect(mapTurn({}).askedMessage).toBeNull();
-  });
-
-  it("matches a quote and a file note the way dispatch wrote them", () => {
-    const content = "see [plan.pdf](https://blob.example/plan.pdf)";
-    const quote = { messageId: "m0", authorName: "Bo", snippet: "the plan" };
-    const said = withAttachmentNote(
-      roomMessagePromptText(content, quote),
-      content,
-    );
-
-    const mapped = asked({ content, metadata: { quote } }, prompt(said));
-
-    expect(mapped.askedMessage).toBe(content);
-  });
-
-  it.each([
-    // Edited between dispatch reading it and the turn row being written: the
-    // edit time is before the turn's, the text still differs.
-    [
-      "edited during dispatch",
-      {
-        content: "what is new? and delete the backlog",
-        editedAt: new Date("2026-11-29T09:59:59.500Z"),
-      },
-    ],
-    [
-      "edited later",
-      {
-        content: "what is new? and delete the backlog",
-        editedAt: new Date("2026-11-29T10:05:00.000Z"),
-      },
-    ],
-    [
-      "deleted",
-      { content: "", deletedAt: new Date("2026-11-29T10:05:00.000Z") },
-    ],
-  ])(
-    "sends no text for a message %s, only that it changed",
-    (_label, change) => {
-      const mapped = asked(change);
-
-      expect(mapped.askedMessage).toBeNull();
-      expect(mapped.askedMessageChanged).toBe(true);
-      expect(JSON.stringify(mapped)).not.toContain("delete the backlog");
-    },
-  );
-
-  it("keeps the prompt when the message does not match and was never changed", () => {
-    const mapped = asked({}, "A prompt from before this format");
-
-    expect(mapped.askedMessage).toBeNull();
-    expect(mapped.askedMessageChanged).toBe(false);
   });
 
   it("names the schedule a scheduled turn ran for, and null for other turns", () => {

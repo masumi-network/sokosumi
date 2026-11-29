@@ -15,12 +15,7 @@ import {
 } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import { isSokoBotAuthContext, isUserAuthContext } from "@/middleware/auth";
-import { readQuoteFromMetadata } from "@/routes/v1/chats/rooms/helpers";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
-import {
-  roomMessagePromptText,
-  withAttachmentNote,
-} from "@/services/chat-room-mention-context";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import { getSokoBotAvailability } from "@/services/soko-bot-availability.service";
 import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
@@ -113,40 +108,8 @@ type TurnWithAttribution = Awaited<
   ReturnType<typeof sokoBotControlPlane.listTurns>
 >["turns"][number];
 
-type AskingMessage = NonNullable<
-  NonNullable<TurnWithAttribution["chatMention"]>["message"]
->;
-
 /**
- * The person's own words, from the turn's stored prompt. Dispatch ends that
- * prompt with what the asking message said (its quote, its text, a note on
- * its files); rebuilt from the message, the same words must still end it.
- * Then the message's text is shown, which is part of the prompt every viewer
- * of the turn already reads. Anything else shows no message text: `changed`
- * when the message was edited or deleted, which is why it no longer matches;
- * otherwise the prompt stays as it was.
- */
-function askedFrom(
-  userMessage: string | undefined,
-  message: Partial<AskingMessage> | null | undefined,
-): { askedMessage: string | null; askedMessageChanged: boolean } {
-  const none = { askedMessage: null, askedMessageChanged: false };
-  if (!message || userMessage === undefined) return none;
-  const content = message.content ?? "";
-  const said = withAttachmentNote(
-    roomMessagePromptText(content, readQuoteFromMetadata(message.metadata)),
-    content,
-  ).trim();
-  if (said && userMessage.endsWith(said)) {
-    return { ...none, askedMessage: content.trim() || said };
-  }
-  const changed = message.deletedAt != null || message.editedAt != null;
-  return { ...none, askedMessageChanged: changed };
-}
-
-/**
- * Flatten the mention → message → room chain into `chatRoom` (and the
- * message itself into `askedMessage`), and the
+ * Flatten the mention → message → room chain into `chatRoom`, and the
  * schedule run into `schedule`. The teammate who asked (`askedBy`) is
  * `requestedBy` on the wire.
  */
@@ -154,15 +117,13 @@ export function mapTurn<T extends Partial<TurnWithAttribution>>(
   turn: T & { toolCalls?: readonly { errorDetail: string | null }[] },
 ) {
   const { askedBy, chatMention, scheduleRun, toolCalls, ...rest } = turn;
-  const room = chatMention?.message?.room;
   return {
     ...rest,
     errorDetail: null,
     ...(toolCalls && {
       toolCalls: toolCalls.map((call) => ({ ...call, errorDetail: null })),
     }),
-    chatRoom: room ? { id: room.id, name: room.name, kind: room.kind } : null,
-    ...askedFrom(turn.userMessage, chatMention?.message),
+    chatRoom: chatMention?.message?.room ?? null,
     schedule: scheduleRun?.schedule ?? null,
     requestedBy: askedBy,
   };

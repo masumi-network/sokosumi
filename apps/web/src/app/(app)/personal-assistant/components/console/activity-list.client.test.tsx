@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it } from "vitest";
 
@@ -91,46 +90,6 @@ it("titles a chat turn with what the person asked", () => {
   renderList([turn({ userMessage: "Book a  table\nfor two" })]);
 
   expect(rowButton(/^Book a table for two · Done/)).toBeInTheDocument();
-});
-
-it("shows what was written in chat, not the prompt Core built around it", async () => {
-  const built =
-    "Ada (a member of the team) asked:\nCONTEXT (last 1 messages in #team):\n- Ada: Hi\n\nAda mentioned you in #team:\n\n@bot-1:studio-helper what is your name?";
-  renderList([
-    turn({
-      userMessage: built,
-      askedMessage: "@bot-1:studio-helper what is your name?",
-    }),
-  ]);
-
-  const row = rowButton(/^@studio-helper what is your name\? · Done/);
-  expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
-
-  await userEvent.click(row);
-
-  // The row title and the opened turn's own message.
-  expect(
-    await screen.findAllByText("@studio-helper what is your name?"),
-  ).toHaveLength(2);
-  expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
-});
-
-it("says the message changed when it was edited or deleted after the bot was asked", async () => {
-  renderList([
-    turn({
-      userMessage: "CONTEXT (last 1 messages in #team):\n- Ada: Hi",
-      askedMessage: null,
-      askedMessageChanged: true,
-    }),
-  ]);
-
-  const row = rowButton(/^Message edited or deleted after it was asked · Done/);
-  await userEvent.click(row);
-
-  expect(
-    await screen.findAllByText("Message edited or deleted after it was asked"),
-  ).toHaveLength(2);
-  expect(screen.queryByText(/CONTEXT/)).not.toBeInTheDocument();
 });
 
 it.each([

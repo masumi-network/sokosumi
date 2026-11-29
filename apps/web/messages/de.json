@@ -11553,7 +11553,6 @@
           "inRoom": "in #{room}",
           "event": "Durch Arbeitsupdate geweckt"
         },
-        "askedChanged": "Nachricht nach der Frage bearbeitet oder gelöscht",
         "thinkingMessages": {
           "0": "Denkt nach",
           "1": "Lädt deinen Kontext",
