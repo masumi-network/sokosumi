@@ -91,9 +91,11 @@ describe("Task link card read", () => {
     expect(JSON.stringify(body)).not.toContain("Secret brief");
   });
 
-  it("answers 404 when the reader cannot open the Task", async () => {
+  it("answers null, not an error, when the reader cannot open the Task", async () => {
     mocks.getTask.mockResolvedValue(null);
-    expect((await card("SOK-99")).status).toBe(404);
+    const response = await card("SOK-99");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toBeNull();
   });
 
   it("requires a session", async () => {

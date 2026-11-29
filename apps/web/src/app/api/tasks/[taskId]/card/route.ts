@@ -12,7 +12,7 @@ const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /**
  * The card a chat message shows for a Task link. Read as the viewer, so a
- * reader who cannot open the Task gets a 404 and keeps the plain link. A
+ * reader who cannot open the Task gets `null` and keeps the plain link. A
  * Route Handler, so a busy room's cards never queue behind server actions.
  */
 export async function GET(
@@ -27,11 +27,9 @@ export async function GET(
 
   const { taskId } = await params;
   const task = await taskService.getTaskById(taskId);
-  if (!task)
-    return NextResponse.json(
-      { error: "Not found" },
-      { status: 404, headers: NO_STORE },
-    );
+  // No card is an answer, not an error: a 404 would log a console error in
+  // the room for every link to a Task this reader cannot open.
+  if (!task) return NextResponse.json(null, { headers: NO_STORE });
 
   const t = await getTranslations("App.Tasks");
   const view = mapTaskToTaskWithCoworker(

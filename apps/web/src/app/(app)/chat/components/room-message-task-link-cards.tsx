@@ -32,10 +32,9 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
         `/api/tasks/${encodeURIComponent(taskRef)}/card`,
         { signal, credentials: "same-origin", cache: "no-store" },
       );
-      // No access, gone or archived: the message keeps its plain link.
-      if (response.status === 404 || response.status === 403) return null;
       if (!response.ok) throw new Error("Task card unavailable");
-      return (await response.json()) as TaskCardData;
+      // null: no access, gone or archived. The message keeps its plain link.
+      return (await response.json()) as TaskCardData | null;
     },
     staleTime: TASK_LINK_CARD_STALE_MS,
     retry: false,

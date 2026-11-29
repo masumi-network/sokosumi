@@ -21,7 +21,7 @@ function respond(byRef: Record<string, { status: number; body?: unknown }>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const ref = decodeURIComponent(String(input).split("/")[3] ?? "");
     const answer = byRef[ref] ?? { status: 404 };
-    return new Response(JSON.stringify(answer.body ?? {}), {
+    return new Response(JSON.stringify(answer.body ?? null), {
       status: answer.status,
     });
   });
@@ -55,7 +55,7 @@ describe("RoomMessageTaskLinkCards", () => {
   });
 
   it("shows nothing for a Task the reader cannot open", async () => {
-    const fetchMock = respond({ "SOK-99": { status: 404 } });
+    const fetchMock = respond({ "SOK-99": { status: 200, body: null } });
     const { container } = renderCards("[SOK-99 Hidden](/tasks/SOK-99)");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(
