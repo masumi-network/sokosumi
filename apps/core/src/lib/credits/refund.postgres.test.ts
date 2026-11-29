@@ -37,6 +37,12 @@ const outside = vi.hoisted(() => ({
   observing: undefined as
     | typeof import("@/test/spend-comparison").observing
     | undefined,
+  /** The next archive's transaction waits for it after its writes. */
+  archivePause: undefined as
+    | ((
+        tx: import("@sokosumi/database").Prisma.TransactionClient,
+      ) => Promise<void>)
+    | undefined,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -52,6 +58,27 @@ vi.mock("@vercel/functions", async (importOriginal) => {
   };
 });
 vi.unmock("@/lib/db/prisma");
+/** `sokoBotControlPlane.archive`'s conflict message: its transaction's. */
+const ARCHIVE_CONFLICT = "Soko Bot archive collided with active work";
+// The production archive's transaction, held after its own writes when a
+// race asks: the end-first order. No statement of its own.
+vi.mock("@/lib/db/transaction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/transaction")>();
+  return {
+    ...actual,
+    serializableTransaction: ((run, conflictMessage, timing) =>
+      actual.serializableTransaction(
+        async (tx) => {
+          const result = await run(tx);
+          const pause = outside.archivePause;
+          if (pause && conflictMessage === ARCHIVE_CONFLICT) await pause(tx);
+          return result;
+        },
+        conflictMessage,
+        timing,
+      )) satisfies typeof actual.serializableTransaction,
+  };
+});
 // The step every refund takes, on `origin/main` and now: a case makes the
 // first one wait, inside its transaction, after its rows. No statement of its own.
 vi.mock("@/helpers/compensating-refund", async (importOriginal) => {
@@ -147,7 +174,14 @@ async function load(env: Record<string, string>) {
   );
   const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
   const { serializableTransaction } = await import("@/lib/db/transaction");
+  const { isPrismaTransactionConflict } = await import("@/helpers/prisma");
+  const { sokoBotControlPlane } = await import(
+    "@/services/soko-bot-control-plane.service"
+  );
   const cusoCredits = await import("@/helpers/cuso-project-credits");
+  const { createCompensatingRefund } = await import(
+    "@/helpers/compensating-refund"
+  );
   const { LIVE_CUSO_WHERE } = await import("@/services/cmo-cuso.service");
   const { observing } = outside;
   if (!observing) throw new Error("No pool reports to a recorder");
@@ -176,7 +210,10 @@ async function load(env: Record<string, string>) {
     workspaceRepository,
     LIVE_CUSO_WHERE,
     payerTransaction,
+    serializableTransaction,
+    isPrismaTransactionConflict,
     writeOffUnlessLiveCuso: cusoCredits.writeOffUnlessLiveCuso,
+    createCompensatingRefund,
     cusoVersionId: CMO_SOKO_BOT_VERSION_IDS[0],
     /** The history readers as the routes call them, through the Mainnet billing view. */
     readers: creditViewForRequest(createNetworkScope("mainnet")),
@@ -235,21 +272,27 @@ async function load(env: Record<string, string>) {
         };
         return payerTransaction(run);
       },
-      /** A Cuso's archive: its credit statements, as the control plane runs them. */
-      archive: (sokoBotId: string, pause?: Pause) =>
-        serializableTransaction(async (tx) => {
-          await cusoCredits.forfeitCusoProjectCredits(sokoBotId, tx);
-          await tx.sokoBot.update({
-            where: { id: sokoBotId },
-            data: {
-              archivedAt: new Date(),
-              status: "PAUSED",
-              eveSessionId: null,
-            },
-          });
-          await pause?.(tx);
-          return "committed";
-        }, "Soko Bot archive collided with active work"),
+      /**
+       * A Cuso's archive: `sokoBotControlPlane.archive` itself, by an owner
+       * of his Organization, its transaction held after its writes when
+       * `pause` is given. It locks his row (`FOR UPDATE`) before it forfeits.
+       */
+      archive: async (
+        sokoBotId: string,
+        owner: { userId: string; workspaceId: string },
+        pause?: Pause,
+      ) => {
+        outside.archivePause = pause;
+        try {
+          return await sokoBotControlPlane.archive(
+            owner.userId,
+            owner.workspaceId,
+            { kind: "id", sokoBotId },
+          );
+        } finally {
+          outside.archivePause = undefined;
+        }
+      },
       /** A version change off CMO: its credit statements, as the control plane runs them. */
       leaveCmo: (sokoBotId: string, pause?: Pause) =>
         serializableTransaction(async (tx) => {
@@ -1387,6 +1430,7 @@ describe.runIf(enabled)(
       sokoBotId: string,
       chargeId: string,
       holdMs: number,
+      owner: { userId: string; workspaceId: string },
     ) {
       const { callers } = loaded;
       let reached = (_pid: number) => {};
@@ -1397,9 +1441,9 @@ describe.runIf(enabled)(
       const released = new Promise<void>((resolve) => {
         release = resolve;
       });
-      const ending = (pause?: Parameters<typeof callers.archive>[1]) =>
+      const ending = (pause?: Parameters<typeof callers.leaveCmo>[1]) =>
         end === "archive"
-          ? callers.archive(sokoBotId, pause)
+          ? callers.archive(sokoBotId, owner, pause)
           : callers.leaveCmo(sokoBotId, pause);
       let first: Promise<unknown>;
       if (order === "the refund first") {
@@ -1467,8 +1511,16 @@ describe.runIf(enabled)(
                 await world.record("seam", "record", payer, chargeId);
                 const [sokoBotId] = world.made.sokoBotIds;
                 if (!sokoBotId) throw new Error("No Cuso");
+                // Only an owner of the Organization may archive its Cuso.
+                await loaded.prisma.member.updateMany({
+                  where: {
+                    userId: payer.userId,
+                    organizationId: payer.organizationId ?? "",
+                  },
+                  data: { role: "owner" },
+                });
                 const observed = await observe(loaded, world, () =>
-                  race(order, end, sokoBotId, chargeId, holdMs),
+                  race(order, end, sokoBotId, chargeId, holdMs, payer),
                 );
                 // The race ran: a waiter on the held row, both parties settled.
                 expect(observed).not.toHaveProperty("outcome.threw");
@@ -1501,8 +1553,10 @@ describe.runIf(enabled)(
           const { prisma } = loaded;
           const payer = await world.organization("Matrix", "none");
           const owner = { organizationId: payer.organizationId ?? "" };
+          // Two live Cusos in one Project: the Project index is not unique.
           const kinds = [
             "live Cuso",
+            "two live Cusos",
             "archived Cuso",
             "deleted Cuso",
             "bot of another version",
@@ -1514,23 +1568,25 @@ describe.runIf(enabled)(
             projects.set(kind, projectId);
             await world.grant(`Project ${kind}`, owner, CREDIT, { projectId });
             if (kind === "no bot") continue;
-            const bot = await prisma.sokoBot.create({
-              data: {
-                workspaceId: payer.workspaceId,
-                projectId,
-                userId: null,
-                createdByUserId: payer.userId,
-                versionId:
-                  kind === "bot of another version"
-                    ? "v34"
-                    : loaded.cusoVersionId,
-                name: kind,
-                ...(kind === "archived Cuso" && { archivedAt: new Date() }),
-                ...(kind === "deleted Cuso" && { deletedAt: new Date() }),
-              },
-              select: { id: true },
-            });
-            world.made.sokoBotIds.push(bot.id);
+            for (let n = kind === "two live Cusos" ? 2 : 1; n > 0; n -= 1) {
+              const bot = await prisma.sokoBot.create({
+                data: {
+                  workspaceId: payer.workspaceId,
+                  projectId,
+                  userId: null,
+                  createdByUserId: payer.userId,
+                  versionId:
+                    kind === "bot of another version"
+                      ? "v34"
+                      : loaded.cusoVersionId,
+                  name: kind,
+                  ...(kind === "archived Cuso" && { archivedAt: new Date() }),
+                  ...(kind === "deleted Cuso" && { deletedAt: new Date() }),
+                },
+                select: { id: true },
+              });
+              world.made.sokoBotIds.push(bot.id);
+            }
           }
           // Bots no Project's check may touch: a person's, the workspace's
           // (no Project), on CMO's version. The owner CHECK allows no row
@@ -1584,12 +1640,135 @@ describe.runIf(enabled)(
           }
           expect(seen.map(({ kind, touched }) => [kind, touched])).toEqual([
             ["live Cuso", 1],
+            ["two live Cusos", 2],
             ["archived Cuso", 0],
             ["deleted Cuso", 0],
             ["bot of another version", 0],
             ["no bot", 0],
             ["the Organization's Project, no bot", 0],
           ]);
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
+      () =>
+        withWorld(async (world) => {
+          const payer = await world.organization("Order", "none");
+          const { organizationId } = payer;
+          if (!organizationId) throw new Error("No Organization");
+          // A Project with no credits and no Cuso: each refund's write-off
+          // drains exactly the bucket that refund made.
+          const projectId = await world.project(payer.workspaceId, "Order");
+          const refundIds: string[] = [];
+          // One millisecond for every row, after the fixture's own grants:
+          // their order is their ids' alone.
+          const at = new Date(Date.now() + 1_000);
+          vi.useFakeTimers({ toFake: ["Date"], now: at });
+          try {
+            for (let n = 0; n < 1000; n += 1) {
+              refundIds.push(
+                await loaded.payerTransaction((tx) =>
+                  loaded.createCompensatingRefund(tx, {
+                    amount: CREDIT,
+                    actorUserId: payer.userId,
+                    organizationId,
+                    referenceId: `order:${n}`,
+                    consumptions: [{ amount: CREDIT, bucket: { projectId } }],
+                  }),
+                ),
+              );
+            }
+          } finally {
+            vi.useRealTimers();
+          }
+          // The ledger's order, `(createdAt, id)`: each refund, then its write-off.
+          const rows = await loaded
+            .createNetworkScope("mainnet")
+            .networkDb.transaction.findMany({
+              where: { organizationId, createdAt: at },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: { id: true, amount: true },
+            });
+          expect(rows).toHaveLength(2_000);
+          expect(
+            rows.filter((_, i) => i % 2 === 0).map((row) => row.id),
+          ).toEqual(refundIds);
+          expect(rows.map((row) => row.amount)).toEqual(
+            rows.map((_, i) => (i % 2 === 0 ? CREDIT : -CREDIT)),
+          );
+          // Credit History, newest first: the last write-off above its refund.
+          const page = await loaded.readers.page(
+            {
+              scope: "workspace",
+              userContext: {
+                source: "context",
+                userId: payer.userId,
+                organizationId,
+              },
+              workspaceContext: {
+                workspaceId: payer.workspaceId,
+                userId: null,
+                organizationId,
+              },
+              from: at,
+              to: new Date(at.getTime() + 1),
+            },
+            { take: 2 },
+          );
+          expect(page.rows.map((row) => [row.id, row.amount])).toEqual([
+            [rows[1_999]?.id, -CREDIT],
+            [rows[1_998]?.id, CREDIT],
+          ]);
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "fails a Cuso check on a stale Serializable snapshot as a conflict the retry wrapper recognizes, and commits on the retry",
+      () =>
+        withWorld(async (world) => {
+          const { prisma } = loaded;
+          const payer = await world.organization("Retry", "live");
+          const [sokoBotId] = world.made.sokoBotIds;
+          if (!sokoBotId) throw new Error("No Cuso");
+          const failures: unknown[] = [];
+          let attempts = 0;
+          // The post-ending write-off's wrapper and message
+          // (`revokeSubscriptionsLeftByEnding`): the one retry around the check.
+          await loaded.serializableTransaction(async (tx) => {
+            attempts += 1;
+            // The snapshot is taken here; another session then writes Cuso's row.
+            await tx.$queryRawUnsafe("SELECT 1");
+            if (attempts === 1) {
+              await prisma.sokoBot.update({
+                where: { id: sokoBotId },
+                data: { updatedAt: new Date() },
+              });
+            }
+            try {
+              await loaded.writeOffUnlessLiveCuso(payer.projectId, tx);
+            } catch (error) {
+              failures.push(error);
+              throw error;
+            }
+          }, "The write-off raced another write to the same credits");
+          expect(attempts).toBe(2);
+          expect(failures).toHaveLength(1);
+          const [stale] = failures;
+          // Raw SQL on the split layout: Prisma's P2010 with SQLSTATE 40001,
+          // where the model call on today's layout answers P2034.
+          expect(failure(stale)).toMatchObject(
+            onSplitLayout
+              ? { code: "P2010", message: expect.stringContaining("40001") }
+              : { code: "P2034" },
+          );
+          expect(loaded.isPrismaTransactionConflict(stale)).toBe(true);
+          // The retry saw the Cuso live: the Project keeps its credit.
+          expect(projectCentsLeft(await world.rows(), payer.projectId)).toBe(
+            CREDIT,
+          );
         }),
       CASE_TIMEOUT,
     );
