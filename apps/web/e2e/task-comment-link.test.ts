@@ -38,9 +38,17 @@ after(() => browser?.close());
 
 /** A Draft assigned to the user, so nothing runs and no credits are spent. */
 async function draftOwnTask(page: Page, firstName: string) {
-  // Its sidebar button is hidden at tablet width; the shortcut is not.
-  await page.keyboard.press("Alt+N");
+  // Its sidebar button is hidden at tablet width; the shortcut is not. Home
+  // may still be hydrating, so press again until the dialog opens.
   const dialog = page.getByRole("dialog", { name: "New task" });
+  for (
+    let attempt = 0;
+    attempt < 10 && !(await dialog.isVisible());
+    attempt++
+  ) {
+    await page.keyboard.press("Alt+N");
+    await dialog.waitFor({ timeout: 2000 }).catch(() => {});
+  }
   await dialog.getByRole("combobox", { name: /^Assignee:/ }).click();
   await page.keyboard.type(firstName);
   await page.keyboard.press("Enter");
@@ -53,6 +61,16 @@ async function draftOwnTask(page: Page, firstName: string) {
   await dialog.getByRole("button", { name: "Create task" }).click();
   await dialog.getByRole("button", { name: "Bring me to the task" }).click();
   await page.waitForURL(/\/tasks\/[^/?]+$/);
+}
+
+/** True when the row's box sits inside the viewport, not just rendered. */
+function inViewport(page: Page, eventId: string) {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`[data-message-id="${id}"]`);
+    if (!row) return false;
+    const box = row.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= window.innerHeight && box.height > 0;
+  }, eventId);
 }
 
 /** Posts one comment and waits until it is saved and the composer is free. */
@@ -122,7 +140,10 @@ for (const { name: size, ...viewport } of PROJECTS) {
       const landed = page.locator('[data-search-landed="true"]');
       await landed.waitFor();
       assert.equal(await landed.getAttribute("data-message-id"), eventId);
-      assert.ok(await landed.isVisible(), "linked comment is on screen");
+      assert.ok(
+        await inViewport(page, eventId as string),
+        "linked comment in view",
+      );
       assert.equal(
         await page.getByRole("button", { name: /older comments/ }).count(),
         0,
@@ -131,6 +152,37 @@ for (const { name: size, ...viewport } of PROJECTS) {
       await page.screenshot({
         path: `${RESULTS_DIR}task-comment-link-${size}.png`,
       });
+
+      // Same Task, in-app: a link in a new comment to another comment jumps
+      // there without reloading the page.
+      const photosId = await page
+        .locator("[data-message-id]")
+        .filter({ hasText: LATER[3] })
+        .filter({ visible: true })
+        .getAttribute("data-message-id");
+      const photosLink = `${new URL(link).origin}${new URL(link).pathname}#comment-${photosId}`;
+      await page.evaluate(() => {
+        (window as unknown as { e2eSameDocument: boolean }).e2eSameDocument =
+          true;
+      });
+      await comment(page, `Photos: ${photosLink}`);
+      await page.getByRole("link", { name: photosLink }).last().click();
+      await page
+        .locator(`[data-search-landed="true"][data-message-id="${photosId}"]`)
+        .waitFor();
+      assert.ok(
+        await inViewport(page, photosId as string),
+        "second comment in view",
+      );
+      assert.equal(
+        await page.evaluate(
+          () =>
+            (window as unknown as { e2eSameDocument?: boolean })
+              .e2eSameDocument,
+        ),
+        true,
+        "jumped without a reload",
+      );
 
       assert.deepEqual(errors, [], "page errors");
       await context.close();

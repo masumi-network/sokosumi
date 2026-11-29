@@ -616,10 +616,11 @@ function TaskActivityContent({
               <div
                 key={event.id}
                 data-message-id={event.id}
-                // A comment link moves focus here; the landing mark shows it.
+                // A comment link moves focus here. The ring shows only for
+                // keyboard focus and stays after the landing mark fades.
                 tabIndex={-1}
                 className={cn(
-                  "rounded-lg pr-3 pl-3 outline-none",
+                  "focus-visible:ring-ring focus-visible:ring-offset-background rounded-lg pr-3 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                   isCardEvent && "bg-card-background border-border border",
                 )}
               >

@@ -2095,6 +2095,16 @@ describe("TaskActivitySection", () => {
       });
     });
 
+    it("keeps a keyboard focus ring on comment rows after the mark fades", () => {
+      const { container } = render(
+        <TaskActivitySection {...baseProps} events={comments(["c1"])} />,
+      );
+
+      const row = container.querySelector('[data-message-id="c1"]');
+      expect(row).toHaveAttribute("tabindex", "-1");
+      expect(row?.className).toContain("focus-visible:ring-2");
+    });
+
     it("unfolds a loaded comment without asking Core for older ones", async () => {
       window.history.replaceState(null, "", "/tasks/SOK-1#comment-c0");
       highlightListMessageMock.mockReturnValueOnce(false).mockReturnValue(true);
@@ -2181,10 +2191,12 @@ describe("TaskActivitySection", () => {
         window.history.replaceState(null, "", "/tasks/SOK-1#comment-c6");
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       });
-      expect(highlightListMessageMock).toHaveBeenLastCalledWith(
-        "task-activity",
-        "c6",
-      );
+      await waitFor(() => {
+        expect(highlightListMessageMock).toHaveBeenLastCalledWith(
+          "task-activity",
+          "c6",
+        );
+      });
 
       highlightListMessageMock.mockReturnValue(true);
       await act(async () => {
