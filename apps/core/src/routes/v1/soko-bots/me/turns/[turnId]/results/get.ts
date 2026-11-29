@@ -56,6 +56,8 @@ async function handle(
 ) {
   c.header("Cache-Control", "private, no-store");
   const auth = requireUserAuthContext(c.var.authContext);
+  // A refused Network scope answers its refusal here, before any card is read.
+  void c.var.networkScope.network;
   const owner = sokoBotId
     ? {
         sokoBotId: (
