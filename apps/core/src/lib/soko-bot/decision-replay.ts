@@ -332,6 +332,12 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
         ...(unverifiableLegacyConfirmation && abstainReason
           ? { reason: abstainReason }
           : {}),
+        ...(scenario.availableAtExecution
+          ? { availableAtExecution: [...scenario.availableAtExecution] }
+          : {}),
+        ...(scenario.unobservedAtExecution
+          ? { unobservedAtExecution: [...scenario.unobservedAtExecution] }
+          : {}),
         checkedAt: now,
       },
       fallback: {

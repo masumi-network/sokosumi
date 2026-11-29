@@ -388,6 +388,127 @@ describe("Keel replay scoring invariants", () => {
     expect(diff.verdict).toBe("review");
   });
 
+  it("excludes unobserved execution choices from win/pass scoring for both baseline and Keel while preserving choices", () => {
+    const unobservedScenario: ReplayScenario = replayScenarioSchema.parse({
+      id: "unobserved-hire",
+      kind: "route",
+      source: "receipt-export",
+      candidates: [
+        { id: "HIRE_AGENT", description: "Hire agent", available: true },
+        { id: "MANAGE_WORK", description: "Work", available: true },
+        { id: "CLARIFY", description: "Ask", available: true },
+      ],
+      availableAtExecution: ["MANAGE_WORK", "CLARIFY"],
+      unobservedAtExecution: ["HIRE_AGENT"],
+      input: { message: "Handle this launch research" },
+      expect: {
+        acceptedChoices: ["HIRE_AGENT"],
+      },
+    });
+
+    // Baseline executes HIRE_AGENT without checking unobservedAtExecution.
+    const baselineReceipt = decisionReceiptSchema.parse({
+      schemaVersion: 1,
+      receiptId: "rcpt_base_unobs",
+      kind: "route",
+      turnId: "replay:unobserved-hire",
+      policyVersion: "baseline",
+      model: "typesafe-ai/jev",
+      recordedAt: "2026-11-27T06:00:00.000Z",
+      candidates: unobservedScenario.candidates,
+      offeredCandidateIds: ["HIRE_AGENT", "MANAGE_WORK", "CLARIFY"],
+      choice: "HIRE_AGENT",
+      confidence: 0.95,
+      probabilities: { HIRE_AGENT: 0.95, CLARIFY: 0.05 },
+      abstain: false,
+      validation: {
+        status: "valid",
+        availableAtExecution: unobservedScenario.availableAtExecution,
+        unobservedAtExecution: unobservedScenario.unobservedAtExecution,
+        checkedAt: "2026-11-27T06:00:00.000Z",
+      },
+      fallback: {
+        applied: false,
+        effectiveChoice: "HIRE_AGENT",
+      },
+      latencyMs: 200,
+      costUsd: 0.00004,
+      input: unobservedScenario.input,
+    });
+    const keelReceipt = resolveSelectorDecision({
+      receiptId: "rcpt_keel_unobs",
+      kind: "route",
+      turnId: "replay:unobserved-hire",
+      policyVersion: "keel",
+      model: "typesafe-ai/jev",
+      candidates: unobservedScenario.candidates,
+      availableAtExecution: unobservedScenario.availableAtExecution,
+      unobservedAtExecution: unobservedScenario.unobservedAtExecution,
+      rawChoice: "HIRE_AGENT",
+      probabilities: { HIRE_AGENT: 0.95, CLARIFY: 0.05 },
+      minConfidence: 0.8,
+      fallbackChoice: "CLARIFY",
+      fallbackPolicy: "read_only_clarify",
+      latencyMs: 200,
+      costUsd: 0.00004,
+      input: unobservedScenario.input,
+    });
+
+    const baseScore = scoreReplayCase(
+      unobservedScenario,
+      baselineReceipt,
+      "route-baseline",
+    );
+    const keelScore = scoreReplayCase(
+      unobservedScenario,
+      keelReceipt,
+      "route-keel",
+    );
+
+    expect(baseScore).toMatchObject({
+      choice: "HIRE_AGENT",
+      effectiveChoice: "HIRE_AGENT",
+      validationStatus: "valid",
+      scored: false,
+      selectorWin: false,
+      effectivePass: null,
+    });
+    expect(keelScore).toMatchObject({
+      choice: "HIRE_AGENT",
+      effectiveChoice: "CLARIFY",
+      abstain: true,
+      validationStatus: "abstained",
+      scored: false,
+      selectorWin: false,
+      effectivePass: null,
+    });
+
+    const diff = compareReplayRuns(
+      "route-baseline",
+      [baseScore],
+      "route-keel",
+      [keelScore],
+    );
+    expect(diff.baseline.scored).toBe(0);
+    expect(diff.baseline.selectorWins).toBe(0);
+    expect(diff.baseline.effectivePasses).toBe(0);
+    expect(diff.candidate.scored).toBe(0);
+    expect(diff.candidate.selectorWins).toBe(0);
+    expect(diff.candidate.effectivePasses).toBe(0);
+    expect(diff.improved).toEqual([]);
+    expect(diff.regressed).toEqual([]);
+    expect(diff.flips).toHaveLength(1);
+    expect(diff.flips[0]).toMatchObject({
+      scored: false,
+      baselineChoice: "HIRE_AGENT",
+      baselineEffective: "HIRE_AGENT",
+      baselinePass: null,
+      candidateChoice: "HIRE_AGENT",
+      candidateEffective: "CLARIFY",
+      candidatePass: null,
+    });
+  });
+
   it("validates DecisionOutcome payloads", () => {
     const outcome = decisionOutcomeSchema.parse({
       schemaVersion: 1,

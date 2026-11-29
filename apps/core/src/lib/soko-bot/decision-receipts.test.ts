@@ -381,6 +381,62 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     const exported = receiptToReplayScenario(receipt);
     expect(exported.availableAtExecution).not.toContain("HIRE_AGENT");
     expect(exported.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    // New receipts with complete dispatch observations persist `unobservedAtExecution: []`
+    // so an observed live hire target stays executable on export.
+    const observedTrueReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_observed_hire_true",
+      message: "Update the roadmap task",
+      classification: classified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: true,
+      grantedCapabilities: ["update_task", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    expect(observedTrueReceipt.validation.unobservedAtExecution).toEqual([]);
+    expect(observedTrueReceipt.validation.availableAtExecution).toContain(
+      "HIRE_AGENT",
+    );
+    const observedTrueExport = receiptToReplayScenario(observedTrueReceipt);
+    expect(observedTrueExport.availableAtExecution).toContain("HIRE_AGENT");
+    expect(observedTrueExport.unobservedAtExecution).toBeUndefined();
+
+    // Historical receipt (missing `unobservedAtExecution`) from a non-hire turn
+    // included HIRE_AGENT in `availableAtExecution` without checking the
+    // marketplace; exporter treats unselected HIRE_AGENT as unknown.
+    const legacyNonHireReceipt = {
+      ...observedTrueReceipt,
+      receiptId: "rcpt_legacy_non_hire",
+      validation: {
+        status: observedTrueReceipt.validation.status,
+        availableAtExecution:
+          observedTrueReceipt.validation.availableAtExecution,
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+    };
+    const legacyNonHireExport = receiptToReplayScenario(legacyNonHireReceipt);
+    expect(legacyNonHireExport.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(legacyNonHireExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    // Historical receipt where HIRE_AGENT WAS selected and valid proves live
+    // availability at execution and retains HIRE_AGENT.
+    const legacyValidHireReceipt = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_legacy_valid_hire",
+      choice: "HIRE_AGENT",
+      fallback: { applied: false, effectiveChoice: "HIRE_AGENT" },
+    };
+    const legacyValidHireExport = receiptToReplayScenario(
+      legacyValidHireReceipt,
+    );
+    expect(legacyValidHireExport.availableAtExecution).toContain("HIRE_AGENT");
+    expect(legacyValidHireExport.unobservedAtExecution).toBeUndefined();
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

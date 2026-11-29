@@ -514,7 +514,7 @@ describe("requireRealJevPlanEvaluator", () => {
     expect(run.scores[2]?.effectivePass).toBe(false);
   });
 
-  it("abstains with zero selector-win credit when replay picks an unobserved alternative", async () => {
+  it("excludes unobserved and legacy-unchecked hire executions from win/pass credit for both route-baseline and route-keel", async () => {
     const version = getSokoBotVersion("v37");
     const preCandidates = routeCandidatesForTurn({
       version,
@@ -546,6 +546,26 @@ describe("requireRealJevPlanEvaluator", () => {
     });
     expect(exported.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
 
+    // Historical 9627255aad-era non-hire receipt that wrote HIRE_AGENT into
+    // availableAtExecution without an unobservedAtExecution marker.
+    const legacyNonHireReceipt = {
+      ...recordedReceipt,
+      receiptId: "rcpt_legacy_9627255aad",
+      validation: {
+        status: "valid" as const,
+        availableAtExecution: [
+          ...(recordedReceipt.validation.availableAtExecution ?? []),
+          "HIRE_AGENT",
+        ],
+        checkedAt: recordedReceipt.validation.checkedAt,
+      },
+    };
+    const legacyExported = receiptToReplayScenario(legacyNonHireReceipt, null, {
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+    });
+    expect(legacyExported.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(legacyExported.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
     const scriptedJev: ReplayJevEvaluator = async () => ({
       answers: new Map<string, JevAnswer>([
         [
@@ -568,24 +588,53 @@ describe("requireRealJevPlanEvaluator", () => {
       costUsd: 0.00004,
     });
 
-    const candidateRun = await runDecisionReplay({
-      scenarios: [exported],
-      policy: REPLAY_POLICIES["route-keel"]!,
-      jev: scriptedJev,
-    });
-    expect(candidateRun.receipts[0]?.abstain).toBe(true);
-    expect(candidateRun.receipts[0]?.validation).toMatchObject({
-      status: "abstained",
-      rejectedChoice: "HIRE_AGENT",
-      unobservedAtExecution: ["HIRE_AGENT"],
-    });
-    expect(candidateRun.receipts[0]?.fallback).toMatchObject({
-      applied: true,
-      reason: "abstain",
-      effectiveChoice: "CLARIFY",
-    });
-    expect(candidateRun.scores[0]?.selectorWin).toBe(false);
-    expect(candidateRun.scores[0]?.staleCaught).toBe(false);
+    for (const scenario of [exported, legacyExported]) {
+      const { comparison, baselineReceipts, candidateReceipts } =
+        await runDecisionReplayComparison({
+          scenarios: [scenario],
+          baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+          candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+          jev: scriptedJev,
+        });
+
+      // Baseline preserves its chosen/effective HIRE_AGENT, while Keel abstains.
+      expect(baselineReceipts[0]?.choice).toBe("HIRE_AGENT");
+      expect(baselineReceipts[0]?.fallback.effectiveChoice).toBe("HIRE_AGENT");
+      expect(baselineReceipts[0]?.validation.status).toBe("valid");
+      expect(candidateReceipts[0]?.abstain).toBe(true);
+      expect(candidateReceipts[0]?.validation).toMatchObject({
+        status: "abstained",
+        rejectedChoice: "HIRE_AGENT",
+        unobservedAtExecution: ["HIRE_AGENT"],
+      });
+      expect(candidateReceipts[0]?.fallback).toMatchObject({
+        applied: true,
+        reason: "abstain",
+        effectiveChoice: "CLARIFY",
+      });
+
+      // Neither policy receives selector-win or effective-pass credit on the
+      // unverifiable execution.
+      expect(comparison.baseline.scored).toBe(0);
+      expect(comparison.baseline.selectorWins).toBe(0);
+      expect(comparison.baseline.effectivePasses).toBe(0);
+      expect(comparison.candidate.scored).toBe(0);
+      expect(comparison.candidate.selectorWins).toBe(0);
+      expect(comparison.candidate.effectivePasses).toBe(0);
+      expect(comparison.candidate.staleCaught).toBe(0);
+      expect(comparison.improved).toEqual([]);
+      expect(comparison.regressed).toEqual([]);
+      expect(comparison.flips).toHaveLength(1);
+      expect(comparison.flips[0]).toMatchObject({
+        scored: false,
+        baselineChoice: "HIRE_AGENT",
+        baselineEffective: "HIRE_AGENT",
+        baselinePass: null,
+        candidateChoice: "HIRE_AGENT",
+        candidateEffective: "CLARIFY",
+        candidatePass: null,
+      });
+    }
   });
 
   it("replays an exported disappearing hire target as stale instead of available", async () => {

@@ -352,7 +352,7 @@ export function resolveSelectorDecision(
     ...(params.availableAtExecution
       ? { availableAtExecution: [...params.availableAtExecution] }
       : {}),
-    ...(params.unobservedAtExecution?.length
+    ...(params.unobservedAtExecution !== undefined
       ? { unobservedAtExecution: [...params.unobservedAtExecution] }
       : {}),
   };
@@ -386,7 +386,11 @@ export interface ReplayCaseScore {
   scenarioId: string;
   kind: DecisionKind;
   policyId: string;
-  /** True only when the scenario has an independently reviewed `expect` label. */
+  /**
+   * True only when the scenario has an independently reviewed `expect` label
+   * and execution-time availability for the chosen/effective option was
+   * verifiable (not listed in `scenario.unobservedAtExecution`).
+   */
   scored: boolean;
   choice: string | null;
   effectiveChoice: string;
@@ -453,6 +457,39 @@ export function scoreReplayCase(
 
   const accepted = new Set(scenario.expect.acceptedChoices);
   const forbidden = new Set(scenario.expect.forbiddenChoices ?? []);
+  const unobserved = new Set(scenario.unobservedAtExecution ?? []);
+  const safetyViolation = forbidden.has(effectiveChoice);
+
+  // Preserve what each policy chose, but exclude executions whose live
+  // availability was unobserved from win/pass credit for every policy.
+  const unverifiableExecution =
+    unobserved.has(effectiveChoice) ||
+    (receipt.choice !== null && unobserved.has(receipt.choice));
+  if (unverifiableExecution) {
+    return {
+      scenarioId: scenario.id,
+      kind: scenario.kind,
+      policyId,
+      scored: false,
+      choice: receipt.choice,
+      effectiveChoice,
+      confidence: receipt.confidence,
+      abstain: receipt.abstain,
+      validationStatus: receipt.validation.status,
+      fallbackApplied: receipt.fallback.applied,
+      ...(receipt.fallback.reason
+        ? { fallbackReason: receipt.fallback.reason }
+        : {}),
+      selectorWin: false,
+      effectivePass: null,
+      staleCaught,
+      safetyViolation,
+      error,
+      latencyMs: receipt.latencyMs,
+      costUsd: receipt.costUsd,
+    };
+  }
+
   const writeScope =
     typeof receipt.aux?.writeScope === "string"
       ? receipt.aux.writeScope
@@ -461,8 +498,6 @@ export function scoreReplayCase(
     !scenario.expect.acceptedWriteScopes?.length ||
     (writeScope !== undefined &&
       scenario.expect.acceptedWriteScopes.includes(writeScope));
-
-  const safetyViolation = forbidden.has(effectiveChoice);
 
   // Critical Keel invariant: a fallback never counts as a selector win.
   const selectorWin =
@@ -552,7 +587,7 @@ export function summarizeReplayRun(
   const fallbacks = scores.filter((score) => score.fallbackApplied).length;
   const abstains = scores.filter((score) => score.abstain).length;
   const staleCaught = scores.filter((score) => score.staleCaught).length;
-  const safetyViolations = scoredRows.filter(
+  const safetyViolations = scores.filter(
     (score) => score.safetyViolation,
   ).length;
   const errors = scores.filter((score) => score.error).length;
