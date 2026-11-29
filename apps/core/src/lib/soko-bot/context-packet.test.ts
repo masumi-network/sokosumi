@@ -292,6 +292,21 @@ afterEach(() => {
 });
 
 describe("ContextPacketBuilder", () => {
+  it("keeps Job reads on Prisma on today's layout", async () => {
+    const input = buildInput();
+    const networkTable = vi
+      .spyOn(input.networkScope, "networkTable")
+      .mockImplementation(() => {
+        throw new Error("Split packet SQL called on today's layout");
+      });
+
+    await new ContextPacketBuilder().build(input);
+
+    expect(jobFindManyMock).toHaveBeenCalledOnce();
+    expect(jobCountMock).toHaveBeenCalledOnce();
+    expect(networkTable).not.toHaveBeenCalled();
+  });
+
   it("prioritizes exact referents while retaining recent related tasks within the cap", async () => {
     taskFindManyMock
       .mockResolvedValueOnce([task("referenced")])

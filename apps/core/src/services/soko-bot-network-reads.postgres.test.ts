@@ -127,6 +127,7 @@ const PREPROD_ACTION_AGENT = "fixture-preprod-action-agent";
 const INPUT_JOB = "fixture-job-awaiting-approved-input";
 const HIDDEN = "fixture-job-on-hidden-parent";
 const SCOPE_JOB = "fixture-job-visible-only-to-preprod-project-bot";
+const OUTSIDE_JOB = "outside-workspace-job";
 const END = new Date("2099-01-01T00:00:00.000Z");
 const CLOCK = new Date("2026-11-28T12:00:00.000Z");
 const SNAPSHOT_ID = "01960001-0001-7001-8001-000000000901";
@@ -370,7 +371,7 @@ async function seedNetwork(scope: NetworkScope, label: string) {
         taskId: scope.network === "mainnet" ? privateTaskId : publicTaskId,
       },
       {
-        id: "outside-workspace-job",
+        id: OUTSIDE_JOB,
         name: "Outside workspace",
         workspaceId: outsideWorkspaceId,
         projectId: null,
@@ -570,9 +571,7 @@ function expectVisibleJobs(
     expect.objectContaining({ id: JOB, name: `${label} Job` }),
   );
   expect(
-    packet.jobs.some(
-      ({ id }) => id === HIDDEN || id === "outside-workspace-job",
-    ),
+    packet.jobs.some(({ id }) => id === HIDDEN || id === OUTSIDE_JOB),
   ).toBe(false);
   expect(packet.counts.jobs).toBe(label === "Mainnet" ? 28 : 29);
   expect(packet.projects).toContainEqual(
@@ -920,7 +919,7 @@ describe.runIf(Boolean(privateDatabase))(
           kind: "AGENT",
         });
         expect(candidates.jobIds).not.toContain(HIDDEN);
-        expect(candidates.jobIds).not.toContain("outside-workspace-job");
+        expect(candidates.jobIds).not.toContain(OUTSIDE_JOB);
 
         const sharedScope = { sokoBotId: id(12), workspaceId, projectId };
         const write = await observing(() =>
@@ -1383,15 +1382,129 @@ describe.runIf(Boolean(privateDatabase))(
         60_000,
       );
 
-      it("hides another member's Job and private Tasks from the split status tool", async () => {
+      it("hides Jobs outside a personal bot's Workspace, ownership or Task visibility", async () => {
         await seedPreprod();
         const turnId = id(56);
         await runningTurn(turnId, "preprod");
-        for (const jobId of [ACTION_JOB, HIDDEN]) {
+        for (const jobId of [ACTION_JOB, HIDDEN, OUTSIDE_JOB]) {
           await expect(
             tool(turnId, "get_job_status", { jobId }, jobId),
           ).resolves.toMatchObject({ result: null });
         }
+      });
+
+      it("limits shared Job visibility to the delegating bot and Network", async () => {
+        await seedPreprod();
+        const preprod = createNetworkScope("preprod");
+        const personalTurn = id(58);
+        const preprodTurn = id(59);
+        const mainnetTurn = id(60);
+        const delegatedJobId = "job-delegated-only-on-preprod";
+        for (const scope of [mainnet, preprod]) {
+          await scope.networkDb.job.create({
+            data: {
+              id: delegatedJobId,
+              agentId: AGENT,
+              agentJobId: delegatedJobId,
+              ownerId: OTHER,
+              workspaceId,
+              jobType: "FREE",
+            },
+          });
+        }
+        await runningTurn(personalTurn, "preprod");
+        await runningTurn(preprodTurn, "preprod", id(12));
+        await runningTurn(mainnetTurn, "mainnet", id(12));
+        await prisma.sokoBotDelegation.createMany({
+          data: [
+            { turnId: personalTurn, jobId: HIDDEN },
+            { turnId: preprodTurn, jobId: delegatedJobId },
+          ].map((delegation) => ({
+            network: "preprod",
+            toolCallId: "delegated-job",
+            kind: "JOB",
+            action: "hire_agent",
+            ...delegation,
+          })),
+        });
+        await expect(
+          tool(preprodTurn, "get_job_status", { jobId: HIDDEN }, "other-bot"),
+        ).resolves.toMatchObject({ result: null });
+        await expect(
+          tool(
+            preprodTurn,
+            "get_job_status",
+            { jobId: delegatedJobId },
+            "own-bot",
+          ),
+        ).resolves.toMatchObject({ result: { id: delegatedJobId } });
+        await expect(
+          tool(mainnetTurn, "get_job_status", { jobId: delegatedJobId }),
+        ).resolves.toMatchObject({ result: null });
+
+        const sharedScope = { sokoBotId: id(12), workspaceId, projectId };
+        await expect(
+          sokoBotWriteScopeRefusal(prisma, preprod, sharedScope, {
+            jobId: delegatedJobId,
+          }),
+        ).resolves.toBeNull();
+      });
+
+      it("excludes cross-Workspace Jobs, Tasks and result rows on the same Network", async () => {
+        await seedPreprod();
+        const preprod = createNetworkScope("preprod");
+        const outsideTask = await prisma.task.create({
+          data: {
+            ownerId: OTHER,
+            name: "Public Task in another Workspace",
+            visibility: "PUBLIC",
+            workspaceId: outsideWorkspaceId,
+          },
+        });
+        const movedJob = await preprod.networkDb.job.create({
+          data: {
+            id: "job-moved-from-another-workspace",
+            taskId: outsideTask.id,
+            agentId: AGENT,
+            agentJobId: "moved-job",
+            ownerId: OTHER,
+            workspaceId,
+            jobType: "FREE",
+          },
+        });
+        const sharedTurn = await runningTurn(id(61), "preprod", id(12));
+        await prisma.sokoBotDelegation.create({
+          data: {
+            network: "preprod",
+            turnId: sharedTurn.id,
+            toolCallId: "outside-job",
+            kind: "JOB",
+            action: "hire_agent",
+            jobId: OUTSIDE_JOB,
+          },
+        });
+        const sharedScope = { sokoBotId: id(12), workspaceId, projectId: null };
+        for (const jobId of [movedJob.id, OUTSIDE_JOB]) {
+          await expect(
+            sokoBotWriteScopeRefusal(prisma, preprod, sharedScope, { jobId }),
+            jobId,
+          ).resolves.toBe("Job not found");
+        }
+
+        await expect(
+          readSplitBotJob(preprod, preprod.networkDb, OUTSIDE_JOB, workspaceId),
+        ).resolves.toBeNull();
+        await expect(
+          readSplitBotJob(
+            preprod,
+            preprod.networkDb,
+            OUTSIDE_JOB,
+            outsideWorkspaceId,
+          ),
+        ).resolves.toMatchObject({
+          id: OUTSIDE_JOB,
+          workspaceId: outsideWorkspaceId,
+        });
       });
 
       it("excludes other Projects and the owner's private Task from split readers", async () => {
@@ -1491,6 +1604,48 @@ describe.runIf(Boolean(privateDatabase))(
           workspaceId,
         );
         expect(row?.events[0]?.blobs[0]?.size).toBe(size);
+      });
+
+      it("orders split Job lists by recency and breaks packet ties before the limit", async () => {
+        await seedPreprod();
+        const preprod = createNetworkScope("preprod");
+        const tiedJobs = Array.from(
+          { length: 26 },
+          (_, index) => `tied-job-${String(index).padStart(2, "0")}`,
+        );
+        await preprod.networkDb.job.createMany({
+          data: [
+            ...tiedJobs.map((id) => ({ id, updatedAt: CLOCK })),
+            { id: "newest-job", updatedAt: new Date(CLOCK.getTime() + 1_000) },
+            { id: "oldest-job", updatedAt: new Date(CLOCK.getTime() - 1_000) },
+          ].map((job) => ({
+            ...job,
+            agentId: AGENT,
+            agentJobId: job.id,
+            ownerId: OTHER,
+            workspaceId: outsideWorkspaceId,
+            jobType: "FREE",
+          })),
+        });
+
+        const { packet } = await new ContextPacketBuilder().build({
+          ...packetInput(preprod),
+          userId: OTHER,
+          workspaceId: outsideWorkspaceId,
+        });
+        expect(packet.jobs.map(({ id }) => id)).toEqual([
+          "newest-job",
+          ...tiedJobs.toReversed().slice(0, 23),
+        ]);
+        const { jobIds } = await loadClassificationContext(
+          preprod,
+          sokoBotTurnReader(OTHER, "OWNER", null),
+          outsideWorkspaceId,
+          "",
+        );
+        expect(jobIds.at(0)).toBe("newest-job");
+        expect(jobIds.slice(1, -1).sort()).toEqual(tiedJobs);
+        expect(jobIds.at(-1)).toBe("oldest-job");
       });
     });
   },

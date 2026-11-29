@@ -465,7 +465,7 @@ describe("finishTurn", () => {
     expect(claimsActionMock).toHaveBeenNthCalledWith(1, reply, [
       "Created social post (draft awaiting approval; not scheduled)",
     ]);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: [
         "I prepared three X drafts from the one-pager:",
         "- Draft 1: Typed memory replaces stale notes automatically.",
@@ -502,7 +502,7 @@ describe("finishTurn", () => {
       true,
     );
 
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: "I drafted three X posts from the one-pager.",
       replyCheck: "cut",
     });
@@ -517,7 +517,7 @@ describe("finishTurn", () => {
     claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
     claimsActionBySentenceMock.mockResolvedValueOnce([null, null]);
     await finish("I created a task. I forwarded the invoice to Finance.", true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
       replyCheck: "cut",
     });
@@ -532,7 +532,7 @@ describe("finishTurn", () => {
     claimsActionMock.mockResolvedValueOnce(true);
     claimsActionBySentenceMock.mockResolvedValueOnce([null]);
     await finish("I forwarded the invoice to Finance.", true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
       replyCheck: "cut",
     });
@@ -547,7 +547,7 @@ describe("finishTurn", () => {
     claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
     claimsActionBySentenceMock.mockResolvedValueOnce([true, true]);
     await finish("I created a task. I forwarded the invoice to Finance.", true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
       replyCheck: "cut",
     });
@@ -567,7 +567,7 @@ describe("finishTurn", () => {
       true,
     );
 
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: "The file is ready for review.",
       replyCheck: "cut",
     });
@@ -587,7 +587,7 @@ describe("finishTurn", () => {
       true,
     );
 
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: "The file is ready for review.",
       replyCheck: "cut",
     });
@@ -606,7 +606,7 @@ describe("finishTurn", () => {
 
     await finish("I created the task, and I assigned it to Hannah.", true);
 
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
       replyCheck: "cut",
     });

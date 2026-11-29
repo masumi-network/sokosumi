@@ -222,6 +222,18 @@ describe("automatic result previews", () => {
     );
   });
 
+  it("refuses a Preprod JobInput receipt before reading the public transaction", async () => {
+    calls.mockResolvedValue([
+      { ...receipt, capability: "provide_job_input", targetId: "input-1" },
+    ]);
+    const preprod: NetworkScope = { ...scope, network: "preprod" };
+
+    await expect(
+      prepareTurnActionResultPreviews("turn", turn, preprod, tx),
+    ).rejects.toThrow("Expected the Mainnet scope, got preprod's");
+    expect(jobInput).not.toHaveBeenCalled();
+  });
+
   it("propagates preview write conflicts for settlement retry", async () => {
     calls.mockResolvedValue([receipt]);
     const conflict = Object.assign(new Error("Serialization conflict"), {
