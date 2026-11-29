@@ -30,6 +30,7 @@
  */
 import "@hono/zod-openapi";
 import { readFileSync, writeFileSync } from "node:fs";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
@@ -818,13 +819,38 @@ it.skipIf(!enabled)(
             inputData: { prompt: "hello" },
           }),
         });
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      const { networkDb } = createNetworkScope("mainnet");
+      /** The Job's purchases on Mainnet, and its debit's amount. */
+      const owned = async (jobId: string) => ({
+        purchases: (
+          await networkDb.jobPurchase.findMany({ where: { jobId } })
+        ).map(({ jobId: of, externalId }) => ({ jobId: of, externalId })),
+        debit: (
+          await networkDb.job.findUniqueOrThrow({
+            where: { id: jobId },
+            select: { transaction: { select: { amount: true } } },
+          })
+        ).transaction?.amount,
+      });
+      const free = await hire("hire-free");
+      expect(free.status).toBe(201);
+      expect(await owned((await free.json()).data.id)).toEqual({
+        purchases: [],
+        debit: undefined,
+      });
+      expect(node.requests).toHaveLength(0);
+      const paid = await hire("hire-v1");
+      expect(paid.status).toBe(201);
+      const job = (await paid.json()).data;
+      // The paid Job owns the one purchase the node answered, on Mainnet.
+      expect(await owned(job.id)).toEqual({
+        purchases: [{ jobId: job.id, externalId: "fixture-purchase" }],
+        debit: -convertCreditsToCents(job.credits),
+      });
       if (onSplitLayout) {
         // The hire commits on this layout (ticket 25) and posts the same
         // purchase as today's; the refund is the Job sync's slice (25-5).
-        expect((await hire("hire-free")).status).toBe(201);
-        expect(node.requests).toHaveLength(0);
-        const paid = await hire("hire-v1");
-        expect(paid.status).toBe(201);
         const today = JSON.parse(
           readFileSync(
             new URL("./masumi-mainnet-jobs.http.json", import.meta.url),
@@ -834,19 +860,8 @@ it.skipIf(!enabled)(
         expect(JSON.parse(JSON.stringify(node.requests))).toEqual(
           today.slice(0, 1),
         );
-        const job = (await paid.json()).data;
-        const { createNetworkScope } = await import("@/lib/db/network-scope");
-        const purchase = await createNetworkScope(
-          "mainnet",
-        ).networkDb.jobPurchase.findUnique({ where: { jobId: job.id } });
-        expect(purchase?.jobId).toBe(job.id);
         return;
       }
-      expect((await hire("hire-free")).status).toBe(201);
-      expect(node.requests).toHaveLength(0);
-      const paid = await hire("hire-v1");
-      expect(paid.status).toBe(201);
-      const job = (await paid.json()).data;
       const refund = await app.request(
         "https://example.com/v1/jobs/" + job.id + "/refund",
         { method: "POST", headers },

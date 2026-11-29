@@ -177,7 +177,9 @@ let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
 let app: ReturnType<
   typeof import("@/test-fixtures/core-session").createCoreApp
 >;
-let node: { requests: unknown[] };
+let node: ReturnType<
+  typeof import("@/test/masumi-sync-http").stubMasumiSyncHttp
+>;
 const names = testSchemaNames();
 const mainnetSchema = names.DATABASE_SCHEMA_MAINNET || "public";
 const preprodSchema = names.DATABASE_SCHEMA_PREPROD || "public";
@@ -404,6 +406,10 @@ if (enabled) {
     const { stubMasumiSyncHttp } = await import("@/test/masumi-sync-http");
     app = createCoreApp();
     node = stubMasumiSyncHttp();
+    // Distinct purchases get distinct ids, as on a real node; a retry posts
+    // the same body and gets the same id.
+    node.purchaseId = ({ identifierFromPurchaser }) =>
+      `node-purchase-${identifierFromPurchaser}`;
   }, SETUP_TIMEOUT);
   afterAll(async () => {
     try {
@@ -443,16 +449,8 @@ async function networkRows(client: Client, schema: string) {
     purchases: await all("jobPurchase"),
     transactions: await all("Transaction"),
     consumptions: await all("credit_consumption"),
-    buckets: (
-      await client.query(
-        `SELECT id, amount FROM "${schema}"."credit_bucket" ORDER BY id`,
-      )
-    ).rows,
-    agents: (
-      await client.query(
-        `SELECT id, "jobCount", "updatedAt" FROM "${schema}"."Agent" ORDER BY id`,
-      )
-    ).rows,
+    buckets: await all("credit_bucket", "id"),
+    agents: await all("Agent", "id"),
   };
 }
 
@@ -498,29 +496,30 @@ function named(value: unknown): unknown {
   return JSON.parse(text);
 }
 
+type One = { sql: string; values: unknown[] };
+/** An autocommit statement, and the earlier ones of its group it awaited. */
+type Sent = One & { after: number[] };
+type Phase = { transaction: One[] } | { autocommit: Sent[] };
+
 /**
  * The statements in the order sent, in phases: each transaction whole, in
  * its own order from BEGIN to COMMIT or ROLLBACK, and the autocommit
- * statements sent between two transactions as one group, sorted, because
- * the catalog's reads go out at once on several connections and arrive in
- * any order. Text and bound values as sent.
+ * statements sent between two transactions as one group, also in the order
+ * sent. `after` names the statements of the group that were answered before
+ * this one was sent: the order between those is the code's, the order of the
+ * others (the catalog's reads, which go out at once on several connections)
+ * is the pool's. Text and bound values as sent.
  */
-function sent(log: Awaited<ReturnType<typeof observing>>["log"]) {
-  type One = { sql: string; values: unknown[] };
-  const phases: Array<{ transaction: One[] } | { autocommit: One[] }> = [];
+function sent(log: Awaited<ReturnType<typeof observing>>["log"]): Phase[] {
+  const phases: Phase[] = [];
   const open = new Map<number, One[]>();
-  let group: One[] = [];
+  let group: Array<{ one: Sent; answered: number | null; at: number }> = [];
   const flush = () => {
-    if (group.length === 0) return;
-    const key = (one: One) => JSON.stringify(one);
-    phases.push({
-      autocommit: group.sort((a, b) =>
-        key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0,
-      ),
-    });
+    if (group.length > 0)
+      phases.push({ autocommit: group.map(({ one }) => one) });
     group = [];
   };
-  for (const { connection, text, values } of log) {
+  for (const { connection, text, values, sent: at, answered } of log) {
     const one = { sql: text.replace(/\s+/g, " ").trim(), values };
     const transaction = open.get(connection);
     if (/^BEGIN\b/i.test(one.sql)) {
@@ -532,11 +531,73 @@ function sent(log: Awaited<ReturnType<typeof observing>>["log"]) {
       transaction.push(one);
       if (/^(COMMIT|ROLLBACK)\b/i.test(one.sql)) open.delete(connection);
     } else {
-      group.push(one);
+      const after = group.flatMap((earlier, index) =>
+        earlier.answered !== null && earlier.answered < at ? [index] : [],
+      );
+      group.push({ one: { ...one, after }, answered, at });
     }
   }
   flush();
   return phases;
+}
+
+/**
+ * `observed`'s phases in `base`'s order where only the pool's order differs:
+ * two autocommit statements may change places when one of the two runs had
+ * both in flight at once (sent before the other's answer). Any other change of order, text
+ * or value is left as observed, and `after` (a timing) is dropped from both.
+ */
+function inBaseOrder(observed: Phase[], base: Phase[]) {
+  const strip = (phases: Phase[]) =>
+    phases.map((phase) =>
+      "autocommit" in phase
+        ? {
+            autocommit: phase.autocommit.map(({ sql, values }) => ({
+              sql,
+              values,
+            })),
+          }
+        : phase,
+    );
+  if (observed.length !== base.length) return [strip(observed), strip(base)];
+  const reordered = observed.map((phase, at) => {
+    const there = base[at];
+    if (!("autocommit" in phase) || !there || !("autocommit" in there))
+      return phase;
+    const key = ({ sql, values }: One) => JSON.stringify({ sql, values });
+    // Each observed statement's place in the base: the nth of equal ones.
+    const seen = new Map<string, number>();
+    const place = phase.autocommit.map((one) => {
+      const k = key(one);
+      const nth = seen.get(k) ?? 0;
+      seen.set(k, nth + 1);
+      return there.autocommit.findIndex(
+        (other, index) =>
+          key(other) === k &&
+          there.autocommit.slice(0, index).filter((o) => key(o) === k)
+            .length === nth,
+      );
+    });
+    if (place.includes(-1) || new Set(place).size !== there.autocommit.length)
+      return phase;
+    for (const [i, x] of phase.autocommit.entries())
+      for (let j = 0; j < i; j += 1) {
+        const [pi, pj] = [place[i] ?? -1, place[j] ?? -1];
+        if (pj < pi) continue;
+        // Swapped: refused when each run sent the later one only after the
+        // earlier one's answer. Code that awaits one before the other never
+        // has both in flight; the pool's order has them in flight in a run.
+        if (x.after.includes(j) && there.autocommit[pj]?.after.includes(pi))
+          return phase;
+      }
+    return {
+      autocommit: phase.autocommit
+        .map((one, i) => ({ one, at: place[i] ?? 0 }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ one }) => one),
+    };
+  });
+  return [strip(reordered), strip(base)];
 }
 
 interface Observed {
@@ -564,7 +625,8 @@ async function observe(
   try {
     const { outcome, log } = await observing(async () => {
       const response = await request();
-      return { status: response.status, body: await response.json() };
+      // The body as sent: its text, not a parse of it.
+      return { status: response.status, body: await response.text() };
     });
     const sentry = vi
       .mocked(Sentry.captureException)
@@ -616,7 +678,14 @@ function expectAsOnMain(
   const base = recorded()[name];
   if (!base) throw new Error(`The base file has no case "${name}"`);
   if (!onSplitLayout) {
-    expect(observed).toEqual(base);
+    const [here, there] = inBaseOrder(
+      observed.statements as Phase[],
+      base.statements as Phase[],
+    );
+    expect({ ...observed, statements: here }).toEqual({
+      ...base,
+      statements: there,
+    });
     return;
   }
   const { statements: _here, rows: hereRows, ...here } = observed;
@@ -656,6 +725,77 @@ const hire = (
     body: body(prompt),
   });
 
+type Row = Record<string, unknown>;
+type NetworkRows = Record<
+  "jobs" | "purchases" | "transactions" | "consumptions",
+  Row[]
+>;
+
+/**
+ * A successful hire's own purchase: a paid Job owns exactly one purchase
+ * row, on the Job's Network, with the id the node gave the one purchase it
+ * was posted (the Job's purchaser identifier and price), and the Job's debit
+ * is the price; the other Network has none of it; nothing went to Sentry. A
+ * free Job has no purchase and no post.
+ */
+function expectOwnPurchase(
+  observed: Observed,
+  network: "mainnet" | "preprod",
+  paid?: { lovelace: bigint; charged: boolean },
+) {
+  expect(observed.status).toBe(201);
+  expect(observed.sentry).toEqual([]);
+  const jobId = (JSON.parse(observed.body as string) as { data: Row }).data.id;
+  const rows = observed.rows as Record<string, NetworkRows | undefined>;
+  const here = rows[network];
+  const other = onSplitLayout
+    ? rows[network === "mainnet" ? "preprod" : "mainnet"]
+    : undefined;
+  const job = here?.jobs.find(({ id }) => id === jobId);
+  expect(job, "the Job is on its Network").toBeDefined();
+  const posted = (observed.node as Array<{ url: string; body: string }>)
+    .filter(({ url }) => url.endsWith("/payment/purchase"))
+    .map(({ url, body: sentBody }) => ({ url, body: JSON.parse(sentBody) }));
+  if (!paid) {
+    expect(job?.transactionId).toBeNull();
+    expect(posted).toEqual([]);
+    expect(here?.purchases.filter((row) => row.jobId === jobId)).toEqual([]);
+    expect(other?.purchases.filter((row) => row.jobId === jobId) ?? []).toEqual(
+      [],
+    );
+    return;
+  }
+  const identifier = job?.identifierFromPurchaser as string;
+  expect(posted).toEqual([
+    {
+      url: `https://${network === "mainnet" ? "" : "preprod."}example.com/payment/purchase`,
+      body: expect.objectContaining({
+        identifierFromPurchaser: identifier,
+        network: network === "mainnet" ? "Mainnet" : "Preprod",
+        Amounts: [{ unit: "", amount: String(paid.lovelace) }],
+      }),
+    },
+  ]);
+  const externalId = `node-purchase-${identifier}`;
+  expect(
+    here?.purchases.filter(
+      (row) => row.jobId === jobId || row.externalId === externalId,
+    ),
+  ).toEqual([expect.objectContaining({ jobId, externalId })]);
+  expect(
+    other?.purchases.filter(
+      (row) => row.jobId === jobId || row.externalId === externalId,
+    ) ?? [],
+  ).toEqual([]);
+  // The Job's debit: the price, consumed from credits only where it charges.
+  const debit = here?.transactions.find(({ id }) => id === job?.transactionId);
+  expect(debit?.amount).toBe(String(-paid.lovelace * CENTS_PER_LOVELACE));
+  const consumed = (here?.consumptions ?? [])
+    .filter(({ transactionId }) => transactionId === debit?.id)
+    .reduce((sum, { amount }) => sum + BigInt(amount as string), 0n);
+  expect(consumed).toBe(paid.charged ? paid.lovelace * CENTS_PER_LOVELACE : 0n);
+}
+
 describe.skipIf(!enabled)("the hire on the request's Network", () => {
   beforeAll(async () => {
     if (onSplitLayout) preprodAtStart = named((await rowsLeft()).preprod);
@@ -664,10 +804,9 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   it(
     "hires a free Agent without the Network header",
     async () => {
-      expectAsOnMain(
-        "free hire, no header",
-        await observe(() => hire(ids.free, bearer(ids.owner))),
-      );
+      const observed = await observe(() => hire(ids.free, bearer(ids.owner)));
+      expectOwnPurchase(observed, "mainnet");
+      expectAsOnMain("free hire, no header", observed);
     },
     CASE_TIMEOUT,
   );
@@ -675,15 +814,14 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   it(
     "hires a free Agent with the Mainnet header",
     async () => {
-      expectAsOnMain(
-        "free hire, Mainnet header",
-        await observe(() =>
-          hire(ids.free, {
-            ...bearer(ids.owner),
-            "X-Sokosumi-Network": "mainnet",
-          }),
-        ),
+      const observed = await observe(() =>
+        hire(ids.free, {
+          ...bearer(ids.owner),
+          "X-Sokosumi-Network": "mainnet",
+        }),
       );
+      expectOwnPurchase(observed, "mainnet");
+      expectAsOnMain("free hire, Mainnet header", observed);
     },
     CASE_TIMEOUT,
   );
@@ -691,10 +829,12 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   it(
     "hires a paid Agent without the Network header",
     async () => {
-      expectAsOnMain(
-        "paid hire, no header",
-        await observe(() => hire(ids.paid, bearer(ids.owner))),
-      );
+      const observed = await observe(() => hire(ids.paid, bearer(ids.owner)));
+      expectOwnPurchase(observed, "mainnet", {
+        lovelace: PRICE.mainnet,
+        charged: true,
+      });
+      expectAsOnMain("paid hire, no header", observed);
     },
     CASE_TIMEOUT,
   );
@@ -702,15 +842,17 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   it(
     "hires a paid Agent with the Mainnet header",
     async () => {
-      expectAsOnMain(
-        "paid hire, Mainnet header",
-        await observe(() =>
-          hire(ids.paid, {
-            ...bearer(ids.owner),
-            "X-Sokosumi-Network": "mainnet",
-          }),
-        ),
+      const observed = await observe(() =>
+        hire(ids.paid, {
+          ...bearer(ids.owner),
+          "X-Sokosumi-Network": "mainnet",
+        }),
       );
+      expectOwnPurchase(observed, "mainnet", {
+        lovelace: PRICE.mainnet,
+        charged: true,
+      });
+      expectAsOnMain("paid hire, Mainnet header", observed);
     },
     CASE_TIMEOUT,
   );
@@ -718,19 +860,58 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   it(
     "hires for a Task as its Soko Bot",
     async () => {
-      expectAsOnMain(
-        "Task hire by its Soko Bot",
-        await observe(() =>
-          app.request(`https://example.com/v1/tasks/${ids.botTask}/jobs`, {
-            method: "POST",
-            headers: { ...json, ...bearer(botToken) },
-            body: JSON.stringify({
-              ...JSON.parse(body()),
-              agentId: ids.paid,
-            }),
+      const observed = await observe(() =>
+        app.request(`https://example.com/v1/tasks/${ids.botTask}/jobs`, {
+          method: "POST",
+          headers: { ...json, ...bearer(botToken) },
+          body: JSON.stringify({
+            ...JSON.parse(body()),
+            agentId: ids.paid,
           }),
-        ),
+        }),
       );
+      expectOwnPurchase(observed, "mainnet", {
+        lovelace: PRICE.mainnet,
+        charged: true,
+      });
+      expectAsOnMain("Task hire by its Soko Bot", observed);
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires as a Soko Bot decision does, on Mainnet",
+    async () => {
+      const { createAgentJobForUser } = await import("@/helpers/job");
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      // decision-apply.ts's call, without the decision's own fences: the
+      // Mainnet scope, the bot as creator, its Project (none) paying.
+      const observed = await observe(async () => {
+        const job = await createAgentJobForUser({
+          scope: createNetworkScope("mainnet"),
+          owner: {
+            ownerId: ids.owner,
+            organizationId: null,
+            workspaceId: ids.ownerWorkspace,
+          },
+          creator: { kind: "soko_bot", sokoBotId: ids.bot },
+          agentInput: {
+            agentId: ids.paid,
+            inputData: { prompt: "hello" },
+            inputSchema: {
+              input_data: [{ id: "prompt", type: "string", name: "prompt" }],
+            },
+            name: "Hire network fixture",
+          },
+          creditProjectId: undefined,
+        });
+        return Response.json({ data: { id: job.id } }, { status: 201 });
+      });
+      expectOwnPurchase(observed, "mainnet", {
+        lovelace: PRICE.mainnet,
+        charged: true,
+      });
+      expectAsOnMain("Soko Bot decision hire", observed);
     },
     CASE_TIMEOUT,
   );
@@ -950,15 +1131,12 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
       async () => {
         expectAsOnMain(
           `route answers ${name}`,
-          await observe(async () => {
-            const response = await app.request(
+          await observe(() =>
+            app.request(
               `https://example.com/v1/agents/${ids.paid}/jobs`,
               request as RequestInit,
-            );
-            // OPTIONS and a refused method may answer without a body.
-            const text = await response.text();
-            return Response.json({ status: response.status, text });
-          }),
+            ),
+          ),
         );
       },
       CASE_TIMEOUT,
@@ -985,7 +1163,7 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
         return;
       }
       expect(observed.status).toBe(403);
-      expect(observed.body).toEqual(
+      expect(JSON.parse(observed.body as string)).toEqual(
         expect.objectContaining({ error: "Forbidden", kind: "preprod_off" }),
       );
       expect(observed.outside).toEqual([]);
@@ -1032,14 +1210,44 @@ describe.runIf(enabled && onSplitLayout)(
     const member = { ...bearer(ids.member), ...organization };
     const preprodMember = { ...onPreprod(ids.member), ...organization };
 
+    /** Preprod's pause and generation rows (`helpers/preprod-control.ts`). */
+    const control = (key: string, value: string): Promise<void> =>
+      direct(async (client) => {
+        await client.query(
+          `INSERT INTO "${sharedSchema}"."sync_metadata" (id, key, "cursorId", "lastSyncedAt", "updatedAt")
+           VALUES (gen_random_uuid()::text, $1, $2, now(), now())
+           ON CONFLICT (key) DO UPDATE SET "cursorId" = EXCLUDED."cursorId"`,
+          [key, value],
+        );
+      });
+    const setPreprodOpen = (open: boolean) =>
+      control("network-pause:preprod", open ? "open" : "paused");
+    const raiseGeneration = () =>
+      direct(async (client) => {
+        const { rows } = await client.query(
+          `SELECT "cursorId" FROM "${sharedSchema}"."sync_metadata" WHERE key = $1`,
+          ["network-generation:preprod"],
+        );
+        const now = Number((rows[0] as { cursorId?: string })?.cursorId ?? 0);
+        await control("network-generation:preprod", String(now + 1));
+      });
+    // A missing pause row is paused: the operator opened Preprod.
+    beforeAll(() => setPreprodOpen(true));
+
     it(
       "hires the Preprod Agent of an equal id, at its endpoint and price, for a member without credits",
       async () => {
         const before = await bothNetworks();
         const observed = await observe(() => hire(ids.paid, preprodMember));
         const after = await bothNetworks();
-        expect(observed.status).toBe(201);
-        const job = (observed.body as { data: Record<string, unknown> }).data;
+        expectOwnPurchase(observed, "preprod", {
+          lovelace: PRICE.preprod,
+          charged: false,
+        });
+        const job = JSON.parse(observed.body as string).data as Record<
+          string,
+          unknown
+        >;
         // The quoted price of the Preprod Agent, which took no credits.
         expect({ credits: job.credits, ownerId: job.ownerId }).toEqual({
           credits: 5,
@@ -1080,6 +1288,8 @@ describe.runIf(enabled && onSplitLayout)(
           ownerId: ids.member,
           organizationId: ids.organization,
           agentApiBaseUrl: PREPROD_AGENT,
+          // One price, so the node is held to it.
+          purchaseAmountMatchRequired: true,
         });
         expect(after.preprod.consumptions).toEqual([]);
         expect(after.preprod.buckets).toEqual([]);
@@ -1119,7 +1329,7 @@ describe.runIf(enabled && onSplitLayout)(
           hire(ids.free, onPreprod(ids.owner)),
         );
         const after = await bothNetworks();
-        expect(observed.status).toBe(201);
+        expectOwnPurchase(observed, "preprod");
         expect(observed.outside).toEqual([
           {
             call: "startFreeAgentJob",
@@ -1139,6 +1349,107 @@ describe.runIf(enabled && onSplitLayout)(
     );
 
     it(
+      "refuses a fresh Preprod hire while Preprod is paused, before the seller",
+      async () => {
+        await setPreprodOpen(false);
+        try {
+          const before = await bothNetworks();
+          const observed = await observe(() =>
+            hire(ids.paid, onPreprod(ids.owner)),
+          );
+          expect(observed.status).toBe(503);
+          expect(JSON.parse(observed.body as string)).toEqual(
+            expect.objectContaining({ kind: "preprod_paused" }),
+          );
+          expect({ outside: observed.outside, node: observed.node }).toEqual({
+            outside: [],
+            node: [],
+          });
+          expect(await bothNetworks()).toEqual(before);
+        } finally {
+          await setPreprodOpen(true);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    for (const [change, during, status, kind] of [
+      ["paused", () => setPreprodOpen(false), 503, "preprod_paused"],
+      [
+        "reset (its generation raised)",
+        raiseGeneration,
+        409,
+        "concurrency_conflict",
+      ],
+    ] as const) {
+      it(
+        `writes nothing for a Preprod hire admitted before Preprod was ${change}`,
+        async () => {
+          const before = await bothNetworks();
+          outside.seller.during = during;
+          try {
+            const observed = await observe(() =>
+              hire(ids.paid, onPreprod(ids.owner)),
+            );
+            expect(observed.status).toBe(status);
+            expect(JSON.parse(observed.body as string)).toEqual(
+              expect.objectContaining({ kind }),
+            );
+            // Admitted: the seller was called, then the write refused.
+            expect(
+              (observed.outside as Array<{ call: string }>).map(
+                ({ call }) => call,
+              ),
+            ).toEqual(["startPaidAgentJob"]);
+            expect(observed.node).toEqual([]);
+            expect(await bothNetworks()).toEqual(before);
+          } finally {
+            outside.seller.during = undefined;
+            await setPreprodOpen(true);
+          }
+        },
+        CASE_TIMEOUT,
+      );
+    }
+
+    it(
+      "hires on Preprod under a generation raised before the hire",
+      async () => {
+        await raiseGeneration();
+        const observed = await observe(() =>
+          hire(ids.paid, onPreprod(ids.owner)),
+        );
+        expectOwnPurchase(observed, "preprod", {
+          lovelace: PRICE.preprod,
+          charged: false,
+        });
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "hires on Mainnet while Preprod is paused, without reading Preprod's state",
+      async () => {
+        await setPreprodOpen(false);
+        try {
+          const observed = await observe(() =>
+            hire(ids.free, bearer(ids.owner)),
+          );
+          expectOwnPurchase(observed, "mainnet");
+          // The catalog's rail-readiness row is read as on main; Preprod's
+          // pause and generation are not.
+          const sentText = JSON.stringify(observed.statements);
+          expect(sentText).not.toContain("network-pause:preprod");
+          expect(sentText).not.toContain("network-generation:preprod");
+          expect(sentText).not.toContain("FOR SHARE");
+        } finally {
+          await setPreprodOpen(true);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
       "refuses a Preprod hire without access before the seller and any Network row",
       async () => {
         const before = await bothNetworks();
@@ -1146,7 +1457,7 @@ describe.runIf(enabled && onSplitLayout)(
           hire(ids.paid, onPreprod(ids.unopted)),
         );
         expect(observed.status).toBe(403);
-        expect(observed.body).toEqual(
+        expect(JSON.parse(observed.body as string)).toEqual(
           expect.objectContaining({ kind: "preprod_access_required" }),
         );
         expect({ outside: observed.outside, node: observed.node }).toEqual({
@@ -1225,6 +1536,8 @@ async function idsOfHires(fixed: boolean) {
     vi.setSystemTime(new Date(Date.now() + 86_400_000));
   }
   const hired: string[] = [];
+  /** What each hire returned of its first event: its status and input. */
+  const returned = new Map<string, { status?: string; inputId?: string }>();
   try {
     for (let index = 0; index < HIRES; index += 1) {
       const job = await createAgentJobForUser({
@@ -1245,6 +1558,10 @@ async function idsOfHires(fixed: boolean) {
         },
       });
       hired.push(job.id);
+      returned.set(job.id, {
+        status: job.events[0]?.status,
+        inputId: job.events[0]?.input?.id,
+      });
     }
   } finally {
     if (fixed) vi.useRealTimers();
@@ -1309,6 +1626,12 @@ async function idsOfHires(fixed: boolean) {
       allInOneMillisecond:
         new Set(inOrder.map((row) => ms(row.jobAt))).size === 1,
       pagesWalkTheHiresBackwards: pages.join() === [...hired].reverse().join(),
+      // The hire returns the event and input it wrote.
+      returnsItsEventAndInput: inOrder.every(
+        (row) =>
+          returned.get(row.id)?.status === "INITIATED" &&
+          returned.get(row.id)?.inputId === row.inputId,
+      ),
     };
   });
 }

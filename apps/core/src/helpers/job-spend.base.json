@@ -4441,7 +4441,7 @@
             "values": []
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -4821,7 +4821,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -4877,7 +4877,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -5396,7 +5396,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -5452,7 +5452,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -6221,7 +6221,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -6277,7 +6277,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -6726,7 +6726,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -6782,7 +6782,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -7156,7 +7156,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -7212,7 +7212,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -7717,7 +7717,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 1>",
               "<time>",
@@ -7773,7 +7773,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 2>"]
           },
           {
@@ -8205,7 +8205,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"public\".\"Job\" (\"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::\"public\".\"JobType\",$12,$13,$14,$15,$16,$17::jsonb,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29) RETURNING \"id\",\"createdAt\",\"updatedAt\",\"ownerId\",\"creatorUserId\",\"creatorCoworkerId\",\"creatorSokoBotId\",\"organizationId\",\"agentId\",\"agentJobId\",\"jobType\",\"blockchainIdentifier\",\"agentBlockchainIdentifier\",\"agentApiBaseUrl\",\"paymentSourceType\",\"supportedPaymentSourceIndex\",\"purchaseAmounts\",\"purchaseAmountMatchRequired\",\"identifierFromPurchaser\",\"payByTime\",\"submitResultTime\",\"unlockTime\",\"externalDisputeUnlockTime\",\"sellerVkey\",\"transactionId\",\"refundedTransactionId\",\"name\",\"workspaceId\",\"taskId\",\"projectId\"",
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
             "values": [
               "<id 5>",
               "<time>",
@@ -8261,7 +8261,7 @@
             ]
           },
           {
-            "sql": "SELECT \"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
             "values": ["<id 1>"]
           },
           {

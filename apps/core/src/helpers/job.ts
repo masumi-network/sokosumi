@@ -27,7 +27,7 @@ import type {
   StartFreeJobResponseSchemaType,
   StartPaidJobResponseSchemaType,
 } from "@sokosumi/masumi/schemas";
-import { convertCreditsToCents } from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, convertCreditsToCents } from "@sokosumi/utils";
 import { v4 as uuidv4, v7 as uuidv7 } from "uuid";
 import { openrouterClient } from "@/clients/openrouter.client";
 import { requireCoworkerCapability } from "@/helpers/access-control";
@@ -65,10 +65,12 @@ import { flattenJob } from "@/types/job";
 import type { AgentCost } from "./agent-cost";
 import {
   badRequest,
+  conflict,
   internalServerError,
   notFound,
   unprocessableEntity,
 } from "./error";
+import { networkStamp } from "./preprod-control";
 import {
   buildCoworkerJobParentTaskSql,
   buildCoworkerJobParentTaskWhere,
@@ -357,9 +359,6 @@ type NewJobStart =
       purchaseAmountMatchRequired: boolean;
     };
 
-const sqlColumns = (names: readonly string[]) =>
-  PrismaRaw.join(names.map((name) => PrismaRaw.raw(`"${name}"`)));
-
 /**
  * The split layout's Job write: the Job, its first event and input and the
  * Agent's counter on the scope's Network tables, in the caller's shared
@@ -372,7 +371,18 @@ async function writeJobOnNetwork(
   tx: SharedDb,
   input: NewJob,
   start: NewJobStart,
+  /** The Preprod generation the hire was admitted under, before the seller. */
+  admittedGeneration: number | undefined,
 ): Promise<JobWithListSummaryRelations> {
+  // Preprod's fence (ticket 24), first in the transaction: paused now is a
+  // 503; an operator's pause or raise waits for this commit, or this one
+  // retries and reads it. A Mainnet hire reads nothing.
+  const { preprodGeneration } = await networkStamp(scope.network, tx);
+  if (preprodGeneration !== admittedGeneration) {
+    throw conflict("Preprod was reset during the hire. Please hire again.", {
+      kind: CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT,
+    });
+  }
   if (!start.response) {
     throw unprocessableEntity(
       start.kind === "free"
@@ -436,16 +446,14 @@ async function writeJobOnNetwork(
     organizationId: input.organizationId || null,
     agentId: input.agentId,
     agentJobId: start.response.id,
-    jobType: PrismaRaw.sql`${paid ? JobType.PAID : JobType.FREE}::text::${netType(network, "JobType")}`,
+    jobType: paid ? JobType.PAID : JobType.FREE,
     blockchainIdentifier: paidResponse?.blockchainIdentifier ?? null,
     agentBlockchainIdentifier: input.agentBlockchainIdentifier,
     agentApiBaseUrl: input.agentApiBaseUrl,
     paymentSourceType: paidResponse?.paymentSourceType ?? null,
     supportedPaymentSourceIndex:
       paidResponse?.supportedPaymentSourceIndex ?? null,
-    purchaseAmounts: paid
-      ? PrismaRaw.sql`${JSON.stringify(paid.purchaseAmounts)}::jsonb`
-      : null,
+    purchaseAmounts: paid ? JSON.stringify(paid.purchaseAmounts) : null,
     purchaseAmountMatchRequired: paid?.purchaseAmountMatchRequired ?? false,
     identifierFromPurchaser: paid?.identifierFromPurchaser ?? null,
     payByTime: paidResponse ? new Date(paidResponse.payByTime) : null,
@@ -462,12 +470,15 @@ async function writeJobOnNetwork(
     workspaceId: input.workspaceId,
     taskId: input.taskId || null,
     projectId: input.projectId || null,
-  };
-  const jobColumns = Object.values(Prisma.JobScalarFieldEnum);
+  } satisfies Record<
+    Exclude<keyof typeof Prisma.JobScalarFieldEnum, "refundedTransactionId">,
+    unknown
+  >;
+  // Literal column lists, so CI's prepare step can check this statement.
   const [job] = await tx.$queryRaw<Job[]>`
-    INSERT INTO ${networkTable("Job")} (${sqlColumns(Object.keys(row))})
-    VALUES (${PrismaRaw.join(Object.values(row))})
-    RETURNING ${sqlColumns(jobColumns)}
+    INSERT INTO ${networkTable("Job")} ("id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "name", "workspaceId", "taskId", "projectId")
+    VALUES (${row.id}, ${row.createdAt}, ${row.updatedAt}, ${row.ownerId}, ${row.creatorUserId}, ${row.creatorCoworkerId}, ${row.creatorSokoBotId}, ${row.organizationId}, ${row.agentId}, ${row.agentJobId}, ${row.jobType}::text::${netType(network, "JobType")}, ${row.blockchainIdentifier}, ${row.agentBlockchainIdentifier}, ${row.agentApiBaseUrl}, ${row.paymentSourceType}, ${row.supportedPaymentSourceIndex}, ${row.purchaseAmounts}::jsonb, ${row.purchaseAmountMatchRequired}, ${row.identifierFromPurchaser}, ${row.payByTime}, ${row.submitResultTime}, ${row.unlockTime}, ${row.externalDisputeUnlockTime}, ${row.sellerVkey}, ${row.transactionId}, ${row.name}, ${row.workspaceId}, ${row.taskId}, ${row.projectId})
+    RETURNING "id", "createdAt", "updatedAt", "ownerId", "creatorUserId", "creatorCoworkerId", "creatorSokoBotId", "organizationId", "agentId", "agentJobId", "jobType", "blockchainIdentifier", "agentBlockchainIdentifier", "agentApiBaseUrl", "paymentSourceType", "supportedPaymentSourceIndex", "purchaseAmounts", "purchaseAmountMatchRequired", "identifierFromPurchaser", "payByTime", "submitResultTime", "unlockTime", "externalDisputeUnlockTime", "sellerVkey", "transactionId", "refundedTransactionId", "name", "workspaceId", "taskId", "projectId"
   `;
   if (!job) throw internalServerError("The Job insert returned no row");
   const [event] = await tx.$queryRaw<
@@ -489,7 +500,7 @@ async function writeJobOnNetwork(
     transactionId === null
       ? [null]
       : await tx.$queryRaw<Transaction[]>`
-          SELECT ${sqlColumns(Object.values(Prisma.TransactionScalarFieldEnum))}
+          SELECT "id", "createdAt", "updatedAt", "amount", "userId", "organizationId"
           FROM ${networkTable("Transaction")}
           WHERE "id" = ${transactionId}
         `;
@@ -720,6 +731,12 @@ export async function createAgentJobForUser(
       "Balance preflight conflicted with a concurrent credit update. Please retry.",
     );
   }
+  // A Preprod hire needs Preprod open before the seller (503 while paused);
+  // the write checks the same generation again. Mainnet reads nothing.
+  const { preprodGeneration } = await networkStamp(
+    scope.network,
+    scope.sharedDb,
+  );
 
   let paidJobResult: StartPaidJobResponseSchemaType | null = null;
   let freeJobResult: StartFreeJobResponseSchemaType | null = null;
@@ -1008,6 +1025,7 @@ export async function createAgentJobForUser(
               purchaseAmounts: expectedPurchaseAmounts,
               purchaseAmountMatchRequired: purchaseRequestAmounts !== null,
             },
+        preprodGeneration,
       );
     } else if (agent.pricing.pricingType === PricingType.FREE) {
       if (!freeJobResult) {
