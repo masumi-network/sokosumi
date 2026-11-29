@@ -6,7 +6,13 @@ import { extractHttpLinks, type SubscriptionPlanName } from "@sokosumi/utils";
 import { ArrowDown, Link2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState, useTransition } from "react";
+import {
+  type ReactNode,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 import { CHAT_MESSAGE_LIST_ATTRIBUTE } from "@/app/chat/chat-message-list";
 import { highlightListMessage } from "@/app/chat/utils/room-message-highlight";
@@ -270,33 +276,62 @@ function TaskActivityContent({
     localEvents[0]?.id ??
     null;
 
+  // Marks the comment and moves focus to it, so keyboard and screen-reader
+  // readers land where the eye does.
+  function landOnComment(eventId: string): boolean {
+    if (!highlightListMessage(TASK_ACTIVITY_MESSAGE_LIST, eventId)) {
+      return false;
+    }
+    document
+      .querySelector<HTMLElement>(
+        `[${CHAT_MESSAGE_LIST_ATTRIBUTE}="${TASK_ACTIVITY_MESSAGE_LIST}"] [data-message-id="${CSS.escape(eventId)}"]`,
+      )
+      ?.focus({ preventScroll: true });
+    return true;
+  }
+
   const setPendingJumpId = useTaskActivityJumpHighlight(
     localEvents,
     commentsExpanded,
     feedItems,
+    landOnComment,
   );
+  const jumpSeqRef = useRef(0);
 
-  // Lands on a comment, loading and unfolding older ones when it is not shown.
+  // Lands on a comment, unfolding or loading older ones when it is not shown.
+  // The latest jump wins: an older lookup that resolves later keeps its events
+  // but no longer moves the reader. An id the Task does not hold changes nothing.
   function jumpToComment(eventId: string) {
-    if (highlightListMessage(TASK_ACTIVITY_MESSAGE_LIST, eventId)) {
+    const seq = ++jumpSeqRef.current;
+    setPendingJumpId(null);
+    if (landOnComment(eventId)) {
+      return;
+    }
+    if (localEvents.some((event) => event.id === eventId)) {
+      setCommentsExpanded(true);
+      setPendingJumpId(eventId);
+      return;
+    }
+    if (oldestLoadedCommentId == null || commentCount <= localCommentCount) {
       return;
     }
     startExpandTransition(() => {
       void (async () => {
-        if (oldestLoadedCommentId) {
-          const result = await loadOlderTaskActivityEvents({
-            taskId,
-            untilEventId: oldestLoadedCommentId,
-          });
-          if (result.ok) {
-            setLocalEvents((prev) =>
-              mergeTaskActivityEvents(prev, result.value),
-            );
-            setCommentsExpanded(true);
-          }
-        } else {
-          setCommentsExpanded(true);
+        const result = await loadOlderTaskActivityEvents({
+          taskId,
+          untilEventId: oldestLoadedCommentId,
+        });
+        if (!result.ok) {
+          return;
         }
+        setLocalEvents((prev) => mergeTaskActivityEvents(prev, result.value));
+        if (
+          seq !== jumpSeqRef.current ||
+          !result.value.some((event) => event.id === eventId)
+        ) {
+          return;
+        }
+        setCommentsExpanded(true);
         setPendingJumpId(eventId);
       })();
     });
@@ -581,8 +616,10 @@ function TaskActivityContent({
               <div
                 key={event.id}
                 data-message-id={event.id}
+                // A comment link moves focus here; the landing mark shows it.
+                tabIndex={-1}
                 className={cn(
-                  "rounded-lg pr-3 pl-3",
+                  "rounded-lg pr-3 pl-3 outline-none",
                   isCardEvent && "bg-card-background border-border border",
                 )}
               >

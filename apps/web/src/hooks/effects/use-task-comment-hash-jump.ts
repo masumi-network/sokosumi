@@ -16,18 +16,30 @@ export function taskCommentIdFromHash(hash: string): string | null {
 
 /**
  * Calls `onJump` with the comment a `#comment-<id>` link names: once when the
- * Task page opens, and again when the hash changes on the same page.
+ * Task page opens, and again each time the hash changes on the same page.
+ * Next's router commits a same-page link with `pushState`, which fires no
+ * `hashchange`, so the Navigation API's `currententrychange` covers that path.
+ * A URL rewrite that keeps the hash (canonical path, refresh) does not jump.
  */
 export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
   const jump = useEffectEvent(onJump);
 
   useEffect(() => {
+    let lastHash = "";
     function jumpToHash() {
-      const eventId = taskCommentIdFromHash(window.location.hash);
+      const { hash } = window.location;
+      if (hash === lastHash) return;
+      lastHash = hash;
+      const eventId = taskCommentIdFromHash(hash);
       if (eventId) jump(eventId);
     }
     jumpToHash();
+    const navigation = "navigation" in window ? window.navigation : null;
     window.addEventListener("hashchange", jumpToHash);
-    return () => window.removeEventListener("hashchange", jumpToHash);
+    navigation?.addEventListener("currententrychange", jumpToHash);
+    return () => {
+      window.removeEventListener("hashchange", jumpToHash);
+      navigation?.removeEventListener("currententrychange", jumpToHash);
+    };
   }, []);
 }

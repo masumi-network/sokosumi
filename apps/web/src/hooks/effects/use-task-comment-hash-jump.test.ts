@@ -61,4 +61,34 @@ describe("useTaskCommentHashJump", () => {
 
     expect(onJump).not.toHaveBeenCalled();
   });
+
+  it("jumps when the router commits a same-page link with pushState", () => {
+    const navigation = new EventTarget();
+    vi.stubGlobal("navigation", navigation);
+    window.history.replaceState(null, "", "/tasks/SOK-1");
+    const onJump = vi.fn();
+    renderHook(() => useTaskCommentHashJump(onJump));
+
+    act(() => {
+      window.history.pushState(null, "", "/tasks/SOK-1#comment-ev_3");
+      navigation.dispatchEvent(new Event("currententrychange"));
+    });
+
+    expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_3");
+  });
+
+  it("does not jump again when a rewrite keeps the hash", () => {
+    const navigation = new EventTarget();
+    vi.stubGlobal("navigation", navigation);
+    window.history.replaceState(null, "", "/tasks/0b1d#comment-ev_4");
+    const onJump = vi.fn();
+    renderHook(() => useTaskCommentHashJump(onJump));
+
+    act(() => {
+      window.history.replaceState(null, "", "/tasks/SOK-1-launch#comment-ev_4");
+      navigation.dispatchEvent(new Event("currententrychange"));
+    });
+
+    expect(onJump).toHaveBeenCalledExactlyOnceWith("ev_4");
+  });
 });

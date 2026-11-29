@@ -2066,5 +2066,138 @@ describe("TaskActivitySection", () => {
       });
       expect(await screen.findByText("Oldest")).toBeInTheDocument();
     });
+
+    function comments(ids: string[]) {
+      return ids.map((id, i) =>
+        createEvent(id, {
+          createdAt: `2026-01-01T1${i}:00:00.000Z`,
+          status: null,
+          comment: `Comment ${id}`,
+        }),
+      );
+    }
+
+    it("moves focus to the comment it lands on", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-c2");
+      highlightListMessageMock.mockReturnValue(true);
+
+      const { container } = render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c1", "c2", "c3"])}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(
+          container.querySelector('[data-message-id="c2"]'),
+        );
+      });
+    });
+
+    it("unfolds a loaded comment without asking Core for older ones", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-c0");
+      highlightListMessageMock.mockReturnValueOnce(false).mockReturnValue(true);
+
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c0", "c1", "c2", "c3", "c4", "c5"])}
+          commentCount={6}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(highlightListMessageMock).toHaveBeenLastCalledWith(
+          "task-activity",
+          "c0",
+        );
+      });
+      expect(screen.getByText("Comment c0")).toBeInTheDocument();
+      expect(loadOlderTaskActivityEventsMock).not.toHaveBeenCalled();
+    });
+
+    it("leaves the thread folded for a comment the Task does not hold", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-gone");
+      highlightListMessageMock.mockReturnValue(false);
+      loadOlderTaskActivityEventsMock.mockResolvedValue({
+        ok: true,
+        value: comments(["c0"]),
+      });
+
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c5", "c6", "c7"])}
+          commentCount={8}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(loadOlderTaskActivityEventsMock).toHaveBeenCalled();
+      });
+      await act(async () => {});
+      expect(
+        screen.getByRole("button", { name: /older comments/ }),
+      ).toBeInTheDocument();
+      expect(highlightListMessageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not ask Core when every comment is loaded and the id is unknown", () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-gone");
+      highlightListMessageMock.mockReturnValue(false);
+
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c1", "c2"])}
+          commentCount={2}
+        />,
+      );
+
+      expect(loadOlderTaskActivityEventsMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the newer jump when an older lookup resolves later", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-c0");
+      const slow = Promise.withResolvers<{ ok: true; value: TaskEvent[] }>();
+      loadOlderTaskActivityEventsMock.mockReturnValue(slow.promise);
+      highlightListMessageMock.mockImplementation(
+        (_list: string, id: string) => id !== "c0",
+      );
+
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c5", "c6", "c7"])}
+          commentCount={4}
+        />,
+      );
+      await waitFor(() => {
+        expect(loadOlderTaskActivityEventsMock).toHaveBeenCalled();
+      });
+
+      act(() => {
+        window.history.replaceState(null, "", "/tasks/SOK-1#comment-c6");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+      expect(highlightListMessageMock).toHaveBeenLastCalledWith(
+        "task-activity",
+        "c6",
+      );
+
+      highlightListMessageMock.mockReturnValue(true);
+      await act(async () => {
+        slow.resolve({ ok: true, value: comments(["c0"]) });
+      });
+
+      expect(highlightListMessageMock).toHaveBeenLastCalledWith(
+        "task-activity",
+        "c6",
+      );
+      expect(
+        highlightListMessageMock.mock.calls.filter(([, id]) => id === "c0"),
+      ).toHaveLength(1);
+    });
   });
 });

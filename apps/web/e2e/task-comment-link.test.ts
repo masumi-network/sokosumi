@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { after, before, describe, test } from "node:test";
+
+import { type Browser, chromium, type Page } from "playwright";
+
+import { resolveBaseUrl } from "./base-url.ts";
+import { createMailbox } from "./mailbox.ts";
+
+// A new user drafts a Task for themself, posts six comments so the oldest
+// folds away, copies a link to that oldest comment, and opens the link fresh.
+// The Task unfolds older comments and lands on the linked one. Drafts and
+// comments are free: nothing runs and no credits are spent.
+const BASE_URL = resolveBaseUrl(process.env);
+const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
+const DECISION = "Decision: the hero uses the blue logo.";
+const LATER = [
+  "First draft of the copy is in.",
+  "Can we cut the FAQ to five questions?",
+  "Done, five questions now.",
+  "Hero photos go into Files today.",
+  "Which headline did we agree on?",
+];
+
+const PROJECTS = [
+  { name: "phone", width: 375, height: 812 },
+  { name: "tablet", width: 768, height: 1024 },
+  { name: "desktop", width: 1440, height: 900 },
+];
+
+let browser: Browser;
+before(async () => {
+  mkdirSync(RESULTS_DIR, { recursive: true });
+  console.log(`E2E_BASE_URL=${BASE_URL}`);
+  browser = await chromium.launch();
+});
+after(() => browser?.close());
+
+/** A Draft assigned to the user, so nothing runs and no credits are spent. */
+async function draftOwnTask(page: Page, firstName: string) {
+  // Its sidebar button is hidden at tablet width; the shortcut is not.
+  await page.keyboard.press("Alt+N");
+  const dialog = page.getByRole("dialog", { name: "New task" });
+  await dialog.getByRole("combobox", { name: /^Assignee:/ }).click();
+  await page.keyboard.type(firstName);
+  await page.keyboard.press("Enter");
+  await dialog
+    .getByRole("combobox", { name: "Status: Draft" })
+    .waitFor({ state: "attached" });
+  await dialog
+    .getByRole("textbox", { name: "Task name" })
+    .fill("Spring launch page copy");
+  await dialog.getByRole("button", { name: "Create task" }).click();
+  await dialog.getByRole("button", { name: "Bring me to the task" }).click();
+  await page.waitForURL(/\/tasks\/[^/?]+$/);
+}
+
+/** Posts one comment and waits until it is saved and the composer is free. */
+async function comment(page: Page, text: string) {
+  const box = page.getByRole("textbox", { name: "Write a comment..." });
+  await box.click();
+  await box.pressSequentially(text);
+  await page.keyboard.press("Enter");
+  await page
+    .locator('[data-message-id]:not([data-message-id^="optimistic:"])')
+    .filter({ hasText: text })
+    .first()
+    .waitFor();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('form [contenteditable="true"]')
+        ?.textContent?.trim() === "",
+  );
+}
+
+for (const { name: size, ...viewport } of PROJECTS) {
+  describe(size, () => {
+    test("a link to a folded comment opens the Task at that comment", async () => {
+      const mailbox = await createMailbox();
+      const context = await browser.newContext({ viewport });
+      await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+        origin: BASE_URL,
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(60_000);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+
+      await page.goto(`${BASE_URL}/signup`);
+      await page.getByRole("textbox", { name: "Email" }).fill(mailbox.address);
+      await page.getByRole("button", { name: "Continue with email" }).click();
+      await page.getByRole("textbox", { name: "First name" }).fill("Linker");
+      await page.getByRole("textbox", { name: "Last name" }).fill("E2E");
+      await page
+        .getByRole("textbox", { name: "Code from the email" })
+        .pressSequentially(await mailbox.nextCode());
+      await page.getByRole("button", { name: "Register" }).click();
+      await page.getByRole("button", { name: "Continue" }).click();
+      await page.getByRole("link", { name: "Later" }).click();
+      await page.waitForURL(`${BASE_URL}/`);
+
+      await draftOwnTask(page, "Linker");
+      // Copy the link while the decision is on screen, then bury it.
+      await comment(page, DECISION);
+      const decisionRow = page
+        .locator("[data-message-id]")
+        .filter({ hasText: DECISION })
+        .filter({ visible: true });
+      await decisionRow
+        .getByRole("button", { name: "Copy link to comment" })
+        .click();
+      await page.getByText("Link to comment copied").waitFor();
+      const link = await page.evaluate(() => navigator.clipboard.readText());
+      const eventId = await decisionRow.getAttribute("data-message-id");
+      assert.equal(new URL(link).hash, `#comment-${eventId}`);
+      for (const text of LATER) await comment(page, text);
+
+      // Open it fresh: the decision is folded behind Show older comments.
+      await page.goto("about:blank");
+      await page.goto(link);
+      const landed = page.locator('[data-search-landed="true"]');
+      await landed.waitFor();
+      assert.equal(await landed.getAttribute("data-message-id"), eventId);
+      assert.ok(await landed.isVisible(), "linked comment is on screen");
+      assert.equal(
+        await page.getByRole("button", { name: /older comments/ }).count(),
+        0,
+        "older comments unfolded",
+      );
+      await page.screenshot({
+        path: `${RESULTS_DIR}task-comment-link-${size}.png`,
+      });
+
+      assert.deepEqual(errors, [], "page errors");
+      await context.close();
+    });
+  });
+}
