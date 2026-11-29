@@ -1,4 +1,5 @@
 import type { ModelMessage } from "ai";
+import { invokedToolName } from "../lib/soko-bot/deferred-tools";
 
 /**
  * About 20k tokens. Past it, old tool results and call inputs are cut down:
@@ -34,9 +35,26 @@ const KEPT_WHOLE: ReadonlySet<string> = new Set([
   "read_writing_skill",
 ]);
 
+function toolNamesByCallId(
+  messages: readonly ModelMessage[],
+): ReadonlyMap<string, string> {
+  const names = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content))
+      continue;
+    for (const part of message.content) {
+      if (part.type !== "tool-call") continue;
+      const actual = invokedToolName(part.toolName, part.input);
+      if (actual !== part.toolName) names.set(part.toolCallId, actual);
+    }
+  }
+  return names;
+}
+
 function shortenMessage(
   message: ModelMessage,
   keptCallId: string | null,
+  unwrappedNames: ReadonlyMap<string, string>,
 ): ModelMessage {
   if (message.role === "tool")
     return {
@@ -44,7 +62,9 @@ function shortenMessage(
       content: message.content.map((part) => {
         if (
           part.type !== "tool-result" ||
-          KEPT_WHOLE.has(part.toolName) ||
+          KEPT_WHOLE.has(
+            unwrappedNames.get(part.toolCallId) ?? part.toolName,
+          ) ||
           part.toolCallId === keptCallId
         )
           return part;
@@ -101,20 +121,27 @@ export function compactHistory(
     Math.floor((messages.length - RECENT_MESSAGES) / BOUNDARY_BLOCK) *
       BOUNDARY_BLOCK,
   );
-  const plan = options.keepLatestPlan ? latestPlanCallId(messages) : null;
+  const unwrappedNames = toolNamesByCallId(messages);
+  const plan = options.keepLatestPlan
+    ? latestPlanCallId(messages, unwrappedNames)
+    : null;
   return messages.map((message, index) =>
-    index < oldEnd ? shortenMessage(message, plan) : message,
+    index < oldEnd ? shortenMessage(message, plan, unwrappedNames) : message,
   );
 }
 
 /** The latest update_plan Core accepted; a refused one is not the plan. */
-function latestPlanCallId(messages: readonly ModelMessage[]): string | null {
+function latestPlanCallId(
+  messages: readonly ModelMessage[],
+  unwrappedNames: ReadonlyMap<string, string>,
+): string | null {
   for (const message of [...messages].reverse()) {
     if (message.role !== "tool") continue;
     const accepted = message.content.findLast(
       (part) =>
         part.type === "tool-result" &&
-        part.toolName === "update_plan" &&
+        (unwrappedNames.get(part.toolCallId) ?? part.toolName) ===
+          "update_plan" &&
         !part.output.type.startsWith("error") &&
         part.output.type !== "execution-denied",
     );

@@ -51,6 +51,13 @@ export interface SokoBotVersion {
    */
   completionDecider?: true;
   /**
+   * Keeps a small core set of tools loaded directly and defers the long tail
+   * behind a compact system-prompt index plus stable `find_tool` and
+   * `call_tool` meta-tools (permissions and receipts unchanged).
+   * Omitted: every offered capability is sent with its full schema, as before.
+   */
+  deferredTools?: true;
+  /**
    * Core attaches result cards automatically from committed write receipts at
    * turn end, so skills and tool descriptions drop the write-time
    * `preview_result` requirement (`preview_result` stays for showing an

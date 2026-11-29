@@ -54,6 +54,7 @@ import {
   isTaintBlocked,
   offeredCapabilities,
   PENDING_STRATEGY_LABEL,
+  prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
   runtimeEvent,
@@ -129,6 +130,38 @@ describe("a version with one fixed tool set", () => {
       promptCacheKey("cmo-v24", "system", ["a", "b"], ["save_strategy"]),
     ).not.toBe(key);
     expect(key).toMatch(/^cmo-v24:[0-9a-f]{16}$/);
+  });
+
+  it("prepares deferred tools only when version.deferredTools is set and tools are deferred", () => {
+    const v36 = getSokoBotVersion("v36");
+    const offered = [
+      "list_tasks",
+      "send_message",
+      "create_newsletter_issue",
+      "send_email_draft",
+    ] as const;
+    const granted = ["list_tasks", "create_newsletter_issue"] as const;
+
+    // Flag off: null.
+    expect(prepareDeferredTools(v36, offered, granted)).toBeNull();
+
+    // Flag on: splits core/deferred and scopes granted to offered ∩ granted.
+    const flagged = { ...v36, deferredTools: true as const };
+    expect(
+      prepareDeferredTools(flagged, offered, [
+        ...granted,
+        "publish_announcement",
+      ]),
+    ).toEqual({
+      core: ["list_tasks", "send_message"],
+      deferred: ["create_newsletter_issue", "send_email_draft"],
+      granted: ["list_tasks", "create_newsletter_issue"],
+    });
+
+    // Tiny route where every offered capability is already core: stays null.
+    expect(
+      prepareDeferredTools(flagged, ["list_tasks", "send_message"], granted),
+    ).toBeNull();
   });
 
   it("asks OpenAI to keep the prefix as long as the model allows", () => {
