@@ -86,6 +86,14 @@ export interface SokoBotVersion {
    */
   cmoChatGuidance?: true;
   /**
+   * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
+   * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
+   * context on person-asked Cuso chat turns while keeping full classification
+   * stored on `SokoBotTurn` for telemetry. Omitted: personal-assistant
+   * classifier and full trigger fields, as before.
+   */
+  cmoRouting?: true;
+  /**
    * Record structured Jev decision receipts (route, focus, completion) and
    * settled outcomes on `SokoBotRuntimeEvent` for offline replay and evals.
    * Omitted on live versions: no receipts recorded and behaviour is unchanged.
