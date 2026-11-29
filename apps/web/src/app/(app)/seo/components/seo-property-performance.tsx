@@ -48,12 +48,7 @@ export function SeoPropertyPerformance({
   if (!propertyTotals) return null;
   return (
     <section lang="en" className="space-y-2">
-      {/* The card's own heading and its date line name these figures; on a phone the title stays for readers only. */}
-      <h4
-        className={
-          compact ? "sr-only font-medium sm:not-sr-only" : "font-medium"
-        }
-      >
+      <h4 className="font-medium">
         {report("reportFiles.propertyPerformance")}
       </h4>
       {compact ? null : (
