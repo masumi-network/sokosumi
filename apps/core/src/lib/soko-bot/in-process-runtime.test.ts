@@ -16,9 +16,11 @@ const {
   claimsActionMock,
   getContextMock,
   cmoTurnPartsMock,
+  runCoreWebToolMock,
   waitUntilMock,
 } = vi.hoisted(() => ({
   cmoTurnPartsMock: vi.fn(),
+  runCoreWebToolMock: vi.fn(),
   reconcileRuntimeCompletionMock: vi.fn(),
   authorizeMock: vi.fn(),
   activeRunsMock: vi.fn(async (_id: string, text: string) => text),
@@ -92,6 +94,9 @@ vi.mock("./jev", async (importOriginal) => ({
 }));
 vi.mock("./active-background-runs", () => ({
   withActiveBackgroundRuns: activeRunsMock,
+}));
+vi.mock("./core-web-tools", () => ({
+  runCoreWebTool: runCoreWebToolMock,
 }));
 vi.mock("@/services/soko-bot-control-plane.service", () => ({
   sokoBotControlPlane: {
@@ -1469,6 +1474,144 @@ describe("InProcessSokoBotRuntime", () => {
     );
     expect(stepCompleted.map((event) => event.data.toolCallCount)).toEqual([
       3, 0,
+    ]);
+  });
+
+  it("counts Core web_search alongside list_tasks in one step and excludes provider-executed search calls", async () => {
+    const { stepCountIs } = await vi.importActual<typeof import("ai")>("ai");
+    const { streamModelCall } = await vi.importActual<
+      typeof import("./stream-model-call")
+    >("./stream-model-call");
+    const usage = {
+      inputTokens: {
+        total: 100,
+        noCache: 100,
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
+      outputTokens: { total: 20, text: 20, reasoning: 0 },
+    };
+    let modelStep = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        modelStep += 1;
+        if (modelStep === 1) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call",
+                  toolCallId: "call_web_search",
+                  toolName: "web_search",
+                  input: JSON.stringify({ query: "sokosumi" }),
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "call_tasks",
+                  toolName: "list_tasks",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                  usage,
+                },
+              ],
+            }),
+          };
+        }
+        if (modelStep === 2) {
+          return {
+            stream: simulateReadableStream({
+              chunks: [
+                {
+                  type: "tool-call",
+                  toolCallId: "provider_search_1",
+                  toolName: "web_search",
+                  input: JSON.stringify({ query: "provider" }),
+                  providerExecuted: true,
+                },
+                {
+                  type: "tool-result",
+                  toolCallId: "provider_search_1",
+                  toolName: "web_search",
+                  result: { results: [] },
+                },
+                {
+                  type: "tool-call",
+                  toolCallId: "call_tasks_2",
+                  toolName: "list_tasks",
+                  input: JSON.stringify({}),
+                },
+                {
+                  type: "finish",
+                  finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                  usage,
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "text-start", id: "t1" },
+              { type: "text-delta", id: "t1", delta: "Done." },
+              { type: "text-end", id: "t1" },
+              {
+                type: "finish",
+                finishReason: { unified: "stop", raw: "stop" },
+                usage,
+              },
+            ],
+          }),
+        };
+      },
+    });
+    streamModelCallMock.mockImplementation((options) =>
+      streamModelCall({
+        ...options,
+        model: behindRegionCheck(model),
+        stopWhen: stepCountIs(5),
+      }),
+    );
+    authorizeMock.mockResolvedValue({
+      turn: { id: TURN_ID, versionId: "v11" },
+      grant: { capabilities: ["web_search", "list_tasks"] },
+    });
+    runCoreWebToolMock.mockResolvedValue({ query: "sokosumi", results: [] });
+    executeToolMock.mockResolvedValue({ tasks: [] });
+
+    await new InProcessSokoBotRuntime().createSession({
+      sessionId: null,
+      turnId: TURN_ID,
+      message: "Search the web and check tasks",
+      userId: "user_1",
+      sokoBotId: "bot_1",
+      workspaceId: "workspace_1",
+    });
+    await Promise.all(pendingTurns);
+
+    expect(modelStep).toBe(3);
+    expect(runCoreWebToolMock).toHaveBeenCalledTimes(1);
+    expect(runCoreWebToolMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "web_search",
+        toolCallId: "call_web_search",
+        toolInput: { query: "sokosumi" },
+      }),
+    );
+    expect(executeToolMock).toHaveBeenCalledTimes(2);
+    const stepCompleted = recordedEvents().filter(
+      (event) => event.type === "step.completed",
+    );
+    expect(stepCompleted.map((event) => event.data.modelId)).toEqual([
+      "google/gemini-3.6-flash",
+      "google/gemini-3.6-flash",
+      "google/gemini-3.6-flash",
+    ]);
+    expect(stepCompleted.map((event) => event.data.toolCallCount)).toEqual([
+      2, 1, 0,
     ]);
   });
 });

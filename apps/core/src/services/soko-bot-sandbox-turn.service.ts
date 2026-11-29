@@ -733,21 +733,23 @@ export async function proxySandboxModelCall(
   // partial tool calls must not reach the runner.
   const finish = parts.findLast((part) => part.type === "finish");
   if (!finish) throw badGateway("Model stream ended without finishing");
+  const toolCallCount = gatewayAgentToolCallCount(parts);
   const ranSearch =
     gatewayRanTool(parts, "web_search") ||
     gatewayRanTool(parts, "perplexity_search");
+  const searchOnlyStep = ranSearch && toolCallCount === 0;
   await log.append(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
-      modelId: ranSearch ? "web_search" : model,
-      ...(ranSearch ? {} : { toolCallCount: gatewayAgentToolCallCount(parts) }),
+      modelId: searchOnlyStep ? "web_search" : model,
+      ...(searchOnlyStep ? {} : { toolCallCount }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
   );
   await recordModelCall({
     turnId: claims.turnId,
-    role: ranSearch ? "search" : "agent",
+    role: searchOnlyStep ? "search" : "agent",
     requestedModel: model,
     providerMetadata: finish.providerMetadata,
     usage: gatewayCallUsage(finish),
