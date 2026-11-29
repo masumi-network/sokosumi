@@ -170,9 +170,12 @@ for (const { name, ...viewport } of PROJECTS) {
       const repeat = main.getByRole("radiogroup", { name: "Repeat" });
       await repeat.getByRole("radio", { checked: true }).focus();
       await page.keyboard.press("ArrowRight");
-      const weekly = repeat.getByRole("radio", { name: "Weekly" });
+      // Radix moves focus a tick after the key, so wait for the choice.
+      const weekly = repeat.getByRole("radio", {
+        name: "Weekly",
+        checked: true,
+      });
       await weekly.waitFor();
-      assert.equal(await weekly.getAttribute("aria-checked"), "true");
       assert.ok(await focused(weekly), "ArrowRight left Repeat's choice");
       await shot("5-new-schedule");
       await main.getByRole("button", { name: "Cancel" }).focus();
@@ -185,7 +188,10 @@ for (const { name, ...viewport } of PROJECTS) {
       await page.keyboard.press("Enter");
       const look = page.getByRole("dialog", { name: "Design the look" });
       await look.waitFor();
-      const animals = look.getByRole("radiogroup", { name: "Animal" });
+      const animals = look.getByRole("radiogroup", {
+        name: "Animal",
+        exact: true,
+      });
       const animal = animals.getByRole("radio", { checked: true });
       const before = await animal.getAttribute("aria-label");
       await animal.focus();
