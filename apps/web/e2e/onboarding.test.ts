@@ -376,16 +376,27 @@ for (const { name, ...viewport } of PROJECTS) {
         path: `${RESULTS_DIR}onboarding-${name}-5-home.png`,
       });
       // Every composer tool shows: on a phone Home's padding once pushed
-      // "Add a skill" out of the toolbar's visible width.
-      const skillShown = await saved
-        .getByRole("main")
+      // "Add a skill" out of the toolbar's visible width. On a phone the
+      // tools sit behind "More composer options" now (#8539), in its dialog.
+      const moreOptions =
+        viewport.width < 768
+          ? saved
+              .getByRole("main")
+              .getByRole("button", { name: "More composer options" })
+          : null;
+      await moreOptions?.click();
+      const skillShown = await (moreOptions
+        ? saved.getByRole("dialog", { name: "More composer options" })
+        : saved.getByRole("main")
+      )
         .getByRole("button", { name: "Add a skill" })
         .evaluate((button) => {
           const bar = button.parentElement?.getBoundingClientRect();
           const box = button.getBoundingClientRect();
           return !!bar && box.left >= bar.left && box.right <= bar.right + 1;
         });
-      assert.ok(skillShown, "Add a skill shows inside the composer toolbar");
+      assert.ok(skillShown, "Add a skill shows inside the composer's tools");
+      if (moreOptions) await saved.keyboard.press("Escape");
       const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
       if (viewport.width >= 768 && (await showSidebar.isVisible())) {
         // With the sidebar folded, the rail's workspace button is a face
