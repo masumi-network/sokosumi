@@ -48,6 +48,8 @@ import {
   plannedAt,
   planTimeZone,
   publishedPrimaryKey,
+  recordScopedDeliveryRow,
+  type ScopedPublishedDelivery,
   socialPostProvider,
   UNPUBLISHED_POST_STATUSES,
   videoCopyId,
@@ -170,6 +172,8 @@ export type CmoPlannedOp =
       provider: string;
       /** Preferred active connection id (e.g. preserved from a replaced copy on the same provider). */
       preferredConnectionId?: string | null;
+      /** Editable old primary post ID being demoted in place to a copy in the same apply. */
+      replacingPrimaryPostId?: string;
     }
   | {
       kind: "swap";
@@ -327,6 +331,8 @@ export function cmoChangeOps(input: {
   existingCopyKeys?: ReadonlySet<string>;
   /** Entry IDs whose target candidate `(provider, normalizedFormat)` is already published in related versions. */
   publishedEntryIds?: ReadonlySet<string>;
+  /** Entry IDs whose target candidate `(provider, normalizedFormat)` has an active same-month PUBLISHING lease. */
+  inFlightEntryIds?: ReadonlySet<string>;
   /** Whether `base` and `candidate` belong to the same plan month (defaults to true). */
   sameMonth?: boolean;
   /** Whether the Project's live Cuso posts videos in extra shapes (cmo-video-shapes). */
@@ -338,6 +344,7 @@ export function cmoChangeOps(input: {
   const videoShapes = Boolean(input.videoShapes);
   const sameMonth = input.sameMonth ?? true;
   const publishedEntryIds = input.publishedEntryIds ?? new Set<string>();
+  const inFlightEntryIds = input.inFlightEntryIds ?? new Set<string>();
   const before = new Map(input.base.map((entry) => [entry.id, entry]));
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
@@ -414,10 +421,10 @@ export function cmoChangeOps(input: {
           : undefined;
       let promotedCopy: CmoApplyPost | undefined;
       let demotedPost = false;
-      if (publishedEntryIds.has(entryId)) {
-        // Target destination is already published (e.g. a published videoOf copy
-        // promoted to primary): preserve the replaced primary in place if it is
-        // now kept as an unsent alsoOn copy, otherwise cancel it.
+      if (publishedEntryIds.has(entryId) || inFlightEntryIds.has(entryId)) {
+        // Target destination is already published or actively PUBLISHING in the
+        // same month: preserve the replaced primary in place if it is now kept
+        // as an unsent alsoOn copy, otherwise cancel it without duplicating.
         const demotedTarget = findDemotableTarget();
         if (demotedTarget) {
           demotedPost = true;
@@ -437,7 +444,7 @@ export function cmoChangeOps(input: {
             post,
             entry: demotedEntry,
             baseEntry: old,
-            rewrite: needsWords,
+            rewrite: promotedNeedsWords,
             demoteToCopy: true,
           });
         } else {
@@ -513,18 +520,54 @@ export function cmoChangeOps(input: {
             ops.push({ kind: "cancel", entryId, post });
           }
         } else {
-          const preferredSwapConnectionId =
-            provider === post.provider ? post.socialConnectionId : null;
-          ops.push({
-            kind: "swap",
-            entryId,
-            post,
-            entry: next,
-            provider,
-            ...(preferredSwapConnectionId
-              ? { preferredConnectionId: preferredSwapConnectionId }
-              : {}),
-          });
+          const demotedTarget =
+            provider !== post.provider ? findDemotableTarget() : undefined;
+          if (demotedTarget) {
+            // Preserve the old primary in place as a non-shaped alsoOn copy
+            // independently of whether the new primary already had a copy:
+            // create the new primary FIRST (excluding `post.id` from the base
+            // duplicate check) and then demote `post` in place.
+            demotedPost = true;
+            const demotedEntry = buildVideoCopyEntry(
+              next,
+              provider,
+              nextWanted.parentFormat,
+              demotedTarget,
+            );
+            matchedTargetIds.add(demotedEntry.id);
+            ops.push({
+              kind: "create",
+              entryId,
+              entry: next,
+              provider,
+              replacingPrimaryPostId: post.id,
+            });
+            if (at && (next.date !== old.date || next.time !== old.time)) {
+              ops.push({ kind: "move", entryId, post, scheduledAt: at });
+            }
+            ops.push({
+              kind: "update",
+              entryId: demotedEntry.id,
+              post,
+              entry: demotedEntry,
+              baseEntry: old,
+              rewrite: promotedNeedsWords,
+              demoteToCopy: true,
+            });
+          } else {
+            const preferredSwapConnectionId =
+              provider === post.provider ? post.socialConnectionId : null;
+            ops.push({
+              kind: "swap",
+              entryId,
+              post,
+              entry: next,
+              provider,
+              ...(preferredSwapConnectionId
+                ? { preferredConnectionId: preferredSwapConnectionId }
+                : {}),
+            });
+          }
         }
       }
       const canceledCopyIds = new Set<string>();
@@ -1323,6 +1366,7 @@ async function runOp(
     provider: string,
     socialConnectionId: string | null,
     guardBaseStrategyId?: string,
+    excludeBasePostId?: string,
   ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
@@ -1334,6 +1378,7 @@ async function runOp(
         ? {
             baseMarketingStrategyId: guardBaseStrategyId,
             baseStrategySameMonth: sameMonth,
+            ...(excludeBasePostId ? { excludeBasePostId } : {}),
           }
         : {}),
       provider,
@@ -1473,6 +1518,7 @@ async function runOp(
         op.provider,
         connectionId,
         baseVersionId,
+        op.replacingPrimaryPostId,
       );
       return {
         revision: null,
@@ -2293,7 +2339,9 @@ function plannedOpKey(op: CmoPlannedOp): string {
           : ""
       : "";
   const explicitText = op.kind === "update" ? (op.explicitText ?? "") : "";
-  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}|${rewrite}|${role}|${explicitText}`;
+  const replacing =
+    op.kind === "create" ? (op.replacingPrimaryPostId ?? "") : "";
+  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}|${rewrite}|${role}|${explicitText}|${replacing}`;
 }
 
 export type CmoSummaryFieldDiff = {
@@ -2576,6 +2624,7 @@ async function loadNonCanceledBasePostKeys(
   entryIds: Set<string>;
   copyKeys: Set<string>;
   publishedEntryIds: Set<string>;
+  inFlightEntryIds: Set<string>;
 }> {
   const sameMonth =
     !basePlan.month ||
@@ -2622,6 +2671,11 @@ async function loadNonCanceledBasePostKeys(
   const entryIds = new Set<string>();
   const copyKeys = new Set<string>();
   const publishedEntryIds = new Set<string>();
+  const inFlightEntryIds = new Set<string>();
+  const inFlightDelivery: ScopedPublishedDelivery = {
+    primaryKeys: new Set<string>(),
+    copyKeys: new Set<string>(),
+  };
   for (const row of rows) {
     if (!sameMonth && row.status === "PUBLISHING") {
       continue;
@@ -2639,6 +2693,9 @@ async function loadNonCanceledBasePostKeys(
     }
     const planning = socialPostPlanningSchema.safeParse(row.planning).data;
     if (!planning) continue;
+    if (sameMonth && row.status === "PUBLISHING") {
+      recordScopedDeliveryRow(inFlightDelivery, row);
+    }
     if (planning.videoOf) {
       copyKeys.add(videoCopyKey(planning.videoOf, planning.id));
     } else {
@@ -2651,6 +2708,9 @@ async function loadNonCanceledBasePostKeys(
     if (isEntryPublishedInDelivery(entry, publishedDelivery)) {
       entryIds.add(entry.id);
       publishedEntryIds.add(entry.id);
+    } else if (isEntryPublishedInDelivery(entry, inFlightDelivery)) {
+      entryIds.add(entry.id);
+      inFlightEntryIds.add(entry.id);
     }
     const wanted = wantedVideoTargets(entry, provider, videoShapes);
     for (const target of wanted.targets) {
@@ -2662,13 +2722,20 @@ async function loadNonCanceledBasePostKeys(
           target.channel,
           target.format,
           publishedDelivery,
+        ) ||
+        isCopyPublishedInDelivery(
+          entry.id,
+          copyId,
+          target.channel,
+          target.format,
+          inFlightDelivery,
         )
       ) {
         copyKeys.add(videoCopyKey(entry.id, copyId));
       }
     }
   }
-  return { entryIds, copyKeys, publishedEntryIds };
+  return { entryIds, copyKeys, publishedEntryIds, inFlightEntryIds };
 }
 
 /**
@@ -2780,6 +2847,7 @@ export async function applyCmoChange(input: {
       existingEntryIds: previewExisting.entryIds,
       existingCopyKeys: previewExisting.copyKeys,
       publishedEntryIds: previewExisting.publishedEntryIds,
+      inFlightEntryIds: previewExisting.inFlightEntryIds,
       sameMonth,
       videoShapes,
       timeZone,
@@ -2925,6 +2993,7 @@ export async function applyCmoChange(input: {
     existingEntryIds: existing.entryIds,
     existingCopyKeys: existing.copyKeys,
     publishedEntryIds: existing.publishedEntryIds,
+    inFlightEntryIds: existing.inFlightEntryIds,
     sameMonth,
     videoShapes,
     timeZone,
@@ -3066,10 +3135,29 @@ export async function applyCmoChange(input: {
         }
       }
     }
-    // If a swap or main create op is refused (e.g. disconnected target network
-    // or invalid text), never cancel or create its linked videoOf copies either.
+    // If a swap, primary promotion, or main create op is refused (e.g.
+    // disconnected target network or invalid text), never cancel/demote the
+    // paired source primary or touch its linked videoOf copies either. A
+    // refused role-change prerequisite leaves the source intact and rolls back
+    // so the unfulfilled candidate stays pending instead of approving half-done.
     const refusedSwapEntryIds = new Set<string>();
     const refusedCreateEntryIds = new Set<string>();
+    let refusedPrerequisiteReason: string | null = null;
+    const recordPrimaryRefusal = (op: CmoPlannedOp, reason: string) => {
+      if (op.kind === "swap") {
+        refusedSwapEntryIds.add(op.entryId);
+      } else if (op.kind === "update" && op.promoteToPrimary) {
+        refusedSwapEntryIds.add(op.entryId);
+        refusedPrerequisiteReason ??= reason;
+      } else if (op.kind === "update" && op.demoteToCopy) {
+        refusedPrerequisiteReason ??= reason;
+      } else if (op.kind === "create" && !op.entry.videoOf) {
+        refusedCreateEntryIds.add(op.entryId);
+        if (op.replacingPrimaryPostId) {
+          refusedPrerequisiteReason ??= reason;
+        }
+      }
+    };
     for (const planned of ops) {
       const linkedParentId =
         "post" in planned ? planningOf(planned.post)?.videoOf : undefined;
@@ -3078,10 +3166,37 @@ export async function applyCmoChange(input: {
         (planned.kind === "cancel" ||
           planned.kind === "move" ||
           planned.kind === "update") &&
-        refusedSwapEntryIds.has(linkedParentId)
+        (refusedSwapEntryIds.has(linkedParentId) ||
+          refusedCreateEntryIds.has(linkedParentId))
       ) {
+        const reason = refusedSwapEntryIds.has(linkedParentId)
+          ? "the main post swap was refused"
+          : "the main post create was refused";
         refused.push(
-          `${cmoApplyReceipt(planned, timeZone)}: not done, the main post swap was refused`,
+          `${cmoApplyReceipt(planned, timeZone)}: not done, ${reason}`,
+        );
+        continue;
+      }
+      const pairedPrimaryRootId =
+        "post" in planned && !linkedParentId
+          ? (planningOf(planned.post)?.id ??
+            (planned.kind === "update" && planned.demoteToCopy
+              ? planned.entry.videoOf
+              : planned.entryId))
+          : undefined;
+      if (
+        pairedPrimaryRootId &&
+        (planned.kind === "cancel" ||
+          planned.kind === "move" ||
+          (planned.kind === "update" && planned.demoteToCopy)) &&
+        (refusedSwapEntryIds.has(pairedPrimaryRootId) ||
+          refusedCreateEntryIds.has(pairedPrimaryRootId))
+      ) {
+        const reason = refusedSwapEntryIds.has(pairedPrimaryRootId)
+          ? "the replacement primary promotion was refused"
+          : "the replacement primary create was refused";
+        refused.push(
+          `${cmoApplyReceipt(planned, timeZone)}: not done, ${reason}`,
         );
         continue;
       }
@@ -3220,10 +3335,7 @@ export async function applyCmoChange(input: {
               ? `too many dependent quotes (${flaggedQuotePriors.length}, max ${CMO_APPLY_MAX_QUOTES}) to cancel automatically`
               : null;
       if (oversizeReason) {
-        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
-        if (op.kind === "create" && !op.entry.videoOf) {
-          refusedCreateEntryIds.add(op.entryId);
-        }
+        recordPrimaryRefusal(op, oversizeReason);
         await recordCmoApplyOp(input.candidateId, {
           opId: randomUUID(),
           entryId: op.entryId,
@@ -3255,10 +3367,7 @@ export async function applyCmoChange(input: {
       if (!cmoApplyOpSchema.safeParse(logged).success) {
         const reason =
           "the operation could not be logged safely for rollback; apply it manually";
-        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
-        if (op.kind === "create" && !op.entry.videoOf) {
-          refusedCreateEntryIds.add(op.entryId);
-        }
+        recordPrimaryRefusal(op, reason);
         await recordCmoApplyOp(input.candidateId, {
           opId: logged.opId,
           entryId: op.entryId,
@@ -3305,11 +3414,8 @@ export async function applyCmoChange(input: {
         receipts.push(cmoApplyReceipt(op, timeZone, after?.postId));
       } catch (error) {
         if (!isRefusal(error)) throw error;
-        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
-        if (op.kind === "create" && !op.entry.videoOf) {
-          refusedCreateEntryIds.add(op.entryId);
-        }
         const reason = error instanceof Error ? error.message : "refused";
+        recordPrimaryRefusal(op, reason);
         await recordCmoApplyOp(input.candidateId, {
           ...logged,
           state: "refused",
@@ -3317,6 +3423,9 @@ export async function applyCmoChange(input: {
         });
         refused.push(`${cmoApplyReceipt(op, timeZone)}: not done, ${reason}`);
       }
+    }
+    if (refusedPrerequisiteReason) {
+      throw new Error(refusedPrerequisiteReason);
     }
     const committed = await commitCmoChangeApply({
       candidateId: input.candidateId,

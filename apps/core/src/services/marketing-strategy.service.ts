@@ -436,6 +436,7 @@ export async function approveMarketingStrategy(
       workspaceId: input.workspaceId,
       entries: entriesToPlan,
       publishedDelivery,
+      reconcileScheduled: true,
       ...(parsedReplacedPlan?.calendar
         ? { replacedCalendar: parsedReplacedPlan.calendar }
         : {}),
@@ -515,6 +516,34 @@ export function isCopyPublishedInDelivery(
     !isCmoShapedVideoFormat(provider, format) &&
     delivery.primaryKeys.has(publishedPrimaryKey(videoOf, provider, format))
   );
+}
+
+/**
+ * Records one `PUBLISHED` or same-month `PUBLISHING` post into a
+ * `ScopedPublishedDelivery` key set symmetrically across primary <-> non-shaped
+ * copy destinations (while keeping shaped video copies isolated).
+ */
+export function recordScopedDeliveryRow(
+  delivery: ScopedPublishedDelivery,
+  row: { provider: string; planning: Prisma.JsonValue },
+): void {
+  const planning = parseSocialPostPlanning(row.planning);
+  if (!planning?.id) return;
+  if (planning.videoOf) {
+    const copyFormat = planning.format ?? "video";
+    delivery.copyKeys.add(
+      publishedCopyKey(planning.videoOf, planning.id, row.provider, copyFormat),
+    );
+    if (!isCmoShapedVideoFormat(row.provider, copyFormat)) {
+      delivery.primaryKeys.add(
+        publishedPrimaryKey(planning.videoOf, row.provider, copyFormat),
+      );
+    }
+  } else {
+    delivery.primaryKeys.add(
+      publishedPrimaryKey(planning.id, row.provider, planning.format ?? "post"),
+    );
+  }
 }
 
 /**
@@ -609,38 +638,10 @@ export async function loadScopedPublishedDelivery(
       },
       select: { status: true, provider: true, planning: true },
     });
+    const delivery: ScopedPublishedDelivery = { primaryKeys, copyKeys };
     for (const row of publishedRows) {
       if (row.status !== "PUBLISHED") continue;
-      const planning = parseSocialPostPlanning(row.planning);
-      if (!planning?.id) continue;
-      if (planning.videoOf) {
-        const copyFormat = planning.format ?? "video";
-        copyKeys.add(
-          publishedCopyKey(
-            planning.videoOf,
-            planning.id,
-            row.provider,
-            copyFormat,
-          ),
-        );
-        // Only non-shaped videoOf copies can share a primary destination when
-        // roles swap; shaped copies (`instagram feed_video`, `youtube video`,
-        // `facebook feed_video`, `linkedin wide_video`) must never collapse
-        // onto primary keys via `normalizedCarryFormat`.
-        if (!isCmoShapedVideoFormat(row.provider, copyFormat)) {
-          primaryKeys.add(
-            publishedPrimaryKey(planning.videoOf, row.provider, copyFormat),
-          );
-        }
-      } else {
-        primaryKeys.add(
-          publishedPrimaryKey(
-            planning.id,
-            row.provider,
-            planning.format ?? "post",
-          ),
-        );
-      }
+      recordScopedDeliveryRow(delivery, row);
     }
   } else {
     seedFromPlan(targetPlan);
@@ -719,6 +720,9 @@ export async function carryOverMadePieces(
 ): Promise<void> {
   if (input.from.id === input.toId) return;
   const sameMonth = input.sameMonth ?? true;
+  // Never carry outgoing-month posts (SCHEDULED/DRAFT/PUBLISHING/FAILED) or
+  // files onto a brand-new plan month even when a recurring entry reuses an ID.
+  if (!sameMonth) return;
   const titles = new Map(input.entries.map((entry) => [entry.id, entry.title]));
   const same = (entryId: string, title: string | undefined) => {
     const kept = titles.get(entryId);
@@ -1104,6 +1108,12 @@ export async function planMarketingStrategyPosts(
      */
     replacedCalendar?: readonly CmoCalendarEntry[];
     /**
+     * True during manual `approveMarketingStrategy`: reconciles carried-over
+     * `SCHEDULED` posts whose approved caption or scheduled date/time changed
+     * by returning them to `DRAFT` with the requested text and time.
+     */
+    reconcileScheduled?: boolean;
+    /**
      * Called with ONLY the post/entry revisions written, canceled, or created by
      * this save so direct production turns advance their own written receipts
      * without ever adopting unread revisions for untouched posts.
@@ -1127,6 +1137,7 @@ export async function planMarketingStrategyPosts(
       provider: true,
       revision: true,
       updatedAt: true,
+      scheduledAt: true,
       text: true,
       socialConnectionId: true,
       socialConnection: { select: { subscriptionType: true } },
@@ -1142,6 +1153,17 @@ export async function planMarketingStrategyPosts(
       targetPlan:
         version.plan !== undefined ? parseMarketingPlan(version.plan) : null,
     }));
+  // Reserve actively PUBLISHING same-month rows symmetrically across primary
+  // <-> non-shaped copy destinations without stamping them as confirmed published.
+  const inFlightDelivery: ScopedPublishedDelivery = {
+    primaryKeys: new Set<string>(),
+    copyKeys: new Set<string>(),
+  };
+  for (const row of posts) {
+    if (row.status === "PUBLISHING") {
+      recordScopedDeliveryRow(inFlightDelivery, row);
+    }
+  }
   const connections = await db.projectSocialConnection.findMany({
     where: { projectId: version.projectId, status: "active" },
     orderBy: { createdAt: "asc" },
@@ -1552,20 +1574,29 @@ export async function planMarketingStrategyPosts(
             provider,
             planning.format ?? entry.format,
             publishedDelivery,
+          ) ||
+          isCopyPublishedInDelivery(
+            entry.videoOf,
+            entry.id,
+            provider,
+            planning.format ?? entry.format,
+            inFlightDelivery,
           )
         ) {
           continue;
         }
-      } else if (
-        publishedDelivery.primaryKeys.has(
-          publishedPrimaryKey(
-            planning.id,
-            provider,
-            planning.format ?? entry.format,
-          ),
-        )
-      ) {
-        continue;
+      } else {
+        const primaryKey = publishedPrimaryKey(
+          planning.id,
+          provider,
+          planning.format ?? entry.format,
+        );
+        if (
+          publishedDelivery.primaryKeys.has(primaryKey) ||
+          inFlightDelivery.primaryKeys.has(primaryKey)
+        ) {
+          continue;
+        }
       }
       const { textAuthored: _ignored, ...draftPlanning } = planning;
       drafts.push({
@@ -1595,8 +1626,6 @@ export async function planMarketingStrategyPosts(
     const remake =
       mediaInputsChanged(stored, planning) &&
       parseSocialPostMedia(post.media, post.id).length > 0;
-    // A scheduled post's words and time change through Social, which checks them.
-    const draft = post.status !== "SCHEDULED" || remake;
     const existingWritten = postWritten(
       { text: post.text ?? "", provider: post.provider },
       stored,
@@ -1606,16 +1635,39 @@ export async function planMarketingStrategyPosts(
       isPromotedCopy && existingWritten && entryDraft === replacedDraft
         ? undefined
         : entryDraft;
-    const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
-    const updatedPlanning =
-      (draft && Boolean(effectiveEntryDraft)) || existingWritten
-        ? { ...cleanPlanning, textAuthored: true }
-        : cleanPlanning;
     const postSubscriptionType = post.socialConnectionId
       ? (connectionById.get(post.socialConnectionId)?.subscriptionType ??
         post.socialConnection?.subscriptionType ??
         null)
       : null;
+    const clippedEffectiveDraft = effectiveEntryDraft
+      ? clipText(effectiveEntryDraft, post.provider, postSubscriptionType)
+      : undefined;
+    const nextScheduledAt = plannedAt(entry, timeZone);
+    const scheduledCaptionChanged =
+      post.status === "SCHEDULED" &&
+      Boolean(clippedEffectiveDraft) &&
+      clippedEffectiveDraft !== (post.text ?? "").trim();
+    const scheduledTimeChanged =
+      post.status === "SCHEDULED" &&
+      post.scheduledAt != null &&
+      nextScheduledAt != null &&
+      post.scheduledAt.getTime() !== nextScheduledAt.getTime();
+    // During manual strategy approval, a scheduled post whose approved caption
+    // or planned time changed returns to DRAFT with the requested wording/time
+    // so stale scheduled copy or timing never stays live (while preserving
+    // uploaded media when render inputs did not change).
+    const unschedule =
+      remake ||
+      (input.reconcileScheduled === true &&
+        (scheduledCaptionChanged || scheduledTimeChanged));
+    // A scheduled post's words and time change through Social, which checks them.
+    const draft = post.status !== "SCHEDULED" || unschedule;
+    const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
+    const updatedPlanning =
+      (draft && Boolean(effectiveEntryDraft)) || existingWritten
+        ? { ...cleanPlanning, textAuthored: true }
+        : cleanPlanning;
     const postExpectedRev = updatedInBatch.has(post.id)
       ? undefined
       : expectedRevisionFor(entry.id, post, stored);
@@ -1625,8 +1677,8 @@ export async function planMarketingStrategyPosts(
         : unchangedSinceFor(entry.id, post, stored);
     const postTargetRevision = postExpectedRev ?? post.revision;
     const nextText =
-      draft && effectiveEntryDraft
-        ? clipText(effectiveEntryDraft, post.provider, postSubscriptionType)
+      draft && clippedEffectiveDraft
+        ? clippedEffectiveDraft
         : draft && !existingWritten
           ? placeholderText(
               {
@@ -1641,17 +1693,18 @@ export async function planMarketingStrategyPosts(
         ? canceledPost(now)
         : {
             planning: updatedPlanning,
-            ...(remake
+            ...(unschedule
               ? {
-                  media: [],
                   status: "DRAFT" as const,
                   scheduledByUserId: null,
                   scheduledByCoworkerId: null,
+                  nextAttemptAt: null,
                 }
               : {}),
+            ...(remake ? { media: [] } : {}),
             ...(draft
               ? {
-                  scheduledAt: plannedAt(entry, timeZone),
+                  scheduledAt: nextScheduledAt,
                   ...(nextText !== undefined ? { text: nextText } : {}),
                 }
               : {}),

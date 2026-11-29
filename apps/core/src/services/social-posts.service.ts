@@ -12,7 +12,9 @@ import {
 } from "@sokosumi/soko-bot";
 import {
   CORE_API_ERROR_KINDS,
+  isCmoShapedVideoFormat,
   isSocialProviderEnabled,
+  normalizeCmoChannelFormat,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
@@ -2642,6 +2644,11 @@ export interface CreatePlannedSocialPostInput
    * belong to the outgoing month and never block creating the new month's post.
    */
   baseStrategySameMonth?: boolean;
+  /**
+   * Optional editable base primary post ID intentionally being demoted in place
+   * to a `videoOf` copy in the same apply, excluded from duplicate-entry checks.
+   */
+  excludeBasePostId?: string;
 }
 
 /**
@@ -2717,6 +2724,7 @@ export async function createPlannedSocialPost(
           sameMonthAsBase = true;
         }
       }
+      const rootEntryId = input.planning.videoOf ?? input.planning.id;
       const existing = await tx.socialPost.findMany({
         where: {
           projectId: input.projectId,
@@ -2724,9 +2732,25 @@ export async function createPlannedSocialPost(
             in: [input.marketingStrategyId, input.baseMarketingStrategyId],
           },
           status: { not: "CANCELED" },
-          planning: { path: ["id"], equals: input.planning.id },
+          OR: [
+            { planning: { path: ["id"], equals: input.planning.id } },
+            ...(sameMonthAsBase
+              ? [
+                  input.planning.videoOf
+                    ? {
+                        status: "PUBLISHING" as SocialPostStatus,
+                        planning: { path: ["id"], equals: rootEntryId },
+                      }
+                    : {
+                        status: "PUBLISHING" as SocialPostStatus,
+                        planning: { path: ["videoOf"], equals: rootEntryId },
+                      },
+                ]
+              : []),
+          ],
         },
         select: {
+          id: true,
           marketingStrategyId: true,
           status: true,
           provider: true,
@@ -2735,9 +2759,43 @@ export async function createPlannedSocialPost(
       });
       const expectedVideoOf = input.planning.videoOf ?? null;
       const hasSameEntry = existing.some((row) => {
+        if (input.excludeBasePostId && row.id === input.excludeBasePostId) {
+          return false;
+        }
         const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
+        if (!parsed) {
+          return false;
+        }
+        // Symmetrically reserve in-flight same-month PUBLISHING leases across
+        // non-shaped primary <-> copy role changes so neither path duplicates
+        // an actively publishing destination.
         if (
-          !parsed ||
+          sameMonthAsBase &&
+          row.status === "PUBLISHING" &&
+          row.provider === input.provider &&
+          (parsed.videoOf ?? parsed.id) === rootEntryId
+        ) {
+          if (
+            parsed.id === input.planning.id &&
+            (parsed.videoOf ?? null) === expectedVideoOf
+          ) {
+            return true;
+          }
+          const rowFormat =
+            parsed.format ?? (parsed.videoOf ? "video" : "post");
+          const targetFormat =
+            input.planning.format ??
+            (input.planning.videoOf ? "video" : "post");
+          if (
+            !isCmoShapedVideoFormat(row.provider, rowFormat) &&
+            !isCmoShapedVideoFormat(input.provider, targetFormat) &&
+            normalizeCmoChannelFormat(row.provider, rowFormat).format ===
+              normalizeCmoChannelFormat(input.provider, targetFormat).format
+          ) {
+            return true;
+          }
+        }
+        if (
           (parsed.videoOf ?? null) !== expectedVideoOf ||
           parsed.id !== input.planning.id
         ) {

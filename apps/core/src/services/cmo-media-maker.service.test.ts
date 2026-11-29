@@ -3156,11 +3156,243 @@ describe("advanceCmoMedia", () => {
           },
         },
       });
+      // Re-attaching K1 also clears K1's stale detach metadata from settings!
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-styled-k1" },
+        data: {
+          settings: {
+            aspectRatio: "4:5",
+          },
+        },
+      });
       expect(fileUpdateMany).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ mediaFileIds: ["file-k1-0"] }),
         }),
       );
+
+      // Finding 7 (00dd74394a / Codex #7): Redoing K1 -> K2 -> K1 -> K2 MUST
+      // detach K1's reattached artwork and re-select K2 even if historical
+      // `cmoDetachedForKey: k2Key` remained on K1 AND K2 has a newer `createdAt`!
+      jobs.update.mockClear();
+      fileUpdateMany.mockClear();
+      checkStyledPicture.mockClear();
+      const redoK2Piece = {
+        ...styledK2,
+        media: ["file-k1-0"],
+        fileMediaFileIds: ["file-k1-0"],
+      };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-styled-k1",
+          idempotencyKey: `cmo-media:version-1:styled-revert-1:0:image:${k1Key}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 hero",
+          error: "Style passed: logo top-left",
+          settings: {
+            aspectRatio: "4:5",
+            cmoDetachedForKey: k2Key,
+            cmoDetachedMedia: [],
+          },
+          asset: { id: "asset-styled-k1", contentType: "image/png" },
+          createdAt: new Date(1000),
+        },
+        {
+          id: "job-styled-k2",
+          idempotencyKey: `cmo-media:version-1:styled-revert-1:0:image:${k2Key}:1`,
+          status: "SUCCEEDED",
+          prompt: "k2 hero",
+          error: "Style passed: logo bottom-right",
+          settings: {
+            aspectRatio: "4:5",
+            cmoDetachedForKey: k1Key,
+            cmoDetachedMedia: [],
+          },
+          asset: { id: "asset-styled-k2", contentType: "image/png" },
+          createdAt: new Date(2000),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-k1-0", sourceId: k1Path },
+      ]);
+      strategyFindUnique.mockResolvedValue(
+        strategyWithCalendar([
+          {
+            id: "styled-revert-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: styledK2.title,
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: styledK2.visual,
+            headline: styledK2.headline,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValue({ count: 1 });
+      jobs.findUnique.mockResolvedValue({
+        error: "Style passed: logo bottom-right",
+      });
+      ensureDriveFile.mockResolvedValue({
+        id: "file-k2-0",
+        name: studioAssetFileName("k2 hero", "job-styled-k2", "image/png"),
+        pathname: k2Path,
+        mimeType: "image/png",
+        size: 512,
+      });
+      await advanceCmoMedia(context, [redoK2Piece]);
+      expect(checkStyledPicture).not.toHaveBeenCalled();
+      expect(fileUpdateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ mediaFileIds: ["file-k2-0"] }),
+        }),
+      );
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-styled-k2" },
+        data: { settings: { aspectRatio: "4:5" } },
+      });
+
+      // Finding 5 (00dd74394a / Codex #5): Retaining an already-attached
+      // current-brief second Studio slide during capacity-limited cover cleanup
+      // MUST exclude that current-brief slide from `cmoDetachedMedia` so the
+      // next wake still sees cover slot 0 as vacant and requests slot 0!
+      createImageJob.mockClear();
+      jobs.update.mockClear();
+      fileUpdateMany.mockClear();
+      const retainedSlidePiece = makeCarousel(
+        "meta-retained-slide-1",
+        ["Cover", "Second"],
+        ["K2 cover", "K2 second"],
+        ["file-old-cover-0", "file-cur-slide-1"],
+      );
+      const retainedOldKey = cmoVisualKey({
+        ...retainedSlidePiece,
+        slideHeadlines: ["K1 cover", "K1 second"],
+      });
+      const retainedNewKey = cmoVisualKey(retainedSlidePiece);
+      const retainedOldPath0 = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("k1 cover", "job-ret-old-0", "image/png"),
+      });
+      const retainedCurPath1 = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("k2 second", "job-ret-cur-1", "image/png"),
+      });
+      // Pass 1 (at capacity): detaches old slot 0, keeps current-brief slot 1,
+      // records `cmoDetachedMedia: []` (excluding `file-cur-slide-1`!).
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-ret-old-0",
+          idempotencyKey: `cmo-media:version-1:meta-retained-slide-1:0:image:${retainedOldKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 cover",
+          error: "Style passed: logo top-left",
+          settings: { aspectRatio: "1:1" },
+          asset: { id: "asset-ret-old-0", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-ret-cur-1",
+          idempotencyKey: `cmo-media:version-1:meta-retained-slide-1:1:image:${retainedNewKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "k2 second",
+          error: "Style passed: logo top-left",
+          settings: { aspectRatio: "1:1" },
+          asset: { id: "asset-ret-cur-1", contentType: "image/png" },
+          createdAt: new Date(1),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-old-cover-0", sourceId: retainedOldPath0 },
+        { id: "file-cur-slide-1", sourceId: retainedCurPath1 },
+      ]);
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-retained-slide-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "carousel_ad",
+            title: "Carousel",
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: retainedSlidePiece.visual,
+            slides: retainedSlidePiece.slides,
+            slideHeadlines: retainedSlidePiece.slideHeadlines,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      jobCount.mockResolvedValue(99);
+      await advanceCmoMedia(context, [retainedSlidePiece]);
+      expect(fileUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            mediaFileIds: ["file-cur-slide-1"],
+          }),
+        }),
+      );
+      expect(jobs.update).toHaveBeenCalledWith({
+        where: { id: "job-ret-old-0" },
+        data: {
+          settings: {
+            aspectRatio: "1:1",
+            cmoDetachedForKey: retainedNewKey,
+            cmoDetachedMedia: [],
+          },
+        },
+      });
+      expect(createImageJob).not.toHaveBeenCalled();
+
+      // Pass 2 (capacity freed): media is ["file-cur-slide-1"], worker MUST
+      // request slot 0 (cover), NOT slot 1!
+      createImageJob.mockClear();
+      jobCount.mockResolvedValue(0);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-ret-old-0",
+          idempotencyKey: `cmo-media:version-1:meta-retained-slide-1:0:image:${retainedOldKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "k1 cover",
+          error: "Style passed: logo top-left",
+          settings: {
+            aspectRatio: "1:1",
+            cmoDetachedForKey: retainedNewKey,
+            cmoDetachedMedia: [],
+          },
+          asset: { id: "asset-ret-old-0", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-ret-cur-1",
+          idempotencyKey: `cmo-media:version-1:meta-retained-slide-1:1:image:${retainedNewKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "k2 second",
+          error: "Style passed: logo top-left",
+          settings: { aspectRatio: "1:1" },
+          asset: { id: "asset-ret-cur-1", contentType: "image/png" },
+          createdAt: new Date(1),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-cur-slide-1", sourceId: retainedCurPath1 },
+      ]);
+      await advanceCmoMedia(context, [
+        {
+          ...retainedSlidePiece,
+          media: ["file-cur-slide-1"],
+          fileMediaFileIds: ["file-cur-slide-1"],
+        },
+      ]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-retained-slide-1:0:image:${retainedNewKey}:1`,
+      });
     });
   });
 

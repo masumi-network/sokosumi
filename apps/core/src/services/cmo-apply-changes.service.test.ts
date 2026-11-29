@@ -1918,5 +1918,97 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         explicitText: "Explicit brand-new YouTube Short caption.",
       }),
     ]);
+
+    // Finding 2 (00dd74394a): moving an editable Instagram Reel to YouTube (with
+    // NO existing YouTube copy) while keeping Instagram in alsoOn emits `create`
+    // for YouTube (with replacingPrimaryPostId) + in-place `demoteToCopy` for
+    // Instagram (never destructive swap + blank copy create!).
+    const igEditableBase: CmoCalendarEntry = {
+      id: "ig-move-demote",
+      date: "2026-12-12",
+      time: "10:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Workflow demo",
+      status: "draft",
+      shortFormat: "voiceover",
+      script: "Walk through the setup in twenty seconds.",
+    };
+    const igEditablePost: CmoApplyPost = {
+      id: "post-ig-editable",
+      provider: "instagram",
+      socialConnectionId: "conn-ig-1",
+      status: "DRAFT",
+      revision: 2,
+      text: "Handcrafted Instagram Reel caption.",
+      media: [{ pathname: "users/org/org-1/drive/uploads/ig-reel.mp4" }],
+      scheduledAt: new Date("2026-12-12T10:00:00Z"),
+      planning: {
+        id: "ig-move-demote",
+        title: "Workflow demo",
+        format: "reel",
+        shortFormat: "voiceover",
+        script: igEditableBase.script,
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const opsMoveAndDemote = cmoChangeOps({
+      base: [igEditableBase],
+      candidate: [
+        {
+          ...igEditableBase,
+          channel: "youtube",
+          format: "short",
+          alsoOn: ["instagram"],
+        },
+      ],
+      posts: [igEditablePost],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsMoveAndDemote).toEqual([
+      expect.objectContaining({
+        kind: "create",
+        entryId: "ig-move-demote",
+        provider: "youtube",
+        replacingPrimaryPostId: "post-ig-editable",
+      }),
+      expect.objectContaining({
+        kind: "update",
+        entryId: "ig-move-demote@instagram",
+        post: igEditablePost,
+        rewrite: false,
+        demoteToCopy: true,
+      }),
+    ]);
+
+    // Finding 3 (00dd74394a): an active same-month PUBLISHING lease on YouTube
+    // (`inFlightEntryIds`) suppresses creating a duplicate YouTube primary when
+    // moving an editable Instagram Reel to YouTube.
+    const opsMoveToInFlightYt = cmoChangeOps({
+      base: [igEditableBase],
+      candidate: [
+        {
+          ...igEditableBase,
+          channel: "youtube",
+          format: "short",
+          alsoOn: ["instagram"],
+        },
+      ],
+      posts: [igEditablePost],
+      inFlightEntryIds: new Set(["ig-move-demote"]),
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsMoveToInFlightYt).toEqual([
+      expect.objectContaining({
+        kind: "update",
+        entryId: "ig-move-demote@instagram",
+        post: igEditablePost,
+        rewrite: false,
+        demoteToCopy: true,
+      }),
+    ]);
   });
 });

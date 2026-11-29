@@ -1939,10 +1939,8 @@ export async function advanceCmoMedia(
   context: MediaContext,
   given: readonly CmoMediaPiece[],
 ): Promise<void> {
-  const { pieces, removedSlotsByPiece } = await withoutOutdatedPictures(
-    context,
-    given,
-  );
+  const { pieces, removedSlotsByPiece, filePathById } =
+    await withoutOutdatedPictures(context, given);
   const wanted = pieces.filter(
     (piece) =>
       piece.status !== "published" &&
@@ -2021,17 +2019,30 @@ export async function advanceCmoMedia(
       if (piece.socialPostId) {
         attachedPathnames = new Set(piece.media);
       } else {
-        const fileRows = await prisma.fileResource.findMany({
-          where: {
-            id: { in: [...piece.media] },
-            workspaceId: drive.workspaceId,
-          },
-          select: { id: true, sourceId: true },
-        });
-        attachedPathnames = new Set(fileRows.map((row) => row.sourceId));
-        pathnameOfMedia = new Map(
-          fileRows.map((row) => [row.id, row.sourceId] as const),
+        const missingFileIds = piece.media.filter(
+          (id) => !filePathById.has(id),
         );
+        if (missingFileIds.length > 0) {
+          const fileRows = await prisma.fileResource.findMany({
+            where: {
+              id: { in: missingFileIds },
+              workspaceId: drive.workspaceId,
+            },
+            select: { id: true, sourceId: true },
+          });
+          for (const row of fileRows) {
+            filePathById.set(row.id, row.sourceId);
+          }
+        }
+        attachedPathnames = new Set<string>();
+        pathnameOfMedia = new Map<string, string>();
+        for (const id of piece.media) {
+          const sourceId = filePathById.get(id);
+          if (sourceId !== undefined) {
+            attachedPathnames.add(sourceId);
+            pathnameOfMedia.set(id, sourceId);
+          }
+        }
       }
     }
     return missingSlotsForPiece(piece, jobs, {
@@ -2352,6 +2363,10 @@ async function pickPicture(
 export function cmoPictureOutdated(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
+  options?: {
+    attachedPathnames?: ReadonlySet<string>;
+    drive?: Pick<CusoDrive, "organizationId" | "userId">;
+  },
 ): boolean {
   if (!piece.styleReferenceId || piece.media.length === 0) return false;
   if (!cmoPieceTakesStyle(piece)) return false;
@@ -2359,6 +2374,22 @@ export function cmoPictureOutdated(
   const own = jobs.filter(
     (job) => job.pieceId === piece.id && job.step === "image",
   );
+  // When actual attached file provenance is available, check directly whether
+  // any currently attached file was produced by a superseded Studio image job
+  // (immune to historical `detachedForKey` markers or timestamp ordering on
+  // round-trip edits like K1 -> K2 -> K1 -> K2).
+  if (options?.attachedPathnames && options?.drive) {
+    return own.some(
+      (job) =>
+        job.visualKey !== key &&
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId !== null &&
+        !job.rejected &&
+        jobStudioDrivePathnames(job, options.drive!).some((pathname) =>
+          options.attachedPathnames!.has(pathname),
+        ),
+    );
+  }
   // Check per slot so a current-brief job on one carousel slot never prevents
   // detaching an obsolete Studio card still attached on another slot, and only
   // treat a current-brief job on the same slot as replacing an older job (so
@@ -2402,6 +2433,8 @@ async function updateGuardedStrategyFileMedia(input: {
   nextMediaFileIds: string[];
   nextUpdatedAt?: Date;
   excludeFileId?: string;
+  /** Optional write executed inside the SAME transaction once the file update succeeds. */
+  afterUpdate?: (tx: Prisma.TransactionClient) => Promise<void>;
 }): Promise<boolean> {
   const run = async (tx: Prisma.TransactionClient): Promise<boolean> => {
     if (typeof tx.$executeRaw === "function") {
@@ -2444,7 +2477,11 @@ async function updateGuardedStrategyFileMedia(input: {
         ...(input.nextUpdatedAt ? { updatedAt: input.nextUpdatedAt } : {}),
       },
     });
-    return updated.count === 1;
+    if (updated.count !== 1) return false;
+    if (input.afterUpdate) {
+      await input.afterUpdate(tx);
+    }
+    return true;
   };
   return prisma.$transaction(run);
 }
@@ -2553,26 +2590,45 @@ async function withoutOutdatedPictures(
 ): Promise<{
   pieces: readonly CmoMediaPiece[];
   removedSlotsByPiece: Map<string, number[]>;
+  filePathById: Map<string, string>;
 }> {
   const removedSlotsByPiece = new Map<string, number[]>();
+  const filePathById = new Map<string, string>();
   const candidates = pieces.filter(
     (piece) =>
       piece.status !== "published" &&
       piece.status !== "skipped" &&
       piece.styleReferenceId &&
-      piece.media.length > 0,
+      piece.media.length > 0 &&
+      cmoPieceTakesStyle(piece),
   );
-  if (candidates.length === 0) return { pieces, removedSlotsByPiece };
+  if (candidates.length === 0) {
+    return { pieces, removedSlotsByPiece, filePathById };
+  }
   const jobs = await listCmoMediaJobs(
     context.cuso.projectId,
     context.versionId,
   );
-  const outdatedCandidates = candidates.filter((piece) =>
-    cmoPictureOutdated(piece, jobs),
-  );
-  if (outdatedCandidates.length === 0) return { pieces, removedSlotsByPiece };
+  // Pre-filter purely on whether any superseded succeeded Studio image job
+  // exists for the piece, then check actual attached file provenance directly
+  // so round-trip edits (K1 -> K2 -> K1 -> K2) never skip an attached old card.
+  const outdatedCandidates = candidates.filter((piece) => {
+    const key = cmoVisualKey(piece);
+    return jobs.some(
+      (job) =>
+        job.pieceId === piece.id &&
+        job.step === "image" &&
+        job.visualKey !== key &&
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId !== null &&
+        !job.rejected,
+    );
+  });
+  if (outdatedCandidates.length === 0) {
+    return { pieces, removedSlotsByPiece, filePathById };
+  }
   const drive = await cusoDrive(context.cuso);
-  if (!drive) return { pieces, removedSlotsByPiece };
+  if (!drive) return { pieces, removedSlotsByPiece, filePathById };
   const fileIds = [
     ...new Set(
       outdatedCandidates
@@ -2580,7 +2636,6 @@ async function withoutOutdatedPictures(
         .flatMap((piece) => piece.fileMediaFileIds ?? piece.media),
     ),
   ];
-  const filePathById = new Map<string, string>();
   if (fileIds.length > 0) {
     const fileRows = await prisma.fileResource.findMany({
       where: { id: { in: fileIds }, workspaceId: drive.workspaceId },
@@ -2598,9 +2653,28 @@ async function withoutOutdatedPictures(
     const supersededByPath = supersededStudioImageJobIndex(piece, jobs, drive);
     const supersededPaths = new Set(supersededByPath.keys());
     const currentKey = cmoVisualKey(piece);
+    // Exclude already-attached current-brief Studio pathnames when recording
+    // `cmoDetachedMedia`, matching `missingSlotsForPiece`'s `nonCurrentMedia`
+    // representation so a retained current-brief slide never closes slot 0's vacancy.
+    const currentStudioPaths = new Set<string>();
+    for (const job of jobs) {
+      if (
+        job.pieceId === piece.id &&
+        job.step === "image" &&
+        job.visualKey === currentKey &&
+        !job.rejected &&
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId !== null
+      ) {
+        for (const pathname of jobStudioDrivePathnames(job, drive)) {
+          currentStudioPaths.add(pathname);
+        }
+      }
+    }
     const markJobsDetached = async (
+      tx: Prisma.TransactionClient,
       pathnames: readonly string[],
-      keptMedia: readonly string[],
+      keptNonCurrentMedia: readonly string[],
     ) => {
       const jobsToMark = new Map<
         string,
@@ -2615,13 +2689,13 @@ async function withoutOutdatedPictures(
       }
       if (jobsToMark.size === 0) return;
       for (const job of jobsToMark.values()) {
-        await prisma.projectImageJob.update({
+        await tx.projectImageJob.update({
           where: { id: job.id },
           data: {
             settings: jsonInput({
               ...(job.rawSettings ?? {}),
               cmoDetachedForKey: currentKey,
-              cmoDetachedMedia: [...keptMedia],
+              cmoDetachedMedia: [...keptNonCurrentMedia],
             }),
           },
         });
@@ -2694,24 +2768,35 @@ async function withoutOutdatedPictures(
         nextRemovedSlots = liveRemovedSlots;
         nextRemovedPathnames = liveRemovedPathnames;
       }
-      const dropped = await prisma.socialPost.updateMany({
-        where: {
-          id: piece.socialPostId,
-          marketingStrategyId: context.versionId,
-          marketingStrategy: { approvedAt: { not: null } },
-          revision: expectedRevision,
-          status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
-        },
-        data: {
-          media: nextMediaPayload,
-          status: "DRAFT",
-          scheduledByUserId: null,
-          scheduledByCoworkerId: null,
-          revision: { increment: 1 },
-        },
+      const detachedNonCurrentMedia = nextKeptPathnames.filter(
+        (pathname) => !currentStudioPaths.has(pathname),
+      );
+      const dropped = await prisma.$transaction(async (tx) => {
+        const result = await tx.socialPost.updateMany({
+          where: {
+            id: piece.socialPostId,
+            marketingStrategyId: context.versionId,
+            marketingStrategy: { approvedAt: { not: null } },
+            revision: expectedRevision,
+            status: { in: ["DRAFT", "SCHEDULED", "NEEDS_APPROVAL"] },
+          },
+          data: {
+            media: nextMediaPayload,
+            status: "DRAFT",
+            scheduledByUserId: null,
+            scheduledByCoworkerId: null,
+            revision: { increment: 1 },
+          },
+        });
+        if (result.count !== 1) return false;
+        await markJobsDetached(
+          tx,
+          nextRemovedPathnames,
+          detachedNonCurrentMedia,
+        );
+        return true;
       });
-      if (dropped.count === 1) {
-        await markJobsDetached(nextRemovedPathnames, nextKeptPathnames);
+      if (dropped) {
         keptMediaByPiece.set(piece.id, nextKeptPathnames);
         removedSlotsByPiece.set(piece.id, nextRemovedSlots);
         nextRevisions.set(piece.id, expectedRevision + 1);
@@ -2735,6 +2820,10 @@ async function withoutOutdatedPictures(
       }
     }
     if (removedSlots.length === 0) continue;
+    const detachedNonCurrentMedia = keptMediaFileIds.filter((id) => {
+      const pathname = filePathById.get(id);
+      return pathname === undefined || !currentStudioPaths.has(pathname);
+    });
     const nextUpdatedAt = piece.fileUpdatedAt
       ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
       : undefined;
@@ -2745,9 +2834,10 @@ async function withoutOutdatedPictures(
       expectedMediaFileIds,
       nextMediaFileIds: keptMediaFileIds,
       nextUpdatedAt,
+      afterUpdate: (tx) =>
+        markJobsDetached(tx, removedPathnames, detachedNonCurrentMedia),
     });
     if (dropped) {
-      await markJobsDetached(removedPathnames, keptMediaFileIds);
       keptMediaByPiece.set(piece.id, keptMediaFileIds);
       removedSlotsByPiece.set(piece.id, removedSlots);
       if (nextUpdatedAt) nextFileUpdatedAt.set(piece.id, nextUpdatedAt);
@@ -2776,6 +2866,7 @@ async function withoutOutdatedPictures(
       ];
     }),
     removedSlotsByPiece,
+    filePathById,
   };
 }
 
@@ -3086,10 +3177,29 @@ async function attachFile(
     );
     if (!saved) return false;
   }
+  const clearJobDetachedMetadata = async (
+    tx: Pick<Prisma.TransactionClient, "projectImageJob"> = prisma,
+  ) => {
+    if (job.detachedForKey === undefined && job.detachedMedia === undefined) {
+      return;
+    }
+    const {
+      cmoDetachedForKey: _detachedKey,
+      cmoDetachedMedia: _detachedMedia,
+      ...restSettings
+    } = job.rawSettings ?? {};
+    await tx.projectImageJob.update({
+      where: { id: job.id },
+      data: { settings: jsonInput(restSettings) },
+    });
+  };
   const targetSlots = slotsOf(piece);
   if (!piece.socialPostId) {
     const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
-    if (expectedMediaFileIds.includes(file.id)) return true;
+    if (expectedMediaFileIds.includes(file.id)) {
+      await clearJobDetachedMetadata();
+      return true;
+    }
     if (expectedMediaFileIds.length >= targetSlots) return false;
     const insertAt = Math.min(job.slot, expectedMediaFileIds.length);
     const nextMediaFileIds = [
@@ -3108,6 +3218,7 @@ async function attachFile(
       nextMediaFileIds,
       nextUpdatedAt,
       excludeFileId: file.id,
+      afterUpdate: (tx) => clearJobDetachedMetadata(tx),
     });
     if (!attached) return false;
     onFileAttached?.(nextMediaFileIds, nextUpdatedAt);
@@ -3133,7 +3244,10 @@ async function attachFile(
     return false;
   if (!postMatchesMediaContext(context, piece, post)) return false;
   const media = parseSocialPostMedia(post.media, post.id);
-  if (media.some((item) => item.pathname === file.pathname)) return true;
+  if (media.some((item) => item.pathname === file.pathname)) {
+    await clearJobDetachedMetadata();
+    return true;
+  }
   // Mirror MarketingStrategyFile's observed-media guard: if the post's media
   // changed since this piece was loaded (e.g. owner added/reordered cards) or
   // the carousel is already at capacity, abort so we never append an extra card.
@@ -3186,6 +3300,7 @@ async function attachFile(
     }
     throw error;
   }
+  await clearJobDetachedMetadata();
   onPostAttached?.(
     updated.media.map((item) => item.pathname),
     updated.revision,
