@@ -164,6 +164,48 @@ describe("version integrity", () => {
       );
     });
 
+    it("scopes confirmation to review-only and exploratory-only edits without contradicting mixed or preview requests", () => {
+      // Review-only: hold Cuso's own proposed review changes for confirmation,
+      // never via a blanket "change nothing yet" that blocks explicit edits.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "Do not apply your own proposed review changes until the owner confirms",
+      );
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "end with a short question asking whether to apply them",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(/\bchange nothing yet\b/i);
+
+      // Exploratory-only: hold strategy edits only for the undecided channel,
+      // never via a blanket ban on editing the strategy in that turn.
+      expect(CMO_CHAT_GUIDANCE).toContain(
+        "Do not edit the strategy for that undecided channel until the owner answers",
+      );
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(
+        /\bwithout editing the strategy until they answer\b/i,
+      );
+
+      // Mixed-intent & explicit preview requests remain actionable alongside
+      // cmo-v1's same-turn owner rule on opted-in CMO versions.
+      for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const prompt = composeSystemPrompt({
+          ...getSokoBotVersion(id),
+          cmoChatGuidance: true as const,
+        });
+        expect(prompt).toContain("The owner's words win.");
+        expect(prompt).toContain(
+          "Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
+        );
+        expect(prompt).toContain(
+          "explicit requests to plan or preview drafts for an unconnected channel and any separate explicit owner instructions in the same message remain actionable under your usual authority rules.",
+        );
+      }
+
+      // Cuso wording hygiene: no Sokosumi places or em-dashes in guidance text.
+      expect(CMO_CHAT_GUIDANCE).not.toMatch(
+        /Sokosumi|Soko Bot|Project Social|Newsletter UI|Ads page|Content Studio|\bDrive\b|preview_result|—/,
+      );
+    });
+
     it("rejects cmoChatGuidance on non-CMO versions and when required tools are missing", () => {
       const v36 = getSokoBotVersion("v36");
       const badPersonal = { ...v36, cmoChatGuidance: true as const };
@@ -181,6 +223,13 @@ describe("version integrity", () => {
       );
       expect(versionIntegrityProblems(cmo, missingStats)).toContain(
         "every turn: cmoChatGuidance names list_social_post_statistics, not offered",
+      );
+
+      const missingAccounts = everyTurn(cmo).filter(
+        (tool) => tool !== "list_project_social_accounts",
+      );
+      expect(versionIntegrityProblems(cmo, missingAccounts)).toContain(
+        "every turn: cmoChatGuidance names list_project_social_accounts, not offered",
       );
     });
   });
