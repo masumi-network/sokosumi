@@ -206,12 +206,14 @@ describe("unknownPersonRefusal", () => {
     expect(refusal).not.toMatch(
       /Coworker|assistant|room|send_message|ask_coworker/,
     );
-    expect(refusal).toMatch(/^No member of this organization matches "Mira"/);
-    // No search of the bot's Coworkers, assistants or rooms for the name.
-    expect(runtime.findCoworkers).not.toHaveBeenCalledWith(
-      expect.anything(),
-      "Mira",
+    expect(refusal).toMatch(
+      /^No member of this organization matches "Mira"\. Members: Hannah Weber\./,
     );
+    // Fallback lists teammates only; never reads Coworkers, assistants, or rooms.
+    expect(runtime.findTeammates).toHaveBeenCalledWith("ws-1", undefined);
+    expect(runtime.findCoworkers).not.toHaveBeenCalled();
+    expect(db.sokoBot.findMany).not.toHaveBeenCalled();
+    expect(db.chatRoom.findMany).not.toHaveBeenCalled();
   });
 
   it("tells another assistant's request nothing of the bot's directory", async () => {
@@ -224,6 +226,10 @@ describe("unknownPersonRefusal", () => {
       "Mira",
     );
     expect(refusal).not.toContain("send_message");
+    expect(runtime.findTeammates).toHaveBeenCalledWith("ws-1", undefined);
+    expect(runtime.findCoworkers).not.toHaveBeenCalled();
+    expect(db.sokoBot.findMany).not.toHaveBeenCalled();
+    expect(db.chatRoom.findMany).not.toHaveBeenCalled();
   });
 
   it("asks which recipient was meant when a Coworker and an assistant share a name", async () => {

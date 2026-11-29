@@ -292,15 +292,14 @@ export async function unknownPersonRefusal(
         ? reachInstead(notPeople[0]!.kind, authorized.grant.capabilities)
         : "Tell the person who asked that you would reach it there."
     }`;
-  const people = (await directory(runtime, authorized)).filter(
-    (recipient) => recipient.kind === "person",
-  );
+  const people = (
+    await runtime.findTeammates(authorized.turn.workspaceId, undefined)
+  )
+    .filter((member) => member.userId !== authorized.turn.actingUserId)
+    .map((member) => member.name ?? member.email);
   return `No member of this organization matches "${person}". ${
     people.length
-      ? `Members: ${people
-          .slice(0, 30)
-          .map((p) => p.name)
-          .join("; ")}.`
+      ? `Members: ${people.slice(0, 30).join("; ")}.`
       : "There are no other members."
   } If it is none of them, ask the owner who they mean.`;
 }
