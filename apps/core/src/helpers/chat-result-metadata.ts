@@ -24,6 +24,19 @@ export function readMessageResultSnapshots(
   );
 }
 
+/** The Soko Bot turn that posted a message (`soko_bot.turn_id`), if any. */
+export function readMessageSourceTurnId(metadata: unknown): string | null {
+  const bot =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? (metadata as Record<string, unknown>).soko_bot
+      : null;
+  const turnId =
+    bot && typeof bot === "object" && !Array.isArray(bot)
+      ? (bot as Record<string, unknown>).turn_id
+      : null;
+  return typeof turnId === "string" ? turnId : null;
+}
+
 export function chatResultDescriptors(value: unknown) {
   return readChatResultSnapshots(value).map(({ data }) => ({
     id: data.id,

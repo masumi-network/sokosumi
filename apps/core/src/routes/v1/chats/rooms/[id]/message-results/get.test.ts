@@ -28,7 +28,10 @@ vi.mock("@/helpers/chat-message-read-budget", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: { chatRoomMessage: { findMany: mocks.messages } },
 }));
-vi.mock("@/services/chat-result-preview.service", () => ({
+vi.mock("@/services/chat-result-preview.service", async (original) => ({
+  ...(await original<
+    typeof import("@/services/chat-result-preview.service")
+  >()),
   hydrateChatResultSnapshots: mocks.hydrate,
   preloadChatResultHydration: mocks.preload,
 }));
@@ -86,6 +89,12 @@ describe("batched room result hydration", () => {
       where: { id: { in: [first, second] }, roomId, deletedAt: null },
       select: { id: true, metadata: true },
     });
+    expect(mocks.preload).toHaveBeenCalledWith(
+      [],
+      "reader",
+      expect.anything(),
+      [],
+    );
     expect(mocks.hydrate).toHaveBeenCalledTimes(2);
     expect(mocks.hydrate).toHaveBeenCalledWith([], "reader", undefined);
     expect((await response.json()).data).toEqual([

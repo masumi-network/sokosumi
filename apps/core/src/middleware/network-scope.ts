@@ -74,6 +74,21 @@ function namedNetwork(c: Context): NamedNetwork {
 }
 
 /**
+ * Whether the request itself names Mainnet: its header, or without one a
+ * Mainnet API key's Network. A request without either names no Network.
+ */
+export function requestNamesMainnet(c: Context): boolean {
+  const { sent } = namedNetwork(c);
+  const caller = c.get("authContext") as AuthenticationContext | undefined;
+  const keyNetwork =
+    caller?.actor === "user" ? caller.apiKeyNetwork : undefined;
+  return (
+    (sent || keyNetwork !== undefined) &&
+    resolveCallerNetwork(c, caller).network === "mainnet"
+  );
+}
+
+/**
  * Answers 400 to a request whose header names no Network, on every route.
  * Mounted after CORS, so a browser can read the answer.
  */

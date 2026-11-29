@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   turn: vi.fn(),
   collect: vi.fn(),
   hydrate: vi.fn(),
+  preload: vi.fn(),
 }));
 vi.mock("@/middleware/auth", async (original) => {
   const actual = await original<typeof import("@/middleware/auth")>();
@@ -22,9 +23,13 @@ vi.mock("../../../../helpers", async () => {
 vi.mock("@/lib/db/prisma", () => ({
   default: { sokoBotTurn: { findFirst: mocks.turn } },
 }));
-vi.mock("@/services/chat-result-preview.service", () => ({
+vi.mock("@/services/chat-result-preview.service", async (original) => ({
+  ...(await original<
+    typeof import("@/services/chat-result-preview.service")
+  >()),
   collectTurnResultSnapshots: mocks.collect,
   hydrateChatResultSnapshots: mocks.hydrate,
+  preloadChatResultHydration: mocks.preload,
 }));
 const turnId = "00000000-0000-4000-8000-000000000001";
 function app() {
@@ -49,6 +54,7 @@ describe("owner result hydration", () => {
     mocks.turn.mockResolvedValue({ id: turnId });
     mocks.collect.mockResolvedValue([]);
     mocks.hydrate.mockResolvedValue([]);
+    mocks.preload.mockResolvedValue("page scope");
     const response = await app().request(
       `/me/turns/${turnId}/results?userId=someone-else`,
     );
@@ -60,10 +66,10 @@ describe("owner result hydration", () => {
         sokoBot: { userId: "owner" },
         status: "COMPLETED",
       },
-      select: { id: true },
+      select: { id: true, network: true },
     });
     expect(mocks.collect).toHaveBeenCalledWith(turnId);
-    expect(mocks.hydrate).toHaveBeenCalledWith([], "owner");
+    expect(mocks.hydrate).toHaveBeenCalledWith([], "owner", "page scope");
   });
   it("does not collect another owner's, missing, or unfinished turn", async () => {
     mocks.turn.mockResolvedValue(null);
