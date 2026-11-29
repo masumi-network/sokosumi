@@ -30,7 +30,8 @@ describe("E8 opt-in test versions on v40 and cmo-v27", () => {
   it("leaves defaults, control, loop-only, and every other version free of stallDetector", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).not.toBe("v40-e8");
     expect(CMO_SOKO_BOT_VERSION_ID).not.toBe("cmo-v27-e8");
-    const e8Ids = new Set(["v40-e8", "cmo-v27-e8"]);
+    // v41 / cmo-v28 combine batch 4's winners, E8 among them.
+    const e8Ids = new Set(["v40-e8", "cmo-v27-e8", "v41", "cmo-v28"]);
     for (const version of [
       ...SOKO_BOT_VERSIONS,
       ...SOKO_BOT_PRODUCT_VERSIONS,

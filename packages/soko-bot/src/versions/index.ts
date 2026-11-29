@@ -41,6 +41,7 @@ import { cmoV25 } from "./cmo-v25.js";
 import { cmoWritesStrategyStep } from "./cmo-v25-skills.js";
 import { cmoV26 } from "./cmo-v26.js";
 import { cmoV27 } from "./cmo-v27.js";
+import { cmoV28 } from "./cmo-v28.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
 import { cmoV27E5, v40E5 } from "./e5-test-versions.js";
 import { cmoV27E8, v40E8 } from "./e8-test-versions.js";
@@ -97,6 +98,7 @@ import { v37 } from "./v37.js";
 import { v38 } from "./v38.js";
 import { v39 } from "./v39.js";
 import { v40 } from "./v40.js";
+import { v41 } from "./v41.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -144,6 +146,7 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v40E8,
   v40E11,
   v40E12,
+  v41,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
 
@@ -179,6 +182,7 @@ export const SOKO_BOT_PRODUCT_VERSIONS: readonly SokoBotVersion[] = [
   cmoV27E5,
   cmoV27E8,
   cmoV27E11,
+  cmoV28,
   ...CMO_MODEL_TRIALS,
 ];
 /** The Cuso version a new hire starts on. */

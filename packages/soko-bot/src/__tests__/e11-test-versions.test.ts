@@ -30,7 +30,8 @@ describe("E11 opt-in test versions on v40 and cmo-v27", () => {
   it("leaves defaults, control, loop-only, and every other version without effortFloor", () => {
     expect(DEFAULT_SOKO_BOT_VERSION_ID).not.toBe("v40-e11");
     expect(CMO_SOKO_BOT_VERSION_ID).not.toBe("cmo-v27-e11");
-    const e11Ids = new Set(["v40-e11", "cmo-v27-e11"]);
+    // v41 / cmo-v28 combine batch 4's winners, E11 among them.
+    const e11Ids = new Set(["v40-e11", "cmo-v27-e11", "v41", "cmo-v28"]);
     for (const version of [
       ...SOKO_BOT_VERSIONS,
       ...SOKO_BOT_PRODUCT_VERSIONS,
