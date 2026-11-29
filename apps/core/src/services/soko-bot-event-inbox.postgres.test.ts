@@ -168,38 +168,19 @@ async function scan(rows: ScannedRow[]) {
       sokoBotId: botId,
     });
   }
-  vi.spyOn(prisma.sokoBotDelegation, "findMany").mockResolvedValueOnce(
-    rows.map(({ job, ...rest }) => ({
-      ...rest,
-      jobId: job ? job.id : rest.jobId,
-    })),
-  );
-  const byId = new Map(
-    rows.flatMap((row) =>
-      row.job ? [[row.job.id, { taskId: null, ...row.job }] as const] : [],
-    ),
-  );
-  const mainnetDb = createNetworkScope("mainnet").networkDb;
-  const jobSpy = vi
-    .spyOn(mainnetDb.job, "findMany")
-    .mockImplementation((async (args?: {
-      where?: { id?: { in?: string[] } };
-    }) =>
-      (args?.where?.id?.in ?? []).flatMap((id) => {
-        const job = byId.get(id);
-        if (!job) return [];
-        const { events: _events, ...scalar } = job;
-        return [scalar];
-      })) as never);
-  const jobEventSpy = vi
-    .spyOn(mainnetDb.jobEvent, "findMany")
-    .mockImplementation((async (args?: {
-      where?: { jobId?: { in?: string[] } };
-    }) =>
-      (args?.where?.jobId?.in ?? []).flatMap((id) => {
-        const job = byId.get(id);
-        return job ? job.events.map((event) => ({ ...event, jobId: id })) : [];
-      })) as never);
+  // The split layout reads each page in one statement: deliver the same
+  // observations as that statement's flat rows; every other raw SQL runs.
+  const page = rows.map(splitPageRow);
+  const real = prisma.$queryRaw.bind(prisma);
+  const pageSpy = vi
+    .spyOn(prisma, "$queryRaw")
+    .mockImplementation((async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ) =>
+      strings.join("").includes('AS "taskEventCreatedAt"')
+        ? page
+        : real(strings, ...values)) as typeof prisma.$queryRaw);
   try {
     return await sokoBotEventsSyncService.syncDelegatedWork({
       abortSignal: new AbortController().signal,
@@ -207,9 +188,69 @@ async function scan(rows: ScannedRow[]) {
       sokoBotId: botId,
     });
   } finally {
-    jobSpy.mockRestore();
-    jobEventSpy.mockRestore();
+    pageSpy.mockRestore();
   }
+}
+
+type SourceRow = Awaited<ReturnType<typeof source>>;
+
+/** A `source` row as one row of the split layout's page statement. */
+function splitPageRow(row: ScannedRow) {
+  const { turn, task, job } = row as SourceRow;
+  return {
+    id: row.id,
+    turnId: row.turnId,
+    kind: row.kind,
+    network: row.network,
+    lastSeenStatus: row.lastSeenStatus,
+    lastSeenEventId: row.lastSeenEventId,
+    lastSeenEventAt: row.lastSeenEventAt,
+    followUp: row.followUp,
+    followUpAllows: row.followUpAllows,
+    authority: row.authority,
+    followUpTurnId: row.followUpTurnId,
+    taskId: task?.id ?? null,
+    taskName: task?.name ?? null,
+    taskStatus: task?.status ?? null,
+    taskVisibility: task?.visibility ?? null,
+    taskOwnerId: task?.ownerId ?? null,
+    taskWorkspaceId: task?.workspaceId ?? null,
+    taskProjectId: null,
+    taskArchivedAt: null,
+    taskAssigneeSokoBotId: null,
+    taskEventId: task?.events[0]?.id ?? null,
+    taskEventComment: null,
+    taskEventCreatedAt: task?.events[0]?.createdAt ?? null,
+    taskEventSokoBotId: null,
+    jobId: job?.id ?? null,
+    jobName: job?.name ?? null,
+    jobOwnerId: job?.ownerId ?? null,
+    jobWorkspaceId: job?.workspaceId ?? null,
+    jobTaskId: null,
+    jobTaskVisibility: null,
+    jobTaskOwnerId: null,
+    jobTaskProjectId: null,
+    jobEventId: job?.events[0]?.id ?? null,
+    jobEventStatus: job?.events[0]?.status ?? null,
+    jobEventCreatedAt: job?.events[0]?.createdAt ?? null,
+    turnSokoBotId: turn.sokoBotId,
+    turnRequestedByUserId: turn.requestedByUserId,
+    botUserId: turn.sokoBot.userId,
+    botProjectId: turn.sokoBot.projectId,
+    turnWorkspaceId: turn.workspaceId,
+    turnVersionId: turn.versionId,
+    turnParentTurnId: turn.parentTurnId,
+    turnStatus: turn.status,
+    turnSource: turn.source,
+    turnChainDepth: turn.chainDepth,
+    turnAskedByUserId: turn.askedByUserId,
+    turnCapabilityNames: turn.capabilityNames,
+    parentId: null,
+    parentSource: null,
+    parentChainDepth: null,
+    parentAskedByUserId: null,
+    parentRequestedByUserId: null,
+  };
 }
 
 async function oldInsert(eventId: string, purpose: string) {

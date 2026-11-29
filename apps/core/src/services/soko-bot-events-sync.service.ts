@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import type { AgentJobStatus, Prisma } from "@sokosumi/database";
+import type {
+  AgentJobStatus,
+  Prisma,
+  SokoBotDelegationKind,
+  SokoBotTurnSource,
+  SokoBotTurnStatus,
+  TaskStatus,
+  TaskVisibility,
+} from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type SokoBotFollowUpAllows,
   sokoBotFollowUpAllowsSchema,
@@ -536,193 +545,234 @@ interface FailedFollowUpTurn {
   retried: ReadonlySet<string>;
 }
 
-const SPLIT_JOB_SELECT = {
-  id: true,
-  name: true,
-  ownerId: true,
-  workspaceId: true,
-  taskId: true,
-} as const satisfies Prisma.JobSelect;
-
-/**
- * Split-layout per-page Job hydration: loads Job scalars from the Mainnet
- * client, parent Tasks from the shared client, and newest Job events after
- * parent hydration so a Job deleted during the page load has no events and
- * wakes no bot.
- */
-async function withMainnetJobs<T extends { jobId: string | null }>(rows: T[]) {
-  const jobIds = [
-    ...new Set(rows.flatMap((row) => (row.jobId != null ? [row.jobId] : []))),
-  ];
-  const mainnetDb = jobIds.length
-    ? createNetworkScope("mainnet").networkDb
-    : null;
-  const jobs = new Map(
-    (mainnetDb
-      ? await mainnetDb.job.findMany({
-          where: { id: { in: jobIds } },
-          select: SPLIT_JOB_SELECT,
-        })
-      : []
-    ).map((job) => [job.id, job]),
-  );
-  const taskIds = [
-    ...new Set(
-      [...jobs.values()].flatMap((job) =>
-        job.taskId != null ? [job.taskId] : [],
-      ),
-    ),
-  ];
-  const tasks = new Map(
-    (taskIds.length
-      ? await prisma.task.findMany({
-          where: { id: { in: taskIds } },
-          select: {
-            id: true,
-            visibility: true,
-            ownerId: true,
-            projectId: true,
-          },
-        })
-      : []
-    ).map(({ id, ...task }) => [id, task]),
-  );
-  const loadedJobIds = [...jobs.keys()];
-  const newestEvents = new Map<
-    string,
-    { id: string; status: AgentJobStatus; createdAt: Date }
-  >();
-  if (mainnetDb && loadedJobIds.length) {
-    const events = await mainnetDb.jobEvent.findMany({
-      where: { jobId: { in: loadedJobIds } },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { jobId: true, id: true, status: true, createdAt: true },
-    });
-    for (const event of events) {
-      if (!newestEvents.has(event.jobId)) {
-        newestEvents.set(event.jobId, {
-          id: event.id,
-          status: event.status,
-          createdAt: event.createdAt,
-        });
-      }
-    }
-  }
-  return rows.map(({ jobId, ...rest }) => {
-    const job = jobId != null ? jobs.get(jobId) : undefined;
-    if (!job) return { ...rest, job: null };
-    const { taskId, ...jobFields } = job;
-    const newestEvent = newestEvents.get(job.id);
-    return {
-      ...rest,
-      job: {
-        ...jobFields,
-        task: taskId != null ? (tasks.get(taskId) ?? null) : null,
-        events: newestEvent ? [newestEvent] : [],
-      },
-    };
-  });
+/** One row of the split layout's delegation page statement. */
+interface SplitPageRow {
+  id: string;
+  turnId: string;
+  kind: SokoBotDelegationKind;
+  network: string | null;
+  lastSeenStatus: string | null;
+  lastSeenEventId: string | null;
+  lastSeenEventAt: Date | null;
+  followUp: string | null;
+  followUpAllows: Prisma.JsonValue | null;
+  authority: Prisma.JsonValue | null;
+  followUpTurnId: string | null;
+  taskId: string | null;
+  taskName: string;
+  taskStatus: TaskStatus;
+  taskVisibility: TaskVisibility;
+  taskOwnerId: string | null;
+  taskWorkspaceId: string;
+  taskProjectId: string | null;
+  taskArchivedAt: Date | null;
+  taskAssigneeSokoBotId: string | null;
+  taskEventId: string | null;
+  taskEventComment: string | null;
+  taskEventCreatedAt: Date;
+  taskEventSokoBotId: string | null;
+  jobId: string | null;
+  jobName: string | null;
+  jobOwnerId: string | null;
+  jobWorkspaceId: string;
+  jobTaskId: string | null;
+  jobTaskVisibility: TaskVisibility;
+  jobTaskOwnerId: string | null;
+  jobTaskProjectId: string | null;
+  jobEventId: string | null;
+  jobEventStatus: AgentJobStatus;
+  jobEventCreatedAt: Date;
+  turnSokoBotId: string;
+  turnRequestedByUserId: string | null;
+  botUserId: string | null;
+  botProjectId: string | null;
+  turnWorkspaceId: string;
+  turnVersionId: string | null;
+  turnParentTurnId: string | null;
+  turnStatus: SokoBotTurnStatus;
+  turnSource: SokoBotTurnSource;
+  turnChainDepth: number;
+  turnAskedByUserId: string | null;
+  turnCapabilityNames: string[];
+  parentId: string | null;
+  parentSource: SokoBotTurnSource;
+  parentChainDepth: number;
+  parentAskedByUserId: string | null;
+  parentRequestedByUserId: string | null;
 }
 
-async function readSplitDelegationPage(
-  sokoBotId: string | undefined,
+/**
+ * The split layout's delegation page: today's layout reads the same rows
+ * through Prisma's relation loader. One statement returns each delegation
+ * with its Task and newest Task event, its Mainnet Job with the Job's newest
+ * event and shared parent Task, and its turn, so all come from one snapshot
+ * (a Job renamed, deleted or given an event mid-read is seen before or after,
+ * never half). Preprod Job delegations stay out of the page while fresh
+ * Preprod turns are deferred; slice 30-3 reads their Jobs from preprod.
+ */
+export async function readSplitDelegationPage(
+  input: Pick<SokoBotEventsSyncInput, "sokoBotId" | "turnIds">,
   cursor?: string | null,
 ) {
-  const excludePreprodJobs = freshPreprodTurnsDeferred();
-  const rows = await prisma.sokoBotDelegation.findMany({
-    where: {
-      ...(cursor ? { id: { gt: cursor } } : {}),
-      // Slice 30-3 opens fresh Preprod turns and builds the Preprod Job
-      // event wake. Until then Preprod Job delegations stay out of the
-      // scan so they take no slot from Mainnet.
-      OR: [
-        { taskId: { not: null } },
-        {
-          jobId: { not: null },
-          ...(excludePreprodJobs
-            ? { OR: [{ network: "mainnet" }, { network: null }] }
-            : {}),
-        },
-      ],
-      ...INVOLVING_DELEGATION,
-      // Unattended work the bot starts itself honours the owner's pause,
-      // not just the administrator's.
-      turn: {
-        ...(sokoBotId ? { sokoBotId } : {}),
-        sokoBot: {
-          archivedAt: null,
-          adminPausedAt: null,
-          proactivePaused: false,
-        },
-      },
-    },
-    // Stable keyset rotation visits old unresolved work without rescanning
-    // the whole table or starving it behind newer delegations.
-    orderBy: { id: "asc" },
-    take: BATCH_SIZE,
-    select: {
-      id: true,
-      turnId: true,
-      kind: true,
-      network: true,
-      jobId: true,
-      lastSeenStatus: true,
-      lastSeenEventId: true,
-      lastSeenEventAt: true,
-      followUp: true,
-      followUpAllows: true,
-      authority: true,
-      followUpTurnId: true,
-      task: {
-        select: {
-          id: true,
-          name: true,
-          status: true,
-          visibility: true,
-          ownerId: true,
-          workspaceId: true,
-          projectId: true,
-          archivedAt: true,
-          assigneeSokoBotId: true,
-          events: {
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 1,
-            select: {
-              id: true,
-              comment: true,
-              createdAt: true,
-              sokoBotId: true,
-            },
+  const rows = await prisma.$queryRaw<SplitPageRow[]>`
+    SELECT
+      d."id", d."turnId", d."kind"::text AS "kind", d."network",
+      d."lastSeenStatus", d."lastSeenEventId", d."lastSeenEventAt",
+      d."followUp", d."followUpAllows", d."authority", d."followUpTurnId",
+      dt."id" AS "taskId", dt."name" AS "taskName",
+      dt."status"::text AS "taskStatus",
+      dt."visibility"::text AS "taskVisibility",
+      dt."ownerId" AS "taskOwnerId", dt."workspaceId" AS "taskWorkspaceId",
+      dt."projectId" AS "taskProjectId", dt."archivedAt" AS "taskArchivedAt",
+      dt."assigneeSokoBotId" AS "taskAssigneeSokoBotId",
+      te."id" AS "taskEventId", te."comment" AS "taskEventComment",
+      te."createdAt" AS "taskEventCreatedAt",
+      te."sokoBotId" AS "taskEventSokoBotId",
+      j."id" AS "jobId", j."name" AS "jobName", j."ownerId" AS "jobOwnerId",
+      j."workspaceId" AS "jobWorkspaceId",
+      jt."id" AS "jobTaskId", jt."visibility"::text AS "jobTaskVisibility",
+      jt."ownerId" AS "jobTaskOwnerId", jt."projectId" AS "jobTaskProjectId",
+      je."id" AS "jobEventId", je."status"::text AS "jobEventStatus",
+      je."createdAt" AS "jobEventCreatedAt",
+      t."sokoBotId" AS "turnSokoBotId",
+      t."requestedByUserId" AS "turnRequestedByUserId",
+      b."userId" AS "botUserId", b."projectId" AS "botProjectId",
+      t."workspaceId" AS "turnWorkspaceId", t."versionId" AS "turnVersionId",
+      t."parentTurnId" AS "turnParentTurnId",
+      t."status"::text AS "turnStatus", t."source"::text AS "turnSource",
+      t."chainDepth" AS "turnChainDepth",
+      t."askedByUserId" AS "turnAskedByUserId",
+      t."capabilityNames" AS "turnCapabilityNames",
+      pt."id" AS "parentId", pt."source"::text AS "parentSource",
+      pt."chainDepth" AS "parentChainDepth",
+      pt."askedByUserId" AS "parentAskedByUserId",
+      pt."requestedByUserId" AS "parentRequestedByUserId"
+    FROM ${sharedTable("soko_bot_delegation")} d
+    JOIN ${sharedTable("soko_bot_turn")} t ON t."id" = d."turnId"
+    JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
+    LEFT JOIN ${sharedTable("task")} dt ON dt."id" = d."taskId"
+    LEFT JOIN LATERAL (
+      SELECT e."id", e."comment", e."createdAt", e."sokoBotId"
+      FROM ${sharedTable("taskEvent")} e
+      WHERE e."taskId" = dt."id"
+      ORDER BY e."createdAt" DESC, e."id" DESC
+      LIMIT 1
+    ) te ON TRUE
+    LEFT JOIN ${netTable("mainnet", "Job")} j ON j."id" = d."jobId"
+    LEFT JOIN ${sharedTable("task")} jt ON jt."id" = j."taskId"
+    LEFT JOIN LATERAL (
+      SELECT e."id", e."status", e."createdAt"
+      FROM ${netTable("mainnet", "jobEvent")} e
+      WHERE e."jobId" = j."id"
+      ORDER BY e."createdAt" DESC, e."id" DESC
+      LIMIT 1
+    ) je ON TRUE
+    LEFT JOIN ${sharedTable("soko_bot_turn")} pt ON pt."id" = t."parentTurnId"
+    WHERE (${cursor ?? null}::uuid IS NULL OR d."id" > ${cursor ?? null}::uuid)
+      AND (${input.turnIds ? [...input.turnIds] : null}::uuid[] IS NULL
+        OR d."turnId" = ANY(${input.turnIds ? [...input.turnIds] : null}::uuid[]))
+      AND (d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
+        AND (NOT ${freshPreprodTurnsDeferred()}::boolean
+          OR d."network" = 'mainnet' OR d."network" IS NULL)))
+      AND d."action" <> ${INVOLVING_DELEGATION.action.not}
+      AND (${input.sokoBotId ?? null}::uuid IS NULL
+        OR t."sokoBotId" = ${input.sokoBotId ?? null}::uuid)
+      AND b."archivedAt" IS NULL
+      AND b."adminPausedAt" IS NULL
+      AND b."proactivePaused" = false
+    ORDER BY d."id" ASC
+    LIMIT ${BATCH_SIZE}
+  `;
+  // The shape Prisma's relation loader returns on today's layout; a related
+  // row is absent exactly when its primary key is NULL.
+  return rows.map((row) => ({
+    id: row.id,
+    turnId: row.turnId,
+    kind: row.kind,
+    network: row.network,
+    lastSeenStatus: row.lastSeenStatus,
+    lastSeenEventId: row.lastSeenEventId,
+    lastSeenEventAt: row.lastSeenEventAt,
+    followUp: row.followUp,
+    followUpAllows: row.followUpAllows,
+    authority: row.authority,
+    followUpTurnId: row.followUpTurnId,
+    task:
+      row.taskId === null
+        ? null
+        : {
+            id: row.taskId,
+            name: row.taskName,
+            status: row.taskStatus,
+            visibility: row.taskVisibility,
+            ownerId: row.taskOwnerId,
+            workspaceId: row.taskWorkspaceId,
+            projectId: row.taskProjectId,
+            archivedAt: row.taskArchivedAt,
+            assigneeSokoBotId: row.taskAssigneeSokoBotId,
+            events:
+              row.taskEventId === null
+                ? []
+                : [
+                    {
+                      id: row.taskEventId,
+                      comment: row.taskEventComment,
+                      createdAt: row.taskEventCreatedAt,
+                      sokoBotId: row.taskEventSokoBotId,
+                    },
+                  ],
           },
-        },
-      },
-      turn: {
-        select: {
-          id: true,
-          sokoBotId: true,
-          requestedByUserId: true,
-          sokoBot: { select: { userId: true, projectId: true } },
-          workspaceId: true,
-          versionId: true,
-          parentTurnId: true,
-          status: true,
-          source: true,
-          chainDepth: true,
-          askedByUserId: true,
-          capabilityNames: true,
-          parentTurn: {
-            select: {
-              source: true,
-              chainDepth: true,
-              askedByUserId: true,
-              requestedByUserId: true,
-            },
+    job:
+      row.jobId === null
+        ? null
+        : {
+            id: row.jobId,
+            name: row.jobName,
+            ownerId: row.jobOwnerId,
+            workspaceId: row.jobWorkspaceId,
+            task:
+              row.jobTaskId === null
+                ? null
+                : {
+                    visibility: row.jobTaskVisibility,
+                    ownerId: row.jobTaskOwnerId,
+                    projectId: row.jobTaskProjectId,
+                  },
+            events:
+              row.jobEventId === null
+                ? []
+                : [
+                    {
+                      id: row.jobEventId,
+                      status: row.jobEventStatus,
+                      createdAt: row.jobEventCreatedAt,
+                    },
+                  ],
           },
-        },
-      },
+    turn: {
+      id: row.turnId,
+      sokoBotId: row.turnSokoBotId,
+      requestedByUserId: row.turnRequestedByUserId,
+      sokoBot: { userId: row.botUserId, projectId: row.botProjectId },
+      workspaceId: row.turnWorkspaceId,
+      versionId: row.turnVersionId,
+      parentTurnId: row.turnParentTurnId,
+      status: row.turnStatus,
+      source: row.turnSource,
+      chainDepth: row.turnChainDepth,
+      askedByUserId: row.turnAskedByUserId,
+      capabilityNames: row.turnCapabilityNames,
+      parentTurn:
+        row.parentId === null
+          ? null
+          : {
+              source: row.parentSource,
+              chainDepth: row.parentChainDepth,
+              askedByUserId: row.parentAskedByUserId,
+              requestedByUserId: row.parentRequestedByUserId,
+            },
     },
-  });
-  return withMainnetJobs(rows);
+  }));
 }
 
 const BACKGROUND_RUN_ACTIVE_STATUSES = new Set<string>([
@@ -761,119 +811,120 @@ export class SokoBotEventsSyncService {
       create: { key: SOKO_EVENTS_SYNC_KEY, lastSyncedAt: new Date() },
       update: {},
     });
-    const readPage = networkUsesSharedSchema()
-      ? (cursor?: string | null) =>
-          prisma.sokoBotDelegation.findMany({
-            where: {
-              ...(cursor ? { id: { gt: cursor } } : {}),
-              ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
-              // The Job relation still reads Mainnet. Slice 24-6 supplies Preprod Jobs.
-              OR: [
-                { taskId: { not: null } },
-                {
-                  jobId: { not: null },
-                  OR: [{ network: "mainnet" }, { network: null }],
-                },
-              ],
-              ...INVOLVING_DELEGATION,
-              // Unattended work the bot starts itself honours the owner's pause,
-              // not just the administrator's.
-              turn: {
-                ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
-                sokoBot: {
-                  archivedAt: null,
-                  adminPausedAt: null,
-                  proactivePaused: false,
+    const readSharedSchemaPage = (cursor?: string | null) =>
+      prisma.sokoBotDelegation.findMany({
+        where: {
+          ...(cursor ? { id: { gt: cursor } } : {}),
+          ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
+          // The Job relation still reads Mainnet. Slice 24-6 supplies Preprod Jobs.
+          OR: [
+            { taskId: { not: null } },
+            {
+              jobId: { not: null },
+              OR: [{ network: "mainnet" }, { network: null }],
+            },
+          ],
+          ...INVOLVING_DELEGATION,
+          // Unattended work the bot starts itself honours the owner's pause,
+          // not just the administrator's.
+          turn: {
+            ...(input.sokoBotId ? { sokoBotId: input.sokoBotId } : {}),
+            sokoBot: {
+              archivedAt: null,
+              adminPausedAt: null,
+              proactivePaused: false,
+            },
+          },
+        },
+        // Stable keyset rotation visits old unresolved work without rescanning
+        // the whole table or starving it behind newer delegations.
+        orderBy: { id: "asc" },
+        take: BATCH_SIZE,
+        select: {
+          id: true,
+          turnId: true,
+          kind: true,
+          network: true,
+          lastSeenStatus: true,
+          lastSeenEventId: true,
+          lastSeenEventAt: true,
+          followUp: true,
+          followUpAllows: true,
+          authority: true,
+          followUpTurnId: true,
+          task: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              visibility: true,
+              ownerId: true,
+              workspaceId: true,
+              projectId: true,
+              archivedAt: true,
+              assigneeSokoBotId: true,
+              events: {
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: 1,
+                select: {
+                  id: true,
+                  comment: true,
+                  createdAt: true,
+                  sokoBotId: true,
                 },
               },
             },
-            // Stable keyset rotation visits old unresolved work without rescanning
-            // the whole table or starving it behind newer delegations.
-            orderBy: { id: "asc" },
-            take: BATCH_SIZE,
+          },
+          job: {
             select: {
               id: true,
-              turnId: true,
-              kind: true,
-              network: true,
-              lastSeenStatus: true,
-              lastSeenEventId: true,
-              lastSeenEventAt: true,
-              followUp: true,
-              followUpAllows: true,
-              authority: true,
-              followUpTurnId: true,
+              name: true,
+              ownerId: true,
+              workspaceId: true,
               task: {
-                select: {
-                  id: true,
-                  name: true,
-                  status: true,
-                  visibility: true,
-                  ownerId: true,
-                  workspaceId: true,
-                  projectId: true,
-                  archivedAt: true,
-                  assigneeSokoBotId: true,
-                  events: {
-                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                    take: 1,
-                    select: {
-                      id: true,
-                      comment: true,
-                      createdAt: true,
-                      sokoBotId: true,
-                    },
-                  },
-                },
+                select: { visibility: true, ownerId: true, projectId: true },
               },
-              job: {
-                select: {
-                  id: true,
-                  name: true,
-                  ownerId: true,
-                  workspaceId: true,
-                  task: {
-                    select: {
-                      visibility: true,
-                      ownerId: true,
-                      projectId: true,
-                    },
-                  },
-                  events: {
-                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                    take: 1,
-                    select: { id: true, status: true, createdAt: true },
-                  },
-                },
+              events: {
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: 1,
+                select: { id: true, status: true, createdAt: true },
               },
-              turn: {
+            },
+          },
+          turn: {
+            select: {
+              id: true,
+              sokoBotId: true,
+              requestedByUserId: true,
+              sokoBot: { select: { userId: true, projectId: true } },
+              workspaceId: true,
+              versionId: true,
+              parentTurnId: true,
+              status: true,
+              source: true,
+              chainDepth: true,
+              askedByUserId: true,
+              capabilityNames: true,
+              parentTurn: {
                 select: {
-                  id: true,
-                  sokoBotId: true,
-                  requestedByUserId: true,
-                  sokoBot: { select: { userId: true, projectId: true } },
-                  workspaceId: true,
-                  versionId: true,
-                  parentTurnId: true,
-                  status: true,
                   source: true,
                   chainDepth: true,
                   askedByUserId: true,
-                  capabilityNames: true,
-                  parentTurn: {
-                    select: {
-                      source: true,
-                      chainDepth: true,
-                      askedByUserId: true,
-                      requestedByUserId: true,
-                    },
-                  },
+                  requestedByUserId: true,
                 },
               },
             },
-          })
-      : (cursor?: string | null) =>
-          readSplitDelegationPage(input.sokoBotId, cursor);
+          },
+        },
+      });
+    // Today's layout keeps the relation loader above; the split layout reads
+    // the same rows in one statement per page.
+    const readPage: (
+      cursor?: string | null,
+    ) => Promise<Awaited<ReturnType<typeof readSharedSchemaPage>>> =
+      networkUsesSharedSchema()
+        ? readSharedSchemaPage
+        : (cursor) => readSplitDelegationPage(input, cursor);
     const delegations = await readPage(input.sokoBotId ? null : scan.cursorId);
     // A scoped scan has no cursor to resume from: it reads every page.
     if (input.sokoBotId) {
