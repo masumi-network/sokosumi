@@ -3146,7 +3146,9 @@ describe("SokoBotControlPlane lifecycle", () => {
           !isSokoBotAnnouncementCapability(capability) &&
           // v35's messaging tools; this bot runs an earlier version.
           capability !== "send_message" &&
-          capability !== "list_recipients",
+          capability !== "list_recipients" &&
+          // Only a version that reads context on demand (v38) gets it.
+          capability !== "read_context",
       ),
     );
   });
