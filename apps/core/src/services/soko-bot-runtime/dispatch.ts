@@ -2,6 +2,7 @@ import { isSokoBotSeoCapability } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
 import {
   evalCoworkerRefusal,
+  evalPaidMediaRefusal,
   isEvalWorkspaceNow,
   simulatedEvalTool,
 } from "@/lib/evals/eval-guard";
@@ -9,6 +10,7 @@ import { runInEvalWorld } from "@/lib/evals/eval-world-context";
 import { withModelCallTurn } from "@/lib/soko-bot/model-calls";
 import {
   type ExecuteSokoBotToolInput,
+  SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { executeCmoRead } from "./cmo-reads";
@@ -56,6 +58,8 @@ async function executeTool(
       input.input,
     );
     if (refusal) throw new SokoBotRuntimeValidationError(refusal);
+    const unstubbed = evalPaidMediaRefusal(input.capability);
+    if (unstubbed) throw new SokoBotRefusedUnsentError(unstubbed);
     const simulated = simulatedEvalTool(input.capability, input.input);
     if (simulated) return simulated;
     // What the tool reaches underneath (Exa, Composio) answers from the

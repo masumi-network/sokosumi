@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { Resend } from "resend";
 
 import { getEnv } from "@/config/env";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 
 let resendClient: Resend | null = null;
 
@@ -17,6 +19,25 @@ function resend(): Resend {
 }
 
 export const RESEND_BATCH_MAX_SIZE = 100;
+
+/**
+ * An email of the eval world, never handed to Resend: one sent while a
+ * registered eval lane's turn runs (the eval-world mark, set only after the
+ * lane check). Decided by the lane, never by what an address looks like:
+ * outside a lane every email takes the real path unchanged.
+ */
+function isEvalEmail(): boolean {
+  return evalWorldWorkspace() !== null;
+}
+
+/** The id Resend would give, stable for the input; nothing is sent. */
+function evalEmailId(input: SendEmailInput): { id: string } {
+  const digest = createHash("sha1")
+    .update(`${[input.to].flat().join(",")}\n${input.subject}\n${input.tag}`)
+    .digest("hex")
+    .slice(0, 16);
+  return { id: `eval-email-${digest}` };
+}
 
 export function verifyEmailWebhook(
   options: Parameters<Resend["webhooks"]["verify"]>[0],
@@ -80,6 +101,7 @@ function throwResendError(error: {
 export async function sendEmail(
   input: SendEmailInput,
 ): Promise<{ id: string }> {
+  if (isEvalEmail()) return evalEmailId(input);
   const payload = toResendPayload(input);
   const { data, error } =
     input.idempotencyKey === undefined
@@ -107,6 +129,8 @@ export async function sendEmail(
  * email the reader was going to get anyway.
  */
 export async function cancelEmail(id: string): Promise<void> {
+  // An eval email was never handed to Resend, so there is nothing to take back.
+  if (isEvalEmail()) return;
   const { error } = await resend().emails.cancel(id);
 
   if (error) {
@@ -120,6 +144,7 @@ export async function sendEmails(
   if (inputs.length === 0) {
     return [];
   }
+  if (isEvalEmail()) return inputs.map((input) => evalEmailId(input));
 
   const ids: { id: string }[] = [];
 

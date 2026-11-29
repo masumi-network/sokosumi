@@ -15,6 +15,7 @@ import {
   revokePolarSubscription,
 } from "@/clients/polar.client";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import { escapeLikeText } from "@/helpers/query-params";
 import { writeOff } from "@/lib/credits/write-off";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -605,7 +606,8 @@ export async function handlePolarOrderRefunded(
       SET "refundedAt" = COALESCE("polar_order"."refundedAt", EXCLUDED."refundedAt")`;
     const buckets = await tx.creditBucket.findMany({
       where: {
-        referenceId: { startsWith: `${order.id}:` },
+        // Escaped: an underscore in an order id must not match any character.
+        referenceId: { startsWith: `${escapeLikeText(order.id)}:` },
         referenceType: {
           in: [
             CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH,
