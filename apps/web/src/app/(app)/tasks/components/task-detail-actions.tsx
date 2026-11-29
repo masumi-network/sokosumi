@@ -18,6 +18,7 @@ import {
   Pencil,
   Repeat,
   RotateCcw,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { taskSchedulePath } from "@/app/tasks/utils/task-schedule-view";
@@ -158,7 +159,7 @@ export function TaskDetailActions(props: TaskDetailActionsProps) {
           disabled={actionsDisabled}
           onClick={handleArchive}
         >
-          <Archive className="size-4" aria-hidden />
+          <Trash2 className="size-4" aria-hidden />
         </Button>
       ) : null}
       {canMutateTask && taskVisibility !== "PRIVATE" ? (
