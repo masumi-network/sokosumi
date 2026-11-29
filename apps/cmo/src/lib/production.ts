@@ -1,4 +1,6 @@
 import type { CmoOverview } from "@sokosumi/core-client";
+import { cmoMonthFloor } from "@sokosumi/utils";
+import { calendarIsExamples, strategyApproved } from "./strategy";
 
 type Production = CmoOverview["production"];
 
@@ -97,4 +99,102 @@ export function planningLine(production: Production): string | null {
   return production.floor
     ? `At least ${production.floor.promised.toLocaleString("en-US")} posts are being planned.`
     : "Your month is being planned.";
+}
+
+export type LiveMonthStage = "planning" | "writing" | "media";
+
+export interface LiveMonthGeneration {
+  stage: LiveMonthStage;
+  title: string;
+  pill: string;
+  detail: string;
+  /** Determinate percent (0..100), or null while planning (indeterminate bar). */
+  percent: number | null;
+  countLabel: string | null;
+}
+
+/**
+ * Live ongoing month-generation status shared by the Launch success page and
+ * the in-app progress widget. Null once the month is ready, paused, or stopped.
+ */
+export function liveMonthGeneration(
+  overview: CmoOverview,
+  month: { ready: number; total: number },
+): LiveMonthGeneration | null {
+  if (!strategyApproved(overview) || !overview.subscriptionActive) return null;
+  if (overview.billing.availableCredits <= 0) return null;
+
+  const { production } = overview;
+  if (
+    production.state === "ready" ||
+    production.state === "stuck" ||
+    production.state === "blocked"
+  ) {
+    return null;
+  }
+
+  const plan = overview.approvedStrategy ?? overview.strategy;
+  const planning =
+    production.state === "planning" ||
+    Boolean(plan && calendarIsExamples(plan));
+  if (planning) {
+    const floorTotal =
+      (plan ? cmoMonthFloor(plan.channels, production.level).total : 0) ||
+      production.floor?.promised ||
+      0;
+    return {
+      stage: "planning",
+      title: "Planning your month, topic by topic",
+      pill: "Planning your month",
+      detail:
+        floorTotal > 0
+          ? `Mapping out at least ${floorTotal.toLocaleString("en-US")} posts for your calendar. Posts appear automatically as they are ready.`
+          : "Mapping out your month for your calendar. Posts appear automatically as they are ready.",
+      percent: null,
+      countLabel:
+        floorTotal > 0
+          ? `At least ${floorTotal.toLocaleString("en-US")} posts`
+          : null,
+    };
+  }
+
+  if (production.state !== "running" && production.state !== "starting") {
+    return null;
+  }
+
+  const total = Math.max(month.total, production.total);
+  if (total === 0) return null;
+  const share = productionShare(production);
+  const doneBefore = Math.max(0, month.total - production.total);
+  const writtenCount = Math.min(total, production.written + doneBefore);
+  const countLabel = `${month.ready} of ${total} ready`;
+
+  if (production.written < production.total) {
+    return {
+      stage: "writing",
+      title: "Writing your posts",
+      pill: `Writing posts (${writtenCount} of ${total})`,
+      detail:
+        production.state === "starting" && production.written === 0
+          ? "Starting now: writing every post first, then making visuals and videos. Posts appear on Calendar as they are ready."
+          : `${productionSteps(production, month.total)}. Posts appear on Calendar as they are ready.`,
+      percent: share,
+      countLabel,
+    };
+  }
+
+  return {
+    stage: "media",
+    title: "Making visuals and videos",
+    pill:
+      production.needPictures > 0
+        ? `Making visuals (${production.pictured} of ${production.needPictures})`
+        : `Making your month (${month.ready} of ${total})`,
+    detail:
+      production.needPictures > 0
+        ? `${productionSteps(production, month.total)}. Posts appear on Calendar as each visual finishes.`
+        : `${month.ready} of ${total} posts ready. Posts appear on Calendar as they finish.`,
+    percent: share,
+    countLabel,
+  };
 }

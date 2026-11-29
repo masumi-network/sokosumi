@@ -14,10 +14,13 @@ import {
 } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { joinNames } from "../../lib/names";
+import { liveMonthGeneration } from "../../lib/production";
 import { calendarIsExamples } from "../../lib/strategy";
+import { monthMade } from "../../lib/today";
 import type { AdActions } from "../ads";
 import { ChannelIcon } from "../channel-icon";
 import { cusoArt } from "../cuso";
+import { MonthProgressBox } from "../month-progress-status";
 import { StatusDisc } from "../status";
 import { money } from "../strategy-core";
 import { CusoScene } from "./cuso-scene";
@@ -118,9 +121,21 @@ interface LaunchStepProps {
   onSetPresenter: (photo: string) => Promise<{ error: string | null }>;
   onClearPresenter: () => Promise<{ error: string | null }>;
   /** Records the finish and opens the app. */
-  onGoToday: () => void;
+  onGoToday: () => void | Promise<void>;
+  /** Reports when the launch celebration screen opens or closes. */
+  onCelebratingChange?: (celebrating: boolean) => void;
   /** Why a connection came back without an account, from the return address. */
   notice?: string | null;
+}
+
+function isNextRedirectError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof (error as { digest?: unknown }).digest === "string" &&
+    (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+  );
 }
 
 /**
@@ -137,6 +152,7 @@ export function LaunchStep({
   onSetPresenter,
   onClearPresenter,
   onGoToday,
+  onCelebratingChange,
   notice = null,
 }: LaunchStepProps) {
   const required = strategySocialChannels(overview);
@@ -164,21 +180,42 @@ export function LaunchStep({
     resetKey: error,
   });
   const [celebrating, setCelebrating] = useState(false);
+  const [openingToday, setOpeningToday] = useState(false);
+  const [openTodayError, setOpenTodayError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const updateCelebrating = (next: boolean) => {
+    setCelebrating(next);
+    if (!next) setOpenTodayError(null);
+    onCelebratingChange?.(next);
+  };
   // One of the plan's networks is enough to start; the rest can follow.
   const waiting =
     required.length > 0 && !required.some((key) => connected.has(key));
   const pieces = (key: string) =>
     calendar.filter((entry) => channelKey(entry.channel) === key).length;
   // cmo-v22: until Core has written the month, each network says its floor.
-  const floor =
+  const monthFloor =
     plan && calendarIsExamples(plan)
-      ? new Map<string, number>(
-          cmoMonthFloor(plan.channels, overview.production.level).byNetwork.map(
-            ({ network, posts }) => [network, posts],
-          ),
-        )
+      ? cmoMonthFloor(plan.channels, overview.production.level)
       : null;
+  const floor = monthFloor
+    ? new Map<string, number>(
+        monthFloor.byNetwork.map(({ network, posts }) => [network, posts]),
+      )
+    : null;
+
+  async function openToday() {
+    if (openingToday) return;
+    setOpeningToday(true);
+    setOpenTodayError(null);
+    try {
+      await onGoToday();
+    } catch (err) {
+      if (isNextRedirectError(err)) return;
+      setOpeningToday(false);
+      setOpenTodayError("Could not open Today. Try again.");
+    }
+  }
 
   function connect(key: string) {
     setPending(key);
@@ -208,11 +245,19 @@ export function LaunchStep({
 
   if (celebrating) {
     const ads = plan?.ads;
+    const planningMonth =
+      Boolean(monthFloor) || overview.production.state === "planning";
+    const floorTotal =
+      monthFloor?.total ?? overview.production.floor?.promised ?? 0;
+    const liveProgress = liveMonthGeneration(overview, monthMade(overview));
     const summary = [
       {
         term: "This month",
-        value:
-          overview.production.total > 0
+        value: planningMonth
+          ? floorTotal > 0
+            ? `At least ${floorTotal.toLocaleString("en-US")} posts (planning now)`
+            : "Planning your month now"
+          : overview.production.total > 0
             ? `${overview.production.total} posts and ads${overview.production.beyondPlan.length > 0 ? `, ${overview.production.beyondPlan.length} more with a bigger plan` : ""}`
             : "",
       },
@@ -249,6 +294,7 @@ export function LaunchStep({
             {AGENT_NAME} makes your month now and posts on your strategy's
             schedule. Pause or change any post from the calendar.
           </p>
+          {liveProgress ? <MonthProgressBox progress={liveProgress} /> : null}
           {summary.length > 0 ? (
             <dl className="ob-summary">
               {summary.map((row) => (
@@ -259,14 +305,35 @@ export function LaunchStep({
               ))}
             </dl>
           ) : null}
-          <button type="button" className="button ob-wide" onClick={onGoToday}>
-            Go to Today
-            <ArrowRight size={16} aria-hidden="true" />
+          {openTodayError ? (
+            <p className="alert" role="alert">
+              {openTodayError}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="button ob-wide"
+            disabled={openingToday}
+            aria-busy={openingToday || undefined}
+            onClick={() => void openToday()}
+          >
+            {openingToday ? (
+              <>
+                <Loader2 size={16} className="spin" aria-hidden="true" />
+                Opening Today...
+              </>
+            ) : (
+              <>
+                Go to Today
+                <ArrowRight size={16} aria-hidden="true" />
+              </>
+            )}
           </button>
           <button
             type="button"
             className="button button-ghost button-small"
-            onClick={() => setCelebrating(false)}
+            disabled={openingToday}
+            onClick={() => updateCelebrating(false)}
           >
             Change settings
           </button>
@@ -435,7 +502,7 @@ export function LaunchStep({
         type="button"
         className="button ob-wide"
         disabled={waiting}
-        onClick={() => setCelebrating(true)}
+        onClick={() => updateCelebrating(true)}
       >
         Launch {AGENT_NAME}
         <ArrowRight size={16} aria-hidden="true" />

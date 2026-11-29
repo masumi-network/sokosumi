@@ -1420,6 +1420,80 @@ it("celebrates on Launch without a failure in between, then opens the app on Go 
   expect(goToday).toHaveBeenCalledTimes(1);
 });
 
+it("shows the real plan floor and live status box on Launch success while planning, and instant loading on Go to Today", async () => {
+  let rejectGoToday!: (error: Error) => void;
+  const goToday = vi.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectGoToday = reject;
+      }),
+  );
+  const exampleOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "planning",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={exampleOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={goToday}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("Cuso is on it.");
+  expect(text()).not.toContain("6 posts and ads");
+  expect(text()).toMatch(/At least \d+ posts \(planning now\)/);
+  expect(text()).toContain("Planning your month, topic by topic");
+  expect(container.querySelector('[role="progressbar"]')).not.toBeNull();
+
+  // Clicking Go to Today immediately disables the button with loading text.
+  const goButton = [...container.querySelectorAll("button")].find((b) =>
+    b.textContent?.includes("Go to Today"),
+  );
+  expect(goButton).toBeDefined();
+  await act(async () => goButton?.click());
+  expect(goToday).toHaveBeenCalledTimes(1);
+  expect(goButton?.disabled).toBe(true);
+  expect(goButton?.textContent).toContain("Opening Today...");
+
+  // If finishAccounts rejects with a real error, button resets and shows alert.
+  await act(async () => rejectGoToday(new Error("Network offline")));
+  expect(goButton?.disabled).toBe(false);
+  expect(goButton?.textContent).toContain("Go to Today");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not open Today",
+  );
+});
+
 it("shows a connected handle that already starts with @ once", async () => {
   await act(async () =>
     root.render(

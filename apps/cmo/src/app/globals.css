@@ -6022,3 +6022,213 @@ button.week-more {
   gap: 12px;
   margin-top: 16px;
 }
+
+/* ── Live ongoing month-generation status (Launch success page + app widget) ── */
+.live-gen-wrap {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 15;
+  max-width: calc(100vw - 32px);
+}
+
+/* On Chat, dock top-right so the panel never covers the composer Send button. */
+.live-gen-wrap[data-view="chat"] {
+  top: 24px;
+  bottom: auto;
+}
+
+/* Step back while a modal sheet or dialog is open. */
+.app:has(.sheet-scrim, [role="dialog"]) .live-gen-wrap {
+  display: none;
+}
+
+.live-gen,
+.live-gen-inline {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 16px;
+  border: var(--line-width) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--foreground);
+  text-align: left;
+}
+
+.live-gen {
+  width: 320px;
+  max-width: calc(100vw - 32px);
+}
+
+.live-gen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.live-gen-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.live-gen-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.live-gen-toggle {
+  flex: none;
+  width: 32px;
+  padding: 0;
+}
+
+.live-gen-count,
+.live-gen-detail {
+  margin: 0;
+}
+
+.live-gen-stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.live-gen-stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.live-gen-stage-done,
+.live-gen-stage-working {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.live-gen-step-box {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: var(--line-width-small) solid var(--border);
+  border-radius: var(--radius-mark);
+  color: var(--primary-foreground);
+}
+
+.live-gen-stage-done .live-gen-step-box {
+  border-color: var(--line);
+  background: var(--ok);
+}
+
+.live-gen-stage-working .live-gen-step-box {
+  border: var(--line-width-small) dashed var(--line);
+}
+
+.live-gen-step-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+
+.live-gen-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-mark);
+  background: var(--border);
+}
+
+.live-gen-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--foreground);
+}
+
+.live-gen .uprogress,
+.live-gen-inline .uprogress {
+  width: 100%;
+  margin-top: 0;
+}
+
+.live-gen-inline p {
+  margin: 0;
+}
+
+.live-gen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-gen-pill {
+  border-radius: var(--radius-pill);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-gen-bar::after {
+    animation: live-gen-run 1.6s ease-in-out infinite;
+  }
+
+  .live-gen-step-dot {
+    animation: live-gen-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes live-gen-run {
+  from {
+    translate: -100% 0;
+  }
+
+  to {
+    translate: 250% 0;
+  }
+}
+
+@keyframes live-gen-pulse {
+  from {
+    transform: scale(0.5);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+@media (max-width: 860px) {
+  .live-gen-wrap {
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+
+  .live-gen-wrap[data-view="chat"] {
+    top: 68px;
+    bottom: auto;
+  }
+
+  .live-gen {
+    width: min(320px, calc(100vw - 24px));
+  }
+}

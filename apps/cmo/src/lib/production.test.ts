@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cmoOverview,
+  cmoStrategy,
+  cmoStrategyVersion,
+} from "../test-fixtures/cmo";
+import {
+  liveMonthGeneration,
   monthGivenUp,
   planningLine,
   productionShare,
@@ -108,5 +114,121 @@ describe("planningLine", () => {
       "Your month is being planned.",
     );
     expect(planningLine(production)).toBeNull();
+  });
+});
+
+describe("liveMonthGeneration", () => {
+  const approved = cmoStrategyVersion(new Date("2026-11-01T09:00:00Z"));
+
+  it("reports planning stage with the real plan floor while calendar holds only examples", () => {
+    const overview = cmoOverview({
+      ...approved,
+      strategy: {
+        ...cmoStrategy,
+        channels: [
+          { channel: "x", cadence: "6 a day" },
+          { channel: "linkedin", cadence: "1 a day" },
+        ],
+        monthWriter: { state: "examples", attempts: 0 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        total: 6,
+        level: "all_in",
+      },
+    });
+    const live = liveMonthGeneration(overview, { ready: 0, total: 6 });
+    expect(live).toMatchObject({
+      stage: "planning",
+      title: "Planning your month, topic by topic",
+      pill: "Planning your month",
+      percent: null,
+    });
+    expect(live?.countLabel).toBe("At least 196 posts");
+    expect(live?.detail).not.toMatch(/\b6 posts\b/);
+  });
+
+  it("reports writing then visuals stages with determinate percent while production runs", () => {
+    const writing = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 20,
+        written: 8,
+        pictured: 0,
+        needPictures: 10,
+        ready: 4,
+      },
+    });
+    expect(liveMonthGeneration(writing, { ready: 4, total: 20 })).toMatchObject(
+      {
+        stage: "writing",
+        title: "Writing your posts",
+        pill: "Writing posts (8 of 20)",
+        countLabel: "4 of 20 ready",
+      },
+    );
+
+    const visuals = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 20,
+        written: 20,
+        pictured: 6,
+        needPictures: 10,
+        ready: 14,
+      },
+    });
+    expect(
+      liveMonthGeneration(visuals, { ready: 14, total: 20 }),
+    ).toMatchObject({
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: "Making visuals (6 of 10)",
+      countLabel: "14 of 20 ready",
+    });
+  });
+
+  it("returns null when ready, stuck, blocked, unapproved, paused, or out of credits", () => {
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          production: { ...production, state: "ready" },
+        }),
+        { ready: 10, total: 10 },
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          production: { ...production, state: "stuck" },
+        }),
+        { ready: 4, total: 10 },
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          ...approved,
+          subscriptionActive: false,
+          production: { ...production, state: "running" },
+        }),
+        { ready: 4, total: 10 },
+      ),
+    ).toBeNull();
+    expect(
+      liveMonthGeneration(
+        cmoOverview({
+          production: { ...production, state: "running" },
+        }),
+        { ready: 4, total: 10 },
+      ),
+    ).toBeNull();
   });
 });
