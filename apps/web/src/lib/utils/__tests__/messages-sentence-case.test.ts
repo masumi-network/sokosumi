@@ -93,7 +93,6 @@ const PROPER_WORDS = new Set([
   "LinkedIn",
   "Claude",
   "Eve",
-  "Jev",
   "YouTube",
   "TikTok",
   // Networks named in the Files crop shapes.

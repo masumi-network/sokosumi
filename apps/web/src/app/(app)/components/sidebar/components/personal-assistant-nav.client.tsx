@@ -6,12 +6,15 @@ import { Bot, Users } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { use } from "react";
-import { SokoBotDirectRowContext } from "@/components/chat/personal-assistant-chrome-store";
+import {
+  SokoBotDirectRowContext,
+  SokoBotRowRoleContext,
+  useLiveSokoBotStatus,
+} from "@/components/chat/personal-assistant-chrome-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { BotFace } from "@/components/soko-bot/bot-face";
-import { SOKO_BOT_STATUS_TONE } from "@/components/soko-bot/soko-bot-badges";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
-import { STATUS_TONE_DOT_CLASS } from "@/components/soko-bot/status-badge";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
@@ -62,17 +65,33 @@ export interface SidebarSokoBotLive extends SidebarSokoBotAvatar {
  * With your bot, a live two-line row; without it (loading, no bot of your
  * own, Core unreachable), the static Soko Bots entry.
  */
-export default function PersonalAssistantNav({
-  bot = null,
-  nested = false,
-}: {
+export default function PersonalAssistantNav(props: PersonalAssistantNavProps) {
+  // The chat list's one poll for your bot: no row, no chrome.
+  if (use(SokoBotRowRoleContext) === "publish") {
+    return props.bot ? <SokoBotStatusPublisher bot={props.bot} /> : null;
+  }
+  return <PersonalAssistantNavRows {...props} />;
+}
+
+interface PersonalAssistantNavProps {
   bot?: SidebarSokoBotLive | null;
   /**
    * Inside a section that is already a sidebar group (Direct messages): the
    * row takes that group's padding, so its slot stays on the Direct rows'.
    */
   nested?: boolean;
-}) {
+}
+
+/** Polls your bot and publishes its status; draws nothing. */
+function SokoBotStatusPublisher({ bot }: { bot: SidebarSokoBotLive }) {
+  useLiveSokoBot(bot);
+  return null;
+}
+
+function PersonalAssistantNavRows({
+  bot = null,
+  nested = false,
+}: PersonalAssistantNavProps) {
   // Session memory for Instant `/chat` (SOK-903): mount means the row is shown.
   usePersonalAssistantChromeVisible();
   // Your bot's Direct above stands in: no static row while the bot loads.
@@ -138,11 +157,44 @@ function StaticSokoBotsRow() {
 }
 
 /**
+ * A row on its own polls its bot; in the chat list the list's one poll does,
+ * and the row shows what that poll published.
+ */
+function LiveSokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
+  return use(SokoBotRowRoleContext) === "view" ? (
+    <PublishedSokoBotRow bot={bot} />
+  ) : (
+    <PolledSokoBotRow bot={bot} />
+  );
+}
+
+function PolledSokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
+  return <SokoBotRow bot={useLiveSokoBot(bot)} />;
+}
+
+function PublishedSokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
+  const published = useLiveSokoBotStatus();
+  // The server's status until the list's poll has published one.
+  return (
+    <SokoBotRow
+      bot={
+        published?.id === bot.id
+          ? {
+              ...bot,
+              status: published.status,
+              lastActivityAt: published.lastActivityAt,
+            }
+          : bot
+      }
+    />
+  );
+}
+
+/**
  * Face with a status dot, the bot's name, and what it is doing. Opens your
  * bot; the people icon at the end opens the Agents page for the team's bots.
  */
-function LiveSokoBotRow({ bot: rendered }: { bot: SidebarSokoBotLive }) {
-  const bot = useLiveSokoBot(rendered);
+function SokoBotRow({ bot }: { bot: SidebarSokoBotLive }) {
   const t = useTranslations("App.Sidebar.Content.SokoBot");
   const pathname = useNavPathname();
   const isActive = isPathActive(pathname, SOKO_BOT_ROUTE);
@@ -241,7 +293,7 @@ function LiveBotFace({ bot }: { bot: SidebarSokoBotLive }) {
         data-slot="soko-bot-status-dot"
         className={cn(
           "ring-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2",
-          STATUS_TONE_DOT_CLASS[SOKO_BOT_STATUS_TONE[bot.status]],
+          SOKO_BOT_DOT_CLASS[bot.status],
         )}
       />
     </span>

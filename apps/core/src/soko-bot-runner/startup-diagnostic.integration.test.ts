@@ -261,3 +261,100 @@ it("sends a tool call once when Core refuses it during a Preprod pause", async (
   ).toHaveLength(1);
   expect(result.code, result.output).toBe(0);
 }, 30_000);
+
+it("sends the pre-index partSystem and direct save_brand_brain on a deferred-tools onboarding part, then the indexed prompt and wrappers on the main turn", async () => {
+  const preIndexSystem = "You are Cuso. Base onboarding instructions.";
+  const mainSystem = `${preIndexSystem}\n\n# Deferred tools\nUse find_tool then call_tool.\n\n- create_newsletter_issue: Draft a newsletter issue.\n- save_brand_brain: Save Brand Brain.`;
+  service.startSandboxTurn.mockResolvedValueOnce({
+    message: "Onboard this brand",
+    system: mainSystem,
+    partSystem: preIndexSystem,
+    model: "google/gemini-3.6-flash",
+    capabilities: [
+      "search_exa",
+      "web_fetch",
+      "save_brand_brain",
+      "create_newsletter_issue",
+    ],
+    deferredTools: {
+      core: ["search_exa", "web_fetch"],
+      deferred: ["save_brand_brain", "create_newsletter_issue"],
+      granted: [
+        "search_exa",
+        "web_fetch",
+        "save_brand_brain",
+        "create_newsletter_issue",
+      ],
+    },
+    parts: [
+      {
+        key: "brand-brain",
+        title: "Brand Brain",
+        message: "Read the site and save essentials.",
+        tools: ["web_fetch", "save_brand_brain"],
+      },
+    ],
+    deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    maxSteps: 2,
+  });
+
+  const capturedPayloads: Array<{
+    prompt?: Array<{ role?: string; content?: unknown }>;
+    tools?: Array<{ name?: string }>;
+  }> = [];
+  const sseAnswer = (text: string) => ({
+    status: 200,
+    contentType: "text/event-stream",
+    body: [
+      { type: "text-start", id: "answer" },
+      { type: "text-delta", id: "answer", delta: text },
+      { type: "text-end", id: "answer" },
+      {
+        type: "finish",
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: { inputTokens: { total: 10 }, outputTokens: { total: 3 } },
+      },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+      .join(""),
+  });
+  service.proxySandboxModelCall.mockImplementation(
+    async (_claims: unknown, request: { body: string }) => {
+      capturedPayloads.push(JSON.parse(request.body));
+      return sseAnswer(
+        capturedPayloads.length === 1
+          ? "Saved brand essentials."
+          : "Onboarding complete.",
+      );
+    },
+  );
+
+  const result = await runRunner(await coreBehindSandboxProxy());
+
+  expect(result.code, result.output).toBe(0);
+  expect(capturedPayloads).toHaveLength(2);
+
+  const [partPayload, mainPayload] = capturedPayloads;
+  const partSystemSent = partPayload?.prompt?.find(
+    (msg) => msg.role === "system",
+  )?.content;
+  const partToolNames = (partPayload?.tools ?? []).map((t) => t.name).sort();
+  expect(partSystemSent).toBe(preIndexSystem);
+  expect(String(partSystemSent)).not.toContain("# Deferred tools");
+  expect(String(partSystemSent)).not.toContain("find_tool");
+  expect(String(partSystemSent)).not.toContain("call_tool");
+  expect(partToolNames).toEqual(["save_brand_brain", "web_fetch"]);
+
+  const mainSystemSent = mainPayload?.prompt?.find(
+    (msg) => msg.role === "system",
+  )?.content;
+  const mainToolNames = (mainPayload?.tools ?? []).map((t) => t.name).sort();
+  expect(mainSystemSent).toBe(mainSystem);
+  expect(String(mainSystemSent)).toContain("# Deferred tools");
+  expect(mainToolNames).toEqual([
+    "call_tool",
+    "find_tool",
+    "search_exa",
+    "web_fetch",
+  ]);
+}, 30_000);

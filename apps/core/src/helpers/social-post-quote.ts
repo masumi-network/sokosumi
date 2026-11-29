@@ -225,6 +225,16 @@ export async function previewDependentQuotesToMove(
   return planned;
 }
 
+export class DisallowedMovedQuoteStatusError extends Error {
+  constructor(
+    readonly quote: { id: string; status: SocialPostStatus },
+    message = `Cannot move planned time because quoting post ${quote.id} has status ${quote.status}; use schedule_social_post to reschedule a post with non-draft quotes.`,
+  ) {
+    super(message);
+    this.name = "DisallowedMovedQuoteStatusError";
+  }
+}
+
 /** Move dependent schedules in the same transaction, leaving approval and ownership intact. */
 export async function moveSocialPostQuotes(
   post: {
@@ -239,6 +249,7 @@ export async function moveSocialPostQuotes(
   options?: {
     expectedQuoteRevisions?: Readonly<Record<string, number>>;
     onMoved?: (audit: MovedQuoteAudit) => void;
+    allowedStatuses?: ReadonlySet<SocialPostStatus>;
   },
 ): Promise<MovedSocialPostQuote[]> {
   if (post.publishedExternalId) return [];
@@ -262,7 +273,14 @@ export async function moveSocialPostQuotes(
   )
     return [];
 
-  const moved: MovedSocialPostQuote[] = [];
+  const planned: {
+    id: string;
+    status: SocialPostStatus;
+    scheduledAt: Date;
+    priorScheduledAt: Date;
+    priorNextAttemptAt: Date | null;
+    revision: number;
+  }[] = [];
   const pending = [
     { id: post.id, oldTime: post.scheduledAt, newTime: change.scheduledAt },
   ];
@@ -280,6 +298,7 @@ export async function moveSocialPostQuotes(
       },
       select: {
         id: true,
+        status: true,
         scheduledAt: true,
         nextAttemptAt: true,
         revision: true,
@@ -306,30 +325,13 @@ export async function moveSocialPostQuotes(
       const scheduledAt = new Date(
         parent.newTime.getTime() + (gap > 0 ? gap : 60_000),
       );
-      const written = await tx.socialPost.updateMany({
-        where: options?.expectedQuoteRevisions
-          ? { id: quote.id, revision: quote.revision }
-          : { id: quote.id },
-        data: { scheduledAt, nextAttemptAt: null, revision: { increment: 1 } },
-      });
-      if (options?.expectedQuoteRevisions && written.count !== 1) {
-        throw conflict(
-          "Dependent quoting post changed; reload before updating",
-          {
-            kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
-          },
-        );
-      }
-      moved.push({ id: quote.id, scheduledAt });
-      options?.onMoved?.({
-        postId: quote.id,
-        prior: {
-          scheduledAt: quote.scheduledAt,
-          nextAttemptAt: quote.nextAttemptAt,
-          revision: quote.revision,
-        },
-        targetScheduledAt: scheduledAt,
-        revision: quote.revision + 1,
+      planned.push({
+        id: quote.id,
+        status: quote.status,
+        scheduledAt,
+        priorScheduledAt: quote.scheduledAt,
+        priorNextAttemptAt: quote.nextAttemptAt,
+        revision: quote.revision,
       });
       pending.push({
         id: quote.id,
@@ -337,6 +339,46 @@ export async function moveSocialPostQuotes(
         newTime: scheduledAt,
       });
     }
+  }
+  if (options?.allowedStatuses) {
+    const disallowed = planned.find(
+      (quote) => !options.allowedStatuses?.has(quote.status),
+    );
+    if (disallowed) {
+      throw new DisallowedMovedQuoteStatusError({
+        id: disallowed.id,
+        status: disallowed.status,
+      });
+    }
+  }
+  const moved: MovedSocialPostQuote[] = [];
+  for (const quote of planned) {
+    const written = await tx.socialPost.updateMany({
+      where: options?.expectedQuoteRevisions
+        ? { id: quote.id, revision: quote.revision }
+        : { id: quote.id },
+      data: {
+        scheduledAt: quote.scheduledAt,
+        nextAttemptAt: null,
+        revision: { increment: 1 },
+      },
+    });
+    if (options?.expectedQuoteRevisions && written.count !== 1) {
+      throw conflict("Dependent quoting post changed; reload before updating", {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    moved.push({ id: quote.id, scheduledAt: quote.scheduledAt });
+    options?.onMoved?.({
+      postId: quote.id,
+      prior: {
+        scheduledAt: quote.priorScheduledAt,
+        nextAttemptAt: quote.priorNextAttemptAt,
+        revision: quote.revision,
+      },
+      targetScheduledAt: quote.scheduledAt,
+      revision: quote.revision + 1,
+    });
   }
   return moved;
 }

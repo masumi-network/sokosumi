@@ -28,25 +28,16 @@
 # <file from apps/core> <ticket>  # reason
 src/helpers/__tests__/task-parent-links-to-subtasks.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task_link
 src/helpers/__tests__/task-subtask-reparent-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare task (from the server log; the test reports AssertionError: expected PrismaClientKnownRequestError{ …(7))
+src/helpers/compensating-refund.postgres.test.ts 25  # createCompensatingRefund writes shared.Transaction at compensating-refund.ts:90 (left for refund slice 25-5)
 src/helpers/soko-bot-owner-scope-backfill.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare soko_bot
 src/helpers/task-visibility.postgres.test.ts 17  # SQL outside a trigger names bare task
 src/lib/files/evidence-scope.postgres.test.ts 17  # SQL outside a trigger names bare task
 src/routes/v1/chats/rooms/retire-org-directs.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare chat_room
-src/routes/v1/drive/labels/[id]/patch.postgres.test.ts 29  # the authenticated Task event include reads the Network table Transaction through the shared client (29-3)
-src/routes/v1/tasks/[id]/get.seo-audit.postgres.test.ts 29  # the authenticated Task event include reads the Network table Transaction through the shared client (29-3)
-src/routes/v1/tasks/[id]/restore/post.postgres.test.ts 29  # the authenticated Task event include reads the Network table Transaction through the shared client (29-3)
-src/routes/v1/tasks/post.postgres.test.ts 29  # the authenticated Task event include reads the Network table Transaction through the shared client (29-3)
 src/routes/v1/tasks/task-worker-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/routes/v1/webhooks/polar-refund.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket
-src/routes/v1/webhooks/polar-top-up.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports AssertionError: expected [ 500, 500 ] to deeply equal [ 200,)
-src/routes/v1/webhooks/polar.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports AssertionError: expected [ 500, 500 ] to deeply equal [ 200,)
-src/routes/v1/webhooks/polar.renewals.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports Error: While the test file loaded:)
 src/schemas/default-coworker-chat-examples-migration.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare coworker
 src/services/chat-room-soko-bot-retry.postgres.test.ts 17  # SQL outside a trigger names bare chat_room_mention
-src/services/cmo-free-hiring.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket (from the server log; the test reports Error: promise rejected "PrismaClientKnownRequestError{ …(7))
-src/services/cmo-month-calendar.postgres.test.ts 30  # the shared client reaches the Network table credit_bucket
 src/services/cmo-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/cmo-tester-credits.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket
+src/services/cmo-tester-credits.postgres.test.ts 18  # replayed migration: SQL outside a trigger names bare credit_bucket
 src/services/competitor-check-project.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/competitor-feed.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/competitors-overview.postgres.test.ts 27  # the shared client reaches the Network table Transaction
@@ -57,9 +48,6 @@ src/services/file-table-index.postgres.test.ts 17  # SQL outside a trigger names
 src/services/fts-cut-drops-newest.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
 src/services/fts-document-drop.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk
 src/services/fts-tiebreak-both-sites.postgres.test.ts 17  # SQL outside a trigger names bare file_chunk (from the server log; the test reports a failed hook)
-src/services/polar-credit-grant.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports TestTimeoutError: Test timed out in 5000ms.)
-src/services/polar-subscription-end.postgres.test.ts 27  # the shared client reaches the Network table Transaction
-src/services/polar-yearly-grant-sync.postgres.test.ts 27  # the shared client reaches the Network table credit_bucket
 src/services/project-seo-close.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/project-seo.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
 src/services/seo-analysis-concurrency.postgres.test.ts 17  # SQL outside a trigger names bare seo_audit
@@ -68,10 +56,9 @@ src/services/seo-chat-billing.postgres.test.ts 27  # the shared client reaches t
 src/services/seo-chat-spend.postgres.test.ts 27  # the shared client reaches the Network table Transaction (the reservation reads the turn's debit, before any charge; origin/main stops at the same statement)
 src/services/seo-chat-quota.postgres.test.ts 27  # the shared client reaches the Network table Transaction
 src/services/seo-chat.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/seo-credit-gate.postgres.test.ts 27  # the shared client reaches the Network table Transaction
+src/services/seo-credit-gate.postgres.test.ts 27  # the shared client reaches the Network table Transaction (29-3b)
 src/services/seo-shared-context.postgres.test.ts 27  # the shared client reaches the Network table Transaction (from the server log; the test reports a failed hook)
-src/services/seo-task-execution.postgres.test.ts 29  # the authenticated Task event include reads the Network table Transaction through the shared client (29-3)
-src/services/soko-bot-follow-ups.postgres.test.ts 24  # event sync reads shared.Job from delegations; schedule purge also reads shared.Job
+src/services/soko-bot-follow-ups.postgres.test.ts 30  # fresh admission still reads shared.Job (30-2); Task charges read shared.Transaction (30-1b); schedule purge also reads shared.Job
 src/services/soko-bot-lease-clock.postgres.test.ts 17  # lock fixtures name bare soko_bot, soko_bot_intent and soko_bot_turn
 src/services/soko-bot-plan-loop.postgres.test.ts 17  # runtime authorize locks bare soko_bot
 src/services/soko-bot-schedule-run-changes.postgres.test.ts 30  # schedule purge reads shared.Job (slice 30-5)

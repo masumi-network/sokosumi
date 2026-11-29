@@ -4354,10 +4354,70 @@
   },
   "split: a free hire": {
     "result": {
-      "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
-      }
+      "id": "<id 1>",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "ownerId": "<free hire person>",
+      "creatorUserId": "<free hire person>",
+      "creatorCoworkerId": null,
+      "creatorSokoBotId": null,
+      "organizationId": null,
+      "agentId": "<free Agent>",
+      "agentJobId": "free-seller-job-<id 2>",
+      "jobType": "FREE",
+      "blockchainIdentifier": null,
+      "agentBlockchainIdentifier": "<free Agent's identifier>",
+      "agentApiBaseUrl": "https://agent.example.test",
+      "paymentSourceType": null,
+      "supportedPaymentSourceIndex": null,
+      "purchaseAmounts": null,
+      "purchaseAmountMatchRequired": false,
+      "identifierFromPurchaser": null,
+      "payByTime": null,
+      "submitResultTime": null,
+      "unlockTime": null,
+      "externalDisputeUnlockTime": null,
+      "sellerVkey": null,
+      "transactionId": null,
+      "refundedTransactionId": null,
+      "name": "Job spend hire",
+      "workspaceId": "<free hire person's workspace>",
+      "taskId": null,
+      "projectId": null,
+      "workspace": {
+        "id": "<free hire person's workspace>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "calendarRevision": 0,
+        "userId": "<free hire person>",
+        "organizationId": null,
+        "organization": null
+      },
+      "organization": null,
+      "owner": {
+        "id": "<free hire person>",
+        "name": "free hire person",
+        "image": null
+      },
+      "creatorUser": {
+        "id": "<free hire person>",
+        "name": "free hire person",
+        "image": null
+      },
+      "creatorCoworker": null,
+      "creatorSokoBot": null,
+      "events": [
+        {
+          "status": "INITIATED",
+          "createdAt": "<time>",
+          "result": null,
+          "input": {
+            "id": "<id 3>"
+          }
+        }
+      ],
+      "transaction": null,
+      "purchase": null
     },
     "outside": [
       {
@@ -4381,23 +4441,95 @@
             "values": []
           },
           {
-            "sql": "SELECT \"public\".\"workspace\".\"id\" FROM \"public\".\"workspace\" WHERE (\"public\".\"workspace\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<free hire person's workspace>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<free hire person>",
+              "<free hire person>",
+              null,
+              null,
+              null,
+              "<free Agent>",
+              "free-seller-job-<id 2>",
+              "FREE",
+              null,
+              "<free Agent's identifier>",
+              "https://agent.example.test",
+              null,
+              null,
+              null,
+              false,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              "Job spend hire",
+              "<free hire person's workspace>",
+              null,
+              null
+            ]
           },
           {
-            "sql": "SELECT \"public\".\"user\".\"id\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<free hire person>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 4>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
           },
           {
-            "sql": "SELECT \"public\".\"user\".\"id\" FROM \"public\".\"user\" WHERE (\"public\".\"user\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<free hire person>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 4>",
+              "{\"prompt\":\"hello\"}",
+              null
+            ]
           },
           {
-            "sql": "SELECT \"public\".\"Agent\".\"id\" FROM \"public\".\"Agent\" WHERE (\"public\".\"Agent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<free Agent>", "1", "0"]
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<free hire person's workspace>", "0"]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<free hire person>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<free Agent>"]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -4425,11 +4557,65 @@
       ],
       "transactions": [],
       "consumptions": [],
-      "jobs": [],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<free hire person>",
+          "creatorUserId": "<free hire person>",
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": null,
+          "organizationId": null,
+          "agentId": "<free Agent>",
+          "agentJobId": "free-seller-job-<id 2>",
+          "jobType": "FREE",
+          "blockchainIdentifier": null,
+          "agentBlockchainIdentifier": "<free Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": null,
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": null,
+          "purchaseAmountMatchRequired": false,
+          "identifierFromPurchaser": null,
+          "payByTime": null,
+          "submitResultTime": null,
+          "unlockTime": null,
+          "externalDisputeUnlockTime": null,
+          "sellerVkey": null,
+          "transactionId": null,
+          "refundedTransactionId": null,
+          "name": "Job spend hire",
+          "workspaceId": "<free hire person's workspace>",
+          "taskId": null,
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 4>",
+                "input": "{\"prompt\":\"hello\"}",
+                "inputHash": null,
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
@@ -4443,14 +4629,86 @@
       "timesWithinTheCall": [],
       "bucketsInIdOrder": []
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [null]
   },
   "split: a person's paid hire": {
     "result": {
-      "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
-      }
+      "id": "<id 1>",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "ownerId": "<paying person>",
+      "creatorUserId": "<paying person>",
+      "creatorCoworkerId": null,
+      "creatorSokoBotId": null,
+      "organizationId": null,
+      "agentId": "<paid Agent>",
+      "agentJobId": "seller-job-<purchaser identifier 1>",
+      "jobType": "PAID",
+      "blockchainIdentifier": "purchase-<purchaser identifier 1>",
+      "agentBlockchainIdentifier": "<paid Agent's identifier>",
+      "agentApiBaseUrl": "https://agent.example.test",
+      "paymentSourceType": "Web3CardanoV1",
+      "supportedPaymentSourceIndex": null,
+      "purchaseAmounts": [
+        {
+          "unit": "lovelace",
+          "amount": "3000000"
+        }
+      ],
+      "purchaseAmountMatchRequired": true,
+      "identifierFromPurchaser": "<purchaser identifier 1>",
+      "payByTime": "<time>",
+      "submitResultTime": "<time>",
+      "unlockTime": "<time>",
+      "externalDisputeUnlockTime": "<time>",
+      "sellerVkey": "seller-vkey",
+      "transactionId": "<id 2>",
+      "refundedTransactionId": null,
+      "name": "Job spend hire",
+      "workspaceId": "<paying person's workspace>",
+      "taskId": null,
+      "projectId": null,
+      "workspace": {
+        "id": "<paying person's workspace>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "calendarRevision": 0,
+        "userId": "<paying person>",
+        "organizationId": null,
+        "organization": null
+      },
+      "organization": null,
+      "owner": {
+        "id": "<paying person>",
+        "name": "paying person",
+        "image": null
+      },
+      "creatorUser": {
+        "id": "<paying person>",
+        "name": "paying person",
+        "image": null
+      },
+      "creatorCoworker": null,
+      "creatorSokoBot": null,
+      "events": [
+        {
+          "status": "INITIATED",
+          "createdAt": "<time>",
+          "result": null,
+          "input": {
+            "id": "<id 3>"
+          }
+        }
+      ],
+      "transaction": {
+        "id": "<id 2>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "amount": "-30000000000",
+        "userId": "<paying person>",
+        "organizationId": null
+      },
+      "purchase": null
     },
     "outside": [
       {
@@ -4460,6 +4718,44 @@
           "inputData": {
             "prompt": "hello"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<paying person>",
+          "organizationId": null
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 1>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 1>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 1>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hello"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 1>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -4503,7 +4799,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -4515,8 +4811,8 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 1>",
-              ["<id 2>", "<id 3>"],
+              "<id 2>",
+              ["<id 4>", "<id 5>"],
               ["10000000000", "20000000000"],
               [
                 "<bucket expiring first of paying person>",
@@ -4525,11 +4821,99 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<paying person>",
+              "<paying person>",
+              null,
+              null,
+              null,
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 1>",
+              "PAID",
+              "purchase-<purchaser identifier 1>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 1>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire",
+              "<paying person's workspace>",
+              null,
+              null
+            ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 6>",
+              "{\"prompt\":\"hello\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying person's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying person>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -4552,43 +4936,221 @@
           "id": "<bucket expiring first of paying person>",
           "amount": "10000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "10000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         },
         {
           "id": "<bucket expiring later of paying person>",
           "amount": "50000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "20000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<paying person>",
+          "organizationId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 4>",
+          "createdAt": "<time>",
+          "amount": "10000000000",
+          "bucketId": "<bucket expiring first of paying person>",
+          "transactionId": "<id 2>"
+        },
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "amount": "20000000000",
+          "bucketId": "<bucket expiring later of paying person>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<paying person>",
+          "creatorUserId": "<paying person>",
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": null,
+          "organizationId": null,
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 1>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 1>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 1>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire",
+          "workspaceId": "<paying person's workspace>",
+          "taskId": null,
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 6>",
+                "input": "{\"prompt\":\"hello\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 1
         }
       ],
       "sokoBots": []
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7", "7"],
+      "timesWithinTheCall": [true, true, true, true],
+      "bucketsInIdOrder": [
+        [
+          "<bucket expiring first of paying person>",
+          "<bucket expiring later of paying person>"
+        ]
+      ]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: an Organization member's paid hire": {
     "result": {
-      "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
-      }
+      "id": "<id 1>",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "ownerId": "<paying Organization's member>",
+      "creatorUserId": "<paying Organization's member>",
+      "creatorCoworkerId": null,
+      "creatorSokoBotId": null,
+      "organizationId": "<paying Organization>",
+      "agentId": "<paid Agent>",
+      "agentJobId": "seller-job-<purchaser identifier 2>",
+      "jobType": "PAID",
+      "blockchainIdentifier": "purchase-<purchaser identifier 2>",
+      "agentBlockchainIdentifier": "<paid Agent's identifier>",
+      "agentApiBaseUrl": "https://agent.example.test",
+      "paymentSourceType": "Web3CardanoV1",
+      "supportedPaymentSourceIndex": null,
+      "purchaseAmounts": [
+        {
+          "unit": "lovelace",
+          "amount": "3000000"
+        }
+      ],
+      "purchaseAmountMatchRequired": true,
+      "identifierFromPurchaser": "<purchaser identifier 2>",
+      "payByTime": "<time>",
+      "submitResultTime": "<time>",
+      "unlockTime": "<time>",
+      "externalDisputeUnlockTime": "<time>",
+      "sellerVkey": "seller-vkey",
+      "transactionId": "<id 2>",
+      "refundedTransactionId": null,
+      "name": "Job spend hire",
+      "workspaceId": "<paying Organization's workspace>",
+      "taskId": null,
+      "projectId": "<paying Organization's Project>",
+      "workspace": {
+        "id": "<paying Organization's workspace>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "calendarRevision": 0,
+        "userId": null,
+        "organizationId": "<paying Organization>",
+        "organization": {
+          "id": "<paying Organization>",
+          "name": "Job spend fixture",
+          "slug": "<paying Organization>"
+        }
+      },
+      "organization": {
+        "id": "<paying Organization>",
+        "name": "Job spend fixture",
+        "slug": "<paying Organization>"
+      },
+      "owner": {
+        "id": "<paying Organization's member>",
+        "name": "paying Organization's member",
+        "image": null
+      },
+      "creatorUser": {
+        "id": "<paying Organization's member>",
+        "name": "paying Organization's member",
+        "image": null
+      },
+      "creatorCoworker": null,
+      "creatorSokoBot": null,
+      "events": [
+        {
+          "status": "INITIATED",
+          "createdAt": "<time>",
+          "result": null,
+          "input": {
+            "id": "<id 3>"
+          }
+        }
+      ],
+      "transaction": {
+        "id": "<id 2>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "amount": "-30000000000",
+        "userId": "<paying Organization's member>",
+        "organizationId": "<paying Organization>"
+      },
+      "purchase": null
     },
     "outside": [
       {
@@ -4598,6 +5160,44 @@
           "inputData": {
             "prompt": "hello"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<paying Organization's member>",
+          "organizationId": "<paying Organization>"
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 2>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 2>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 2>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hello"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 2>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -4773,7 +5373,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -4785,8 +5385,8 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 1>",
-              ["<id 2>", "<id 3>", "<id 4>"],
+              "<id 2>",
+              ["<id 4>", "<id 5>", "<id 6>"],
               ["10000000000", "5000000000", "15000000000"],
               [
                 "<bucket Project credits of paying Organization>",
@@ -4796,11 +5396,99 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<paying Organization's member>",
+              "<paying Organization's member>",
+              null,
+              null,
+              "<paying Organization>",
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 2>",
+              "PAID",
+              "purchase-<purchaser identifier 2>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 2>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire",
+              "<paying Organization's workspace>",
+              null,
+              "<paying Organization's Project>"
+            ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 7>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 7>",
+              "{\"prompt\":\"hello\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying Organization's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<paying Organization's member>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -4827,42 +5515,153 @@
           "id": "<bucket pool soon of paying Organization>",
           "amount": "5000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "5000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         },
         {
           "id": "<bucket pool later of paying Organization>",
           "amount": "20000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "15000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         },
         {
           "id": "<bucket Project credits of paying Organization>",
           "amount": "10000000000",
           "projectId": "<paying Organization's Project>",
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "10000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<paying Organization's member>",
+          "organizationId": "<paying Organization>"
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "amount": "5000000000",
+          "bucketId": "<bucket pool soon of paying Organization>",
+          "transactionId": "<id 2>"
+        },
+        {
+          "id": "<id 6>",
+          "createdAt": "<time>",
+          "amount": "15000000000",
+          "bucketId": "<bucket pool later of paying Organization>",
+          "transactionId": "<id 2>"
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "<time>",
+          "amount": "10000000000",
+          "bucketId": "<bucket Project credits of paying Organization>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<paying Organization's member>",
+          "creatorUserId": "<paying Organization's member>",
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": null,
+          "organizationId": "<paying Organization>",
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 2>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 2>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 2>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire",
+          "workspaceId": "<paying Organization's workspace>",
+          "taskId": null,
+          "projectId": "<paying Organization's Project>",
+          "events": [
+            {
+              "id": "<id 7>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 7>",
+                "input": "{\"prompt\":\"hello\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 2
         }
       ],
       "sokoBots": []
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7", "7", "7"],
+      "timesWithinTheCall": [true, true, true, true, true],
+      "bucketsInIdOrder": [
+        [
+          "<bucket Project credits of paying Organization>",
+          "<bucket pool soon of paying Organization>",
+          "<bucket pool later of paying Organization>"
+        ]
+      ]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: too few credits at the preflight": {
     "result": {
@@ -4921,11 +5720,11 @@
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 2
         }
       ],
       "sokoBots": []
@@ -5044,11 +5843,11 @@
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 2
         }
       ],
       "sokoBots": []
@@ -5140,11 +5939,11 @@
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 2
         }
       ],
       "sokoBots": []
@@ -5160,15 +5959,88 @@
     "result": [
       {
         "threw": {
-          "name": "PrismaClientKnownRequestError",
-          "message": "P2021 on Job"
+          "name": "Error",
+          "message": "Insufficient balance",
+          "status": 400
         }
       },
       {
-        "threw": {
-          "name": "PrismaClientKnownRequestError",
-          "message": "P2021 on Job"
-        }
+        "id": "<id 1>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "ownerId": "<first holds person>",
+        "creatorUserId": "<first holds person>",
+        "creatorCoworkerId": null,
+        "creatorSokoBotId": null,
+        "organizationId": null,
+        "agentId": "<paid Agent>",
+        "agentJobId": "seller-job-<purchaser identifier 6>",
+        "jobType": "PAID",
+        "blockchainIdentifier": "purchase-<purchaser identifier 6>",
+        "agentBlockchainIdentifier": "<paid Agent's identifier>",
+        "agentApiBaseUrl": "https://agent.example.test",
+        "paymentSourceType": "Web3CardanoV1",
+        "supportedPaymentSourceIndex": null,
+        "purchaseAmounts": [
+          {
+            "unit": "lovelace",
+            "amount": "3000000"
+          }
+        ],
+        "purchaseAmountMatchRequired": true,
+        "identifierFromPurchaser": "<purchaser identifier 6>",
+        "payByTime": "<time>",
+        "submitResultTime": "<time>",
+        "unlockTime": "<time>",
+        "externalDisputeUnlockTime": "<time>",
+        "sellerVkey": "seller-vkey",
+        "transactionId": "<id 2>",
+        "refundedTransactionId": null,
+        "name": "Job spend hire 1",
+        "workspaceId": "<first holds person's workspace>",
+        "taskId": null,
+        "projectId": null,
+        "workspace": {
+          "id": "<first holds person's workspace>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "calendarRevision": 0,
+          "userId": "<first holds person>",
+          "organizationId": null,
+          "organization": null
+        },
+        "organization": null,
+        "owner": {
+          "id": "<first holds person>",
+          "name": "first holds person",
+          "image": null
+        },
+        "creatorUser": {
+          "id": "<first holds person>",
+          "name": "first holds person",
+          "image": null
+        },
+        "creatorCoworker": null,
+        "creatorSokoBot": null,
+        "events": [
+          {
+            "status": "INITIATED",
+            "createdAt": "<time>",
+            "result": null,
+            "input": {
+              "id": "<id 3>"
+            }
+          }
+        ],
+        "transaction": {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<first holds person>",
+          "organizationId": null
+        },
+        "purchase": null
       }
     ],
     "outside": [
@@ -5177,7 +6049,7 @@
         "with": {
           "identifierFromPurchaser": "<purchaser identifier 5>",
           "inputData": {
-            "prompt": "hello"
+            "prompt": "hire 0"
           }
         }
       },
@@ -5186,8 +6058,46 @@
         "with": {
           "identifierFromPurchaser": "<purchaser identifier 6>",
           "inputData": {
-            "prompt": "hello"
+            "prompt": "hire 1"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<first holds person>",
+          "organizationId": null
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 6>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 6>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 6>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hire 1"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 6>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -5254,27 +6164,13 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 4>",
               "<time>",
               "<time>",
               "-30000000000",
               "<first holds person>",
               null
             ]
-          },
-          {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-            "values": [
-              "<time>",
-              "<id 1>",
-              ["<id 2>"],
-              ["30000000000"],
-              ["<bucket only bucket of first holds person>"]
-            ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
           },
           {
             "sql": "ROLLBACK",
@@ -5306,7 +6202,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 3>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -5318,15 +6214,121 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 3>",
-              ["<id 4>"],
+              "<id 2>",
+              ["<id 5>"],
               ["30000000000"],
               ["<bucket only bucket of first holds person>"]
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 3>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<first holds person>",
+              "<first holds person>",
+              null,
+              null,
+              null,
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 6>",
+              "PAID",
+              "purchase-<purchaser identifier 6>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 6>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire 1",
+              "<first holds person's workspace>",
+              null,
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 6>",
+              "{\"prompt\":\"hire 1\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<first holds person's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<first holds person>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
+            "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+            "values": []
+          },
+          {
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "values": ["<first holds person>", "<time>", "<time>"]
           },
           {
             "sql": "ROLLBACK",
@@ -5352,43 +6354,197 @@
           "id": "<bucket only bucket of first holds person>",
           "amount": "30000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "30000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<first holds person>",
+          "organizationId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "amount": "30000000000",
+          "bucketId": "<bucket only bucket of first holds person>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<first holds person>",
+          "creatorUserId": "<first holds person>",
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": null,
+          "organizationId": null,
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 6>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 6>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 6>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire 1",
+          "workspaceId": "<first holds person's workspace>",
+          "taskId": null,
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 6>",
+                "input": "{\"prompt\":\"hire 1\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 3
         }
       ],
       "sokoBots": []
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7"],
+      "timesWithinTheCall": [true, true, true],
+      "bucketsInIdOrder": [["<bucket only bucket of first holds person>"]]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: two hires racing, the second holding": {
     "result": [
       {
-        "threw": {
-          "name": "PrismaClientKnownRequestError",
-          "message": "P2021 on Job"
-        }
+        "id": "<id 1>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "ownerId": "<second holds person>",
+        "creatorUserId": "<second holds person>",
+        "creatorCoworkerId": null,
+        "creatorSokoBotId": null,
+        "organizationId": null,
+        "agentId": "<paid Agent>",
+        "agentJobId": "seller-job-<purchaser identifier 7>",
+        "jobType": "PAID",
+        "blockchainIdentifier": "purchase-<purchaser identifier 7>",
+        "agentBlockchainIdentifier": "<paid Agent's identifier>",
+        "agentApiBaseUrl": "https://agent.example.test",
+        "paymentSourceType": "Web3CardanoV1",
+        "supportedPaymentSourceIndex": null,
+        "purchaseAmounts": [
+          {
+            "unit": "lovelace",
+            "amount": "3000000"
+          }
+        ],
+        "purchaseAmountMatchRequired": true,
+        "identifierFromPurchaser": "<purchaser identifier 7>",
+        "payByTime": "<time>",
+        "submitResultTime": "<time>",
+        "unlockTime": "<time>",
+        "externalDisputeUnlockTime": "<time>",
+        "sellerVkey": "seller-vkey",
+        "transactionId": "<id 2>",
+        "refundedTransactionId": null,
+        "name": "Job spend hire 0",
+        "workspaceId": "<second holds person's workspace>",
+        "taskId": null,
+        "projectId": null,
+        "workspace": {
+          "id": "<second holds person's workspace>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "calendarRevision": 0,
+          "userId": "<second holds person>",
+          "organizationId": null,
+          "organization": null
+        },
+        "organization": null,
+        "owner": {
+          "id": "<second holds person>",
+          "name": "second holds person",
+          "image": null
+        },
+        "creatorUser": {
+          "id": "<second holds person>",
+          "name": "second holds person",
+          "image": null
+        },
+        "creatorCoworker": null,
+        "creatorSokoBot": null,
+        "events": [
+          {
+            "status": "INITIATED",
+            "createdAt": "<time>",
+            "result": null,
+            "input": {
+              "id": "<id 3>"
+            }
+          }
+        ],
+        "transaction": {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<second holds person>",
+          "organizationId": null
+        },
+        "purchase": null
       },
       {
         "threw": {
-          "name": "PrismaClientKnownRequestError",
-          "message": "P2021 on Job"
+          "name": "Error",
+          "message": "Insufficient balance",
+          "status": 400
         }
       }
     ],
@@ -5398,7 +6554,7 @@
         "with": {
           "identifierFromPurchaser": "<purchaser identifier 7>",
           "inputData": {
-            "prompt": "hello"
+            "prompt": "hire 0"
           }
         }
       },
@@ -5407,8 +6563,46 @@
         "with": {
           "identifierFromPurchaser": "<purchaser identifier 8>",
           "inputData": {
-            "prompt": "hello"
+            "prompt": "hire 1"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<second holds person>",
+          "organizationId": null
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 7>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 7>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 7>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hire 0"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 7>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -5475,27 +6669,13 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 4>",
               "<time>",
               "<time>",
               "-30000000000",
               "<second holds person>",
               null
             ]
-          },
-          {
-            "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
-            "values": [
-              "<time>",
-              "<id 1>",
-              ["<id 2>"],
-              ["30000000000"],
-              ["<bucket only bucket of second holds person>"]
-            ]
-          },
-          {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
           },
           {
             "sql": "ROLLBACK",
@@ -5527,7 +6707,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 3>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -5539,15 +6719,121 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 3>",
-              ["<id 4>"],
+              "<id 2>",
+              ["<id 5>"],
               ["30000000000"],
               ["<bucket only bucket of second holds person>"]
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 3>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<second holds person>",
+              "<second holds person>",
+              null,
+              null,
+              null,
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 7>",
+              "PAID",
+              "purchase-<purchaser identifier 7>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 7>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire 0",
+              "<second holds person's workspace>",
+              null,
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 6>",
+              "{\"prompt\":\"hire 0\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<second holds person's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<second holds person>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN (NULL) OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "COMMIT",
+            "values": []
+          }
+        ],
+        [
+          {
+            "sql": "BEGIN",
+            "values": []
+          },
+          {
+            "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+            "values": []
+          },
+          {
+            "sql": "WITH bucket_avail AS ( SELECT (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available FROM \"public\".\"credit_bucket\" cb LEFT JOIN \"public\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount ) SELECT COALESCE(SUM(available), 0)::bigint AS balance FROM bucket_avail",
+            "values": ["<second holds person>", "<time>", "<time>"]
           },
           {
             "sql": "ROLLBACK",
@@ -5573,37 +6859,194 @@
           "id": "<bucket only bucket of second holds person>",
           "amount": "30000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "30000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<second holds person>",
+          "organizationId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "amount": "30000000000",
+          "bucketId": "<bucket only bucket of second holds person>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<second holds person>",
+          "creatorUserId": "<second holds person>",
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": null,
+          "organizationId": null,
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 7>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 7>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 7>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire 0",
+          "workspaceId": "<second holds person's workspace>",
+          "taskId": null,
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 6>",
+                "input": "{\"prompt\":\"hire 0\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 4
         }
       ],
       "sokoBots": []
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7"],
+      "timesWithinTheCall": [true, true, true],
+      "bucketsInIdOrder": [["<bucket only bucket of second holds person>"]]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: a hire from a Task": {
     "result": {
-      "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
-      }
+      "id": "<id 1>",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "ownerId": "<Task owner>",
+      "creatorUserId": null,
+      "creatorCoworkerId": null,
+      "creatorSokoBotId": "<Task's Soko Bot>",
+      "organizationId": null,
+      "agentId": "<paid Agent>",
+      "agentJobId": "seller-job-<purchaser identifier 9>",
+      "jobType": "PAID",
+      "blockchainIdentifier": "purchase-<purchaser identifier 9>",
+      "agentBlockchainIdentifier": "<paid Agent's identifier>",
+      "agentApiBaseUrl": "https://agent.example.test",
+      "paymentSourceType": "Web3CardanoV1",
+      "supportedPaymentSourceIndex": null,
+      "purchaseAmounts": [
+        {
+          "unit": "lovelace",
+          "amount": "3000000"
+        }
+      ],
+      "purchaseAmountMatchRequired": true,
+      "identifierFromPurchaser": "<purchaser identifier 9>",
+      "payByTime": "<time>",
+      "submitResultTime": "<time>",
+      "unlockTime": "<time>",
+      "externalDisputeUnlockTime": "<time>",
+      "sellerVkey": "seller-vkey",
+      "transactionId": "<id 2>",
+      "refundedTransactionId": null,
+      "name": "Job spend hire",
+      "workspaceId": "<Task owner's workspace>",
+      "taskId": "<hiring Task>",
+      "projectId": null,
+      "workspace": {
+        "id": "<Task owner's workspace>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "calendarRevision": 0,
+        "userId": "<Task owner>",
+        "organizationId": null,
+        "organization": null
+      },
+      "organization": null,
+      "owner": {
+        "id": "<Task owner>",
+        "name": "Task owner",
+        "image": null
+      },
+      "creatorUser": null,
+      "creatorCoworker": null,
+      "creatorSokoBot": {
+        "id": "<Task's Soko Bot>",
+        "name": "Task's Soko Bot",
+        "avatarSeed": null,
+        "avatarImageUrl": null,
+        "versionId": null,
+        "userId": null,
+        "user": null
+      },
+      "events": [
+        {
+          "status": "INITIATED",
+          "createdAt": "<time>",
+          "result": null,
+          "input": {
+            "id": "<id 3>"
+          }
+        }
+      ],
+      "transaction": {
+        "id": "<id 2>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "amount": "-30000000000",
+        "userId": "<Task owner>",
+        "organizationId": null
+      },
+      "purchase": null
     },
     "outside": [
       {
@@ -5613,6 +7056,44 @@
           "inputData": {
             "prompt": "hello"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<Task owner>",
+          "organizationId": null
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 9>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 9>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 9>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hello"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 9>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -5656,7 +7137,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -5668,18 +7149,106 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 1>",
-              ["<id 2>"],
+              "<id 2>",
+              ["<id 4>"],
               ["30000000000"],
               ["<bucket only bucket of Task owner>"]
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<Task owner>",
+              null,
+              null,
+              "<Task's Soko Bot>",
+              null,
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 9>",
+              "PAID",
+              "purchase-<purchaser identifier 9>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 9>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire",
+              "<Task owner's workspace>",
+              "<hiring Task>",
+              null
+            ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 5>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 5>",
+              "{\"prompt\":\"hello\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<Task owner's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<Task owner>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<Task's Soko Bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -5702,20 +7271,101 @@
           "id": "<bucket only bucket of Task owner>",
           "amount": "50000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "30000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<Task owner>",
+          "organizationId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 4>",
+          "createdAt": "<time>",
+          "amount": "30000000000",
+          "bucketId": "<bucket only bucket of Task owner>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<Task owner>",
+          "creatorUserId": null,
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": "<Task's Soko Bot>",
+          "organizationId": null,
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 9>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 9>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 9>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire",
+          "workspaceId": "<Task owner's workspace>",
+          "taskId": "<hiring Task>",
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 5>",
+                "input": "{\"prompt\":\"hello\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 5
         }
       ],
       "sokoBots": [
@@ -5726,18 +7376,102 @@
       ]
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7"],
+      "timesWithinTheCall": [true, true, true],
+      "bucketsInIdOrder": [["<bucket only bucket of Task owner>"]]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: a hire from a Soko Bot decision": {
     "result": {
-      "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
-      }
+      "id": "<id 1>",
+      "createdAt": "<time>",
+      "updatedAt": "<time>",
+      "ownerId": "<deciding Organization's member>",
+      "creatorUserId": null,
+      "creatorCoworkerId": null,
+      "creatorSokoBotId": "<deciding Soko Bot>",
+      "organizationId": "<deciding Organization>",
+      "agentId": "<paid Agent>",
+      "agentJobId": "seller-job-<purchaser identifier 10>",
+      "jobType": "PAID",
+      "blockchainIdentifier": "purchase-<purchaser identifier 10>",
+      "agentBlockchainIdentifier": "<paid Agent's identifier>",
+      "agentApiBaseUrl": "https://agent.example.test",
+      "paymentSourceType": "Web3CardanoV1",
+      "supportedPaymentSourceIndex": null,
+      "purchaseAmounts": [
+        {
+          "unit": "lovelace",
+          "amount": "3000000"
+        }
+      ],
+      "purchaseAmountMatchRequired": true,
+      "identifierFromPurchaser": "<purchaser identifier 10>",
+      "payByTime": "<time>",
+      "submitResultTime": "<time>",
+      "unlockTime": "<time>",
+      "externalDisputeUnlockTime": "<time>",
+      "sellerVkey": "seller-vkey",
+      "transactionId": "<id 2>",
+      "refundedTransactionId": null,
+      "name": "Job spend hire",
+      "workspaceId": "<deciding Organization's workspace>",
+      "taskId": null,
+      "projectId": null,
+      "workspace": {
+        "id": "<deciding Organization's workspace>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "calendarRevision": 0,
+        "userId": null,
+        "organizationId": "<deciding Organization>",
+        "organization": {
+          "id": "<deciding Organization>",
+          "name": "Job spend fixture",
+          "slug": "<deciding Organization>"
+        }
+      },
+      "organization": {
+        "id": "<deciding Organization>",
+        "name": "Job spend fixture",
+        "slug": "<deciding Organization>"
+      },
+      "owner": {
+        "id": "<deciding Organization's member>",
+        "name": "deciding Organization's member",
+        "image": null
+      },
+      "creatorUser": null,
+      "creatorCoworker": null,
+      "creatorSokoBot": {
+        "id": "<deciding Soko Bot>",
+        "name": "deciding Soko Bot",
+        "avatarSeed": null,
+        "avatarImageUrl": null,
+        "versionId": null,
+        "userId": null,
+        "user": null
+      },
+      "events": [
+        {
+          "status": "INITIATED",
+          "createdAt": "<time>",
+          "result": null,
+          "input": {
+            "id": "<id 3>"
+          }
+        }
+      ],
+      "transaction": {
+        "id": "<id 2>",
+        "createdAt": "<time>",
+        "updatedAt": "<time>",
+        "amount": "-30000000000",
+        "userId": "<deciding Organization's member>",
+        "organizationId": "<deciding Organization>"
+      },
+      "purchase": null
     },
     "outside": [
       {
@@ -5747,6 +7481,44 @@
           "inputData": {
             "prompt": "hello"
           }
+        }
+      },
+      {
+        "call": "notifyLowBalanceAfterCharge",
+        "with": {
+          "userId": "<deciding Organization's member>",
+          "organizationId": "<deciding Organization>"
+        }
+      },
+      {
+        "call": "registerJobPurchase",
+        "with": {
+          "jobId": "<id 1>",
+          "agentId": "<paid Agent>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "startJobResponse": {
+            "id": "seller-job-<purchaser identifier 10>",
+            "input_hash": "input-hash",
+            "identifierFromPurchaser": "<purchaser identifier 10>",
+            "blockchainIdentifier": "purchase-<purchaser identifier 10>",
+            "payByTime": 1775737949000,
+            "submitResultTime": 1775755949000,
+            "unlockTime": 1775773949000,
+            "externalDisputeUnlockTime": 1775784749000,
+            "agentIdentifier": "<paid Agent's identifier>",
+            "sellerVKey": "seller-vkey",
+            "paymentSourceType": "Web3CardanoV1"
+          },
+          "inputData": {
+            "prompt": "hello"
+          },
+          "identifierFromPurchaser": "<purchaser identifier 10>",
+          "amounts": [
+            {
+              "unit": "",
+              "amount": "3000000"
+            }
+          ]
         }
       }
     ],
@@ -5922,7 +7694,7 @@
           {
             "sql": "INSERT INTO \"public\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
             "values": [
-              "<id 1>",
+              "<id 2>",
               "<time>",
               "<time>",
               "-30000000000",
@@ -5934,8 +7706,8 @@
             "sql": "INSERT INTO \"public\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
             "values": [
               "<time>",
-              "<id 1>",
-              ["<id 2>", "<id 3>", "<id 4>"],
+              "<id 2>",
+              ["<id 4>", "<id 5>", "<id 6>"],
               ["10000000000", "5000000000", "15000000000"],
               [
                 "<bucket Project credits of deciding Organization>",
@@ -5945,11 +7717,103 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "<deciding Organization's member>",
+              null,
+              null,
+              "<deciding Soko Bot>",
+              "<deciding Organization>",
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 10>",
+              "PAID",
+              "purchase-<purchaser identifier 10>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 10>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 2>",
+              "Job spend hire",
+              "<deciding Organization's workspace>",
+              null,
+              null
+            ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 7>",
+              "<time>",
+              "<time>",
+              "<id 1>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 3>",
+              "<time>",
+              "<time>",
+              "<id 7>",
+              "{\"prompt\":\"hello\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 2>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<deciding Organization's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<deciding Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<deciding Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<deciding Organization's member>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<deciding Soko Bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"name\" = $1 WHERE \"id\" = $2::uuid",
+            "values": ["attached <id 1>", "<deciding Soko Bot>"]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -5975,53 +7839,164 @@
           "id": "<bucket pool soon of deciding Organization>",
           "amount": "5000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "5000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         },
         {
           "id": "<bucket pool later of deciding Organization>",
           "amount": "20000000000",
           "projectId": null,
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "15000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         },
         {
           "id": "<bucket Project credits of deciding Organization>",
           "amount": "10000000000",
           "projectId": "<deciding Organization's Project>",
-          "consumptions": []
+          "consumptions": [
+            {
+              "amount": "10000000000",
+              "transactionId": "<id 2>"
+            }
+          ]
         }
       ],
-      "transactions": [],
-      "consumptions": [],
-      "jobs": [],
+      "transactions": [
+        {
+          "id": "<id 2>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-30000000000",
+          "userId": "<deciding Organization's member>",
+          "organizationId": "<deciding Organization>"
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "amount": "5000000000",
+          "bucketId": "<bucket pool soon of deciding Organization>",
+          "transactionId": "<id 2>"
+        },
+        {
+          "id": "<id 6>",
+          "createdAt": "<time>",
+          "amount": "15000000000",
+          "bucketId": "<bucket pool later of deciding Organization>",
+          "transactionId": "<id 2>"
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "<time>",
+          "amount": "10000000000",
+          "bucketId": "<bucket Project credits of deciding Organization>",
+          "transactionId": "<id 2>"
+        }
+      ],
+      "jobs": [
+        {
+          "id": "<id 1>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "ownerId": "<deciding Organization's member>",
+          "creatorUserId": null,
+          "creatorCoworkerId": null,
+          "creatorSokoBotId": "<deciding Soko Bot>",
+          "organizationId": "<deciding Organization>",
+          "agentId": "<paid Agent>",
+          "agentJobId": "seller-job-<purchaser identifier 10>",
+          "jobType": "PAID",
+          "blockchainIdentifier": "purchase-<purchaser identifier 10>",
+          "agentBlockchainIdentifier": "<paid Agent's identifier>",
+          "agentApiBaseUrl": "https://agent.example.test",
+          "paymentSourceType": "Web3CardanoV1",
+          "supportedPaymentSourceIndex": null,
+          "purchaseAmounts": [
+            {
+              "unit": "lovelace",
+              "amount": "3000000"
+            }
+          ],
+          "purchaseAmountMatchRequired": true,
+          "identifierFromPurchaser": "<purchaser identifier 10>",
+          "payByTime": "<time>",
+          "submitResultTime": "<time>",
+          "unlockTime": "<time>",
+          "externalDisputeUnlockTime": "<time>",
+          "sellerVkey": "seller-vkey",
+          "transactionId": "<id 2>",
+          "refundedTransactionId": null,
+          "name": "Job spend hire",
+          "workspaceId": "<deciding Organization's workspace>",
+          "taskId": null,
+          "projectId": null,
+          "events": [
+            {
+              "id": "<id 7>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "jobId": "<id 1>",
+              "statusHash": null,
+              "status": "INITIATED",
+              "inputSchema": "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}",
+              "result": null,
+              "input": {
+                "id": "<id 3>",
+                "createdAt": "<time>",
+                "updatedAt": "<time>",
+                "eventId": "<id 7>",
+                "input": "{\"prompt\":\"hello\"}",
+                "inputHash": "input-hash",
+                "signature": null
+              }
+            }
+          ]
+        }
+      ],
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 6
         }
       ],
       "sokoBots": [
         {
           "id": "<deciding Soko Bot>",
-          "name": "deciding Soko Bot"
+          "name": "attached <id 1>"
         }
       ]
     },
     "debit": {
-      "uuidVersions": [],
-      "timesWithinTheCall": [],
-      "bucketsInIdOrder": []
+      "uuidVersions": ["7", "7", "7", "7"],
+      "timesWithinTheCall": [true, true, true, true, true],
+      "bucketsInIdOrder": [
+        [
+          "<bucket Project credits of deciding Organization>",
+          "<bucket pool soon of deciding Organization>",
+          "<bucket pool later of deciding Organization>"
+        ]
+      ]
     },
-    "receiptTimesAfterTheDebit": []
+    "receiptTimesAfterTheDebit": [[0, 0, 0, 0, 0, 0]]
   },
   "split: a failed attachment": {
     "result": {
       "threw": {
-        "name": "PrismaClientKnownRequestError",
-        "message": "P2021 on Job"
+        "name": "Error",
+        "message": "Agent hire reservation changed before local commit"
       }
     },
     "outside": [
@@ -6230,8 +8205,100 @@
             ]
           },
           {
-            "sql": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-            "values": ["<id 1>", "1", "0"]
+            "sql": "INSERT INTO \"public\".\"Job\" (\"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text::\"public\".\"JobType\", $12, $13, $14, $15, $16, $17::jsonb, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29) RETURNING \"id\", \"createdAt\", \"updatedAt\", \"ownerId\", \"creatorUserId\", \"creatorCoworkerId\", \"creatorSokoBotId\", \"organizationId\", \"agentId\", \"agentJobId\", \"jobType\", \"blockchainIdentifier\", \"agentBlockchainIdentifier\", \"agentApiBaseUrl\", \"paymentSourceType\", \"supportedPaymentSourceIndex\", \"purchaseAmounts\", \"purchaseAmountMatchRequired\", \"identifierFromPurchaser\", \"payByTime\", \"submitResultTime\", \"unlockTime\", \"externalDisputeUnlockTime\", \"sellerVkey\", \"transactionId\", \"refundedTransactionId\", \"name\", \"workspaceId\", \"taskId\", \"projectId\"",
+            "values": [
+              "<id 5>",
+              "<time>",
+              "<time>",
+              "<failed attachment Organization's member>",
+              null,
+              null,
+              "<failing Soko Bot>",
+              "<failed attachment Organization>",
+              "<paid Agent>",
+              "seller-job-<purchaser identifier 11>",
+              "PAID",
+              "purchase-<purchaser identifier 11>",
+              "<paid Agent's identifier>",
+              "https://agent.example.test",
+              "Web3CardanoV1",
+              null,
+              "[{\"unit\":\"lovelace\",\"amount\":\"3000000\"}]",
+              true,
+              "<purchaser identifier 11>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "<time>",
+              "seller-vkey",
+              "<id 1>",
+              "Job spend hire",
+              "<failed attachment Organization's workspace>",
+              null,
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobEvent\" (\"id\", \"createdAt\", \"updatedAt\", \"jobId\", \"status\", \"inputSchema\", \"result\") VALUES ($1, $2, $3, $4, $5::text::\"public\".\"AgentJobStatus\", $6, NULL) RETURNING \"status\", \"createdAt\", \"result\"",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "<time>",
+              "<id 5>",
+              "INITIATED",
+              "{\"input_data\":[{\"id\":\"prompt\",\"type\":\"string\",\"name\":\"prompt\"}]}"
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"public\".\"jobInput\" (\"id\", \"createdAt\", \"updatedAt\", \"eventId\", \"input\", \"inputHash\") VALUES ($1, $2, $3, $4, $5, $6) RETURNING \"id\"",
+            "values": [
+              "<id 7>",
+              "<time>",
+              "<time>",
+              "<id 6>",
+              "{\"prompt\":\"hello\"}",
+              "input-hash"
+            ]
+          },
+          {
+            "sql": "SELECT \"id\", \"createdAt\", \"updatedAt\", \"amount\", \"userId\", \"organizationId\" FROM \"public\".\"Transaction\" WHERE \"id\" = $1",
+            "values": ["<id 1>"]
+          },
+          {
+            "sql": "SELECT \"public\".\"workspace\".\"id\", \"public\".\"workspace\".\"createdAt\", \"public\".\"workspace\".\"updatedAt\", \"public\".\"workspace\".\"calendarRevision\", \"public\".\"workspace\".\"userId\", \"public\".\"workspace\".\"organizationId\" FROM \"public\".\"workspace\" WHERE \"public\".\"workspace\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<failed attachment Organization's workspace>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<failed attachment Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"organization\".\"id\", \"public\".\"organization\".\"name\", \"public\".\"organization\".\"slug\" FROM \"public\".\"organization\" WHERE \"public\".\"organization\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<failed attachment Organization>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<failed attachment Organization's member>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"coworker\".\"id\", \"public\".\"coworker\".\"name\", \"public\".\"coworker\".\"image\", \"public\".\"coworker\".\"slug\", \"public\".\"coworker\".\"vendorId\" FROM \"public\".\"coworker\" WHERE 1=0 OFFSET $1",
+            "values": ["0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"soko_bot\".\"id\", \"public\".\"soko_bot\".\"name\", \"public\".\"soko_bot\".\"avatarSeed\", \"public\".\"soko_bot\".\"avatarImageUrl\", \"public\".\"soko_bot\".\"versionId\", \"public\".\"soko_bot\".\"userId\" FROM \"public\".\"soko_bot\" WHERE \"public\".\"soko_bot\".\"id\" IN ($1) OFFSET $2",
+            "values": ["<failing Soko Bot>", "0"]
+          },
+          {
+            "sql": "SELECT \"public\".\"user\".\"id\", \"public\".\"user\".\"name\", \"public\".\"user\".\"image\" FROM \"public\".\"user\" WHERE \"public\".\"user\".\"id\" IN ($1) OFFSET $2",
+            "values": [null, "0"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"Agent\" SET \"jobCount\" = \"jobCount\" + 1, \"updatedAt\" = $1 WHERE \"id\" = $2 RETURNING \"id\"",
+            "values": ["<time>", "<paid Agent>"]
+          },
+          {
+            "sql": "UPDATE \"public\".\"soko_bot\" SET \"name\" = $1 WHERE \"id\" = $2::uuid",
+            "values": ["attached <id 5>", "<failing Soko Bot>"]
           },
           {
             "sql": "ROLLBACK",
@@ -6281,11 +8348,11 @@
       "agents": [
         {
           "name": "Job spend free Agent",
-          "jobCount": 0
+          "jobCount": 1
         },
         {
           "name": "Job spend paid Agent",
-          "jobCount": 0
+          "jobCount": 6
         }
       ],
       "sokoBots": [

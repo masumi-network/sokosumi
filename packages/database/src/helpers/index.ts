@@ -10,6 +10,10 @@ export {
   hasAssignedOrganizationSeat,
 } from "./credit-bucket-scope.js";
 export {
+  findCreditBucketByReference,
+  insertCreditGrant,
+} from "./credit-grant-sql.js";
+export {
   deriveEnterpriseContractEndDate,
   MIN_ENTERPRISE_CREDITS_PER_MONTH,
   MIN_ENTERPRISE_PERIOD_COUNT,

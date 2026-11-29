@@ -257,13 +257,15 @@ describe("PersonalAssistantNav live Soko Bot row", () => {
 
   // The tones the Soko Bot status badge paints, so a bot reads the same in
   // the sidebar as on its console: paused waits on someone (warning), not
-  // muted, and an idle bot is at rest, not a success.
+  // muted. An idle bot's words stay muted, but its dot is presence green: a
+  // bot is always online (ADR-0003), and a grey dot beside "Active just now"
+  // read as away.
   it.each([
     [SokoBotStatus.RUNNING, "status-working", "foreground"],
     [SokoBotStatus.PAUSED, "semantic-warning", "foreground"],
     [SokoBotStatus.ERROR, "semantic-destructive", "foreground"],
-    [SokoBotStatus.IDLE, "muted-foreground", "muted-foreground"],
-  ])("paints a %s bot's dot in the badge's tone", (status, hue, text) => {
+    [SokoBotStatus.IDLE, "semantic-success", "muted-foreground"],
+  ])("paints a %s bot's dot in its tone", (status, hue, text) => {
     const { container } = renderNav({ bot: { ...bot, status } });
 
     expect(
@@ -454,7 +456,10 @@ describe("PersonalAssistantNav live status", () => {
     renderNavWithDirect({ ...bot, status: SokoBotStatus.ERROR });
     const direct = screen.getByTestId(`dm-sidebar-avatar-${bot.id}`);
 
-    await waitFor(() => expect(direct).toHaveTextContent("ERROR"));
+    const directDot = () => screen.getByTestId("dm-sidebar-bot-status");
+    await waitFor(() =>
+      expect(directDot()).toHaveClass("bg-semantic-destructive"),
+    );
     expect(screen.getByRole("link", { name: /Mo/ })).toHaveAccessibleName(
       /ERROR/,
     );
@@ -467,13 +472,14 @@ describe("PersonalAssistantNav live status", () => {
     const directTextsWhenReady: string[] = [];
     const observer = new MutationObserver(() => {
       if (/ready/.test(row.textContent ?? "")) {
-        directTextsWhenReady.push(direct.textContent ?? "");
+        directTextsWhenReady.push(directDot().className);
       }
     });
     observer.observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,
+      attributes: true,
     });
     try {
       document.dispatchEvent(new Event("visibilitychange"));
@@ -483,11 +489,10 @@ describe("PersonalAssistantNav live status", () => {
     }
     expect(directTextsWhenReady.length).toBeGreaterThan(0);
     expect(directTextsWhenReady).not.toContainEqual(
-      expect.stringContaining("ERROR"),
+      expect.stringContaining("bg-semantic-destructive"),
     );
-    // The row's words, not an always-online dot.
-    expect(direct).toHaveTextContent("ready");
-    expect(direct).not.toHaveTextContent("ERROR");
+    // The row's tone, from the row's poll.
+    expect(directDot()).toHaveClass("bg-semantic-success");
   });
 
   it("gives the chat list's Direct the same dot and words as the row", async () => {
@@ -502,17 +507,17 @@ describe("PersonalAssistantNav live status", () => {
     const direct = screen.getByTestId(`dm-sidebar-avatar-${bot.id}`);
     const rowDot = document.querySelector('[data-slot="soko-bot-status-dot"]');
     const directDot = screen.getByTestId("dm-sidebar-bot-status");
-    const [rowWords, directWords] = document.querySelectorAll(
+    const [rowWords, ...otherWords] = document.querySelectorAll(
       '[data-slot="soko-bot-status-line"]',
     );
 
     await waitFor(() =>
       expect(rowWords).toHaveTextContent("activeAgo(2h ago)"),
     );
-    expect(directWords).toHaveTextContent("activeAgo(2h ago)");
-    expect(direct).toContainElement(directWords as HTMLElement);
-    expect(direct).not.toHaveTextContent("Presence.online");
-    // Same tone: the grey of an idle bot, not presence green.
+    // The face says nothing: the row says the words once, after the name.
+    expect(otherWords).toHaveLength(0);
+    expect(direct).not.toHaveTextContent("activeAgo");
+    // Same tone as the row's dot.
     const tone = (el: Element | null) =>
       tokens(el?.className ?? "").filter((token) => token.startsWith("bg-"));
     expect(tone(directDot)).toEqual(tone(rowDot));
@@ -556,14 +561,16 @@ describe("PersonalAssistantNav live status", () => {
     );
 
     const direct = screen.getByTestId(`dm-sidebar-avatar-${failedBot.id}`);
-    expect(direct).toHaveTextContent("ERROR");
+    const failed = () =>
+      screen.queryByTestId("dm-sidebar-bot-status")?.className ?? "";
+    expect(failed()).toContain("bg-semantic-destructive");
     expect(direct).not.toHaveTextContent("Presence.online");
 
     // Hiding the second row in <Activity> runs its layout-effect cleanup while
     // the first row is still mounted and in ERROR.
     rerender(<Harness showFirst showSecond secondMode="hidden" />);
 
-    expect(direct).toHaveTextContent("ERROR");
+    expect(failed()).toContain("bg-semantic-destructive");
     expect(direct).not.toHaveTextContent("Presence.online");
 
     // Revealing the second row and unmounting the first still leaves the second
@@ -571,7 +578,7 @@ describe("PersonalAssistantNav live status", () => {
     rerender(<Harness showFirst showSecond secondMode="visible" />);
     rerender(<Harness showFirst={false} showSecond secondMode="visible" />);
 
-    expect(direct).toHaveTextContent("ERROR");
+    expect(failed()).toContain("bg-semantic-destructive");
     expect(direct).not.toHaveTextContent("Presence.online");
 
     // Clearing the last live row restores the default online presence.
@@ -580,6 +587,6 @@ describe("PersonalAssistantNav live status", () => {
     );
 
     expect(direct).toHaveTextContent("Presence.online");
-    expect(direct).not.toHaveTextContent("ERROR");
+    expect(failed()).toBe("");
   });
 });

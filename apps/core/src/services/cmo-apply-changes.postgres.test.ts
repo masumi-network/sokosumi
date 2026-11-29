@@ -258,11 +258,11 @@ afterEach(async () => {
     const ids = workspaces.map((workspace) => workspace.id);
     await withFixtureSchemas(async (tx) => {
       await tx.sokoBotTurn.deleteMany({ where: { workspaceId: { in: ids } } });
-      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.socialPost.deleteMany({
         where: { workspaceId: { in: ids }, quotedPostId: { not: null } },
       });
       await tx.socialPost.deleteMany({ where: { workspaceId: { in: ids } } });
+      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.projectSocialConnection.deleteMany({
         where: { project: { workspaceId: { in: ids } } },
       });
@@ -3771,6 +3771,1581 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       postWritten(
         rowAfterAuthoredBriefEdit,
         planningMetaOf(rowAfterAuthoredBriefEdit.planning),
+      ),
+    ).toBe(true);
+  });
+
+  it("preserves concurrent owner captions, explicit linked-copy captions, and destination placeholder state on PG16 (C13)", async () => {
+    const world = await seed();
+
+    // C13a: Concurrent owner caption saved at rev 1 MUST survive a rev-0 brief refresh.
+    const raceEntry = entry("c13-race", 4, "linkedin", "Initial brief v1");
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [raceEntry],
+      creator: { userId: world.ownerId },
+    });
+    const racePost = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "c13-race" },
+      },
+      select: { id: true, revision: true },
+    });
+    expect(racePost.revision).toBe(0);
+
+    // Intercept the first updateMany so an owner caption commits at rev 1 right between
+    // planMarketingStrategyPosts' initial findMany (rev 0) and its conditional write.
+    let injectedConcurrentEdit = false;
+    const txProxy = new Proxy(prisma, {
+      get(target, prop, receiver) {
+        if (prop === "socialPost") {
+          return new Proxy(target.socialPost, {
+            get(spTarget, spProp, spReceiver) {
+              if (spProp === "updateMany") {
+                return async (
+                  ...args: Parameters<typeof target.socialPost.updateMany>
+                ) => {
+                  if (!injectedConcurrentEdit) {
+                    injectedConcurrentEdit = true;
+                    await updateSocialPost({
+                      projectId: world.projectId,
+                      workspaceId: world.workspaceId,
+                      organizationId: world.organizationId,
+                      userId: world.ownerId,
+                      postId: racePost.id,
+                      revision: racePost.revision,
+                      text: "Owner caption saved mid-refresh.",
+                    });
+                  }
+                  return spTarget.updateMany(...args);
+                };
+              }
+              return Reflect.get(spTarget, spProp, spReceiver);
+            },
+          });
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    await planMarketingStrategyPosts(txProxy, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [{ ...raceEntry, brief: "Refreshed brief v2" }],
+      creator: { userId: world.ownerId },
+    });
+    const raceAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: racePost.id },
+      select: { text: true, revision: true, provider: true, planning: true },
+    });
+    expect(raceAfter.revision).toBe(2);
+    expect(raceAfter.text).toBe("Owner caption saved mid-refresh.");
+    expect(planningMetaOf(raceAfter.planning)).toMatchObject({
+      brief: "Refreshed brief v2",
+      textAuthored: true,
+    });
+    expect(postWritten(raceAfter, planningMetaOf(raceAfter.planning))).toBe(
+      true,
+    );
+
+    // C13b: Saving an Instagram source video + explicit TikTok copy caption in one pieces batch
+    // keeps the explicit TikTok caption instead of overwriting it with the source brief.
+    const igVideo: CmoCalendarEntry = {
+      ...entry("c13-vid", 5, "instagram", "Initial video brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Ship faster with one shared calendar.",
+      alsoOn: ["tiktok"],
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [igVideo],
+      creator: { userId: world.ownerId },
+    });
+    const ttCopy = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["videoOf"], equals: "c13-vid" },
+      },
+      select: { id: true },
+    });
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        { ...igVideo, brief: "Updated source brief" },
+        {
+          ...igVideo,
+          id: ttCopy.id,
+          channel: "tiktok",
+          format: "video",
+          alsoOn: undefined,
+          draft: "Explicit TikTok caption kept intact.",
+        },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const ttAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: ttCopy.id },
+      select: { text: true, provider: true, planning: true },
+    });
+    expect(ttAfter.text).toBe("Explicit TikTok caption kept intact.");
+    expect(planningMetaOf(ttAfter.planning)?.textAuthored).toBe(true);
+    expect(postWritten(ttAfter, planningMetaOf(ttAfter.planning))).toBe(true);
+
+    // C13c: Moving a Basic X placeholder draft (140 Han chars from 141-Han brief) to LinkedIn
+    // without sending text keeps it unwritten and regenerates the LinkedIn placeholder.
+    const liConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "linkedin",
+        externalAccountId: `li-c13-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_c13",
+        composioConnectedAccountId: `ca-li-c13-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `linkedin:c13:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const han141 = "汉".repeat(141);
+    const xHanEntry = entry("c13-x-han", 6, "x", han141);
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [xHanEntry],
+      creator: { userId: world.ownerId },
+    });
+    const xHanPost = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "c13-x-han" },
+      },
+      select: {
+        id: true,
+        text: true,
+        provider: true,
+        revision: true,
+        planning: true,
+      },
+    });
+    expect(xHanPost.text).toBe("汉".repeat(140));
+    expect(postWritten(xHanPost, planningMetaOf(xHanPost.planning))).toBe(
+      false,
+    );
+
+    const movedToLinkedIn = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: xHanPost.id,
+      revision: xHanPost.revision,
+      socialConnectionId: liConn.id,
+    });
+    const movedRow = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: movedToLinkedIn.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(movedRow.provider).toBe("linkedin");
+    expect(movedRow.text).toBe(han141);
+    expect(planningMetaOf(movedRow.planning)?.textAuthored).toBeUndefined();
+    expect(postWritten(movedRow, planningMetaOf(movedRow.planning))).toBe(
+      false,
+    );
+
+    // Moving an authored X draft to LinkedIn without sending text preserves its authored copy.
+    const authoredX = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: world.xConnectionId,
+        provider: "x",
+        text: "Owner authored short X copy.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T10:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c13-x-authored",
+          title: "Authored X",
+          format: "post",
+          brief: han141,
+          textAuthored: true,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: authoredX.id,
+      revision: authoredX.revision,
+      socialConnectionId: liConn.id,
+    });
+    const movedAuthored = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: authoredX.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(movedAuthored.provider).toBe("linkedin");
+    expect(movedAuthored.text).toBe("Owner authored short X copy.");
+    expect(
+      postWritten(movedAuthored, planningMetaOf(movedAuthored.planning)),
+    ).toBe(true);
+  });
+
+  it("protects concurrent caption edits, replacement strategies, copy removal retries, long video copy IDs, network switches, and scheduled brief refreshes (C14)", async () => {
+    const world = await seed();
+    const liConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "linkedin",
+        externalAccountId: `li-c14-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_c14_li",
+        composioConnectedAccountId: `ca-li-c14-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `linkedin:c14:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    // Helper: runs `onRead` right after planMarketingStrategyPosts reads existing posts.
+    function dbWithPostReadHook(onRead: () => Promise<void>) {
+      let fired = false;
+      return new Proxy(prisma, {
+        get(target, prop) {
+          if (prop === "socialPost") {
+            return new Proxy(target.socialPost, {
+              get(spTarget, spProp) {
+                if (spProp === "findMany") {
+                  return async (
+                    args: Parameters<typeof target.socialPost.findMany>[0],
+                  ) => {
+                    const rows = await spTarget.findMany(args);
+                    if (!fired) {
+                      fired = true;
+                      await onRead();
+                    }
+                    return rows;
+                  };
+                }
+                return Reflect.get(spTarget, spProp);
+              },
+            });
+          }
+          return Reflect.get(target, prop);
+        },
+      });
+    }
+
+    // 1. Authored caption A -> concurrent updateSocialPost saves B -> pieces save carrying A keeps B.
+    const postAuthored = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Caption A",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-authored",
+          title: "Authored piece",
+          format: "post",
+          brief: "Brief v1",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await planMarketingStrategyPosts(
+      dbWithPostReadHook(async () => {
+        await updateSocialPost({
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          organizationId: world.organizationId,
+          userId: world.ownerId,
+          postId: postAuthored.id,
+          revision: postAuthored.revision,
+          text: "Caption B saved concurrently.",
+        });
+      }),
+      {
+        version: { id: world.baseId, projectId: world.projectId },
+        workspaceId: world.workspaceId,
+        entries: [
+          {
+            ...entry("c14-authored", 3, "linkedin", "Brief v2"),
+            draft: "Caption A",
+            status: "draft",
+          },
+        ],
+        creator: { userId: world.ownerId },
+      },
+    );
+    const authoredAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: postAuthored.id },
+      select: { text: true, revision: true, planning: true },
+    });
+    expect(authoredAfter.revision).toBe(2);
+    expect(authoredAfter.text).toBe("Caption B saved concurrently.");
+    expect(planningMetaOf(authoredAfter.planning)).toMatchObject({
+      brief: "Brief v2",
+      textAuthored: true,
+    });
+
+    // 3. Concurrent edit during video-copy removal retries and cancels the copy (never stays SCHEDULED).
+    const talkingParent: CmoCalendarEntry = {
+      ...entry("c14-talk", 4, "instagram", "Initial talking brief"),
+      format: "talking_video",
+      script: "Ship on time every week.",
+      presenter: "maya",
+      voice: "Sarah",
+      alsoOn: ["linkedin"],
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [talkingParent],
+      creator: { userId: world.ownerId },
+    });
+    const liCopy = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["videoOf"], equals: "c14-talk" },
+      },
+      select: { id: true, revision: true },
+    });
+    const scheduledCopy = await scheduleSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: liCopy.id,
+      revision: liCopy.revision,
+      socialConnectionId: liConn.id,
+      scheduledAt: new Date(`${day(4)}T12:00:00Z`),
+      timezone: "UTC",
+    });
+    expect(scheduledCopy.status).toBe("SCHEDULED");
+    await planMarketingStrategyPosts(
+      dbWithPostReadHook(async () => {
+        await updateSocialPost({
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          organizationId: world.organizationId,
+          userId: world.ownerId,
+          postId: liCopy.id,
+          revision: scheduledCopy.revision,
+          text: "Concurrently edited scheduled copy.",
+        });
+      }),
+      {
+        version: { id: world.baseId, projectId: world.projectId },
+        workspaceId: world.workspaceId,
+        entries: [{ ...talkingParent, alsoOn: [] }],
+        creator: { userId: world.ownerId },
+      },
+    );
+    const copyAfterCancel = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liCopy.id },
+      select: { status: true, revision: true },
+    });
+    expect(copyAfterCancel.status).toBe("CANCELED");
+    expect(copyAfterCancel.revision).toBe(scheduledCopy.revision + 2);
+
+    // 4. Two 62-char video IDs sharing 57-char prefix both receive distinct TikTok drafts.
+    const longPrefix = "v".repeat(57);
+    const longIdA = `${longPrefix}alpha`;
+    const longIdB = `${longPrefix}bravo`;
+    const makeLongVideo = (id: string): CmoCalendarEntry => ({
+      ...entry(id, 5, "instagram", `Brief ${id.slice(-5)}`),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: `Script for long video ${id.slice(-5)} with clear hook.`,
+      alsoOn: ["tiktok"],
+    });
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [makeLongVideo(longIdA), makeLongVideo(longIdB)],
+      creator: { userId: world.ownerId },
+    });
+    const longCopies = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+      },
+      select: { id: true, planning: true },
+    });
+    const copyByParent = new Map(
+      longCopies
+        .map((row) => {
+          const p = row.planning as { id?: string; videoOf?: string } | null;
+          return p?.videoOf ? ([p.videoOf, p.id ?? ""] as const) : null;
+        })
+        .filter((pair): pair is readonly [string, string] => pair !== null),
+    );
+    expect(copyByParent.has(longIdA)).toBe(true);
+    expect(copyByParent.has(longIdB)).toBe(true);
+    expect(copyByParent.get(longIdA)).not.toBe(copyByParent.get(longIdB));
+    expect(copyByParent.get(longIdA)!.length).toBeLessThanOrEqual(64);
+    expect(copyByParent.get(longIdB)!.length).toBeLessThanOrEqual(64);
+
+    // 5. Network switches preserve caption ownership on BOTH updateSocialPost and scheduleSocialPost.
+    const han141 = "汉".repeat(141);
+    const han140 = "汉".repeat(140);
+    // 5a: Legacy authored 140-Han LinkedIn caption (against 141-Han brief, no textAuthored) moved to Basic X via updateSocialPost.
+    const legacyAuthoredUpdate = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: han140,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-legacy-upd",
+          title: "Legacy authored",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: legacyAuthoredUpdate.id,
+      revision: legacyAuthoredUpdate.revision,
+      socialConnectionId: world.xConnectionId,
+    });
+    const legacyUpdAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: legacyAuthoredUpdate.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(legacyUpdAfter.provider).toBe("x");
+    expect(legacyUpdAfter.text).toBe(han140);
+    expect(planningMetaOf(legacyUpdAfter.planning)?.textAuthored).toBe(true);
+    expect(
+      postWritten(legacyUpdAfter, planningMetaOf(legacyUpdAfter.planning)),
+    ).toBe(true);
+
+    // 5b: Legacy authored 140-Han LinkedIn caption scheduled directly onto Basic X via scheduleSocialPost.
+    const legacyAuthoredSched = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: han140,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T10:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-legacy-sched",
+          title: "Legacy authored sched",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await scheduleSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: legacyAuthoredSched.id,
+      revision: legacyAuthoredSched.revision,
+      socialConnectionId: world.xConnectionId,
+      scheduledAt: new Date(`${day(6)}T11:00:00Z`),
+      timezone: "UTC",
+    });
+    const legacySchedAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: legacyAuthoredSched.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(legacySchedAfter.provider).toBe("x");
+    expect(legacySchedAfter.text).toBe(han140);
+    expect(planningMetaOf(legacySchedAfter.planning)?.textAuthored).toBe(true);
+    expect(
+      postWritten(legacySchedAfter, planningMetaOf(legacySchedAfter.planning)),
+    ).toBe(true);
+
+    // 5c: Basic X 140-Han placeholder scheduled directly onto LinkedIn regenerates 141-Han LinkedIn placeholder and stays unwritten.
+    const xPlaceholderSched = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: world.xConnectionId,
+        provider: "x",
+        text: han140,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T12:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-x-ph-sched",
+          title: "X placeholder sched",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await scheduleSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: xPlaceholderSched.id,
+      revision: xPlaceholderSched.revision,
+      socialConnectionId: liConn.id,
+      scheduledAt: new Date(`${day(6)}T13:00:00Z`),
+      timezone: "UTC",
+    });
+    const xPhSchedAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: xPlaceholderSched.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(xPhSchedAfter.provider).toBe("linkedin");
+    expect(xPhSchedAfter.text).toBe(han141);
+    expect(
+      postWritten(xPhSchedAfter, planningMetaOf(xPhSchedAfter.planning)),
+    ).toBe(false);
+
+    // 5d: Untouched 141-Han LinkedIn placeholder moved to Basic X via updateSocialPost without text shortens cleanly and stays unwritten.
+    const liPlaceholderMove = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T14:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-li-ph-move",
+          title: "LI placeholder move",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: liPlaceholderMove.id,
+      revision: liPlaceholderMove.revision,
+      socialConnectionId: world.xConnectionId,
+    });
+    const liPhMoveAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liPlaceholderMove.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(liPhMoveAfter.provider).toBe("x");
+    expect(liPhMoveAfter.text).toBe(han140);
+    expect(
+      postWritten(liPhMoveAfter, planningMetaOf(liPhMoveAfter.planning)),
+    ).toBe(false);
+
+    // 6. Brief refresh on a scheduled unwritten draft keeps fixed text and persists textAuthored: false.
+    const schedUnwritten = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Old scheduled planning brief.",
+        status: "SCHEDULED",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        scheduledByUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-sched-unwritten",
+          title: "Scheduled unwritten",
+          format: "post",
+          brief: "Old scheduled planning brief.",
+        }),
+      },
+      select: { id: true },
+    });
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        entry("c14-sched-unwritten", 7, "linkedin", "New refreshed brief."),
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const schedUnwrittenAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: schedUnwritten.id },
+      select: { text: true, provider: true, planning: true },
+    });
+    expect(schedUnwrittenAfter.text).toBe("Old scheduled planning brief.");
+    expect(planningMetaOf(schedUnwrittenAfter.planning)).toMatchObject({
+      brief: "New refreshed brief.",
+      textAuthored: false,
+    });
+    expect(
+      postWritten(
+        schedUnwrittenAfter,
+        planningMetaOf(schedUnwrittenAfter.planning),
+      ),
+    ).toBe(false);
+    const listed = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    const listedEntry = listed.find((p) => p.entry.id === schedUnwritten.id);
+    expect(listedEntry?.entry.draft).toBeUndefined();
+
+    // 2. Old strategy planner stops without writing into its replacement after approveMarketingStrategy.
+    const transferPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Initial v1 brief.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(8)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c14-transfer",
+          title: "Piece c14-transfer",
+          format: "post",
+          brief: "Initial v1 brief.",
+        }),
+      },
+      select: { id: true },
+    });
+    const v2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            {
+              ...entry("c14-transfer", 8, "linkedin", "Replacement v2 brief."),
+              draft: "Replacement v2 approved copy.",
+              status: "draft",
+            },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    await planMarketingStrategyPosts(
+      dbWithPostReadHook(async () => {
+        await approveMarketingStrategy({
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          userId: world.ownerId,
+          strategyId: v2.id,
+        });
+      }),
+      {
+        version: { id: world.baseId, projectId: world.projectId },
+        workspaceId: world.workspaceId,
+        entries: [
+          entry("c14-transfer", 8, "linkedin", "Stale v1 brief overwrite."),
+        ],
+        creator: { userId: world.ownerId },
+      },
+    );
+    const transferredAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: transferPost.id },
+      select: { marketingStrategyId: true, text: true, planning: true },
+    });
+    expect(transferredAfter.marketingStrategyId).toBe(v2.id);
+    expect(transferredAfter.text).toBe("Replacement v2 approved copy.");
+    expect(planningMetaOf(transferredAfter.planning)?.brief).toBe(
+      "Replacement v2 brief.",
+    );
+  });
+
+  it("merges first-time source-first video + copy entries and blocks stale inserts when approval is replaced (C15)", async () => {
+    const world = await seed();
+    const liConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "linkedin",
+        externalAccountId: `li-c15-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_c15_li",
+        composioConnectedAccountId: `ca-li-c15-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `linkedin:c15:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    // 1. Source-first pieces save with a brand-new Instagram Reel (alsoOn: ["tiktok"])
+    //    followed by its explicit TikTok entry omitting videoOf creates exactly ONE linked TikTok draft.
+    const sourceVideo: CmoCalendarEntry = {
+      ...entry("c15-vid", 4, "instagram", "Parent reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Ship one clean calendar across every social channel.",
+      alsoOn: ["tiktok"],
+    };
+    const explicitTikTok: CmoCalendarEntry = {
+      ...entry("c15-vid@tiktok", 4, "tiktok", "Parent reel brief"),
+      format: "video",
+      draft: "Authored TikTok caption on first save.",
+      status: "draft",
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [sourceVideo, explicitTikTok],
+      creator: { userId: world.ownerId },
+    });
+    const tiktokDrafts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    expect(tiktokDrafts).toHaveLength(1);
+    expect(tiktokDrafts[0]?.text).toBe(
+      "Authored TikTok caption on first save.",
+    );
+    expect(tiktokDrafts[0]?.planning).toMatchObject({
+      id: "c15-vid@tiktok",
+      videoOf: "c15-vid",
+      textAuthored: true,
+    });
+
+    // 2. Mixed batch [existingPost, brandNewPost] when approval is replaced between initial read and write
+    //    leaves the transferred post untouched AND inserts ZERO new drafts onto superseded v1.
+    const existingPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Initial v1 brief.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c15-carry",
+          title: "Piece c15-carry",
+          format: "post",
+          brief: "Initial v1 brief.",
+        }),
+      },
+      select: { id: true },
+    });
+    const v2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            {
+              ...entry("c15-carry", 5, "linkedin", "Replacement v2 brief."),
+              draft: "Replacement v2 copy.",
+              status: "draft",
+            },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    let approvedMidBatch = false;
+    const dbReplaceAfterRead = new Proxy(prisma, {
+      get(target, prop) {
+        if (prop === "socialPost") {
+          return new Proxy(target.socialPost, {
+            get(spTarget, spProp) {
+              if (spProp === "findMany") {
+                return async (
+                  args: Parameters<typeof target.socialPost.findMany>[0],
+                ) => {
+                  const rows = await spTarget.findMany(args);
+                  if (!approvedMidBatch) {
+                    approvedMidBatch = true;
+                    await approveMarketingStrategy({
+                      projectId: world.projectId,
+                      workspaceId: world.workspaceId,
+                      userId: world.ownerId,
+                      strategyId: v2.id,
+                    });
+                  }
+                  return rows;
+                };
+              }
+              return Reflect.get(spTarget, spProp);
+            },
+          });
+        }
+        return Reflect.get(target, prop);
+      },
+    });
+
+    await planMarketingStrategyPosts(dbReplaceAfterRead, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        entry("c15-carry", 5, "linkedin", "Stale v1 brief overwrite."),
+        entry("c15-stale-new", 6, "linkedin", "Must not land on superseded v1"),
+      ],
+      creator: { userId: world.ownerId },
+    });
+
+    const carriedAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: existingPost.id },
+      select: { marketingStrategyId: true, text: true, planning: true },
+    });
+    expect(carriedAfter.marketingStrategyId).toBe(v2.id);
+    expect(carriedAfter.text).toBe("Replacement v2 copy.");
+    expect(planningMetaOf(carriedAfter.planning)?.brief).toBe(
+      "Replacement v2 brief.",
+    );
+
+    const staleNewOnV1 = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "c15-stale-new" },
+      },
+    });
+    expect(staleNewOnV1).toHaveLength(0);
+    const activeOnV1 = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: world.baseId,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+      },
+    });
+    expect(activeOnV1).toHaveLength(0);
+  });
+
+  it("reserves canonical copy IDs before legacy aliases and keeps accountless LinkedIn drafts on LinkedIn when saving with null connection (C16)", async () => {
+    const world = await seed();
+
+    // 1. Canonical copy ID wins over another parent's legacy alias even when the longer parent appears first.
+    const shortId = "q".repeat(57);
+    const longId = `${shortId}extra`;
+    const longReel: CmoCalendarEntry = {
+      ...entry(longId, 4, "instagram", "Long reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Long reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const shortReel: CmoCalendarEntry = {
+      ...entry(shortId, 4, "instagram", "Short reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Short reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const explicitForShort: CmoCalendarEntry = {
+      ...entry(`${shortId}@tiktok`, 4, "tiktok", "Short reel brief"),
+      format: "video",
+      draft: "Authored TikTok caption for the 57-char reel.",
+      status: "draft",
+    };
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [longReel, shortReel, explicitForShort],
+      creator: { userId: world.ownerId },
+    });
+
+    const ttDrafts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { text: true, planning: true },
+    });
+    expect(ttDrafts).toHaveLength(2);
+    const shortCopy = ttDrafts.find(
+      (row) =>
+        (row.planning as { videoOf?: string } | null)?.videoOf === shortId,
+    );
+    const longCopy = ttDrafts.find(
+      (row) =>
+        (row.planning as { videoOf?: string } | null)?.videoOf === longId,
+    );
+    expect(shortCopy?.text).toBe(
+      "Authored TikTok caption for the 57-char reel.",
+    );
+    expect(shortCopy?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: shortId,
+      textAuthored: true,
+    });
+    expect(longCopy?.text).toBe("Long reel brief");
+    expect((longCopy?.planning as { id?: string } | null)?.id).not.toBe(
+      `${shortId}@tiktok`,
+    );
+    expect(planningMetaOf(longCopy?.planning)?.textAuthored).toBeUndefined();
+
+    // 2. Saving an accountless LinkedIn draft with unchanged socialConnectionId: null
+    //    (or omitted) keeps provider "linkedin" and preserves the full 141-Han caption.
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLi = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: null,
+        provider: "linkedin",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c16-accountless-li",
+          title: "Accountless LinkedIn",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+
+    const savedWithNull = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: accountlessLi.revision,
+      socialConnectionId: null,
+    });
+    expect(savedWithNull.provider).toBe("linkedin");
+    expect(savedWithNull.text).toBe(han141);
+    const afterNullRow = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: accountlessLi.id },
+      select: { provider: true, text: true, planning: true, revision: true },
+    });
+    expect(afterNullRow.provider).toBe("linkedin");
+    expect(afterNullRow.text).toBe(han141);
+    expect(
+      postWritten(afterNullRow, planningMetaOf(afterNullRow.planning)),
+    ).toBe(false);
+
+    const savedOmitted = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: afterNullRow.revision,
+    });
+    expect(savedOmitted.provider).toBe("linkedin");
+    expect(savedOmitted.text).toBe(han141);
+  });
+
+  it("resolves stored copies and incoming entries together across canonical IDs and unique legacy aliases, and prepares media without 409 on accountless LinkedIn null-connection updates (C17)", async () => {
+    const world = await seed();
+
+    // 1A: Seeded historical copy whose truncated planning ID matches a new 57-char video's
+    //     canonical copy ID keeps its authored caption while the new video's copy gets the new caption.
+    const shortId = "m".repeat(57);
+    const longId = `${shortId}older`;
+    await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "instagram",
+        text: "Older parent brief",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: longId,
+          title: "Older parent",
+          format: "reel",
+          shortFormat: "voiceover",
+          script: "Older reel voiceover script with clear hook.",
+          brief: "Older parent brief",
+          alsoOn: ["tiktok"],
+        }),
+      },
+    });
+    const historicalCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+        text: "Older video authored caption.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: `${shortId}@tiktok`,
+          title: "Older parent",
+          format: "video",
+          shortFormat: "voiceover",
+          script: "Older reel voiceover script with clear hook.",
+          brief: "Older parent brief",
+          videoOf: longId,
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    const olderReelEntry: CmoCalendarEntry = {
+      ...entry(longId, 4, "instagram", "Older parent brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Older reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const newShortReelEntry: CmoCalendarEntry = {
+      ...entry(shortId, 5, "instagram", "New short parent brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "New short reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const newShortCopyEntry: CmoCalendarEntry = {
+      ...entry(`${shortId}@tiktok`, 5, "tiktok", "New short parent brief"),
+      format: "video",
+      draft: "Authored caption strictly for the new 57-char reel.",
+      status: "draft",
+    };
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [olderReelEntry, newShortReelEntry, newShortCopyEntry],
+      creator: { userId: world.ownerId },
+    });
+
+    const allTikToksA = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    expect(allTikToksA).toHaveLength(2);
+    const oldAfter = allTikToksA.find((row) => row.id === historicalCopy.id);
+    const newAfter = allTikToksA.find((row) => row.id !== historicalCopy.id);
+    expect(oldAfter?.text).toBe("Older video authored caption.");
+    expect(oldAfter?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: longId,
+      textAuthored: true,
+    });
+    expect(newAfter?.text).toBe(
+      "Authored caption strictly for the new 57-char reel.",
+    );
+    expect(newAfter?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: shortId,
+      textAuthored: true,
+    });
+
+    // 1B: With a single 62-char parent and an existing hashed TikTok copy,
+    //     addressing that copy by its unique legacy alias updates the existing row in place
+    //     with zero duplicate drafts created.
+    const solePrefix = "z".repeat(57);
+    const soleLongId = `${solePrefix}only1`;
+    const soleReel: CmoCalendarEntry = {
+      ...entry(soleLongId, 6, "instagram", "Sole long reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Sole long reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [soleReel],
+      creator: { userId: world.ownerId },
+    });
+    const soleCopyBefore = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+        planning: { path: ["videoOf"], equals: soleLongId },
+      },
+      select: { id: true, planning: true },
+    });
+    const soleHashedId = (soleCopyBefore.planning as { id: string }).id;
+    expect(soleHashedId).not.toBe(`${solePrefix}@tiktok`);
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        soleReel,
+        {
+          ...entry(`${solePrefix}@tiktok`, 6, "tiktok", "Sole long reel brief"),
+          format: "video",
+          draft: "Updated caption via unique legacy alias.",
+          status: "draft",
+        },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const allTikToksB = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    // Still exactly 3 TikTok posts total (2 from 1A + 1 from 1B — zero duplicates).
+    expect(allTikToksB).toHaveLength(3);
+    const soleCopyAfter = allTikToksB.find(
+      (row) => row.id === soleCopyBefore.id,
+    );
+    expect(soleCopyAfter?.text).toBe(
+      "Updated caption via unique legacy alias.",
+    );
+    expect(soleCopyAfter?.planning).toMatchObject({
+      id: soleHashedId,
+      videoOf: soleLongId,
+      textAuthored: true,
+    });
+
+    // 3: updateSocialPost({ socialConnectionId: null, media: [] }) on an already-accountless
+    //    LinkedIn draft runs media preparation + tx update with matching provider "linkedin" (no 409).
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLi = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: null,
+        provider: "linkedin",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c17-accountless-li-media",
+          title: "Accountless LinkedIn media empty",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    const updatedAccountless = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: accountlessLi.revision,
+      socialConnectionId: null,
+      media: [],
+    });
+    expect(updatedAccountless.provider).toBe("linkedin");
+    expect(updatedAccountless.text).toBe(han141);
+    const afterAccountless = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: accountlessLi.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(afterAccountless.provider).toBe("linkedin");
+    expect(afterAccountless.text).toBe(han141);
+    expect(
+      postWritten(afterAccountless, planningMetaOf(afterAccountless.planning)),
+    ).toBe(false);
+  });
+
+  it("drops removed alsoOn copy entries by planning ID and updates restored copies without historical CANCELED collisions through saveCmoStrategy(pieces) (C18)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+
+    const reelBase: CmoCalendarEntry = {
+      ...entry("launch", 5, "instagram", "Launch reel planning brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Hook the viewer in two seconds and show the result clearly.",
+      alsoOn: ["tiktok"],
+    };
+
+    // Step 1: create Reel + linked TikTok copy via saveCmoStrategy(part: "pieces").
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const initialTikToks = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(initialTikToks).toHaveLength(1);
+    const firstCopyId = initialTikToks[0]!.id;
+    expect(initialTikToks[0]!.status).toBe("DRAFT");
+
+    // Step 2 (Bug 1): remove TikTok from alsoOn while supplying the copy's planning ID
+    // and a caption in the same saveCmoStrategy(part: "pieces") call.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption that must be dropped when TikTok is removed.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRemove = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterRemove).toHaveLength(1);
+    expect(afterRemove[0]).toMatchObject({
+      id: firstCopyId,
+      status: "CANCELED",
+    });
+
+    // Step 3 (Bug 2): restore TikTok so DB holds both CANCELED firstCopyId and live restoredCopyId.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const afterRestore = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterRestore).toHaveLength(2);
+    const restoredCopy = afterRestore.find((row) => row.status === "DRAFT");
+    expect(restoredCopy).toBeDefined();
+    expect(restoredCopy?.id).not.toBe(firstCopyId);
+
+    // Step 3a: save parent + planning-ID caption -> updates restoredCopy in place, 0 duplicates.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          reelBase,
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Authored caption with parent after restore.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterWithParent = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterWithParent).toHaveLength(2);
+    expect(
+      afterWithParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterWithParent.find((row) => row.id === restoredCopy!.id),
+    ).toMatchObject({
+      id: restoredCopy!.id,
+      status: "DRAFT",
+      text: "Authored caption with parent after restore.",
+      planning: expect.objectContaining({
+        id: "launch@tiktok",
+        videoOf: "launch",
+        textAuthored: true,
+      }),
+    });
+
+    // Step 3b: caption-only save by planning ID WITHOUT parent -> updates restoredCopy in place, 0 duplicates.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Authored caption without parent after restore.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterWithoutParent = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterWithoutParent).toHaveLength(2);
+    expect(
+      afterWithoutParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterWithoutParent.find((row) => row.id === restoredCopy!.id),
+    ).toMatchObject({
+      id: restoredCopy!.id,
+      status: "DRAFT",
+      text: "Authored caption without parent after restore.",
+      planning: expect.objectContaining({
+        id: "launch@tiktok",
+        videoOf: "launch",
+        textAuthored: true,
+      }),
+    });
+
+    // Step 4: remove TikTok a second time (with historical CANCELED + active DRAFT both in DB)
+    // alongside its planning-ID caption -> cancels restoredCopy cleanly with 0 unlinked drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption dropped on second removal.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterSecondRemove = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true },
+    });
+    expect(afterSecondRemove).toHaveLength(2);
+    expect(afterSecondRemove.every((row) => row.status === "CANCELED")).toBe(
+      true,
+    );
+  });
+
+  it("rejects retired CANCELED linked-copy UUIDs and never resurrects removed copies on caption-only saves through saveCmoStrategy(pieces) (C19)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+
+    const reelBase: CmoCalendarEntry = {
+      ...entry("launch", 5, "instagram", "Launch reel planning brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Hook the viewer in two seconds and show the result clearly.",
+      alsoOn: ["tiktok"],
+    };
+
+    const listTikToks = () =>
+      prisma.socialPost.findMany({
+        where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, status: true, text: true, planning: true },
+      });
+
+    // Seed Reel + first TikTok copy (tt1), then remove TikTok.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const [tt1] = await listTikToks();
+    expect(tt1?.status).toBe("DRAFT");
+
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [{ ...reelBase, alsoOn: [] }] },
+      { part: "pieces" },
+    );
+    expect((await listTikToks())[0]).toMatchObject({
+      id: tt1!.id,
+      status: "CANCELED",
+    });
+
+    // Probe (d): later caption-only save by planning ID without parent must NOT resurrect TikTok.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption-only save must not resurrect removed TikTok copy.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterCaptionOnly = await listTikToks();
+    expect(afterCaptionOnly).toHaveLength(1);
+    expect(afterCaptionOnly[0]).toMatchObject({
+      id: tt1!.id,
+      status: "CANCELED",
+    });
+
+    // Control: explicit parent restore creates exactly 1 live TikTok draft (tt2).
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const afterRestore = await listTikToks();
+    expect(afterRestore).toHaveLength(2);
+    const tt2 = afterRestore.find((row) => row.status === "DRAFT");
+    expect(tt2).toBeDefined();
+    expect(tt2!.id).not.toBe(tt1!.id);
+
+    // Probe (a): caption addressed to retired tt1.id WITH parent -> still 1 live draft (tt2), 0 extra drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          reelBase,
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Stale write to retired UUID with parent.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRetiredWithParent = await listTikToks();
+    expect(afterRetiredWithParent).toHaveLength(2);
+    expect(
+      afterRetiredWithParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterRetiredWithParent.find((row) => row.id === tt2!.id),
+    ).toMatchObject({
+      id: tt2!.id,
+      status: "DRAFT",
+    });
+
+    // Probe (b): caption addressed to retired tt1.id WITHOUT parent -> still 1 live draft (tt2), 0 extra drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Stale write to retired UUID without parent.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRetiredWithoutParent = await listTikToks();
+    expect(afterRetiredWithoutParent).toHaveLength(2);
+    expect(
+      afterRetiredWithoutParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterRetiredWithoutParent.find((row) => row.id === tt2!.id),
+    ).toMatchObject({
+      id: tt2!.id,
+      status: "DRAFT",
+    });
+
+    // Probe (c): second removal + caption addressed to retired tt1.id -> 0 active TikTok drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Retired UUID must not defeat second removal.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterSecondRemoveWithRetiredUuid = await listTikToks();
+    expect(afterSecondRemoveWithRetiredUuid).toHaveLength(2);
+    expect(
+      afterSecondRemoveWithRetiredUuid.every(
+        (row) => row.status === "CANCELED",
       ),
     ).toBe(true);
   });

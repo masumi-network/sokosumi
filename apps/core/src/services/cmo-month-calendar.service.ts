@@ -804,6 +804,9 @@ async function saveWrite(input: {
 }): Promise<void> {
   await prisma.$transaction(
     async (tx) => {
+      // Lock the Project row before the strategy row, matching
+      // approveMarketingStrategy's lock order to prevent deadlocks.
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.cuso.projectId}::uuid FOR UPDATE`;
       const locked = await lockedPlan(tx, input.versionId);
       const writer = locked?.plan.monthWriter;
       if (!locked || !writer) return;

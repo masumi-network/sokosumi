@@ -528,7 +528,7 @@ describe("ChatRoomSidebarRow row height", () => {
 });
 
 describe("ChatRoomSidebarRow status", () => {
-  it("draws a status at the end of the name's line, for the eye only", () => {
+  it("draws a status at the end of the name's line and says it after the name", () => {
     const { container } = render(
       <ChatRoomSidebarRow
         room={makeRoom()}
@@ -544,8 +544,13 @@ describe("ChatRoomSidebarRow status", () => {
     const [status] = screen
       .getAllByText("Active 1m ago")
       .map((element) => element.parentElement);
-    expect(status).toHaveAttribute("aria-hidden");
-    expect(status?.parentElement).toHaveTextContent("JunoActive 1m ago");
+    expect(status).not.toHaveAttribute("aria-hidden");
+    expect(status?.parentElement).toHaveTextContent("Juno, Active 1m ago");
+    // Name first, then the status: "Juno, Active 1m ago". (The test's
+    // leading "J" is a stand-in mark; the test DOM spaces inline spans.)
+    expect(
+      container.querySelector('a[href="/chat/rooms/room-1"]'),
+    ).toHaveAccessibleName(/Juno ?, Active 1m ago$/);
     // The full words, for keyboard focus to reveal under the row.
     const reveal = container.querySelector('[data-slot="room-status-reveal"]');
     expect(reveal).toHaveTextContent("Active 1m ago");

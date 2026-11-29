@@ -37,6 +37,7 @@ export const workspaceFindUnique = vi.fn();
 /** Other Projects of the organization (another Cuso for the same site). */
 export const projectFindMany = vi.fn(async (): Promise<unknown[]> => []);
 export const postFindFirst = vi.fn();
+export const postFindUnique = vi.fn();
 export const postFindMany = vi.fn();
 /** Reference library rows a save's style ids are looked up in. */
 export const referenceFindMany = vi.fn();
@@ -289,6 +290,7 @@ const client = {
   projectSocialConnection: { findMany: connectionFindMany },
   socialPost: {
     findFirst: postFindFirst,
+    findUnique: postFindUnique,
     findMany: postFindMany,
     update: postUpdate,
     createMany: postCreateMany,
@@ -440,6 +442,7 @@ export function resetCmoServiceMocks(): void {
   fileLinkFindMany.mockResolvedValue([]);
   // No Social posts or connections unless a test seeds them.
   postFindMany.mockResolvedValue([]);
+  postUpdateMany.mockResolvedValue({ count: 1 });
   referenceFindMany.mockResolvedValue([]);
   connectionFindMany.mockResolvedValue([]);
   // The Cuso a member works with is the one `cusoFind` stands for here, in

@@ -30,6 +30,7 @@
  */
 import "@hono/zod-openapi";
 import { readFileSync, writeFileSync } from "node:fs";
+import { convertCreditsToCents } from "@sokosumi/utils";
 import type { Pool } from "pg";
 import { afterAll, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
@@ -160,8 +161,9 @@ vi.mock("@/helpers/job-purchase-registration", async (load) => {
   return {
     registerJobPurchase: async (
       input: Parameters<typeof actual.registerJobPurchase>[0],
+      scope: Parameters<typeof actual.registerJobPurchase>[1],
     ) => {
-      if (state.useNode) return actual.registerJobPurchase(input);
+      if (state.useNode) return actual.registerJobPurchase(input, scope);
       state.calls.push({ call: "registerJobPurchase", with: input });
     },
   };
@@ -547,6 +549,7 @@ async function observeHire(hire: Hire) {
   try {
     observed = await observing(() =>
       createAgentJobForUser({
+        scope: createNetworkScope("mainnet"),
         owner: { ownerId: USER, organizationId: null, workspaceId: WORKSPACE },
         creator: { kind: "user", userId: USER },
         agentInput: {
@@ -816,31 +819,49 @@ it.skipIf(!enabled)(
             inputData: { prompt: "hello" },
           }),
         });
-      if (onSplitLayout) {
-        expectCoreLog(
-          "error",
-          "Kept a database schema mismatch out of Sentry",
-          3,
-        );
-        const statuses = [
-          (await hire("hire-free")).status,
-          (await hire("hire-v1")).status,
-          (
-            await app.request(
-              "https://example.com/v1/jobs/fixture-paid-job/refund",
-              { method: "POST", headers },
-            )
-          ).status,
-        ];
-        expect(statuses).toEqual([500, 500, 500]);
-        expect(node.requests).toEqual([]);
-        return;
-      }
-      expect((await hire("hire-free")).status).toBe(201);
+      const { createNetworkScope } = await import("@/lib/db/network-scope");
+      const { networkDb } = createNetworkScope("mainnet");
+      /** The Job's purchases on Mainnet, and its debit's amount. */
+      const owned = async (jobId: string) => ({
+        purchases: (
+          await networkDb.jobPurchase.findMany({ where: { jobId } })
+        ).map(({ jobId: of, externalId }) => ({ jobId: of, externalId })),
+        debit: (
+          await networkDb.job.findUniqueOrThrow({
+            where: { id: jobId },
+            select: { transaction: { select: { amount: true } } },
+          })
+        ).transaction?.amount,
+      });
+      const free = await hire("hire-free");
+      expect(free.status).toBe(201);
+      expect(await owned((await free.json()).data.id)).toEqual({
+        purchases: [],
+        debit: undefined,
+      });
       expect(node.requests).toHaveLength(0);
       const paid = await hire("hire-v1");
       expect(paid.status).toBe(201);
       const job = (await paid.json()).data;
+      // The paid Job owns the one purchase the node answered, on Mainnet.
+      expect(await owned(job.id)).toEqual({
+        purchases: [{ jobId: job.id, externalId: "fixture-purchase" }],
+        debit: -convertCreditsToCents(job.credits),
+      });
+      if (onSplitLayout) {
+        // The hire commits on this layout (ticket 25) and posts the same
+        // purchase as today's; the refund is the Job sync's slice (25-5).
+        const today = JSON.parse(
+          readFileSync(
+            new URL("./masumi-mainnet-jobs.http.json", import.meta.url),
+            "utf8",
+          ),
+        ) as unknown[];
+        expect(JSON.parse(JSON.stringify(node.requests))).toEqual(
+          today.slice(0, 1),
+        );
+        return;
+      }
       const refund = await app.request(
         "https://example.com/v1/jobs/" + job.id + "/refund",
         { method: "POST", headers },

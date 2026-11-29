@@ -24,8 +24,13 @@ import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
+import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
-import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
+import {
+  gatewayAgentToolCallCount,
+  gatewayCallUsage,
+  gatewayRanTool,
+} from "@/lib/soko-bot/gateway-cost";
 import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
   assertSokoBotInferenceRegion,
@@ -181,7 +186,13 @@ async function authorizeTurn(claims: TurnTokenClaims) {
 export interface SandboxTurnStart
   extends Omit<
     PreparedTurn,
-    "inferenceRegion" | "meetingPrep" | "granted" | "requestPlan" | "scope"
+    | "inferenceRegion"
+    | "meetingPrep"
+    | "granted"
+    | "requestPlan"
+    | "scope"
+    | "partSystem"
+    | "deferredTools"
   > {
   message: string;
   deadlineAt: string;
@@ -193,6 +204,10 @@ export interface SandboxTurnStart
   shell?: SokoBotSandboxShell;
   /** Tools whose completed call Core records as a change (planLoop). */
   changeTools?: string[];
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
+  /** Core vs deferred tool split when `version.deferredTools` is active. */
+  deferredTools?: PreparedDeferredTools | null;
 }
 
 /** What the runner needs to run the loop; records the turn as started once. */
@@ -233,6 +248,8 @@ export async function startSandboxTurn(
     meetingPrep: _meetingPrep,
     // Already in the message below; the runner needs only planInherited.
     requestPlan: _requestPlan,
+    partSystem,
+    deferredTools,
     granted,
     ...turn
   } = prepared;
@@ -247,7 +264,10 @@ export async function startSandboxTurn(
     ...turn,
     message: shellNote ? `${message}\n\n${shellNote}` : message,
     ...(shell ? { shell } : {}),
-    ...(turn.planLoop ? { changeTools: [...changeTools()] } : {}),
+    ...(turn.planLoop || turn.completionDecider
+      ? { changeTools: [...changeTools()] }
+      : {}),
+    ...(deferredTools ? { partSystem, deferredTools } : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
     budgetMs: Math.max(
       30_000,
@@ -657,11 +677,16 @@ export async function proxySandboxModelCall(
     model,
     complexity: authorized.complexity,
   });
+  const openaiOptions = {
+    ...summary.openai,
+    ...effort.openai,
+    ...(version.parallelReads && model.startsWith("openai/")
+      ? { parallelToolCalls: true }
+      : {}),
+  };
   const reasoning = {
     ...summary,
-    ...(effort.openai
-      ? { openai: { ...summary.openai, ...effort.openai } }
-      : {}),
+    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
   };
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
@@ -725,20 +750,23 @@ export async function proxySandboxModelCall(
   // partial tool calls must not reach the runner.
   const finish = parts.findLast((part) => part.type === "finish");
   if (!finish) throw badGateway("Model stream ended without finishing");
+  const toolCallCount = gatewayAgentToolCallCount(parts);
   const ranSearch =
     gatewayRanTool(parts, "web_search") ||
     gatewayRanTool(parts, "perplexity_search");
+  const searchOnlyStep = ranSearch && toolCallCount === 0;
   await log.append(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
-      modelId: ranSearch ? "web_search" : model,
+      modelId: searchOnlyStep ? "web_search" : model,
+      ...(searchOnlyStep ? {} : { toolCallCount }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
   );
   await recordModelCall({
     turnId: claims.turnId,
-    role: ranSearch ? "search" : "agent",
+    role: searchOnlyStep ? "search" : "agent",
     requestedModel: model,
     providerMetadata: finish.providerMetadata,
     usage: gatewayCallUsage(finish),

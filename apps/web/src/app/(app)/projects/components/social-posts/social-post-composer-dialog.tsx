@@ -9,12 +9,14 @@ import type {
   TikTokPostSettings,
 } from "@sokosumi/core-client";
 import {
+  isSocialPostWritten,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   type SocialPostMediaValidationReason,
   socialPostFirstCommentLimit,
   socialPostMeetsMediaRequirement,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
@@ -374,11 +376,18 @@ export function SocialPostComposerDialog({
         enabledProviders,
       );
     }
+    if (mode.kind === "edit") {
+      return mode.post.socialConnection?.id
+        ? [mode.post.socialConnection.id]
+        : [];
+    }
     const initial =
       post?.socialConnection?.id ??
       (post && !isProviderEnabled(post.provider)
         ? undefined
-        : enabledConnections[0]?.id);
+        : (enabledConnections.find(
+            (connection) => connection.provider === post?.provider,
+          )?.id ?? enabledConnections[0]?.id));
     return initial ? [initial] : [];
   });
   const xConnections = connections.filter(
@@ -578,9 +587,11 @@ export function SocialPostComposerDialog({
   const providers = socialPostComposerProviders(
     post && isProviderEnabled(post.provider) ? post.provider : undefined,
     selectedConnections.map((connection) => connection.provider),
-    threadParts.length > 0
-      ? ["x"]
-      : enabledConnections.map((connection) => connection.provider),
+    post && isProviderEnabled(post.provider)
+      ? []
+      : threadParts.length > 0
+        ? ["x"]
+        : enabledConnections.map((connection) => connection.provider),
   );
   const previewProvider =
     selectedConnections.find(
@@ -604,6 +615,30 @@ export function SocialPostComposerDialog({
     );
   }
   const displayedText = textFor(previewConnection?.id);
+  const trimmedText = displayedText.trim();
+  const editTextChanged =
+    mode.kind === "edit" &&
+    (textEdited || trimmedText !== mode.post.text.trim());
+  const existingPlanning = post?.planning ?? null;
+  const untouchedPlaceholder =
+    post !== null &&
+    !editTextChanged &&
+    existingPlanning !== null &&
+    post.text.trim() !== "" &&
+    !isSocialPostWritten(
+      { text: post.text, provider: post.provider },
+      existingPlanning,
+    );
+  const effectiveEditText = (
+    targetProvider: SocialPost["provider"],
+    rawText: string,
+  ): string =>
+    untouchedPlaceholder && existingPlanning && targetProvider !== post.provider
+      ? socialPostPlaceholderText(
+          { brief: existingPlanning.brief, title: existingPlanning.title },
+          targetProvider,
+        )
+      : rawText;
   const isThread = threadParts.length > 0;
   const threadAccountsInvalid =
     isThread && providers.some((candidate) => candidate !== "x");
@@ -617,24 +652,29 @@ export function SocialPostComposerDialog({
             connection.provider,
             connection.subscriptionType,
           ),
-          text: textFor(connection.id),
+          text: effectiveEditText(connection.provider, textFor(connection.id)),
         }))
       : providers.map((candidate) => ({
           provider: candidate,
           limit: socialPostTextLimit(candidate),
-          text: copy.shared,
+          text: effectiveEditText(candidate, copy.shared),
         }));
   // Media errors still name the strictest selected provider.
   const provider = accountTexts.reduce((strictest, candidate) =>
     candidate.limit < strictest.limit ? candidate : strictest,
   ).provider;
+  const displayedProvider = previewConnection ? previewProvider : provider;
+  const effectiveDisplayedText = effectiveEditText(
+    displayedProvider,
+    displayedText,
+  );
   const displayedLimit = socialPostTextLimit(
-    previewConnection ? previewProvider : provider,
+    displayedProvider,
     previewConnection?.subscriptionType,
   );
   const displayedLength = socialPostTextLength(
-    previewConnection ? previewProvider : provider,
-    displayedText,
+    displayedProvider,
+    effectiveDisplayedText,
   );
   const displayedOverLimit = displayedLength > displayedLimit;
   // Every part follows the main post's per-account X limit.
@@ -667,10 +707,6 @@ export function SocialPostComposerDialog({
       )
     : null;
   const requirementHints = socialPostComposerRequirements(accountTexts, media);
-  const trimmedText = displayedText.trim();
-  const editTextChanged =
-    mode.kind === "edit" &&
-    (textEdited || trimmedText !== mode.post.text.trim());
   const overLimit = accountTexts.some(
     (account) =>
       socialPostTextLength(account.provider, account.text) > account.limit,
@@ -1183,26 +1219,24 @@ export function SocialPostComposerDialog({
     setPending("save");
     try {
       if (mode.kind === "edit") {
-        // Send caption text only when the owner edited it (or saved without
-        // changing any other field) so comment-only / media-only / account-only
-        // edits preserve Core's placeholder authorship state.
-        const editOtherFieldsChanged =
-          trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
-          !sameSocialPostMedia(media, initial.media) ||
-          threadChanged ||
-          quoteChanged ||
-          (connectionIds[0] ?? "") !== (mode.post.socialConnection?.id ?? "") ||
-          (keptTime !== null && scheduledAt !== initial.scheduledAt);
-        const includeText = editTextChanged || !editOtherFieldsChanged;
+        // Send caption text only when the owner edited it so comment-only,
+        // media-order, account-only, or unchanged saves preserve Core's
+        // placeholder authorship state; omit socialConnectionId when unchanged
+        // (including null -> null on accountless drafts).
+        const nextConnectionId = connectionIds[0] ?? null;
+        const connectionChanged =
+          nextConnectionId !== (mode.post.socialConnection?.id ?? null);
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          ...(includeText ? { text: trimmedText } : {}),
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
           ...quotePayload,
-          socialConnectionId: connectionIds[0] ?? null,
+          ...(connectionChanged
+            ? { socialConnectionId: nextConnectionId }
+            : {}),
           ...keptTime,
           revision: revisionRef.current,
         });
@@ -1872,7 +1906,7 @@ export function SocialPostComposerDialog({
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
                     ref={textareaRef}
-                    value={displayedText}
+                    value={effectiveDisplayedText}
                   />
                   {isThread && composerIssue ? (
                     <p
@@ -1886,8 +1920,8 @@ export function SocialPostComposerDialog({
                     media,
                     null,
                     renderCounter(
-                      displayedText,
-                      previewConnection ? previewProvider : provider,
+                      effectiveDisplayedText,
+                      displayedProvider,
                       previewConnection?.subscriptionType,
                       1,
                       tooLongId,
@@ -2524,7 +2558,11 @@ export function SocialPostComposerDialog({
                   threadParts={threadParts}
                   quotedPost={quotedPost}
                   provider={previewProvider}
-                  text={hasContent ? displayedText : t("composer.previewEmpty")}
+                  text={
+                    hasContent
+                      ? effectiveDisplayedText
+                      : t("composer.previewEmpty")
+                  }
                   timestamp={scheduledAtValid ? scheduledDate : null}
                 />
               </aside>

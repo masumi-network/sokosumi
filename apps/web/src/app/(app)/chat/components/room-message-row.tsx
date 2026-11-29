@@ -54,6 +54,7 @@ import {
   CoworkerLiveThought,
   CoworkerThoughtTrace,
 } from "@/app/chat/components/coworker-thought-ui";
+import { RoomMessageTaskLinkCards } from "@/app/chat/components/room-message-task-link-cards";
 import { useClampedOverflow } from "@/app/chat/hooks/use-clamped-overflow";
 import { useClientLocalCalendarReady } from "@/app/chat/hooks/use-client-local-calendar-ready";
 import { CHAT_SAVED_PATH } from "@/app/chat/utils/chat-route-base";
@@ -3158,6 +3159,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                         : undefined
                     }
                   />
+                  {/* A bot's own result cards already show its Tasks. */}
+                  {message.resultPreviews?.length ? null : (
+                    <RoomMessageTaskLinkCards content={message.content} />
+                  )}
                   <ResultPreviews
                     descriptors={message.resultPreviews ?? []}
                     source={{ roomId: message.roomId, messageId: message.id }}

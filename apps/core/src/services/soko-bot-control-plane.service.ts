@@ -130,6 +130,11 @@ import {
 } from "@/lib/soko-bot/classifier";
 import { ContextPacketBuilder } from "@/lib/soko-bot/context-packet";
 import {
+  buildRouteDecisionReceipt,
+  hasHireableMarketplaceAgent,
+  routeCandidatesForTurn,
+} from "@/lib/soko-bot/decision-receipts";
+import {
   DetachedNetworkRefusal,
   detachedNetworkScope,
   requireDetachedTurnProvenance,
@@ -2687,6 +2692,29 @@ export class SokoBotControlPlane {
         ),
       ].join(" "),
     );
+    const preClassificationCandidates =
+      version.decisionReceipts && !input.presetRoute
+        ? routeCandidatesForTurn({
+            version,
+            askedByBot: input.chat?.askedByBot,
+            hasHireableAgent: await hasHireableMarketplaceAgent(networkScope),
+            hasCoworker: classifierContext.coworkerIds.length > 0,
+          })
+        : undefined;
+    const classifierPendingIntents = pendingIntents.map((intent) => ({
+      id: intent.id,
+      desiredOutcome: intent.desiredOutcome,
+      targetIds: Array.isArray(intent.targetIds)
+        ? intent.targetIds.filter(
+            (id): id is string =>
+              typeof id === "string" && classifierContext.taskIds.includes(id),
+          )
+        : [],
+      expiresAt: intent.expiresAt.toISOString(),
+      route: intent.originatingTurn.route ?? "CLARIFY",
+      writeScope: storedWriteScope(intent.originatingTurn.classification),
+      requiresApproval: intent.decisions.length > 0,
+    }));
     const classification: ClassificationResult = input.presetRoute
       ? presetClassificationResult(message, input.presetRoute)
       : await withEvaluationActor(
@@ -2694,27 +2722,14 @@ export class SokoBotControlPlane {
           () =>
             this.classifier.classify(input.chat?.classifyMessage ?? message, {
               ...classifierContext,
+              ...(version.profile === "cmo" && version.cmoRouting
+                ? { cmoRouting: true }
+                : {}),
               previousReply:
                 previousTurn?.status === "COMPLETED"
                   ? previousTurn.finalAnswer
                   : null,
-              pendingIntents: pendingIntents.map((intent) => ({
-                id: intent.id,
-                desiredOutcome: intent.desiredOutcome,
-                targetIds: Array.isArray(intent.targetIds)
-                  ? intent.targetIds.filter(
-                      (id): id is string =>
-                        typeof id === "string" &&
-                        classifierContext.taskIds.includes(id),
-                    )
-                  : [],
-                expiresAt: intent.expiresAt.toISOString(),
-                route: intent.originatingTurn.route ?? "CLARIFY",
-                writeScope: storedWriteScope(
-                  intent.originatingTurn.classification,
-                ),
-                requiresApproval: intent.decisions.length > 0,
-              })),
+              pendingIntents: classifierPendingIntents,
             }),
         );
     // Every Task the name matches is a candidate. Several matches used to
@@ -2873,6 +2888,46 @@ export class SokoBotControlPlane {
         // Without a key `search_exa` refuses on every call; offer web_search only.
         (capability !== "search_exa" || Boolean(getEnv().EXA_API_KEY)),
     ) as readonly SokoBotCapability[];
+    if (version.decisionReceipts && !input.presetRoute) {
+      // Re-check live marketplace availability at dispatch whenever HIRE_AGENT
+      // was offered or selected so exported execution availability never marks
+      // an unobserved hire target as verified executable.
+      const hireOfferedOrChosen =
+        preClassificationCandidates?.some(
+          (candidate) => candidate.id === "HIRE_AGENT" && candidate.available,
+        ) === true ||
+        classification.classification.route === "HIRE_AGENT" ||
+        classification.rawDecision?.rawChoice === "HIRE_AGENT";
+      const liveHasHireableAgent = hireOfferedOrChosen
+        ? await hasHireableMarketplaceAgent(networkScope)
+        : undefined;
+      const classifiedPendingIntents =
+        classification.rawDecision?.pendingIntents ?? classifierPendingIntents;
+      classification.classification = {
+        ...classification.classification,
+        decisionReceipt: buildRouteDecisionReceipt({
+          turnId: clientTurnId,
+          message: input.chat?.classifyMessage ?? message,
+          previousReply:
+            previousTurn?.status === "COMPLETED"
+              ? previousTurn.finalAnswer
+              : null,
+          pendingProposals: classifiedPendingIntents.map(
+            (intent) => intent.desiredOutcome,
+          ),
+          pendingIntents: classifiedPendingIntents,
+          classification,
+          version,
+          source,
+          personAsked,
+          cmoOwnerRequest,
+          askedByBot: input.chat?.askedByBot,
+          candidatesAtClassification: preClassificationCandidates,
+          liveHasHireableAgent,
+          grantedCapabilities: capabilities,
+        }),
+      };
+    }
     const startNow = (await databaseNow()).getTime();
     const deadlineAt = new Date(
       startNow +
@@ -3081,6 +3136,11 @@ export class SokoBotControlPlane {
           clientTurnId,
           preset: input.presetRoute !== undefined,
           background: input.background !== undefined,
+          ownerChat:
+            personAsked &&
+            !askedByTeammate &&
+            input.userId !== null &&
+            input.background === undefined,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,

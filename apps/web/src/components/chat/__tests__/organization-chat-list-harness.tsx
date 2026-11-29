@@ -71,6 +71,8 @@ export {
 
 vi.mock("@/app/chat/components/room-cache-provider", () => ({
   useRoomSelection: () => harnessSelection.current,
+  // For a test that renders the real row from the props the list built.
+  useRoomIntentPrefetch: () => undefined,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -80,6 +82,7 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
   usePathname: () => harnessPathname.current,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("next/link", () => ({
@@ -166,7 +169,13 @@ vi.mock("@/components/chat/chat-room-sidebar-row", () => ({
     trailingLink?: ReactNode;
     itemProps?: ComponentProps<"li">;
   }) => {
-    harnessRowProps.set(props.room.id, { ...props, trailingLink });
+    harnessRowProps.set(props.room.id, {
+      ...props,
+      label,
+      subtitle,
+      status,
+      trailingLink,
+    });
     return (
       <li {...itemProps} data-testid="room-row">
         <span>{label}</span>

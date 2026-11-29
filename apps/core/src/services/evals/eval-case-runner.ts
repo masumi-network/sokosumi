@@ -13,7 +13,6 @@ import {
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
@@ -135,6 +134,11 @@ export interface CaseContext {
   startedAt: Date;
   /** The judge model for this run; unset, the configured judge. */
   judgeModel?: string;
+  /**
+   * B8: which wording an owner journey's steps send in this repeat, 0 its
+   * own words, 1 or 2 a frozen variant (`journey-variants.ts`). Unset, 0.
+   */
+  wording?: number;
 }
 
 /** A scenario turn may run until its 15-minute deadline, plus the start. */
@@ -201,7 +205,7 @@ async function startFollowUp(
     asked.capabilityNames,
   );
   const started = await sokoBotControlPlane.startTurn({
-    network: DETACHED_SOKO_BOT_NETWORK,
+    network: "mainnet",
     userId: lane.userId,
     workspaceId: lane.workspaceId,
     sokoBotId: lane.cusoBotId,
@@ -290,7 +294,7 @@ async function startScenario(
   if (scenario.setup?.xDms) await seedEvalXDms(lane, scenario.setup.xDms);
   for (const schedule of scenario.setup?.schedules ?? [])
     await createSokoBotSchedule({
-      network: DETACHED_SOKO_BOT_NETWORK,
+      network: "mainnet",
       userId: lane.userId,
       workspaceId: lane.workspaceId,
       sokoBotId,
@@ -316,7 +320,7 @@ async function startScenario(
           ? await startCusoRhythmTurn(lane, scenario.cusoRhythm)
           : (
               await sokoBotControlPlane.startTurn({
-                network: DETACHED_SOKO_BOT_NETWORK,
+                network: "mainnet",
                 userId: lane.userId,
                 workspaceId: lane.workspaceId,
                 sokoBotId,

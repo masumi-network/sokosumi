@@ -343,6 +343,10 @@ export interface UpdateSocialPostInput
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Refuse editing a SCHEDULED post if its slot is already due/missing or retry-delayed (prevents resetting scheduledAt to now or moving quotes). */
+  forbidOverdueScheduledReset?: boolean;
+  /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
+  allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -803,7 +807,7 @@ export async function botSocialPostUpdateProblems(input: {
 
   let providerRaw = post.provider;
   if (input.socialConnectionId === null) {
-    providerRaw = "x";
+    providerRaw = post.socialConnectionId === null ? post.provider : "x";
   } else if (input.socialConnectionId !== undefined) {
     const connection = await prisma.projectSocialConnection.findFirst({
       where: { id: input.socialConnectionId, projectId: input.projectId },
@@ -923,6 +927,16 @@ export class MonthPostsChangedError extends Error {
     super(
       "Another post of this month changed while this edit was checked: send it again, and its words are checked against the new ones.",
     );
+  }
+}
+
+/** A tainted in-place edit cannot reset an overdue or retry-delayed scheduled slot to now. */
+export class OverdueScheduledPostResetError extends Error {
+  constructor() {
+    super(
+      "Scheduled post is already due or awaiting retry; reschedule to a future time instead of resetting its slot.",
+    );
+    this.name = "OverdueScheduledPostResetError";
   }
 }
 
@@ -1401,6 +1415,96 @@ function requireRevision(post: SocialPostRecord, revision: number): void {
  * Optimistic-lock write: the row must still carry the observed revision.
  * Returns the refreshed record; a zero-row update means someone else wrote first.
  */
+function resolveSocialPostTextAndPlanning(input: {
+  post: { text: string; planning: Prisma.JsonValue | null };
+  currentProvider: SocialPostProvider;
+  provider: SocialPostProvider;
+  hasMedia: boolean;
+  subscriptionType?: string | null;
+  nextText?: string;
+}): {
+  text: string;
+  textChanged: boolean;
+  planning: Record<string, unknown> | undefined;
+} {
+  const providerChanged = input.provider !== input.currentProvider;
+  const planningRecord =
+    input.post.planning &&
+    typeof input.post.planning === "object" &&
+    !Array.isArray(input.post.planning)
+      ? (input.post.planning as Record<string, unknown>)
+      : null;
+  const planningMeta = planningMetaOf(input.post.planning);
+  const storedPlanning = planningRecord
+    ? socialPostPlanningSchema.safeParse(planningRecord).data
+    : undefined;
+  const wasWritten = postWritten(
+    { text: input.post.text, provider: input.currentProvider },
+    storedPlanning ?? planningMeta,
+  );
+  const placeholderSource = storedPlanning
+    ? { brief: storedPlanning.brief, title: storedPlanning.title }
+    : planningMeta &&
+        (planningMeta.brief !== undefined || planningMeta.title !== undefined)
+      ? { brief: planningMeta.brief, title: planningMeta.title ?? "" }
+      : null;
+
+  const regeneratedPlaceholder =
+    input.nextText === undefined &&
+    providerChanged &&
+    !wasWritten &&
+    input.post.text.trim() !== "" &&
+    placeholderSource !== null
+      ? placeholderText(placeholderSource, input.provider)
+      : undefined;
+  const rawText =
+    input.nextText !== undefined
+      ? input.nextText
+      : regeneratedPlaceholder !== undefined
+        ? regeneratedPlaceholder
+        : input.post.text;
+  const text = requireTextWithinLimit(
+    rawText,
+    input.provider,
+    input.hasMedia,
+    input.subscriptionType,
+  );
+
+  let planning: Record<string, unknown> | undefined;
+  if (planningRecord && (storedPlanning || planningMeta)) {
+    const currentAuthored =
+      storedPlanning?.textAuthored ?? planningMeta?.textAuthored;
+    if (input.nextText !== undefined) {
+      if (text.trim() !== "" && currentAuthored !== true) {
+        planning = { ...planningRecord, textAuthored: true };
+      } else if (text.trim() === "" && currentAuthored !== undefined) {
+        const { textAuthored: _cleared, ...restPlanning } = planningRecord;
+        planning = restPlanning;
+      }
+    } else if (providerChanged) {
+      if (wasWritten) {
+        if (currentAuthored !== true) {
+          planning = { ...planningRecord, textAuthored: true };
+        }
+      } else if (regeneratedPlaceholder !== undefined) {
+        if (currentAuthored !== undefined) {
+          const { textAuthored: _cleared, ...restPlanning } = planningRecord;
+          planning = restPlanning;
+        }
+      } else if (input.post.text.trim() !== "" && currentAuthored !== false) {
+        planning = { ...planningRecord, textAuthored: false };
+      }
+    }
+  }
+
+  return {
+    text,
+    textChanged:
+      input.nextText !== undefined || regeneratedPlaceholder !== undefined,
+    planning,
+  };
+}
+
 function planningWithApplyOpId(
   planning: unknown,
   applyOpId: string | undefined,
@@ -1535,6 +1639,21 @@ interface SocialPostMediaMutationInput {
   threadParts?: SocialPostThreadPartInput[];
 }
 
+function providerWithoutSocialConnection(
+  post: { provider: string; socialConnectionId: string | null } | null,
+  inputSocialConnectionId: string | null | undefined,
+): SocialPostProvider {
+  if (!post) return "x";
+  // Keep the post's network unless an attached account is explicitly detached.
+  if (
+    inputSocialConnectionId === undefined ||
+    (inputSocialConnectionId === null && post.socialConnectionId === null)
+  ) {
+    return requireProvider(post.provider);
+  }
+  return "x";
+}
+
 /** Resolves image adaptations before opening the mutation's database transaction. */
 export async function prepareSocialPostMutationMedia<
   T extends SocialPostMediaMutationInput,
@@ -1571,9 +1690,7 @@ export async function prepareSocialPostMutationMedia<
         (await requireProjectConnection(input.projectId, connectionId, prisma))
           .provider,
       )
-    : post && input.socialConnectionId === undefined
-      ? requireProvider(post.provider)
-      : "x";
+    : providerWithoutSocialConnection(post, input.socialConnectionId);
   const media =
     input.media ?? (post ? parseSocialPostMedia(post.media, post.id) : []);
   if (
@@ -1824,6 +1941,19 @@ export async function updateSocialPost(
   requireRevision(post, input.revision);
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
+  const now = new Date();
+  if (
+    input.forbidOverdueScheduledReset &&
+    !repairingDisabledPost &&
+    post.status === "SCHEDULED" &&
+    !input.scheduledAt &&
+    (!post.scheduledAt ||
+      post.scheduledAt.getTime() <= now.getTime() ||
+      post.nextAttemptAt !== null)
+  ) {
+    throw new OverdueScheduledPostResetError();
+  }
+
   const data: Prisma.SocialPostUncheckedUpdateManyInput = repairingDisabledPost
     ? {
         status: "DRAFT",
@@ -1842,8 +1972,8 @@ export async function updateSocialPost(
           attemptCount: 0,
           nextAttemptAt: null,
           // Past-due + attemptCount 0 is marked MISSED. Keep the slot due now.
-          ...(post.scheduledAt && post.scheduledAt.getTime() < Date.now()
-            ? { scheduledAt: new Date() }
+          ...(post.scheduledAt && post.scheduledAt.getTime() < now.getTime()
+            ? { scheduledAt: now }
             : {}),
         }
       : post.status === "FAILED" || post.status === "MISSED"
@@ -1861,7 +1991,7 @@ export async function updateSocialPost(
       throw badRequest("A scheduled post must keep a social connection");
     }
     data.socialConnectionId = null;
-    provider = "x";
+    provider = providerWithoutSocialConnection(post, null);
     subscriptionType = null;
   } else if (input.socialConnectionId !== undefined) {
     const connection =
@@ -1916,12 +2046,15 @@ export async function updateSocialPost(
     data.media = mediaJson(media);
   }
   const tag = await cmoLinkTags(tx, input, post, provider);
-  const text = requireTextWithinLimit(
-    input.text !== undefined ? tag(input.text) : post.text,
+  const resolved = resolveSocialPostTextAndPlanning({
+    post,
+    currentProvider,
     provider,
-    media.length > 0,
+    hasMedia: media.length > 0,
     subscriptionType,
-  );
+    nextText: input.text !== undefined ? tag(input.text) : undefined,
+  });
+  const text = resolved.text;
   if (
     input.text !== undefined ||
     input.media !== undefined ||
@@ -1929,27 +2062,8 @@ export async function updateSocialPost(
     providerChanged
   ) {
     data.text = text;
-    if (
-      input.text !== undefined &&
-      post.planning &&
-      typeof post.planning === "object" &&
-      !Array.isArray(post.planning)
-    ) {
-      const storedPlanning = socialPostPlanningSchema.safeParse(
-        post.planning,
-      ).data;
-      if (storedPlanning) {
-        if (text.trim() !== "" && storedPlanning.textAuthored !== true) {
-          data.planning = jsonInput({
-            ...(post.planning as Record<string, unknown>),
-            textAuthored: true,
-          });
-        } else if (text.trim() === "" && storedPlanning.textAuthored === true) {
-          const { textAuthored: _cleared, ...restPlanning } =
-            post.planning as Record<string, unknown>;
-          data.planning = jsonInput(restPlanning);
-        }
-      }
+    if (resolved.planning !== undefined) {
+      data.planning = jsonInput(resolved.planning);
     }
     if (input.media === undefined) {
       const validation = validateSocialPostMedia(provider, media);
@@ -2059,10 +2173,19 @@ export async function updateSocialPost(
             : post.scheduledAt,
       },
       tx,
-      input.expectedQuoteRevisions || input.onMovedQuotes
+      input.expectedQuoteRevisions ||
+        input.onMovedQuotes ||
+        input.allowedQuoteStatuses
         ? {
-            expectedQuoteRevisions: input.expectedQuoteRevisions,
-            onMoved: (audit) => quoteAudits.push(audit),
+            ...(input.expectedQuoteRevisions
+              ? { expectedQuoteRevisions: input.expectedQuoteRevisions }
+              : {}),
+            ...(input.onMovedQuotes
+              ? { onMoved: (audit) => quoteAudits.push(audit) }
+              : {}),
+            ...(input.allowedQuoteStatuses
+              ? { allowedStatuses: input.allowedQuoteStatuses }
+              : {}),
           }
         : undefined,
     );
@@ -2173,17 +2296,21 @@ export async function scheduleSocialPost(
   const provider = requireProvider(connection.provider);
   requirePreparedSocialPostProvider(media, provider);
   requireStoredThreadParts(post, provider, connection.subscriptionType);
+  let resolvedOnSchedule:
+    | ReturnType<typeof resolveSocialPostTextAndPlanning>
+    | undefined;
   if (!post.publishedExternalId) {
     const validation = validateSocialPostMedia(provider, media);
     if (!validation.ok) {
       throw badRequest(mediaValidationMessage(provider, validation.reason));
     }
-    requireTextWithinLimit(
-      post.text,
+    resolvedOnSchedule = resolveSocialPostTextAndPlanning({
+      post,
+      currentProvider,
       provider,
-      media.length > 0,
-      connection.subscriptionType,
-    );
+      hasMedia: media.length > 0,
+      subscriptionType: connection.subscriptionType,
+    });
     requireMediaRequirement(provider, media);
   }
   requireFirstCommentWithinLimit(
@@ -2232,13 +2359,22 @@ export async function scheduleSocialPost(
           socialConnectionId: connection.id,
           ...(input.media ? { media: mediaJson(media) } : {}),
           ...(provider !== currentProvider ? { provider } : {}),
+          ...(resolvedOnSchedule?.textChanged
+            ? { text: resolvedOnSchedule.text }
+            : {}),
+          ...(resolvedOnSchedule?.planning !== undefined
+            ? { planning: jsonInput(resolvedOnSchedule.planning) }
+            : {}),
           scheduledByUserId: input.userId,
           scheduledByCoworkerId: input.coworkerId ?? null,
           lastError: null,
           needsAttentionReason: null,
           attemptCount: 0,
           nextAttemptAt: null,
-          ...planningWithApplyOpId(post.planning, input.applyOpId),
+          ...planningWithApplyOpId(
+            resolvedOnSchedule?.planning ?? post.planning,
+            input.applyOpId,
+          ),
         },
         tx,
       ),

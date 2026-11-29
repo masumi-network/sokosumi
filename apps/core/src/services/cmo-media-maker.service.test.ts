@@ -1242,6 +1242,42 @@ describe("advanceCmoMedia", () => {
     });
     await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
     expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    // Legacy stored row: title left in text after brief was added, no textAuthored flag.
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-1",
+      provider: "x",
+      text: "Old title placeholder",
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      planning: {
+        title: "Old title placeholder",
+        brief: "Updated brief added later",
+      },
+    });
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    // Explicitly authored caption matching title verbatim IS scheduled.
+    const scheduledAt = new Date(Date.now() + 86_400_000);
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-1",
+      provider: "x",
+      text: "Old title placeholder",
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt,
+      planning: {
+        title: "Old title placeholder",
+        brief: "Updated brief added later",
+        textAuthored: true,
+      },
+    });
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
+    expect(scheduleSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: "post-1", revision: 4, scheduledAt }),
+    );
   });
 
   it("puts slides on in order and hands back a carousel whose cover failed twice", async () => {
