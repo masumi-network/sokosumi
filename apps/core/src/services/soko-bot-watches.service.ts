@@ -1,6 +1,5 @@
 import {
   isSokoBotSandboxCapability,
-  OwnerAuthorityError,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotCapability,
 } from "@sokosumi/soko-bot";
@@ -15,10 +14,6 @@ import {
   logCoreWarning,
   runAsBackgroundWork,
 } from "@/lib/evlog";
-import {
-  isTransientFetchError,
-  isTransientPrismaError,
-} from "@/lib/external-service-errors";
 import { failOpen } from "@/lib/fail-open";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -76,78 +71,6 @@ const ACTIVE_TURN = new Set([
   "RUNNING",
   "CANCEL_REQUESTED",
 ]);
-/**
- * Prisma, PostgreSQL, and socket codes for transient authority-read outages
- * (matching `soko-bot-schedules-sync.service.ts` plus P1008/P1017 and PG/socket
- * connection drops). A retryable read failure leaves the watch WAITING instead
- * of failing it permanently.
- */
-const RETRYABLE_AUTHORITY_READ_CODES = new Set([
-  "P1001",
-  "P1002",
-  "P1008",
-  "P1017",
-  "P2024",
-  "P2028",
-  "P2034",
-  "40001",
-  "40P01",
-  "53300",
-  "57P01",
-  "57P02",
-  "57P03",
-  "ECONNABORTED",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "EPIPE",
-  "ETIMEDOUT",
-]);
-
-function isRetryableWatchAuthorityReadError(error: unknown): boolean {
-  const seen = new Set<unknown>();
-  let current: unknown = error;
-  for (
-    let depth = 0;
-    depth < 6 && current !== undefined && current !== null;
-    depth += 1
-  ) {
-    if (seen.has(current)) break;
-    seen.add(current);
-    if (current instanceof OwnerAuthorityError) return false;
-    if (isTransientPrismaError(current) || isTransientFetchError(current)) {
-      return true;
-    }
-    if (typeof current === "object") {
-      const record = current as {
-        code?: unknown;
-        name?: unknown;
-        message?: unknown;
-        cause?: unknown;
-      };
-      if (
-        typeof record.code === "string" &&
-        RETRYABLE_AUTHORITY_READ_CODES.has(record.code)
-      ) {
-        return true;
-      }
-      if (record.name === "PrismaClientInitializationError") {
-        return true;
-      }
-      if (
-        typeof record.message === "string" &&
-        /timed out fetching a new connection from the connection pool/i.test(
-          record.message,
-        )
-      ) {
-        return true;
-      }
-      current = record.cause;
-      continue;
-    }
-    break;
-  }
-  return false;
-}
 
 /** A Coworker's reply carries `streaming` in its metadata while it is written. */
 function isBeingWritten(message: { metadata: unknown }): boolean {
@@ -797,25 +720,31 @@ export async function syncSokoBotWatches(input: {
       });
       continue;
     }
-    // Resolve wake authority and read live revocation BEFORE claiming FIRED so
-    // a transient DB/timeout error (e.g. Prisma P2024 pool timeout) leaves the
-    // watch WAITING for the next tick instead of failing or stranding it.
-    // Permanent authority failures (such as OwnerAuthorityError on a legacy
-    // Project mismatch) still claim and record FAILED below so later watches
-    // continue unaffected.
+    // Resolve wake authority before claiming FIRED. A permanent authority
+    // mismatch (such as OwnerAuthorityError on a legacy Project mismatch)
+    // still claims and records FAILED below so later watches continue
+    // unaffected.
     let watchAuthority: ReturnType<typeof resolveWatchWakeAuthority> | null =
       null;
-    let revoked = false;
     let authorityError: unknown = null;
     try {
       watchAuthority = resolveWatchWakeAuthority(watch);
-      revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
     } catch (error) {
-      if (isRetryableWatchAuthorityReadError(error)) {
+      authorityError = error;
+    }
+    // Check live revocation before claiming FIRED. If Core cannot read whether
+    // authority was revoked (P2024 pool timeout, P2037 / PG 53300 connection
+    // limit, PG 57014 statement timeout, or any other DB/driver read failure),
+    // leave the watch WAITING for the next tick instead of failing or stranding
+    // it.
+    let revoked = false;
+    if (watchAuthority) {
+      try {
+        revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
+      } catch {
         result.deferred += 1;
         continue;
       }
-      authorityError = error;
     }
     const claimed = await prisma.sokoBotWatch.updateMany({
       where: { id: watch.id, status: "WAITING" },
