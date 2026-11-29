@@ -3,7 +3,7 @@ import { Channel, TaskEventStatus, TaskStatus } from "@sokosumi/core-client";
 import { expectConsole } from "@sokosumi/utils/test-console";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TaskActivitySection } from "@/app/tasks/components/task-activity";
 import { defaultOrbSeed } from "@/lib/aurora-orb";
 
@@ -62,6 +62,7 @@ vi.mock("next-intl", () => ({
     const labels: Record<string, string> = {
       authenticate: "Authenticate",
       jumpToRecent: "Jump to latest",
+      copyCommentLink: "Copy link to comment",
       showOlderComments: "Show {count} older comments",
       "billingCta.upgradePlan": "Get more credits",
       "billingCta.addCredits": "Add credits",
@@ -1988,5 +1989,82 @@ describe("TaskActivitySection", () => {
 
     expect(screen.queryByText("First task comment")).not.toBeInTheDocument();
     expect(screen.getByText("Second task comment")).toBeInTheDocument();
+  });
+
+  describe("link to a comment", () => {
+    afterEach(() => {
+      window.history.replaceState(null, "", "/");
+    });
+
+    it("copies a link to the comment on this Task page", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1-launch");
+      const user = userEvent.setup();
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={[
+            createEvent("status", {
+              createdAt: "2026-01-01T09:00:00.000Z",
+              status: TaskStatus.RUNNING,
+            }),
+            createEvent("c1", {
+              createdAt: "2026-01-01T10:00:00.000Z",
+              status: null,
+              comment: "Use the blue logo",
+            }),
+          ]}
+        />,
+      );
+
+      const buttons = screen.getAllByRole("button", {
+        name: "Copy link to comment",
+      });
+      expect(buttons).toHaveLength(1);
+      await user.click(buttons[0]);
+
+      await expect(navigator.clipboard.readText()).resolves.toBe(
+        `${window.location.origin}/tasks/SOK-1-launch#comment-c1`,
+      );
+    });
+
+    it("opens a link to a folded comment: loads older comments and lands on it", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-c0");
+      highlightListMessageMock.mockReturnValueOnce(false).mockReturnValue(true);
+      loadOlderTaskActivityEventsMock.mockResolvedValue({
+        ok: true,
+        value: [
+          createEvent("c0", {
+            createdAt: "2026-01-01T00:00:00.000Z",
+            status: null,
+            comment: "Oldest",
+          }),
+        ],
+      });
+      const events: TaskEvent[] = Array.from({ length: 3 }, (_, i) =>
+        createEvent(`c${i + 5}`, {
+          createdAt: `2026-01-01T1${i}:00:00.000Z`,
+          status: null,
+          comment: `Comment ${i + 5}`,
+        }),
+      );
+
+      render(
+        <TaskActivitySection {...baseProps} events={events} commentCount={8} />,
+      );
+
+      await waitFor(() => {
+        expect(loadOlderTaskActivityEventsMock).toHaveBeenCalledWith({
+          taskId: "task-1",
+          untilEventId: "c5",
+        });
+      });
+      await waitFor(() => {
+        expect(highlightListMessageMock).toHaveBeenLastCalledWith(
+          "task-activity",
+          "c0",
+        );
+      });
+      expect(await screen.findByText("Oldest")).toBeInTheDocument();
+    });
   });
 });

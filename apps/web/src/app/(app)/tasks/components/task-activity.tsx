@@ -3,7 +3,7 @@
 import type { TaskEvent, TaskFile } from "@sokosumi/core-client";
 import { Channel, TaskEventStatus, TaskStatus } from "@sokosumi/core-client";
 import { extractHttpLinks, type SubscriptionPlanName } from "@sokosumi/utils";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Link2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState, useTransition } from "react";
@@ -32,8 +32,13 @@ import { TimeAgo } from "@/components/time-ago";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { copyTextWithToast } from "@/hooks/effects/use-clipboard";
 import { useTaskActivityJumpHighlight } from "@/hooks/effects/use-task-activity-jump-highlight";
 import { useTaskActivityRowEnter } from "@/hooks/effects/use-task-activity-row-enter";
+import {
+  taskCommentHash,
+  useTaskCommentHashJump,
+} from "@/hooks/effects/use-task-comment-hash-jump";
 import {
   createTaskComment,
   loadOlderTaskActivityEvents,
@@ -271,11 +276,9 @@ function TaskActivityContent({
     feedItems,
   );
 
-  function handleJumpToRecent() {
-    if (!latestCommentId) {
-      return;
-    }
-    if (highlightListMessage(TASK_ACTIVITY_MESSAGE_LIST, latestCommentId)) {
+  // Lands on a comment, loading and unfolding older ones when it is not shown.
+  function jumpToComment(eventId: string) {
+    if (highlightListMessage(TASK_ACTIVITY_MESSAGE_LIST, eventId)) {
       return;
     }
     startExpandTransition(() => {
@@ -294,8 +297,18 @@ function TaskActivityContent({
         } else {
           setCommentsExpanded(true);
         }
-        setPendingJumpId(latestCommentId);
+        setPendingJumpId(eventId);
       })();
+    });
+  }
+
+  useTaskCommentHashJump(jumpToComment);
+
+  function copyCommentLink(eventId: string) {
+    const { origin, pathname } = window.location;
+    void copyTextWithToast(`${origin}${pathname}${taskCommentHash(eventId)}`, {
+      copySuccessMessage: t("commentLinkCopied"),
+      copyErrorMessage: t("commentLinkCopyError"),
     });
   }
 
@@ -403,7 +416,9 @@ function TaskActivityContent({
               variant="ghost"
               size="sm"
               className="text-muted-foreground h-7 gap-1 px-2 text-xs"
-              onClick={handleJumpToRecent}
+              onClick={() => {
+                if (latestCommentId) jumpToComment(latestCommentId);
+              }}
             >
               <ArrowDown className="size-3.5" aria-hidden />
               {t("jumpToRecent")}
@@ -633,10 +648,25 @@ function TaskActivityContent({
                           ) : null}
                         </span>
                       </div>
-                      <TimeAgo
-                        date={event.createdAt}
-                        className="text-muted-foreground text-xs whitespace-nowrap max-sm:order-2"
-                      />
+                      <div className="flex items-center gap-1 max-sm:order-2">
+                        <TimeAgo
+                          date={event.createdAt}
+                          className="text-muted-foreground text-xs whitespace-nowrap"
+                        />
+                        {formattedComment && !isNewOptimisticEvent ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="text-muted-foreground hit-area size-6"
+                            aria-label={t("copyCommentLink")}
+                            title={t("copyCommentLink")}
+                            onClick={() => copyCommentLink(event.id)}
+                          >
+                            <Link2 className="size-3.5" aria-hidden />
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
                     {formattedComment ? (
                       <TaskTableEvent
