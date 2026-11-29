@@ -11,6 +11,8 @@
  *   pnpm --filter @sokosumi/core evals:local --plan --ownerbench --suite soko-bot
  *   pnpm --filter @sokosumi/core evals:local --plan --ownerbench --judge per-item --holdout HELD.ts --splits SPLITS.json
  *   pnpm --filter @sokosumi/core evals:local --rejudge RUN_ID --judge per-item --holdout HELD.ts --splits SPLITS.json --json-out arm-b1.json
+ *   pnpm --filter @sokosumi/core evals:local --triage RUN_ID --json-out arm-b9-triage.json
+ *   pnpm --filter @sokosumi/core evals:local --triage RUN_ID --plan --json-out arm-b9-triage.json
  */
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
@@ -38,6 +40,11 @@ const { values } = parseArgs({
      * re-running bots or modifying Postgres; writes a ParityReport JSON to `--json-out`.
      */
     rejudge: { type: "string" },
+    /**
+     * Classify every `FAILED` result of a finished owner-benchmark run by first
+     * cause (B9 triage aid, local Claude Code only, read-only on Postgres).
+     */
+    triage: { type: "string" },
     /**
      * Owner-benchmark judge mode: `holistic` (default) or `per-item` (3 votes
      * per frozen rubric item; dev splits in repo, held-out splits via `--splits`).
@@ -83,6 +90,33 @@ if (values.rejudge) {
   }
   process.env.SOKO_BOT_JUDGE_RUNNER = "claude-code";
   process.env.OWNERBENCH_JUDGE_MODE = "per-item";
+}
+
+if (values.rejudge && values.triage) {
+  throw new Error("--rejudge and --triage cannot be combined");
+}
+
+if (values.triage) {
+  if (!values["json-out"]) throw new Error("--triage needs --json-out");
+  const explicitRunner = process.env.SOKO_BOT_JUDGE_RUNNER?.trim();
+  if (values.plan) {
+    if (explicitRunner === "gateway") {
+      throw new Error(
+        '--triage --plan runs only on the local ChatGPT plan, never "gateway". Unset SOKO_BOT_JUDGE_RUNNER.',
+      );
+    }
+    process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
+    // Keep real Jev off during offline triage so guardGateway() blocks every
+    // AI Gateway request unconditionally.
+    process.env.SOKO_BOT_PLAN_REAL_JEV = "0";
+  } else {
+    if (explicitRunner && explicitRunner !== "claude-code") {
+      throw new Error(
+        `--triage runs only on the local plan judge (claude-code or --plan), never "${explicitRunner}". Unset SOKO_BOT_JUDGE_RUNNER or set it to "claude-code".`,
+      );
+    }
+    process.env.SOKO_BOT_JUDGE_RUNNER = "claude-code";
+  }
 }
 
 async function writeReportJson(report: unknown, path: string) {
@@ -159,6 +193,76 @@ if (values.rejudge) {
       "\nThe run holds held-out journeys: share only ownerbench-compare's totals, never per-case held-out output.",
     );
   await writeReportJson(rescored, values["json-out"]!);
+  await prisma.$disconnect();
+  process.exit(0);
+}
+
+if (values.rejudge && values.triage) {
+  throw new Error("--rejudge and --triage cannot be combined");
+}
+
+if (values.triage) {
+  const triageRunner = values.plan ? "chatgpt-plan" : "claude-code";
+  if (triageRunner === "chatgpt-plan") {
+    // Install the AI Gateway fetch guard and verify the local ChatGPT plan
+    // session before touching Postgres.
+    const { chatGptPlanAccessToken, localChatGptPlanEnabled } = await import(
+      "@/lib/local-chatgpt-plan"
+    );
+    if (!localChatGptPlanEnabled()) {
+      throw new Error(
+        "--triage --plan requires SOKO_BOT_LOCAL_CHATGPT_PLAN=1 and refuses the paid AI Gateway.",
+      );
+    }
+    await chatGptPlanAccessToken();
+  } else {
+    // Fail closed before touching DB if the local Claude Code CLI is unavailable.
+    const { assertClaudeCodeJudgeAvailable } = await import(
+      "@/lib/soko-bot/claude-code-judge"
+    );
+    await assertClaudeCodeJudgeAvailable();
+  }
+  const { default: prisma } = await import("@/lib/db/prisma");
+  const { getEvalRunReport } = await import(
+    "@/services/evals/eval-runs.service"
+  );
+  const { classifyEvalRunFailures, formatFirstCauseCounts } = await import(
+    "@/services/evals/ownerbench/first-cause"
+  );
+  const { runOutputLines } = await import(
+    "@/services/evals/ownerbench/run-output"
+  );
+  const report = await getEvalRunReport(values.triage);
+  if (report.run.status === "QUEUED" || report.run.status === "RUNNING") {
+    console.error(
+      `Run ${values.triage} is still ${report.run.status}; wait for it to finish before triaging.`,
+    );
+    await prisma.$disconnect();
+    process.exit(2);
+  }
+  const triaged = await classifyEvalRunFailures({
+    report,
+    runner: triageRunner,
+    onProgress: ({ completed, total, label, cause }) => {
+      console.log(`  [${completed}/${total}] ${label}\t${cause}`);
+    },
+  });
+  const flatResults = triaged.cases.flatMap((evalCase) => evalCase.results);
+  for (const line of runOutputLines(flatResults)) console.log(line);
+  const summary = triaged.firstCauseSummary;
+  console.log(
+    `\nFirst-cause triage (${summary.classified}/${summary.totalFailed} failed results; triage aid only, grades unchanged):`,
+  );
+  console.log(`  Dev:      ${formatFirstCauseCounts(summary.dev) || "none"}`);
+  console.log(
+    `  Held-out: ${formatFirstCauseCounts(summary.holdout) || "none"}`,
+  );
+  if (Object.keys(summary.holdout).length > 0) {
+    console.log(
+      "\nThe run holds held-out journeys: share only aggregate cause totals, never per-case held-out output from --json-out.",
+    );
+  }
+  await writeReportJson(triaged, values["json-out"]!);
   await prisma.$disconnect();
   process.exit(0);
 }
