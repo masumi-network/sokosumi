@@ -40,6 +40,7 @@ import { cmoV24 } from "./cmo-v24.js";
 import { cmoV25 } from "./cmo-v25.js";
 import { cmoWritesStrategyStep } from "./cmo-v25-skills.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
+import { v40E13 } from "./e13-test-versions.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -90,6 +91,7 @@ import { v36 } from "./v36.js";
 import { v37 } from "./v37.js";
 import { v38 } from "./v38.js";
 import { v39 } from "./v39.js";
+import { v40 } from "./v40.js";
 
 /** Newest last. To iterate, add `vN.ts` and append it here. */
 export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
@@ -132,6 +134,8 @@ export const SOKO_BOT_VERSIONS: readonly SokoBotVersion[] = [
   v37,
   v38,
   v39,
+  v40,
+  v40E13,
 ];
 export const DEFAULT_SOKO_BOT_VERSION_ID = "v34";
 
