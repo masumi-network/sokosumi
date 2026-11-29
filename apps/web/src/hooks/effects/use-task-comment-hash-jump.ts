@@ -42,38 +42,40 @@ export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
       const eventId = taskCommentIdFromHash(hash);
       if (eventId) jump(eventId);
     }
-    function checkLater() {
+    // One pending check at a time; the cleanup clears it.
+    function schedule(check: () => void, delay: number) {
       clearTimeout(timer);
-      timer = setTimeout(jumpToHash, 0);
+      timer = setTimeout(check, delay);
+    }
+    function checkLater() {
+      schedule(jumpToHash, 0);
     }
     function watchAfterClick() {
-      clearTimeout(timer);
       const until = Date.now() + CLICK_WATCH_MS;
       const tick = () => {
         if (window.location.hash !== lastHash || Date.now() > until) {
           jumpToHash();
           return;
         }
-        timer = setTimeout(tick, CLICK_POLL_MS);
+        schedule(tick, CLICK_POLL_MS);
       };
-      timer = setTimeout(tick, 0);
+      schedule(tick, 0);
     }
 
     jumpToHash();
+    const listeners = new AbortController();
+    const { signal } = listeners;
     const navigation = "navigation" in window ? window.navigation : null;
-    window.addEventListener("hashchange", checkLater);
-    window.addEventListener("popstate", checkLater);
+    window.addEventListener("hashchange", checkLater, { signal });
+    window.addEventListener("popstate", checkLater, { signal });
     if (navigation) {
-      navigation.addEventListener("currententrychange", checkLater);
+      navigation.addEventListener("currententrychange", checkLater, { signal });
     } else {
-      document.addEventListener("click", watchAfterClick);
+      document.addEventListener("click", watchAfterClick, { signal });
     }
     return () => {
       clearTimeout(timer);
-      window.removeEventListener("hashchange", checkLater);
-      window.removeEventListener("popstate", checkLater);
-      navigation?.removeEventListener("currententrychange", checkLater);
-      document.removeEventListener("click", watchAfterClick);
+      listeners.abort();
     };
   }, []);
 }
