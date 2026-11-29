@@ -2334,6 +2334,7 @@ describe.runIf(enabled)(
         );
 
         // 7. insertCreditGrant boundaries: refuses root client & Preprod network/transaction
+        const rootReference = `root-client-${randomUUID()}`;
         await expect(
           insertCreditGrant(
             {
@@ -2341,19 +2342,21 @@ describe.runIf(enabled)(
               userId: null,
               organizationId: f.organizationId,
               expiresAt: null,
-              referenceId: `root-client-${randomUUID()}`,
+              referenceId: rootReference,
               referenceType: CreditBucketReferenceType.FREE,
             },
             core.prisma as unknown as Parameters<typeof insertCreditGrant>[1],
           ),
         ).rejects.toThrow(/open transaction/i);
+        // Refused before the statement: neither half of the grant, with or without its pair.
         expect(
           await core.mainnet().transaction.count({
-            where: {
-              organizationId: f.organizationId,
-              amount: 47n,
-              sourceCreditBucket: null,
-            },
+            where: { organizationId: f.organizationId, amount: 47n },
+          }),
+        ).toBe(0);
+        expect(
+          await core.mainnet().creditBucket.count({
+            where: { referenceId: rootReference },
           }),
         ).toBe(0);
 

@@ -1,3 +1,5 @@
+import { types } from "node:util";
+
 import { v7 as uuidv7 } from "uuid";
 
 import {
@@ -186,24 +188,33 @@ function createInvalidDateError(
   );
 }
 
-/** Refuses what Prisma's create refuses before it sends anything. */
-function validateGrantValues(params: InsertCreditGrantParams): void {
+/**
+ * Refuses what Prisma's create refuses before it sends anything, and returns
+ * the dates as this realm's `Date`s for the binds. A genuine Date from another
+ * realm (a VM context, a worker) is accepted, as Prisma's create accepts it.
+ * Contract, narrower than Prisma's create: `amount` must be a bigint (an
+ * integer JS number is refused) and each date a Date or null (an ISO string
+ * is refused), as the declared types say.
+ */
+function validateGrantValues(params: InsertCreditGrantParams): {
+  activatesAt: Date | null;
+  expiresAt: Date | null;
+} {
   if (typeof params.amount !== "bigint") {
     throw new Prisma.PrismaClientValidationError(
       "Invalid value for argument `amount`: Expected BigInt.",
       { clientVersion: Prisma.prismaVersion.client },
     );
   }
-  for (const argument of ["activatesAt", "expiresAt"] as const) {
-    const value = params[argument];
-    if (
-      value !== null &&
-      value !== undefined &&
-      !(value instanceof Date && Number.isFinite(value.getTime()))
-    ) {
-      throw createInvalidDateError(argument);
-    }
-  }
+  const asDate = (argument: "activatesAt" | "expiresAt"): Date | null => {
+    const value: unknown = params[argument];
+    if (value === null || value === undefined) return null;
+    // `instanceof Date` is false for a Date from another realm; `isDate` is not.
+    const time = types.isDate(value) ? value.getTime() : Number.NaN;
+    if (!Number.isFinite(time)) throw createInvalidDateError(argument);
+    return new Date(time);
+  };
+  return { activatesAt: asDate("activatesAt"), expiresAt: asDate("expiresAt") };
 }
 
 interface GrantStatementRow {
@@ -234,7 +245,7 @@ export async function insertCreditGrant(
   tx: OpenTransactionClient,
 ): Promise<{ bucketId: string; transactionId: string }> {
   assertMainnetClient(params, tx, { requireOpenTransaction: true });
-  validateGrantValues(params);
+  const { activatesAt, expiresAt } = validateGrantValues(params);
   const transactionId = uuidv7();
   const bucketId = uuidv7();
   const now = new Date();
@@ -242,7 +253,6 @@ export async function insertCreditGrant(
     params.transactionUserId === undefined
       ? params.userId
       : params.transactionUserId;
-  const activatesAt = params.activatesAt ?? null;
   const referenceNote = params.referenceNote ?? null;
   const projectId = params.projectId ?? null;
 
@@ -274,7 +284,7 @@ export async function insertCreditGrant(
         ${now},
         ${now},
         ${params.amount},
-        ${params.expiresAt},
+        ${expiresAt},
         ${activatesAt},
         ${params.referenceId},
         CAST(${params.referenceType}::text AS ${netType("mainnet", "CreditBucketReferenceType")}),

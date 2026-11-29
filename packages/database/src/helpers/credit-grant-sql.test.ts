@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
@@ -81,6 +83,7 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     await expect(insertCreditGrant(baseParams, mock.tx)).rejects.toThrow(
       /open transaction/i,
     );
+    expect(mock.queryRaw).not.toHaveBeenCalled();
     expect(mock.executeRaw).not.toHaveBeenCalled();
   });
 
@@ -244,6 +247,10 @@ describe("credit-grant-sql boundaries and error mapping", () => {
       { expiresAt: new Date(Number.NaN) },
       { activatesAt: new Date("not a date") },
       { amount: 100 as unknown as bigint },
+      // Outside the helper's contract, though Prisma's create would take them.
+      { expiresAt: "2026-12-01T00:00:00.000Z" as unknown as Date },
+      { amount: 100 as unknown as bigint, expiresAt: new Date() },
+      { expiresAt: { [Symbol.toStringTag]: "Date" } as unknown as Date },
     ]) {
       const mock = makeTxMock();
       await expect(
@@ -251,5 +258,42 @@ describe("credit-grant-sql boundaries and error mapping", () => {
       ).rejects.toBeInstanceOf(Prisma.PrismaClientValidationError);
       expect(mock.queryRaw).not.toHaveBeenCalled();
     }
+  });
+
+  it("binds a genuine Date from another realm as a local Date", async () => {
+    const foreign = runInNewContext(
+      'new Date("2026-12-01T00:00:00.000Z")',
+    ) as Date;
+    expect(foreign instanceof Date).toBe(false);
+    const mock = makeTxMock();
+    await insertCreditGrant(
+      { ...baseParams, expiresAt: foreign, activatesAt: foreign },
+      mock.tx,
+    );
+    expect(mock.queryRaw).toHaveBeenCalledTimes(1);
+    const binds = mock.queryRaw.mock.calls[0]?.slice(1) ?? [];
+    const dates = binds.filter((value) => value instanceof Date) as Date[];
+    expect(dates.filter((d) => d.getTime() === foreign.getTime())).toHaveLength(
+      2,
+    );
+  });
+
+  // A column added to either model must be written here, as Prisma's create
+  // writes its default on today's layout: fails instead of going missing on split.
+  it("writes every CreditBucket and Transaction column", async () => {
+    const mock = makeTxMock();
+    await insertCreditGrant(baseParams, mock.tx);
+    const text = (mock.queryRaw.mock.calls[0]?.[0] as string[]).join("?");
+    const inserted = [...text.matchAll(/INSERT INTO\s*\?\s*\(([^)]*)\)/g)].map(
+      (match) =>
+        (match[1] ?? "")
+          .split(",")
+          .map((column) => column.trim().replaceAll('"', ""))
+          .sort(),
+    );
+    expect(inserted).toEqual([
+      Object.values(Prisma.CreditBucketScalarFieldEnum).sort(),
+      Object.values(Prisma.TransactionScalarFieldEnum).sort(),
+    ]);
   });
 });
