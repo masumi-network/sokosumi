@@ -675,6 +675,7 @@ export async function planMarketingStrategyPosts(
       status: true,
       provider: true,
       revision: true,
+      text: true,
       socialConnectionId: true,
       socialConnection: { select: { subscriptionType: true } },
       planning: true,
@@ -867,8 +868,15 @@ export async function planMarketingStrategyPosts(
       parseSocialPostMedia(post.media, post.id).length > 0;
     // A scheduled post's words and time change through Social, which checks them.
     const draft = post.status !== "SCHEDULED" || remake;
+    const existingWritten = postWritten(
+      { text: post.text, provider: post.provider },
+      stored,
+    );
+    const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
     const updatedPlanning =
-      draft && entryDraft ? { ...planning, textAuthored: true } : planning;
+      (draft && Boolean(entryDraft)) || existingWritten
+        ? { ...cleanPlanning, textAuthored: true }
+        : cleanPlanning;
     const postSubscriptionType = post.socialConnectionId
       ? (connectionById.get(post.socialConnectionId)?.subscriptionType ??
         post.socialConnection?.subscriptionType ??
@@ -896,11 +904,21 @@ export async function planMarketingStrategyPosts(
                       ? {
                           text: clipText(
                             entryDraft,
-                            provider,
+                            post.provider,
                             postSubscriptionType,
                           ),
                         }
-                      : {}),
+                      : !existingWritten
+                        ? {
+                            text: placeholderText(
+                              {
+                                brief: cleanPlanning.brief,
+                                title: cleanPlanning.title ?? entry.title,
+                              },
+                              post.provider,
+                            ),
+                          }
+                        : {}),
                   }
                 : {}),
               revision: { increment: 1 },

@@ -102,6 +102,7 @@ export function postWritten(
 ): boolean {
   if (post.text.trim() === "") return false;
   if (!planning || planning.textAuthored === true) return true;
+  if (planning.textAuthored === false) return false;
   const title = planning.title ?? post.text.slice(0, 80);
   const entry = { brief: planning.brief, title };
   return (

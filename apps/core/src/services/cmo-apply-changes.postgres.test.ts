@@ -30,7 +30,10 @@ import {
 } from "@/helpers/cmo-post-plan";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
-import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import {
+  persistedToolResult,
+  TOOL_RESULT_MAX_BYTES,
+} from "@/lib/soko-bot/persisted-value";
 import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
@@ -67,6 +70,7 @@ import {
   updateSocialPost,
 } from "@/services/social-posts.service";
 import {
+  CMO_CALENDAR_RESPONSE_CAP_BYTES,
   CMO_READ_CAP_BYTES,
   executeCmoRead,
 } from "@/services/soko-bot-runtime/cmo-reads";
@@ -75,6 +79,7 @@ import {
   listOutsidePlanUpcomingPosts,
   replayWriteStrategyResult,
 } from "@/services/soko-bot-runtime/cmo-strategy-step";
+import { executeTool } from "@/services/soko-bot-runtime/execution";
 import { withFixtureSchemas } from "@/test/split-layout";
 
 const enabled =
@@ -3549,6 +3554,230 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(scheduledKeep.status).toBe("SCHEDULED");
   });
 
+  it("preserves unwritten status when adding or replacing briefs and keeps comment-only saves unwritten (C12a/C12b)", async () => {
+    const world = await seed();
+
+    // C12a(1): Title-only draft created by planMarketingStrategyPosts stays unwritten when
+    // a brief is added on a second call, and again when that brief is replaced on a third call.
+    const titleOnlyEntry: CmoCalendarEntry = {
+      id: "title-then-brief",
+      date: day(6),
+      time: "09:00",
+      channel: "linkedin",
+      format: "post",
+      title: "Launch announcement",
+      status: "draft",
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [titleOnlyEntry],
+      creator: { userId: world.ownerId },
+    });
+    const afterTitleOnly = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "title-then-brief" },
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterTitleOnly.text).toBe("Launch announcement");
+    expect(
+      postWritten(afterTitleOnly, planningMetaOf(afterTitleOnly.planning)),
+    ).toBe(false);
+
+    const addedBrief = "Explain the new Starter tier and zero setup fees.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [{ ...titleOnlyEntry, brief: addedBrief }],
+      creator: { userId: world.ownerId },
+    });
+    const afterBriefAdded = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterTitleOnly.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterBriefAdded.text).toBe(addedBrief);
+    expect(
+      planningMetaOf(afterBriefAdded.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(afterBriefAdded, planningMetaOf(afterBriefAdded.planning)),
+    ).toBe(false);
+
+    const replacedBrief = "Highlight annual billing savings and team seats.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [{ ...titleOnlyEntry, brief: replacedBrief }],
+      creator: { userId: world.ownerId },
+    });
+    const afterBriefReplaced = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterTitleOnly.id },
+      select: {
+        id: true,
+        provider: true,
+        text: true,
+        revision: true,
+        planning: true,
+      },
+    });
+    expect(afterBriefReplaced.text).toBe(replacedBrief);
+    expect(
+      planningMetaOf(afterBriefReplaced.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(
+        afterBriefReplaced,
+        planningMetaOf(afterBriefReplaced.planning),
+      ),
+    ).toBe(false);
+
+    const listedUnwritten = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    const unwrittenEntry = listedUnwritten.find(
+      (item) => item.entryId === "title-then-brief",
+    );
+    expect(unwrittenEntry?.entry.status).toBe("idea");
+    expect(unwrittenEntry?.entry.draft).toBeUndefined();
+    expect(
+      cmoWriterPieces([
+        {
+          ...unwrittenEntry!.entry,
+          media: unwrittenEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toHaveLength(1);
+
+    // C12a(2): Legacy title-only draft (without textAuthored in planning JSON) also stays
+    // unwritten when a brief is added.
+    const legacyTitleOnly = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        text: "Legacy title only",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "legacy-title-only",
+          title: "Legacy title only",
+          format: "post",
+        }),
+      },
+      select: { id: true },
+    });
+    const legacyNewBrief = "Fresh brief added to legacy title-only post.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        {
+          id: "legacy-title-only",
+          date: day(7),
+          time: "09:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Legacy title only",
+          brief: legacyNewBrief,
+          status: "draft",
+        },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const afterLegacyBrief = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: legacyTitleOnly.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterLegacyBrief.text).toBe(legacyNewBrief);
+    expect(
+      planningMetaOf(afterLegacyBrief.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(afterLegacyBrief, planningMetaOf(afterLegacyBrief.planning)),
+    ).toBe(false);
+
+    // C12b: Comment-only updateSocialPost (omitting text, as Web composer now sends) keeps
+    // a planned LinkedIn draft unwritten, while an intentional verbatim caption
+    // update marks textAuthored: true and survives subsequent brief updates.
+    const afterCommentOnly = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: afterBriefReplaced.id,
+      revision: afterBriefReplaced.revision,
+      firstComment: "Read the full breakdown in the comments.",
+    });
+    const rowAfterCommentOnly = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterBriefReplaced.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(
+      planningMetaOf(rowAfterCommentOnly.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(
+        rowAfterCommentOnly,
+        planningMetaOf(rowAfterCommentOnly.planning),
+      ),
+    ).toBe(false);
+
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: afterBriefReplaced.id,
+      revision: afterCommentOnly.revision,
+      text: replacedBrief,
+      firstComment: "Read the full breakdown in the comments.",
+    });
+    const rowAfterVerbatimSave = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterBriefReplaced.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(planningMetaOf(rowAfterVerbatimSave.planning)?.textAuthored).toBe(
+      true,
+    );
+    expect(
+      postWritten(
+        rowAfterVerbatimSave,
+        planningMetaOf(rowAfterVerbatimSave.planning),
+      ),
+    ).toBe(true);
+
+    // Subsequent planning brief change on the now-authored draft preserves the written copy.
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        { ...titleOnlyEntry, brief: "Different brief after caption authored." },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const rowAfterAuthoredBriefEdit = await prisma.socialPost.findUniqueOrThrow(
+      {
+        where: { id: afterBriefReplaced.id },
+        select: { id: true, provider: true, text: true, planning: true },
+      },
+    );
+    expect(rowAfterAuthoredBriefEdit.text).toBe(replacedBrief);
+    expect(
+      planningMetaOf(rowAfterAuthoredBriefEdit.planning)?.textAuthored,
+    ).toBe(true);
+    expect(
+      postWritten(
+        rowAfterAuthoredBriefEdit,
+        planningMetaOf(rowAfterAuthoredBriefEdit.planning),
+      ),
+    ).toBe(true);
+  });
+
   it("lists upcoming unsent posts outside the strategy plan plus linked video copies with bounded copy, firstComment, and cap", async () => {
     const world = await seed();
     const otherWorld = await seed();
@@ -4176,6 +4405,242 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         authorized as never,
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
+  });
+
+  it("keeps a 20-ID multilingual version-pinned read_calendar page under 16 KiB and preserves chunk + nextOffset across executeTool replay", async () => {
+    const world = await seed();
+    const carouselId = `轮播${"多语言定价方案内容".repeat(6)}`.slice(0, 55);
+    expect(carouselId.length).toBe(55);
+    const otherIds = Array.from({ length: 19 }, (_, i) => {
+      const id =
+        `条目${String(i + 1).padStart(2, "0")}${"多语言社媒日程".repeat(8)}`.slice(
+          0,
+          55,
+        );
+      expect(id.length).toBe(55);
+      return id;
+    });
+    const all20Ids = [carouselId, ...otherIds];
+
+    const largeEntry: CmoCalendarEntry = {
+      id: carouselId,
+      date: day(6),
+      time: "10:00",
+      channel: "instagram",
+      format: "carousel",
+      title: "多语言定价轮播",
+      status: "idea",
+      brief: `批准版本定价说明 $29/mo ${"详细轮播文案说明".repeat(220)}`,
+      visual: `多语言视觉设计描述 ${"品牌视觉规范细节".repeat(220)}`,
+      draft: `Carousel caption: ${"完整多语言说明文案".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(40)}${i === 9 ? " 批准版本旧价$29" : ""}`,
+      ),
+    };
+    expect(
+      Buffer.byteLength(JSON.stringify(largeEntry), "utf8"),
+    ).toBeGreaterThan(CMO_READ_CAP_BYTES);
+
+    const otherEntries: CmoCalendarEntry[] = otherIds.map((id, i) => ({
+      id,
+      date: day(2 + (i % 10)),
+      time: "09:00",
+      channel: "linkedin",
+      format: "post",
+      title: `Entry ${i + 1}`,
+      brief: `Brief for entry ${i + 1}`,
+      status: "idea",
+    }));
+
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { approvedAt: null, approvedByUserId: null },
+    });
+    const approvedVersion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([largeEntry, ...otherEntries])),
+        approvedAt: new Date(),
+        approvedByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+    // Newer pending strategy alters the carousel so versionId pinning is exercised end-to-end.
+    await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            {
+              ...largeEntry,
+              brief: "Pending proposal $99/mo",
+              visual: "Pending",
+              draft: "Pending $99",
+              slides: ["Pending $99"],
+            },
+            ...otherEntries,
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage: "Inspect all 20 clipped entries.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+        intentId: null,
+        intentRevision: 0,
+      },
+      askedByKind: "OWNER" as const,
+      toolCallLimit: 20,
+    };
+    const runtimeOps = {
+      authorize: async () => authorized,
+      executeAuthorizedTool: (
+        toolInput: Parameters<typeof executeCmoRead>[0],
+      ) => executeCmoRead(toolInput, authorized as never),
+    };
+    const sessionId = randomUUID();
+    const firstCallInput = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-20-multilingual-page-1",
+      capability: "read_calendar" as const,
+      input: { versionId: approvedVersion.id, ids: all20Ids },
+    };
+
+    type CalendarPage = {
+      strategy: { versionId?: string; approved: boolean };
+      ids: string[];
+      pieces: {
+        id: string;
+        partial: boolean;
+        offset: number;
+        nextOffset: number | null;
+        chunk: string;
+      }[];
+      matched: number;
+      more?: number;
+      remainingIds?: string[];
+      note: string;
+      truncated?: boolean;
+      preview?: string;
+    };
+
+    const firstPage = (await executeTool(
+      runtimeOps as never,
+      firstCallInput as never,
+    )) as CalendarPage;
+    const firstPageBytes = Buffer.byteLength(JSON.stringify(firstPage), "utf8");
+    expect(firstPageBytes).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(firstPageBytes).toBeLessThanOrEqual(TOOL_RESULT_MAX_BYTES);
+    expect(firstPageBytes).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
+    expect(firstPage.strategy.versionId).toBe(approvedVersion.id);
+    expect(firstPage.strategy.approved).toBe(true);
+    expect(firstPage.matched).toBe(20);
+    expect(firstPage.more).toBe(19);
+    expect(firstPage.remainingIds).toEqual(otherIds);
+    expect(firstPage.pieces).toHaveLength(1);
+    expect(firstPage.pieces[0]?.id).toBe(carouselId);
+    expect(firstPage.pieces[0]?.partial).toBe(true);
+    expect(firstPage.pieces[0]?.nextOffset).toBeGreaterThan(0);
+
+    // Persisted audit row must hold the complete page (no truncated preview).
+    const storedRow = await prisma.sokoBotToolCall.findUniqueOrThrow({
+      where: {
+        turnId_toolCallId: {
+          turnId: turn.id,
+          toolCallId: firstCallInput.toolCallId,
+        },
+      },
+      select: { status: true, result: true },
+    });
+    expect(storedRow.status).toBe("COMPLETED");
+    const storedResult = storedRow.result as Record<string, unknown>;
+    expect(storedResult.truncated).toBeUndefined();
+    expect(storedResult.preview).toBeUndefined();
+
+    // Retrying executeTool with the exact same toolCallId returns the identical pinned page + nextOffset.
+    const replayedPage = (await executeTool(
+      runtimeOps as never,
+      firstCallInput as never,
+    )) as CalendarPage;
+    expect(replayedPage.truncated).toBeUndefined();
+    expect(replayedPage.preview).toBeUndefined();
+    expect(replayedPage).toEqual(firstPage);
+
+    // Following nextOffset from the replayed page reconstructs the full >24 KiB carousel verbatim.
+    const chunks = [replayedPage.pieces[0]!.chunk];
+    let offset: number | null = replayedPage.pieces[0]!.nextOffset;
+    let step = 1;
+    while (offset !== null && step < 12) {
+      step += 1;
+      const nextPage = (await executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: `rc-20-multilingual-page-${step}`,
+          capability: "read_calendar",
+          input: { versionId: approvedVersion.id, ids: [carouselId], offset },
+        } as never,
+      )) as CalendarPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(nextPage), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(nextPage.strategy.versionId).toBe(approvedVersion.id);
+      chunks.push(nextPage.pieces[0]!.chunk);
+      offset = nextPage.pieces[0]!.nextOffset;
+    }
+    expect(offset).toBeNull();
+    const reconstructed = JSON.parse(chunks.join("")) as CmoCalendarEntry;
+    expect(reconstructed.id).toBe(carouselId);
+    expect(reconstructed.brief).toContain("$29/mo");
+    expect(reconstructed.slides?.[9]).toContain("批准版本旧价$29");
   });
 
   it("materializes drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating published or failed posts (Gap #1a)", async () => {
