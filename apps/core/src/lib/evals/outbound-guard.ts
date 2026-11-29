@@ -74,7 +74,7 @@ async function localBlobRequest(
   init: Parameters<typeof fetch>[1],
 ): Promise<Response> {
   const request = new Request(input, init);
-  if (request.method === "PUT" || request.method === "POST") {
+  if (request.method === "PUT") {
     try {
       const stored = await writeLocalBlob(
         request.url,
@@ -92,12 +92,23 @@ async function localBlobRequest(
       );
     }
   }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return Response.json(
+      { error: { message: `Method ${request.method} is not allowed` } },
+      { status: 405, headers: { allow: "GET, HEAD, PUT" } },
+    );
+  }
   const found = await readLocalBlob(request.url);
-  return found
-    ? new Response(new Uint8Array(found.bytes), {
-        headers: { "content-type": found.contentType },
-      })
-    : new Response("Not found", { status: 404 });
+  if (!found) return new Response("Not found", { status: 404 });
+  return new Response(
+    request.method === "HEAD" ? null : new Uint8Array(found.bytes),
+    {
+      headers: {
+        "content-type": found.contentType,
+        "content-length": String(found.bytes.length),
+      },
+    },
+  );
 }
 
 /**

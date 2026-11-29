@@ -136,3 +136,52 @@ it("lists an owner's file that happens to end in .meta.json", async () => {
   const files = await list({ prefix: "drive/example/" });
   expect(files.blobs.map((file) => file.pathname)).toContain(pathname);
 });
+
+it("refuses POST on a PUT upload grant through both fetch and the loopback https transport", async () => {
+  const grant = await createBlobUploadGrant({
+    pathname: "drive/example/put-only.txt",
+    contentType: "text/plain",
+    access: "private",
+    token: "test-only",
+    addRandomSuffix: false,
+    maximumSizeInBytes: 32,
+    maxSizeBytes: 32,
+  });
+  expect(grant.method).toBe("PUT");
+
+  const viaFetch = await fetch(grant.uploadUrl, {
+    method: "POST",
+    headers: grant.headers,
+    body: "wrong method",
+  });
+  expect(viaFetch.status).toBe(405);
+  expect(await get(grant.pathname)).toBeNull();
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const viaHttpsStatus = await new Promise<number>((resolve, reject) => {
+    const req = https.request(
+      grant.uploadUrl,
+      { method: "POST", headers: grant.headers },
+      (response) => {
+        response.resume();
+        response.on("end", () => resolve(response.statusCode ?? 0));
+      },
+    );
+    req.on("error", reject);
+    req.end("wrong method via https");
+  });
+  expect(viaHttpsStatus).toBe(405);
+  expect(await get(grant.pathname)).toBeNull();
+
+  // Neither rejected POST spent the grant; the granted PUT still succeeds.
+  const viaPut = await fetch(grant.uploadUrl, {
+    method: "PUT",
+    headers: grant.headers,
+    body: "put works",
+  });
+  expect(viaPut.status).toBe(200);
+  const stored = await get(grant.pathname);
+  expect(await new Response(stored?.stream).text()).toBe("put works");
+  expect(transport).not.toHaveBeenCalled();
+  expect(outboundAttempts()).toEqual([]);
+});
