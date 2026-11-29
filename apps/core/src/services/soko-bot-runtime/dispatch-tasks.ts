@@ -31,20 +31,23 @@ import { type RuntimeOperations } from "./operations";
 import { setTaskParent } from "./task-parent";
 
 /**
- * Whether the Task's own Coworker turned it down: read through Core's Task
- * scope (workspace, reader, archive rules), FAILED, assigned to a Coworker,
- * and that Coworker set the latest FAILED. A Task a person, a bot or the
- * system failed is not a decline.
+ * The reason the Task's own Coworker gave when it set the Task FAILED, read
+ * through Core's Task scope (workspace, reader, archive rules); null unless
+ * the Task is FAILED, assigned to a Coworker, and that Coworker set the
+ * latest FAILED. Whether it was a "no" or a processing failure is in the
+ * reason, for the bot to read; Core does not decide it.
  */
-async function coworkerDeclined(
+async function coworkerFailure(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
   taskId: string,
-): Promise<boolean> {
+): Promise<{ reason: string } | null> {
   const task = await runtime.readTask(authorized, taskId);
-  if (task?.status !== "FAILED" || !task.assigneeCoworkerId) return false;
+  if (task?.status !== "FAILED" || !task.assigneeCoworkerId) return null;
   const failed = task.events.findLast((event) => event.status === "FAILED");
-  return failed?.author.coworkerId === task.assigneeCoworkerId;
+  return failed?.author.coworkerId === task.assigneeCoworkerId
+    ? { reason: failed.comment ?? "" }
+    : null;
 }
 
 export async function dispatchTasksTools(
@@ -115,8 +118,9 @@ export async function dispatchTasksTools(
         turn: authorized.turn,
         comment: reply.comment,
         shared: !!authorized.reader.sharedScope,
-        declined: getSokoBotVersion(authorized.turn.versionId).declineOptions
-          ? () => coworkerDeclined(runtime, authorized, reply.taskId)
+        coworkerFailure: getSokoBotVersion(authorized.turn.versionId)
+          .declineOptions
+          ? () => coworkerFailure(runtime, authorized, reply.taskId)
           : undefined,
       });
       if (chaseRefusal) throw new SokoBotRuntimeValidationError(chaseRefusal);

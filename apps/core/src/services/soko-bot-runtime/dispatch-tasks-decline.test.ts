@@ -11,7 +11,12 @@ import { dispatchTasksTools } from "./dispatch-tasks";
 const COWORKER = "coworker-one";
 
 function failedTask(
-  events: { status: string; coworkerId?: string; userId?: string }[],
+  events: {
+    status: string;
+    coworkerId?: string;
+    userId?: string;
+    comment?: string;
+  }[],
   assignee: {
     assigneeCoworkerId?: string | null;
     assigneeUserId?: string | null;
@@ -26,6 +31,7 @@ function failedTask(
     events: events.map((event, index) => ({
       id: `event-${index}`,
       status: event.status,
+      comment: event.comment ?? null,
       author: {
         coworkerId: event.coworkerId ?? null,
         userId: event.userId ?? null,
@@ -79,15 +85,36 @@ describe("reply_to_task on a failed Task (E13)", () => {
     const { message, runtime } = await reply(
       failedTask([
         { status: "READY", userId: "owner-one" },
-        { status: "FAILED", coworkerId: COWORKER },
+        {
+          status: "FAILED",
+          coworkerId: COWORKER,
+          comment: "At capacity until Monday.",
+        },
       ]),
     );
-    expect(message).toMatch(/Coworker set it FAILED/);
+    expect(message).toMatch(
+      /Coworker set it FAILED, saying: "At capacity until Monday\."/,
+    );
     expect(runtime.readTask).toHaveBeenCalledWith(
       expect.anything(),
       "task-one",
     );
     expect(runtime.replyToTask).not.toHaveBeenCalled();
+  });
+
+  it("reports a Coworker's processing failure with its reason, not as a refusal", async () => {
+    const { message } = await reply(
+      failedTask([
+        {
+          status: "FAILED",
+          coworkerId: COWORKER,
+          comment: "The input format was invalid.",
+        },
+      ]),
+    );
+    expect(message).toMatch(/saying: "The input format was invalid\."/);
+    expect(message).toMatch(/information you hold would fix/);
+    expect(message).not.toMatch(/turned down/);
   });
 
   it("holds a chase on the owner's failed Task without inventing a Coworker refusal", async () => {
