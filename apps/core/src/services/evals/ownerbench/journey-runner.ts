@@ -4,7 +4,10 @@ import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
-import { setEvalCoworkerScript } from "@/lib/evals/fake-coworker";
+import {
+  EVAL_COWORKER_MODEL_ID,
+  setEvalCoworkerScript,
+} from "@/lib/evals/fake-coworker";
 import { recordCoreWarning } from "@/lib/evlog";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
 import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
@@ -1384,13 +1387,15 @@ export async function journeyTokens(turnIds: readonly string[]) {
     }),
     // A model call that answered without reporting usage records 0 tokens:
     // no measurement, so it can't pull the journey's cost down. (Local
-    // embeddings run in process and have no usage to report.)
+    // embeddings and the eval world's fake Coworker run in process and have
+    // no usage to report.)
     prisma.sokoBotModelCall.count({
       where: {
         ...where,
         failed: false,
         inputTokens: 0,
         role: { not: "embedding" },
+        requestedModel: { not: EVAL_COWORKER_MODEL_ID },
       },
     }),
     // Every model, embeddings included: an in-process embedding reports no

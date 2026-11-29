@@ -825,6 +825,19 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
       data: { inputTokens: 600 },
     });
     expect((await journeyTokens([root.id])).pricedUsd).toBeNull();
+    await prisma.sokoBotModelCall.delete({ where: { id: embedding.id } });
+    // The fake Coworker answers in process with no tokens by design: its
+    // calls leave the journey measured and priced.
+    await prisma.sokoBotModelCall.create({
+      data: {
+        turnId: root.id,
+        role: "check",
+        requestedModel: "eval-coworker",
+        failed: false,
+      },
+    });
+    expect((await journeyTokens([root.id])).inputTokensPerTurn).toBe(150);
+    expect((await journeyTokens([root.id])).pricedUsd).not.toBeNull();
     await prisma.sokoBotModelCall.deleteMany({
       where: { turnId: { in: [root.id, child.id] } },
     });
