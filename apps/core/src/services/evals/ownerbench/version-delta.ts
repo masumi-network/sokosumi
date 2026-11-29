@@ -63,6 +63,12 @@ interface Totals {
   stepsPassed: number;
   inputTokensPerTurn: number | null;
   pricedUsdPerTurn: number | null;
+  /**
+   * R10-B: list-price cost of every scored repeat over the repeats that
+   * passed. A version dearer per turn that passes far more is cheaper per
+   * pass. Null with no pass, or when any journey is unpriced.
+   */
+  pricedUsdPerPass: number | null;
 }
 
 /**
@@ -170,6 +176,9 @@ function totals(
     0,
   );
   const runs = scored.reduce((sum, side) => sum + side.runs, 0);
+  const passes = scored.reduce((sum, side) => sum + side.passes, 0);
+  const allPriced =
+    scored.length > 0 && scored.every((side) => side.pricedUsd !== null);
   return {
     passed: scored.filter((side) => side.status === "PASSED").length,
     incomplete: scored.filter((side) => side.status === "INCOMPLETE").length,
@@ -180,6 +189,7 @@ function totals(
     stepsPassed: scored.reduce((sum, side) => sum + side.stepsPassed, 0),
     inputTokensPerTurn: turns ? Math.round(tokens / turns) : null,
     pricedUsdPerTurn: pricedTurns ? pricedUsd / pricedTurns : null,
+    pricedUsdPerPass: allPriced && passes > 0 ? pricedUsd / passes : null,
   };
 }
 

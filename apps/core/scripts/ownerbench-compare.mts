@@ -68,7 +68,7 @@ const percent = (share: number | null) =>
   share === null ? "?" : `${Math.round(share * 100)}%`;
 
 function totalsLine(label: string, totals: VersionDelta["baseline"]) {
-  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn, ${usd(totals.pricedUsdPerTurn)} per turn at list price (the bar's cost, B6)`;
+  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn, ${usd(totals.pricedUsdPerTurn)} per turn at list price (the bar's cost, B6), ${usd(totals.pricedUsdPerPass)} per passed journey (R10-B)`;
 }
 
 /** List-price cost per turn, in micro-dollars for readability. */

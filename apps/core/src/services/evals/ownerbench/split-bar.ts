@@ -101,13 +101,18 @@ function paired(
   const base = sum(control);
   const cand = sum(candidate);
   const noise = again ? Math.abs(base - sum(again)) : null;
-  const round = (value: number) => Math.round(value * 100) / 100;
+  // Steps are averages over repeats: compare the rounded figures the report
+  // shows, so a float remainder (8.67 vs 8.6666…) is never a gain or a loss.
+  // `+ 0` turns -0 into 0, so a tiny negative remainder never prints "-0".
+  const round = (value: number) => Math.round(value * 100) / 100 + 0;
+  const gain = round(cand - base);
+  const floor = noise === null ? null : round(noise);
   return {
     control: round(base),
     candidate: round(cand),
-    gain: round(cand - base),
-    noise: noise === null ? null : round(noise),
-    verdict: pairedVerdict(cand - base, noise),
+    gain,
+    noise: floor,
+    verdict: pairedVerdict(gain, floor),
   };
 }
 

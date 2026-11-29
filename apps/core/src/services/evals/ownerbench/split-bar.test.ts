@@ -262,6 +262,29 @@ describe("graduates", () => {
   });
 });
 
+describe("steps averaged over repeats", () => {
+  it("reads equal steps as no change, not a float-remainder gain", () => {
+    // 5/3 steps on both sides, summed in a different order: 2.2e-16 apart.
+    const thirds = (y: number[], z: number[]) =>
+      report({
+        "owner-x": [0, 0, 0].map((value): Row => ["FAILED", value]),
+        "owner-y": y.map((value): Row => ["FAILED", value]),
+        "owner-z": z.map((value): Row => ["FAILED", value]),
+      });
+    const result = splitSet({
+      baselines: [thirds([0, 0, 0], [2, 2, 1])],
+      candidate: thirds([1, 0, 0], [2, 1, 1]),
+      ids: ["owner-x", "owner-y", "owner-z"],
+      minimumRepeats: 3,
+      requireRealJev: false,
+    });
+    expect(result.capability.stepsPassed).toMatchObject({
+      gain: 0,
+      verdict: "no change",
+    });
+  });
+});
+
 describe("pairedVerdict", () => {
   it("reads a change within the A/A gap as no change, and without A/A any change counts", () => {
     expect(pairedVerdict(2, 2)).toBe("no change");
