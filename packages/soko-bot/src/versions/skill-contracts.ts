@@ -86,6 +86,40 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "wait_for desc names post_chat on send_message version (fix PR 2)",
   "check1b:v37:desc:wait_for:post_chat":
     "wait_for desc names post_chat on send_message version (fix PR 2)",
+  "check1b:v38:skill:result-cards:post_chat":
+    "result-cards names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v38:desc:preview_result:post_chat":
+    "preview_result desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v38:desc:create_schedule:post_chat":
+    "create_schedule desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v38:desc:wait_for:ask_coworker":
+    "wait_for desc names ask_coworker on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v38:desc:wait_for:post_chat":
+    "wait_for desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v39:desc:preview_result:post_chat":
+    "preview_result desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v39:desc:create_schedule:post_chat":
+    "create_schedule desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v39:desc:wait_for:ask_coworker":
+    "wait_for desc names ask_coworker on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v39:desc:wait_for:post_chat":
+    "wait_for desc names post_chat on send_message version (inherited from v37, fix PR 2)",
+  "check1b:v40:desc:preview_result:post_chat":
+    "preview_result desc names post_chat on send_message version (inherited from v39, fix PR 2)",
+  "check1b:v40:desc:create_schedule:post_chat":
+    "create_schedule desc names post_chat on send_message version (inherited from v39, fix PR 2)",
+  "check1b:v40:desc:wait_for:ask_coworker":
+    "wait_for desc names ask_coworker on send_message version (inherited from v39, fix PR 2)",
+  "check1b:v40:desc:wait_for:post_chat":
+    "wait_for desc names post_chat on send_message version (inherited from v39, fix PR 2)",
+  "check1b:v40-e16:desc:preview_result:post_chat":
+    "preview_result desc names post_chat on send_message version (inherited unchanged from v40, fix PR 2)",
+  "check1b:v40-e16:desc:create_schedule:post_chat":
+    "create_schedule desc names post_chat on send_message version (inherited unchanged from v40, fix PR 2)",
+  "check1b:v40-e16:desc:wait_for:ask_coworker":
+    "wait_for desc names ask_coworker on send_message version (inherited unchanged from v40, fix PR 2)",
+  "check1b:v40-e16:desc:wait_for:post_chat":
+    "wait_for desc names post_chat on send_message version (inherited unchanged from v40, fix PR 2)",
 
   // Check 1b: cmo-v24 (`skillsOnDemand`) drops `read_writing_skill` in favor
   // of `read_skill`; skillIndexSection currently bridges the alias.
@@ -97,6 +131,30 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
   "check1b:cmo-v24:skill:cmo-newsletter:read_writing_skill":
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
+  "check1b:cmo-v26:systemPrompt:read_writing_skill":
+    "cmo-v26 inherits cmo-v24 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v26:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v26:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v26:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v27:systemPrompt:read_writing_skill":
+    "cmo-v27 inherits cmo-v26 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v27:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27",
+  "check1b:cmo-v27:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27",
+  "check1b:cmo-v27:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27",
+  "check1b:cmo-v27-e16:systemPrompt:read_writing_skill":
+    "cmo-v27-e16 inherits cmo-v27 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v27-e16:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27-e16",
+  "check1b:cmo-v27-e16:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27-e16",
+  "check1b:cmo-v27-e16:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v27-e16",
 
   // Check 1b: Cuso `cmo-code-tools` and four tool descriptions name tools Cuso
   // does not hold.
@@ -148,6 +206,54 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "cusoToolDescription(wait_for) names find_integrations (fix PR 3)",
   "check1b:cmo-v25:desc:wait_for:find_integrations":
     "cusoToolDescription(wait_for) names find_integrations (fix PR 3)",
+  "check1b:cmo-v26:skill:cmo-code-tools:read_email":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:skill:cmo-code-tools:read_email":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:skill:cmo-code-tools:read_email":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:skill:cmo-code-tools:search_inbox":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:skill:cmo-code-tools:search_inbox":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:skill:cmo-code-tools:search_inbox":
+    "cmo-code-tools carries Soko Bot's mailbox script example (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:get_ad_campaign:edit_ad_campaign":
+    "cusoToolDescription(get_ad_campaign) names edit_ad_campaign (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:get_ad_campaign:edit_ad_campaign":
+    "cusoToolDescription(get_ad_campaign) names edit_ad_campaign (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:get_ad_campaign:edit_ad_campaign":
+    "cusoToolDescription(get_ad_campaign) names edit_ad_campaign (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:get_market_keywords:find_ad_targeting":
+    "cusoToolDescription(get_market_keywords) names find_ad_targeting (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:get_market_keywords:find_ad_targeting":
+    "cusoToolDescription(get_market_keywords) names find_ad_targeting (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:get_market_keywords:find_ad_targeting":
+    "cusoToolDescription(get_market_keywords) names find_ad_targeting (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:list_integration_tools:create_ad_campaign":
+    "cusoToolDescription(list_integration_tools) names create_ad_campaign (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:list_integration_tools:create_ad_campaign":
+    "cusoToolDescription(list_integration_tools) names create_ad_campaign (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:list_integration_tools:create_ad_campaign":
+    "cusoToolDescription(list_integration_tools) names create_ad_campaign (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:list_integration_tools:read_email":
+    "cusoToolDescription(list_integration_tools) names read_email (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:list_integration_tools:read_email":
+    "cusoToolDescription(list_integration_tools) names read_email (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:list_integration_tools:read_email":
+    "cusoToolDescription(list_integration_tools) names read_email (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:list_integration_tools:search_inbox":
+    "cusoToolDescription(list_integration_tools) names search_inbox (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:list_integration_tools:search_inbox":
+    "cusoToolDescription(list_integration_tools) names search_inbox (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:list_integration_tools:search_inbox":
+    "cusoToolDescription(list_integration_tools) names search_inbox (inherited unchanged from cmo-v27, fix PR 3)",
+  "check1b:cmo-v26:desc:wait_for:find_integrations":
+    "cusoToolDescription(wait_for) names find_integrations (inherited from cmo-v24, fix PR 3)",
+  "check1b:cmo-v27:desc:wait_for:find_integrations":
+    "cusoToolDescription(wait_for) names find_integrations (inherited from cmo-v26, fix PR 3)",
+  "check1b:cmo-v27-e16:desc:wait_for:find_integrations":
+    "cusoToolDescription(wait_for) names find_integrations (inherited unchanged from cmo-v27, fix PR 3)",
 
   // Check 4: Universal rules vs partial schema coverage
   "check4:result-cards-no-card-boundary:skill:result-cards":
