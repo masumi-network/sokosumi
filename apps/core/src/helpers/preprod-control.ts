@@ -411,6 +411,11 @@ export async function networkStamp(
           LEFT JOIN ${sharedTable("sync_metadata")} m
             ON m."key" = ${PREPROD_GENERATION_KEY}`);
     admitted = generation.some((row) => "admitted" in row && row.admitted);
+    // Only a locked, existing pause row fences the stamp: an admitted turn
+    // with none to lock has an unreadable control, not a paused one at 0.
+    if (admitted && pause.length === 0) {
+      throw new Error(`Preprod pause row is missing: ${PREPROD_PAUSE_KEY}`);
+    }
     control = controlOf([
       ...pause,
       ...generation.filter((row) => row.key !== null),

@@ -760,6 +760,66 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           control.readAdmittedPreprodControl(turn.id),
         ).resolves.toEqual({ state: "paused", generation: 0, admitted: true });
       });
+
+      // Codex Astra, PR 2 round 4 (1): the reviewer's schedule. No pause row
+      // to lock is the unreadable control: no stamp, so a raise on another
+      // connection can never commit under a stamp already returned.
+      it("refuses an admitted turn's stamp when the pause row is missing, as an unreadable control", async () => {
+        const world = await seed();
+        const turn = await prisma.sokoBotTurn.create({
+          data: {
+            network: "preprod",
+            preprodGeneration: 0,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "RUNNING",
+            clientTurnId: randomUUID(),
+            userMessage: "How is my board doing?",
+            capabilityNames: [],
+            deadlineAt: new Date(Date.now() + 600_000),
+          },
+        });
+        await prisma.syncMetadata.deleteMany({
+          where: {
+            key: {
+              in: [control.PREPROD_PAUSE_KEY, control.PREPROD_GENERATION_KEY],
+            },
+          },
+        });
+        expectCoreLog(
+          "error",
+          "Could not read the Preprod pause and generation",
+        );
+        let operation: Promise<unknown> | undefined;
+        const sequence: string[] = [];
+        const check = prisma.$transaction(
+          async (tx) => {
+            const stamp = await control.networkStamp(
+              {
+                network: "preprod",
+                expectedPreprodGeneration: 0,
+                admittedTurnId: turn.id,
+              },
+              tx,
+            );
+            sequence.push("fence check returned");
+            operation = world.raise().then(() => {
+              sequence.push("operator committed");
+            });
+            await lockWaited(operation);
+            return stamp;
+          },
+          { isolationLevel: "Serializable" },
+        );
+        await expect(check).rejects.toMatchObject({
+          kind: "preprod_control_unavailable",
+          final: false,
+        });
+        await operation;
+        expect(sequence).toEqual([]);
+      });
     });
 
     describe("who may ask, and where (Carbon 4, 5)", () => {
@@ -1427,6 +1487,52 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           usage: 1,
           debits: 1,
         });
+      });
+
+      // Astra, PR 2 round 4 (1): no pause row to lock settles as an
+      // unreadable control does, not under generation 0 without the fence.
+      it("settles an answered turn with no pause row as with an unreadable control", async () => {
+        expectCoreLog(
+          "error",
+          "Could not read the Preprod pause and generation",
+          2,
+        );
+        const settledWith = async (breakControl: () => Promise<unknown>) => {
+          const turn = await answered(await seed());
+          await breakControl();
+          const settled = await turn.settle().catch((error) => error);
+          await turn.deliver();
+          const {
+            turn: row,
+            reply,
+            mention,
+            deliveries,
+            usage,
+            debits,
+          } = await turn.read();
+          return {
+            settled,
+            row,
+            reply: { content: reply.content, deletedAt: reply.deletedAt },
+            mention,
+            deliveries,
+            usage,
+            debits,
+          };
+        };
+        const unreadable = await settledWith(() =>
+          prisma.syncMetadata.update({
+            where: { key: control.PREPROD_GENERATION_KEY },
+            data: { cursorId: "invalid" },
+          }),
+        );
+        const missing = await settledWith(() =>
+          prisma.syncMetadata.deleteMany({
+            where: { key: control.PREPROD_PAUSE_KEY },
+          }),
+        );
+        expect(missing).toEqual(unreadable);
+        expect(missing).toMatchObject({ usage: 0, debits: 0 });
       });
 
       // Astra, PR 2 round 3 (1): the reviewer's two-connection schedule.

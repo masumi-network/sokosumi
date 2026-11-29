@@ -936,7 +936,8 @@ describe.skipIf(!enabled)(
           const payer = await person("Preprod wallet owner", [
             { name: "crossing", cents: PRICE / 2n, expiresInDays: 30 },
           ]);
-          // A Preprod turn finishes only while its asker keeps access (30-3).
+          // The asker's access is decided at admission (30-3); settlement of an
+          // admitted turn does not check it again.
           await prisma.user.update({
             where: { id: payer.memberId },
             data: { preprodEnabled: true },
