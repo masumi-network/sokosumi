@@ -275,11 +275,11 @@ describe("finishTurn", () => {
     const reply =
       '{"kind":"REPORT","message":"1. Meet the baker.\\n\\n2. Bread."}';
     await finish(reply, false);
-    expect(buildActionResponseMock.mock.calls[0][2]).toBe(
+    expect(buildActionResponseMock.mock.calls[0][3]).toBe(
       "1. Meet the baker.\n\n2. Bread.",
     );
     await finish(reply, true);
-    expect(buildActionResponseMock.mock.calls[1][4]).toEqual({
+    expect(buildActionResponseMock.mock.calls[1][5]).toEqual({
       kind: "REPORT",
       message: "1. Meet the baker.\n\n2. Bread.",
       question: null,
@@ -295,7 +295,7 @@ describe("finishTurn", () => {
     );
     claimsActionMock.mockResolvedValue(true);
     await finish('{"kind":"REPORT","message":"I created the task."}', true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
       replyCheck: "cut",
     });
