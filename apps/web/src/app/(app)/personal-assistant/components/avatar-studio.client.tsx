@@ -105,9 +105,7 @@ function Swatches({
             aria-label={t(colour)}
             title={t(colour)}
             disabled={isDisabled(colour)}
-            onFocus={() =>
-              arrows.onItemFocus(() => colour !== value && onChange(colour))
-            }
+            {...arrows.itemProps(() => colour !== value && onChange(colour))}
             style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
             className={cn(
               "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
@@ -367,13 +365,11 @@ export function AvatarStudio({
                   value={animal}
                   aria-label={t(`animals.${animal}`)}
                   title={t(`animals.${animal}`)}
-                  onFocus={() =>
-                    animalArrows.onItemFocus(
-                      () =>
-                        animal !== look.animal &&
-                        updateLook(withAnimal(look, animal)),
-                    )
-                  }
+                  {...animalArrows.itemProps(
+                    () =>
+                      animal !== look.animal &&
+                      updateLook(withAnimal(look, animal)),
+                  )}
                   className={cn(
                     "focus-visible:ring-ring aspect-square overflow-hidden rounded-xl outline-none focus-visible:ring-2",
                     animal === look.animal &&

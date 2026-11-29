@@ -193,6 +193,26 @@ for (const { name, ...viewport } of PROJECTS) {
         "false",
         "a cancelled press chose Monthly",
       );
+      // A chord on Repeat moves nothing and leaves nothing behind for a
+      // later focus to choose.
+      await weekly.focus();
+      await page.keyboard.press("Control+ArrowRight");
+      await repeat.getByRole("radio", { name: "Monthly" }).focus();
+      // An arrow held in another field does not make a cancelled press choose.
+      await scheduleName.focus();
+      await page.keyboard.down("ArrowRight");
+      await repeat.getByRole("radio", { name: "Monthly" }).hover();
+      await page.mouse.down();
+      await scheduleName.hover();
+      await page.mouse.up();
+      await page.keyboard.up("ArrowRight");
+      assert.equal(
+        await repeat
+          .getByRole("radio", { name: "Weekly" })
+          .getAttribute("aria-checked"),
+        "true",
+        "a chord or a held arrow let Monthly be chosen",
+      );
       await shot("5-new-schedule");
       await main.getByRole("button", { name: "Cancel" }).focus();
       await page.keyboard.press("Enter");

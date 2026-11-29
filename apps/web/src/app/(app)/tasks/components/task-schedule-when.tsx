@@ -103,7 +103,7 @@ function Row({
   htmlFor?: string;
   radio?: Pick<
     React.ComponentProps<typeof RadioGroupPrimitive.Root>,
-    "value" | "onValueChange" | "onKeyDown" | "onPointerDown"
+    "value" | "onValueChange" | "onKeyDown"
   >;
   children: React.ReactNode;
 }) {
@@ -432,11 +432,9 @@ export function TaskScheduleWhen({
           <RadioGroupPrimitive.Item
             key={repeat}
             value={repeat}
-            onFocus={() =>
-              repeatArrows.onItemFocus(
-                () => value.repeat !== repeat && set({ repeat }),
-              )
-            }
+            {...repeatArrows.itemProps(
+              () => value.repeat !== repeat && set({ repeat }),
+            )}
             className={chipClass(value.repeat === repeat)}
           >
             {t(`repeats.${repeat}`)}

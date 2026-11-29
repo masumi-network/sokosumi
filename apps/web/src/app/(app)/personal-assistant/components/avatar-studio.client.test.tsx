@@ -287,6 +287,76 @@ describe("AvatarStudio", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("leaves no choice behind after a modified arrow on the animals or colours", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    for (const row of [animals, background]) {
+      const current = row.getByRole("radio", { checked: true });
+      const other = row
+        .getAllByRole("radio")
+        .find(
+          (radio) =>
+            radio !== current && !(radio as HTMLButtonElement).disabled,
+        );
+      if (!other) throw new Error("no other choice");
+      act(() => current.focus());
+      // Radix moves focus only for a plain arrow; a chord does nothing.
+      await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(current).toHaveFocus();
+      act(() => other.focus());
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the look when a cancelled press comes while an arrow is held elsewhere", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const shuffle = screen.getByRole("button", { name: "Shuffle" });
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    for (const target of [owl, swatch]) {
+      act(() => shuffle.focus());
+      await user.keyboard("{ArrowRight>}");
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: shuffle },
+        { keys: "[/MouseLeft]" },
+      ]);
+      await user.keyboard("{/ArrowRight}");
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("shuffles to another valid look", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

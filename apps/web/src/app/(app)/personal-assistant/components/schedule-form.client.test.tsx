@@ -111,10 +111,44 @@ describe("ScheduleForm", () => {
   });
 
   it("keeps Repeat's choice when focus alone lands on another chip", async () => {
-    await openForm();
+    const user = await openForm();
     const weekly = screen.getByRole("radio", { name: "Weekly" });
     act(() => weekly.focus());
     expect(weekly).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+    expect(weekly).not.toBeChecked();
+
+    // Space still chooses the focused chip.
+    await user.keyboard(" ");
+    expect(weekly).toBeChecked();
+  });
+
+  it("leaves no choice behind after a modified arrow on Repeat", async () => {
+    const user = await openForm();
+    const weekdays = screen.getByRole("radio", { name: "Weekdays" });
+    act(() => weekdays.focus());
+    // Radix moves focus only for a plain arrow; a chord does nothing.
+    await user.keyboard("{Control>}{ArrowRight}{/Control}");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(weekdays).toHaveFocus();
+    const monthly = screen.getByRole("radio", { name: "Monthly" });
+    act(() => monthly.focus());
+    expect(weekdays).toBeChecked();
+    expect(monthly).not.toBeChecked();
+  });
+
+  it("keeps Repeat's choice when a cancelled press comes while an arrow is held elsewhere", async () => {
+    const user = await openForm();
+    const name = screen.getByLabelText("Name");
+    const weekly = screen.getByRole("radio", { name: "Weekly" });
+    act(() => name.focus());
+    await user.keyboard("{ArrowRight>}");
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: weekly },
+      { target: name },
+      { keys: "[/MouseLeft]" },
+    ]);
+    await user.keyboard("{/ArrowRight}");
     expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
     expect(weekly).not.toBeChecked();
   });
