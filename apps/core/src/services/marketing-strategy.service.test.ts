@@ -38,12 +38,17 @@ function row(
   id: string,
   provider: string,
   planning: Record<string, unknown>,
-  failed: { status?: string; lastError?: string | null } = {},
+  failed: {
+    status?: string;
+    lastError?: string | null;
+    firstComment?: string | null;
+  } = {},
 ) {
   return {
     id,
     provider,
     text: "Caption",
+    firstComment: failed.firstComment ?? null,
     media: [],
     status: failed.status ?? "DRAFT",
     lastError: failed.lastError ?? null,
@@ -99,6 +104,33 @@ describe("a talking video's posts on other networks", () => {
       "post-tiktok",
       "post-youtube",
     ]);
+  });
+  it("surfaces a non-empty firstComment and omits null or blank ones", async () => {
+    const findMany = vi.fn(async () => [
+      row(
+        "post-with-comment",
+        "linkedin",
+        { id: "c1" },
+        { firstComment: "  See plans at example.test/plans  " },
+      ),
+      row("post-blank-comment", "x", { id: "c2" }, { firstComment: "   " }),
+      row("post-no-comment", "x", { id: "c3" }, { firstComment: null }),
+    ]);
+    const posts = await listMarketingStrategyPosts(
+      { id: "version-1", projectId: "project-1" },
+      {
+        socialPost: { findMany },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient,
+    );
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ firstComment: true }),
+      }),
+    );
+    expect(posts[0]?.firstComment).toBe("See plans at example.test/plans");
+    expect(posts[1]).not.toHaveProperty("firstComment");
+    expect(posts[2]).not.toHaveProperty("firstComment");
   });
 });
 

@@ -178,6 +178,7 @@ export const CMO_KIND_TOOLS: Readonly<Record<CmoTurnKind, readonly string[]>> =
       "read_strategy",
       "read_brand_brain",
       "read_report",
+      "list_social_posts",
       "get_social_post",
     ],
     event: ["read_calendar", "read_report", "report_update"],

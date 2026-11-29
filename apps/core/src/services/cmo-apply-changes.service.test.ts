@@ -207,15 +207,28 @@ describe("cmoChangeOps", () => {
     ]);
   });
 
-  it("names the moved post and both days in its receipt", () => {
+  it("names the moved post, id, and both days in its receipt even with a 140-character Chinese title", () => {
     const [move] = ops(
       [entry("fri", "2026-12-04")],
       [entry("fri", "2026-12-07")],
       [post("p", "fri", "2026-12-04T09:00:00Z")],
     );
     expect(move && cmoApplyReceipt(move, "UTC")).toBe(
-      'Moved the linkedin post "Piece fri" from Fri, Dec 4, 09:00 AM to Mon, Dec 7, 09:00 AM',
+      'Moved the linkedin post "Piece fri" (post p) from Fri, Dec 4, 09:00 AM to Mon, Dec 7, 09:00 AM',
     );
+
+    const zhTitle = "测".repeat(140);
+    const [zhMove] = ops(
+      [entry("zh-fri", "2026-12-04", "x", { title: zhTitle })],
+      [entry("zh-fri", "2026-12-07", "x", { title: zhTitle })],
+      [post("post-zh-1", "zh-fri", "2026-12-04T09:00:00Z", { provider: "x" })],
+    );
+    const receipt = zhMove ? cmoApplyReceipt(zhMove, "UTC") : "";
+    expect(Buffer.byteLength(receipt, "utf8")).toBeLessThanOrEqual(300);
+    expect(receipt).toContain("Moved the x post");
+    expect(receipt).toContain("(post post-zh-1)");
+    expect(receipt).toContain("from Fri, Dec 4, 09:00 AM");
+    expect(receipt).toContain("to Mon, Dec 7, 09:00 AM");
   });
 });
 

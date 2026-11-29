@@ -521,6 +521,7 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
   it("names only tools Cuso has", () => {
     for (const tools of Object.values(CMO_KIND_TOOLS))
       for (const name of tools) expect(isSokoBotCapability(name)).toBe(true);
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_posts");
   });
 
   it("names the kind's tools in the core", async () => {

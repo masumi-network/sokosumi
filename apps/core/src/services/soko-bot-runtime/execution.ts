@@ -49,6 +49,7 @@ import {
   SokoBotRuntimeConflictError,
 } from "../soko-bot-runtime.service";
 import { actingMemberOf, actionPrincipalId } from "./acting-scope";
+import { replayWriteStrategyResult } from "./cmo-strategy-step";
 import { requireAnnouncementBot } from "./dispatch-announcements";
 import {
   CORE_READ_CALLS,
@@ -442,7 +443,7 @@ export async function executeTool(
       // copy: the replay reads the whole skill again.
       if (isSkillRead(input.capability))
         return readSkillAgain(authorized, input.capability, input.input);
-      let replayResult = existing.result;
+      let replayResult: unknown = existing.result;
       if (input.capability === "preview_result") {
         if (authorized.askedByKind !== "OWNER")
           throw new SokoBotRuntimeAuthorizationError(
@@ -467,6 +468,14 @@ export async function executeTool(
         const pinned = (existing.result as { id?: unknown } | null)?.id;
         if (typeof pinned !== "string") return existing.result;
         return readMemory(authorized.turn.sokoBotId, pinned);
+      }
+      if (input.capability === "write_strategy") {
+        // A large write_strategy result is compacted in the audit row; reload
+        // the full un-truncated answer from the turn's step-ended event.
+        replayResult = await replayWriteStrategyResult(
+          existing.turnId ?? input.turnId,
+          existing.result,
+        );
       }
       if (
         [
@@ -637,7 +646,7 @@ export async function executeTool(
             actorBotId: authorized.turn.sokoBotId,
             inputHash,
             input: persistedToolResult(input.input ?? null),
-            result: persistedToolResult(existing.result),
+            result: persistedToolResult(replayResult, input.capability),
             status: "COMPLETED",
             replayedReceiptId: existing.replayedReceiptId ?? existing.id,
             disposition: "ALREADY_SATISFIED",

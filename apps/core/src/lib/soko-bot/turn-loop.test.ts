@@ -9,6 +9,7 @@ const {
   turnFind,
   toolCallFind,
   runtimeEventFind,
+  runtimeEventFindMany,
   eventTransaction,
   strategyFind,
 } = vi.hoisted(() => ({
@@ -20,6 +21,7 @@ const {
   turnFind: vi.fn(),
   toolCallFind: vi.fn(),
   runtimeEventFind: vi.fn(),
+  runtimeEventFindMany: vi.fn(),
   eventTransaction: vi.fn(),
 }));
 
@@ -27,7 +29,10 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotTurn: { update: turnUpdate, findUnique: turnFind },
     sokoBotToolCall: { findMany: toolCallFind },
-    sokoBotRuntimeEvent: { findFirst: runtimeEventFind },
+    sokoBotRuntimeEvent: {
+      findFirst: runtimeEventFind,
+      findMany: runtimeEventFindMany,
+    },
     marketingStrategy: { findMany: strategyFind },
     $transaction: eventTransaction,
   },
@@ -754,6 +759,42 @@ describe("finishTurn", () => {
       "Done: Friday's launch post now goes out Monday.",
       ["Saved marketing strategy", moved],
     );
+  });
+
+  it("recovers omitted write_strategy receipts from cmo.strategy_step.ended when the audit row truncated", async () => {
+    const versionId = "0196a000-0000-7000-8000-0000000000a9";
+    const receipt1 =
+      'Moved the x post "Launch" (post p-1) from Mon, Dec 1, 09:00 AM to Thu, Dec 4, 09:00 AM';
+    const receipt2 =
+      'Moved the linkedin post "Follow-up" (post p-2) from Tue, Dec 2, 09:00 AM to Fri, Dec 5, 09:00 AM';
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId,
+          approved: true,
+          postsChanged: [receipt1],
+          postsChangedMore: 1,
+        },
+      },
+    ]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId,
+          apply: { applied: true, receipts: [receipt1, receipt2], refused: [] },
+        },
+      },
+    ]);
+    await finish("Done: moved both posts.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("Done: moved both posts.", [
+      "Saved marketing strategy",
+      receipt1,
+      receipt2,
+    ]);
   });
 
   describe("when the check cannot run", () => {

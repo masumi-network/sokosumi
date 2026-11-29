@@ -15,7 +15,9 @@ import {
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
 import {
+  buildCmoStrategyChangeBrief,
   type CmoStepAnswer,
+  cmoCalendarLine,
   cmoChangeCalendar,
   cmoFitStrategy,
   cmoRepairLoop,
@@ -26,10 +28,12 @@ import {
   cmoStrategyRepairPrompt,
   cmoStrategyStepAnswer,
   cmoStrategyStepSystem,
+  MAX_CALENDAR_DETAIL_CHARS,
   refusalProblems,
   resolveOwnerApplyGate,
   type SaveOutcome,
   type StrategyAnswer,
+  withOwnerApply,
   withStrategyFix,
 } from "./cmo-strategy-step";
 
@@ -794,5 +798,708 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       cmoBaseVersionId: "approved-base-1",
       cmoCandidateId: "cand-1",
     });
+  });
+
+  it("merges live post copy and firstComment while preserving plan fields in cmoChangeCalendar", () => {
+    const plan = [
+      {
+        ...entry("e-plan", "Tier comparison"),
+        brief: "Compare Starter and Pro tiers",
+        claim: "Includes unlimited projects",
+      },
+    ];
+    const posts = [
+      {
+        entryId: "e-plan",
+        firstComment: "Full tier table at example.test/plans",
+        entry: {
+          ...entry("post-1", "Tier comparison (live)"),
+          status: "scheduled" as const,
+          draft: "Starter starts at $15 a month with instant setup.",
+          brief: undefined,
+        },
+      },
+    ];
+    const [merged] = cmoChangeCalendar(plan, posts);
+    expect(merged?.entry.id).toBe("e-plan");
+    expect(merged?.entry.title).toBe("Tier comparison (live)");
+    expect(merged?.entry.status).toBe("scheduled");
+    expect(merged?.entry.draft).toBe(
+      "Starter starts at $15 a month with instant setup.",
+    );
+    expect(merged?.entry.brief).toBe("Compare Starter and Pro tiers");
+    expect(merged?.entry.claim).toBe("Includes unlimited projects");
+    expect(merged?.firstComment).toBe("Full tier table at example.test/plans");
+  });
+
+  it("shows bounded copy, comment, and brief excerpts on unsent entries and omits them on published or skipped entries", () => {
+    const unsentLine = cmoCalendarLine({
+      entry: {
+        ...entry("e-draft", "How teams onboard"),
+        status: "scheduled",
+        draft: "Line one\n  with   Starter at $15/mo.\nLine two.",
+        brief: "Walk through onboarding steps",
+        slides: ["Slide 1: $15 Starter"],
+      },
+      firstComment: "Sign up at\nexample.test/start",
+    });
+    expect(unsentLine).toContain(
+      'copy: "Line one with Starter at $15/mo. Line two."',
+    );
+    expect(unsentLine).toContain('comment: "Sign up at example.test/start"');
+    expect(unsentLine).toContain(
+      'brief: "Walk through onboarding steps; Slide 1: $15 Starter"',
+    );
+
+    const publishedLine = cmoCalendarLine({
+      entry: {
+        ...entry("e-pub", "Old announcement"),
+        status: "published",
+        draft: "Already live with $15/mo.",
+        brief: "Already published brief",
+      },
+      firstComment: "Published comment",
+    });
+    expect(publishedLine).not.toContain("copy:");
+    expect(publishedLine).not.toContain("comment:");
+    expect(publishedLine).not.toContain("brief:");
+
+    const skippedLine = cmoCalendarLine({
+      entry: {
+        ...entry("e-skip", "Dropped piece"),
+        status: "skipped",
+        draft: "Canceled draft with $15/mo.",
+      },
+    });
+    expect(skippedLine).not.toContain("copy:");
+  });
+
+  it("caps total calendar detail bytes under MAX_CALENDAR_DETAIL_CHARS while listing every entry", () => {
+    const longCopy = "Word ".repeat(80).trim();
+    const calendar = Array.from({ length: 300 }, (_, index) => ({
+      entry: {
+        ...entry(`e-${index + 1}`, `Entry ${index + 1}`),
+        status: "scheduled" as const,
+        draft: `${index + 1}: ${longCopy}`,
+        brief: `Brief ${index + 1}: ${longCopy}`,
+      },
+      firstComment: `Comment ${index + 1}: ${longCopy}`,
+    }));
+    const brief = cmoStrategyChangeBrief(
+      "Acme",
+      "Update Starter to $25/mo",
+      calendar,
+    );
+    const briefLines = brief
+      .split("\n")
+      .filter((line) => line.startsWith("- e-"));
+    expect(briefLines).toHaveLength(300);
+    expect(briefLines[0]).toContain("copy:");
+    expect(briefLines[299]).toContain("- e-300 · ");
+    expect(briefLines[299]).not.toContain("copy:");
+    const baseLength = calendar.reduce(
+      (sum, item) =>
+        sum + cmoCalendarLine(item, { includeDetails: false }).length,
+      0,
+    );
+    const renderedLength = briefLines.reduce(
+      (sum, line) => sum + line.length,
+      0,
+    );
+    expect(renderedLength - baseLength).toBeLessThanOrEqual(
+      MAX_CALENDAR_DETAIL_CHARS,
+    );
+    expect(brief).toContain(
+      "inspect both the plan fields and the shown copy or comments",
+    );
+  });
+
+  it("surfaces outsidePlanPosts on approved apply answers and omits them on pending answers (G2)", () => {
+    const outsidePlanPosts = [
+      {
+        id: "post-standalone-1",
+        provider: "x",
+        status: "DRAFT",
+        scheduledAt: "2026-12-10T09:00:00.000Z",
+        copy: "Try Starter today for $15/mo.",
+        firstComment: "Details at example.test/plans",
+      },
+    ];
+    const approved = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated the month's pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        outsidePlanPosts,
+        outsidePlanPostsMore: 3,
+      },
+      false,
+      false,
+    );
+    expect(approved).toMatchObject({
+      approved: true,
+      outsidePlanPosts,
+      outsidePlanPostsMore: 3,
+      next: expect.stringContaining("outsidePlanPosts"),
+    });
+    expect(String(approved.next)).toContain("update_social_post");
+    expect(String(approved.next)).toContain("list_social_posts");
+    expect(String(approved.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+
+    const approvedNoOutside = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated the month's pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+      },
+      false,
+      false,
+    );
+    expect(approvedNoOutside).not.toHaveProperty("outsidePlanPosts");
+    expect(approvedNoOutside).not.toHaveProperty("outsidePlanPostsMore");
+    expect(approvedNoOutside).not.toHaveProperty("outsidePlanPostsIncomplete");
+    expect(String(approvedNoOutside.next)).not.toContain("outsidePlanPosts");
+    expect(String(approvedNoOutside.next)).toContain(
+      "No upcoming post needed to change",
+    );
+
+    const pending = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Proposed pricing update.",
+        fixed: 0,
+        left: [],
+        apply: {
+          applied: false,
+          reason:
+            "the owner's message did not ask to apply a change now; it waits for their approval",
+        },
+        outsidePlanPosts,
+        outsidePlanPostsMore: 3,
+        outsidePlanPostsIncomplete: true,
+      },
+      false,
+      true,
+    );
+    expect(pending).not.toHaveProperty("approved");
+    expect(pending).not.toHaveProperty("outsidePlanPosts");
+    expect(pending).not.toHaveProperty("outsidePlanPostsIncomplete");
+    expect(String(pending.next)).not.toContain("update_social_post");
+  });
+
+  it("surfaces linked video copies with their Social post IDs when a fact appears only in a copy's firstComment", () => {
+    const plan = [
+      {
+        ...entry("vid-1", "Product walkthrough"),
+        channel: "linkedin",
+        format: "talking_video",
+        brief: "Show the new onboarding flow",
+        script: "Walk through setting up a workspace in two minutes.",
+        alsoOn: ["x_video"],
+      },
+    ];
+    const posts = [
+      {
+        entryId: "vid-1",
+        entry: {
+          ...entry("post-parent-1", "Product walkthrough"),
+          socialPostId: "post-parent-1",
+          channel: "linkedin",
+          format: "talking_video",
+          status: "scheduled" as const,
+          draft: "Two-minute workspace setup walkthrough.",
+        },
+      },
+      {
+        entryId: "vid-1@x_video",
+        firstComment: "Starts at $15/mo — see example.test/plans",
+        entry: {
+          ...entry("post-copy-1", "Product walkthrough"),
+          socialPostId: "post-copy-1",
+          videoOf: "post-parent-1",
+          channel: "x",
+          format: "video",
+          status: "scheduled" as const,
+          draft: "Watch the full walkthrough.",
+        },
+      },
+    ];
+    const calendar = cmoChangeCalendar(plan, posts);
+    expect(calendar).toHaveLength(2);
+    expect(calendar[1]).toMatchObject({
+      videoCopyOf: "vid-1",
+      firstComment: "Starts at $15/mo — see example.test/plans",
+    });
+    expect(calendar[1]?.outside).toBeUndefined();
+
+    const copyLine = cmoCalendarLine(calendar[1]!);
+    expect(copyLine).toContain("(video copy of vid-1; post post-copy-1)");
+    expect(copyLine).not.toContain("(outside the plan)");
+    expect(copyLine).toContain(
+      'comment: "Starts at $15/mo — see example.test/plans"',
+    );
+
+    const brief = cmoStrategyChangeBrief(
+      "Acme",
+      "Starter is now $25/mo, update all upcoming posts",
+      calendar,
+    );
+    expect(brief).toContain("(video copy of vid-1; post post-copy-1)");
+    expect(brief).toContain(
+      'comment: "Starts at $15/mo — see example.test/plans"',
+    );
+    expect(brief).toContain("edit Social post <postId> directly");
+
+    const answer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing to $25/mo.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        outsidePlanPosts: [
+          {
+            id: "post-copy-1",
+            provider: "x",
+            status: "SCHEDULED",
+            scheduledAt: "2026-12-10T09:00:00.000Z",
+            copy: "Watch the full walkthrough.",
+            firstComment: "Starts at $15/mo — see example.test/plans",
+            videoCopyOf: "vid-1",
+          },
+        ],
+      },
+      false,
+      false,
+    );
+    expect(answer).toMatchObject({
+      approved: true,
+      outsidePlanPosts: [
+        {
+          id: "post-copy-1",
+          videoCopyOf: "vid-1",
+          firstComment: "Starts at $15/mo — see example.test/plans",
+        },
+      ],
+    });
+    expect(String(answer.next)).toContain("firstComment");
+    expect(String(answer.next)).toContain("update_social_post");
+    expect(String(answer.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+  });
+
+  it("preserves outsidePlanPostsIncomplete instead of a false all-clear when outside-post lookup fails after a successful apply", async () => {
+    const baseEnd = {
+      state: "saved" as const,
+      versionId: "v2",
+      toOwner: "Updated the month's pricing.",
+      fixed: 0,
+      left: [],
+      base: { versionId: "v1", updatedAt: "2026-11-28T00:00:00.000Z" },
+    };
+    const commonInput = {
+      authorized: {
+        turn: {
+          id: "turn-1",
+          versionId: "cmo-v28-apply",
+          actingUserId: "user-1",
+        },
+      } as never,
+      toolInput: {
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        capability: "write_strategy" as const,
+        toolCallId: "tc-1",
+        input: {},
+      },
+      strategyTurn: false,
+      ownerMessage: "Update Starter pricing to $25/mo.",
+      gate: { apply: true, costUsd: 0 },
+    };
+
+    const endOnReadError = await withOwnerApply(baseEnd, commonInput, {
+      applyChange: vi.fn(async () => ({
+        applied: true as const,
+        receipts: [],
+        refused: [],
+      })),
+      loadVersion: vi.fn(async () => ({
+        projectId: "proj-1",
+        plan: {
+          version: 1,
+          summary: "Plan",
+          goals: ["Grow"],
+          audiences: ["Teams"],
+          channels: [{ channel: "x", role: "Reach", cadence: "weekly" }],
+          pillars: ["Product"],
+          calendar: [entry("e-1", "Launch")],
+          questions: [],
+        },
+      })),
+      listOutsidePlanPosts: vi.fn(async () => {
+        throw new Error("connection reset");
+      }),
+    });
+    expect(endOnReadError).toMatchObject({
+      state: "saved",
+      apply: { applied: true, receipts: [], refused: [] },
+      outsidePlanPostsIncomplete: true,
+    });
+    if (endOnReadError.state === "saved") {
+      expect(endOnReadError.outsidePlanPosts).toBeUndefined();
+      expect(endOnReadError.outsidePlanPostsMore).toBeUndefined();
+    }
+
+    const answerZeroReceipts = cmoStrategyStepAnswer(
+      endOnReadError,
+      false,
+      false,
+    );
+    expect(answerZeroReceipts).toMatchObject({
+      approved: true,
+      postsChanged: [],
+      outsidePlanPostsIncomplete: true,
+    });
+    expect(answerZeroReceipts).not.toHaveProperty("outsidePlanPosts");
+    expect(String(answerZeroReceipts.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+    expect(String(answerZeroReceipts.next)).toContain("list_social_posts");
+    expect(String(answerZeroReceipts.next)).toContain(
+      "outsidePlanPostsIncomplete: true",
+    );
+
+    const endOnVersionError = await withOwnerApply(baseEnd, commonInput, {
+      applyChange: vi.fn(async () => ({
+        applied: true as const,
+        receipts: ["updated e-1 on x"],
+        refused: [],
+      })),
+      loadVersion: vi.fn(async () => {
+        throw new Error("version query timeout");
+      }),
+    });
+    expect(endOnVersionError).toMatchObject({
+      state: "saved",
+      outsidePlanPostsIncomplete: true,
+    });
+    const answerWithReceipts = cmoStrategyStepAnswer(
+      endOnVersionError,
+      false,
+      false,
+    );
+    expect(answerWithReceipts).toMatchObject({
+      approved: true,
+      outsidePlanPostsIncomplete: true,
+    });
+    expect(String(answerWithReceipts.next)).toContain("list_social_posts");
+  });
+
+  it("surfaces planned posts that still carry an existing firstComment for direct edits", () => {
+    const answerAfterRewrite = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated LinkedIn pricing to $25/mo.",
+        fixed: 0,
+        left: [],
+        apply: {
+          applied: true,
+          receipts: ["Rewrote the linkedin post (2026-12-03)"],
+          refused: [],
+        },
+        outsidePlanPosts: [
+          {
+            id: "social-li-1",
+            provider: "linkedin",
+            status: "DRAFT",
+            scheduledAt: "2026-12-03T09:00:00.000Z",
+            copy: "Updated Starter copy",
+            firstComment: "Starter is $15/mo — see example.test/plans",
+            plannedEntryId: "li-launch",
+          },
+        ],
+      },
+      false,
+      false,
+    );
+    expect(answerAfterRewrite).toMatchObject({
+      approved: true,
+      postsChanged: ["Rewrote the linkedin post (2026-12-03)"],
+      outsidePlanPosts: [
+        {
+          id: "social-li-1",
+          plannedEntryId: "li-launch",
+          firstComment: "Starter is $15/mo — see example.test/plans",
+        },
+      ],
+    });
+    expect(String(answerAfterRewrite.next)).toContain("plannedEntryId");
+    expect(String(answerAfterRewrite.next)).toContain("update_social_post");
+  });
+
+  it("carries calendarDetailsTruncated and clippedPostIds when excerpts clip or hit the calendar budget instead of a false all-clear", () => {
+    const longComment = `${"A".repeat(150)} Old Starter price $15/mo`;
+    const built = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Starter is now $25/mo, update every upcoming post",
+      [
+        {
+          entry: {
+            ...entry("li-1", "Launch post"),
+            socialPostId: "social-li-1",
+            status: "scheduled",
+            draft: "Fresh product announcement.",
+          },
+          firstComment: longComment,
+        },
+      ],
+    );
+    expect(built.calendarDetailsTruncated).toBe(true);
+    expect(built.clippedPostIds).toEqual(["social-li-1"]);
+    expect(built.clippedPostIdsMore).toBe(0);
+
+    const clippedAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        calendarDetailsTruncated: true,
+        clippedPostIds: built.clippedPostIds,
+      },
+      false,
+      false,
+    );
+    expect(clippedAnswer).toMatchObject({
+      approved: true,
+      calendarDetailsTruncated: true,
+      clippedPostIds: ["social-li-1"],
+    });
+    expect(String(clippedAnswer.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+    expect(String(clippedAnswer.next)).toContain("get_social_post");
+    expect(String(clippedAnswer.next)).toContain("clippedPostIds");
+
+    // Exhausting MAX_CALENDAR_DETAIL_CHARS marks later entries truncated with capped clippedPostIds + clippedPostIdsMore.
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      entry: {
+        ...entry(`e-${i}`, `Post ${i}`),
+        socialPostId: `social-${i}`,
+        status: "draft" as const,
+        draft: `Draft body ${i}: ${"x".repeat(200)}`,
+        brief: `Brief details ${i}: ${"y".repeat(160)}`,
+      },
+    }));
+    const overBudget = buildCmoStrategyChangeBrief(
+      "Acme",
+      "Update pricing",
+      many,
+    );
+    expect(overBudget.calendarDetailsTruncated).toBe(true);
+    expect(overBudget.clippedPostIds).toHaveLength(20);
+    expect(overBudget.clippedPostIdsMore).toBeGreaterThan(0);
+
+    // Plan-only entry (no socialPostId yet) with clipped brief preserves clippedEntryIds and directs to read_calendar({ ids }).
+    const planOnly = buildCmoStrategyChangeBrief("Acme", "Update pricing", [
+      {
+        entry: {
+          ...entry("plan-only-1", "Planned launch"),
+          status: "idea",
+          brief: `${"B".repeat(230)} old $15/mo`,
+        },
+      },
+    ]);
+    expect(planOnly.calendarDetailsTruncated).toBe(true);
+    expect(planOnly.clippedPostIds).toEqual([]);
+    expect(planOnly.clippedEntryIds).toEqual(["plan-only-1"]);
+    const planOnlyAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: planOnly.clippedEntryIds,
+      },
+      false,
+      false,
+    );
+    expect(planOnlyAnswer).toMatchObject({
+      approved: true,
+      calendarDetailsTruncated: true,
+      clippedEntryIds: ["plan-only-1"],
+    });
+    expect(planOnlyAnswer).not.toHaveProperty("clippedPostIds");
+    expect(String(planOnlyAnswer.next)).toContain(
+      "read_calendar({ ids: clippedEntryIds })",
+    );
+    expect(String(planOnlyAnswer.next)).not.toContain("read_strategy");
+    expect(String(planOnlyAnswer.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+
+    // Mixed calendar: clipped Social post AND clipped plan-only entry preserve BOTH ID lists and both tool instructions.
+    const mixed = buildCmoStrategyChangeBrief("Acme", "Update pricing", [
+      {
+        entry: {
+          ...entry("li-1", "Launch post"),
+          socialPostId: "social-li-1",
+          status: "scheduled",
+          draft: "Fresh announcement.",
+        },
+        firstComment: longComment,
+      },
+      {
+        entry: {
+          ...entry("plan-only-2", "Planned follow-up"),
+          status: "idea",
+          brief: `${"D".repeat(230)} old $15/mo`,
+        },
+      },
+    ]);
+    expect(mixed.clippedPostIds).toEqual(["social-li-1"]);
+    expect(mixed.clippedEntryIds).toEqual(["plan-only-2"]);
+    const mixedAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        calendarDetailsTruncated: true,
+        clippedPostIds: mixed.clippedPostIds,
+        clippedEntryIds: mixed.clippedEntryIds,
+      },
+      false,
+      false,
+    );
+    expect(mixedAnswer).toMatchObject({
+      calendarDetailsTruncated: true,
+      clippedPostIds: ["social-li-1"],
+      clippedEntryIds: ["plan-only-2"],
+    });
+    expect(String(mixedAnswer.next)).toContain("get_social_post");
+    expect(String(mixedAnswer.next)).toContain(
+      "read_calendar({ ids: clippedEntryIds })",
+    );
+
+    // Clipped outsidePlanPosts item also propagates calendarDetailsTruncated + clippedPostIds; pending omits all.
+    const outsideClipped = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: true, receipts: [], refused: [] },
+        outsidePlanPosts: [
+          {
+            id: "standalone-clipped-1",
+            provider: "linkedin",
+            status: "DRAFT",
+            scheduledAt: null,
+            copy: "Short caption",
+            firstComment: `${"C".repeat(139)}…`,
+            commentClipped: true,
+          },
+        ],
+      },
+      false,
+      false,
+    );
+    expect(outsideClipped).toMatchObject({
+      calendarDetailsTruncated: true,
+      clippedPostIds: ["standalone-clipped-1"],
+    });
+    const pendingClipped = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Proposed pricing.",
+        fixed: 0,
+        left: [],
+        apply: { applied: false, reason: "waits for approval" },
+        calendarDetailsTruncated: true,
+        clippedPostIds: ["social-li-1"],
+        clippedEntryIds: ["plan-only-1"],
+      },
+      false,
+      true,
+    );
+    expect(pendingClipped).not.toHaveProperty("calendarDetailsTruncated");
+    expect(pendingClipped).not.toHaveProperty("clippedPostIds");
+    expect(pendingClipped).not.toHaveProperty("clippedEntryIds");
+  });
+
+  it("never describes an entirely refused apply as a no-op and tells Cuso to report refused edits", () => {
+    const refusedOnly = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Moved the launch post to Instagram.",
+        fixed: 0,
+        left: [],
+        apply: {
+          applied: true,
+          receipts: [],
+          refused: [
+            "Replaced launch post on instagram: not done, instagram has no active account",
+          ],
+        },
+      },
+      false,
+      false,
+    );
+    expect(refusedOnly).toMatchObject({
+      approved: true,
+      postsChanged: [],
+      postsNotChanged: [
+        "Replaced launch post on instagram: not done, instagram has no active account",
+      ],
+    });
+    expect(String(refusedOnly.next)).not.toContain(
+      "No upcoming post needed to change",
+    );
+    expect(String(refusedOnly.next)).toContain("postsNotChanged");
+    expect(String(refusedOnly.next)).toContain("report every failed edit");
+
+    const partialRefusal = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated two posts.",
+        fixed: 0,
+        left: [],
+        apply: {
+          applied: true,
+          receipts: ["Rewrote the x post (2026-12-03)"],
+          refused: [
+            "Replaced launch post on instagram: not done, instagram has no active account",
+          ],
+        },
+      },
+      false,
+      false,
+    );
+    expect(String(partialRefusal.next)).toContain("postsChanged");
+    expect(String(partialRefusal.next)).toContain("postsNotChanged");
   });
 });

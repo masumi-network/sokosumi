@@ -30,6 +30,8 @@ import {
 } from "@/helpers/cmo-post-plan";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
+import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   applyCmoChange,
@@ -60,6 +62,11 @@ import {
   scheduleSocialPost,
   updateSocialPost,
 } from "@/services/social-posts.service";
+import {
+  cmoStrategyStepAnswer,
+  listOutsidePlanUpcomingPosts,
+  replayWriteStrategyResult,
+} from "@/services/soko-bot-runtime/cmo-strategy-step";
 import { withFixtureSchemas } from "@/test/split-layout";
 
 const enabled =
@@ -3532,5 +3539,304 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       scheduledAt: updatedKeep.scheduledAt!,
     });
     expect(scheduledKeep.status).toBe("SCHEDULED");
+  });
+
+  it("lists upcoming unsent posts outside the strategy plan plus linked video copies with bounded copy, firstComment, and cap", async () => {
+    const world = await seed();
+    const otherWorld = await seed();
+    const olderStrategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan(BASE)),
+      },
+      select: { id: true },
+    });
+    // 1. Linked videoOf copy of planned entry "move" with an outdated fact ONLY in its firstComment: MUST be included with videoCopyOf + Social post id.
+    const linkedCopyAt = new Date(`${day(2)}T09:00:00Z`);
+    const linkedCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Watch the full clip.",
+        firstComment: "  Starter is $29/mo — see example.test/plans  ",
+        status: "DRAFT",
+        scheduledAt: linkedCopyAt,
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "move@x",
+          videoOf: "move",
+          title: "Video copy",
+          format: "video",
+        }),
+      },
+      select: { id: true },
+    });
+    // 2. Standalone unlinked draft (marketingStrategyId: null): MUST be included.
+    const standalone = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        text: "Standalone draft\nmentioning $29/mo Starter.",
+        firstComment: "  See details at example.test/plans  ",
+        status: "DRAFT",
+        scheduledAt: null,
+        creatorUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+    // 3. Unsent post from an older strategy version: MUST be included.
+    const olderPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Older month carryover mentioning $29/mo.",
+        status: "SCHEDULED",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: olderStrategy.id,
+        planning: jsonInput({ id: "move", title: "Old move", format: "post" }),
+      },
+      select: { id: true },
+    });
+    // 4. Strategy-linked post whose planning.id is NOT in planIds: MUST be included.
+    const outsideLinked = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Extra post attached to strategy outside calendar.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "orphan-entry",
+          title: "Outside",
+          format: "post",
+        }),
+      },
+      select: { id: true },
+    });
+    // 5. Past-scheduled, canceled, and other-project posts: MUST be excluded.
+    await prisma.socialPost.createMany({
+      data: [
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Past standalone",
+          status: "DRAFT",
+          scheduledAt: new Date(Date.now() - 86_400_000),
+          creatorUserId: world.ownerId,
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Canceled standalone",
+          status: "CANCELED",
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          creatorUserId: world.ownerId,
+        },
+        {
+          projectId: otherWorld.projectId,
+          workspaceId: otherWorld.workspaceId,
+          provider: "x",
+          text: "Other project standalone",
+          status: "DRAFT",
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          creatorUserId: otherWorld.ownerId,
+        },
+      ],
+    });
+
+    const planIds = new Set(BASE.map((item) => item.id));
+    const all = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: world.baseId,
+      planIds,
+    });
+    expect(all.more).toBe(0);
+    expect(all.items.map((item) => item.id).sort()).toEqual(
+      [linkedCopy.id, standalone.id, olderPost.id, outsideLinked.id].sort(),
+    );
+    const linkedCopyItem = all.items.find((item) => item.id === linkedCopy.id);
+    expect(linkedCopyItem).toEqual({
+      id: linkedCopy.id,
+      provider: "x",
+      status: "DRAFT",
+      scheduledAt: linkedCopyAt.toISOString(),
+      copy: "Watch the full clip.",
+      firstComment: "Starter is $29/mo — see example.test/plans",
+      videoCopyOf: "move",
+    });
+    const standaloneItem = all.items.find((item) => item.id === standalone.id);
+    expect(standaloneItem).toEqual({
+      id: standalone.id,
+      provider: "linkedin",
+      status: "DRAFT",
+      scheduledAt: null,
+      copy: "Standalone draft mentioning $29/mo Starter.",
+      firstComment: "See details at example.test/plans",
+    });
+
+    // Enforce cap + accurate `more` count.
+    const capped = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: world.baseId,
+      planIds,
+      limit: 2,
+    });
+    expect(capped.items).toHaveLength(2);
+    expect(capped.more).toBe(2);
+  });
+
+  it("surfaces a rewritten planned primary post with an outdated long firstComment and flags commentClipped on PG16", async () => {
+    const world = await seed();
+    const longComment = `${"Product notes and launch checklist. ".repeat(5)}Starter is still $29/mo — link in bio.`;
+    expect(longComment.length).toBeGreaterThan(140);
+    await prisma.socialPost.update({
+      where: { id: world.posts.drop.id },
+      data: { firstComment: longComment },
+    });
+
+    const nextPlan = plan(
+      BASE.map((item) =>
+        item.id === "drop"
+          ? { ...item, brief: "Updated LinkedIn brief: Starter is now $39/mo." }
+          : item,
+      ),
+    );
+    const cand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(nextPlan) },
+      select: { id: true },
+    });
+    const outcome = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+    });
+    expect(outcome.applied).toBe(true);
+    if (outcome.applied) {
+      expect(outcome.receipts).toHaveLength(1);
+      expect(outcome.refused).toEqual([]);
+    }
+
+    // Core rewrote the planned LinkedIn post body while preserving its existing firstComment.
+    const dropRow = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: world.posts.drop.id },
+      select: { marketingStrategyId: true, firstComment: true },
+    });
+    expect(dropRow.marketingStrategyId).toBe(cand.id);
+    expect(dropRow.firstComment).toBe(longComment);
+
+    // Follow-up list surfaces the planned post by Social post ID with plannedEntryId + commentClipped,
+    // while continuing to exclude planned posts that have no firstComment.
+    const planIds = new Set(nextPlan.calendar.map((item) => item.id));
+    const surfaced = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: cand.id,
+      planIds,
+    });
+    expect(surfaced.items).toEqual([
+      expect.objectContaining({
+        id: world.posts.drop.id,
+        provider: "linkedin",
+        plannedEntryId: "drop",
+        commentClipped: true,
+      }),
+    ]);
+    expect(surfaced.items[0]?.firstComment?.endsWith("…")).toBe(true);
+    expect(surfaced.items.map((item) => item.id)).not.toContain(
+      world.posts.keep.id,
+    );
+  });
+
+  it("reloads full write_strategy answer on completed-call retry from PG16 runtime event after 16 KB truncation", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const sessionId = randomUUID();
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage: "Update Starter pricing across upcoming posts.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    const outsidePlanPosts = Array.from({ length: 20 }, (_, index) => ({
+      id: `post-zh-${index}`,
+      provider: "linkedin",
+      status: "SCHEDULED",
+      scheduledAt: `${day(4)}T09:00:00.000Z`,
+      copy: "测".repeat(240),
+      firstComment: "评".repeat(140),
+    }));
+    const receipt = `Moved the x post "${"测".repeat(38)}…" (post ${world.posts.move.id}) from Mon, Dec 1, 09:00 AM to Thu, Dec 4, 09:00 AM`;
+    const stepEnd = {
+      state: "saved" as const,
+      versionId: world.baseId,
+      toOwner: "Updated pricing.",
+      fixed: 0,
+      left: [],
+      apply: { applied: true as const, receipts: [receipt], refused: [] },
+      outsidePlanPosts,
+      outsidePlanPostsMore: 1,
+      clippedEntryIds: ["plan-only-1"],
+      calendarDetailsTruncated: true as const,
+    };
+    const log = new RuntimeEventLog(turn.id, sessionId);
+    await log.append(
+      runtimeEvent("cmo.strategy_step.ended", { ...stepEnd, step: 1 } as never),
+    );
+
+    const freshAnswer = cmoStrategyStepAnswer(stepEnd, false, false);
+    expect(
+      Buffer.byteLength(JSON.stringify(freshAnswer), "utf8"),
+    ).toBeGreaterThan(16_384);
+
+    const stored = persistedToolResult(freshAnswer, "write_strategy");
+    expect(
+      Buffer.byteLength(JSON.stringify(stored), "utf8"),
+    ).toBeLessThanOrEqual(16_384);
+    expect(stored).toMatchObject({
+      truncated: true,
+      written: true,
+      versionId: world.baseId,
+      outsidePlanPostsMore: 1,
+      clippedEntryIds: ["plan-only-1"],
+    });
+
+    const replayed = (await replayWriteStrategyResult(
+      turn.id,
+      stored,
+    )) as Record<string, unknown>;
+    expect(replayed).toEqual(freshAnswer);
+    expect((replayed.outsidePlanPosts as { id: string }[])[19]?.id).toBe(
+      "post-zh-19",
+    );
+    expect(replayed.outsidePlanPostsMore).toBe(1);
+    expect(replayed.clippedEntryIds).toEqual(["plan-only-1"]);
   });
 });

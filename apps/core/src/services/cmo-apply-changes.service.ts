@@ -21,6 +21,7 @@ import {
 } from "@/helpers/social-post-quote";
 import prisma from "@/lib/db/prisma";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
+import { truncateUtf8 } from "@/lib/soko-bot/persisted-value";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   beginCmoChangeApply,
@@ -304,24 +305,39 @@ function dayOf(date: Date | null, timeZone: string): string {
   }).format(date);
 }
 
+const MAX_RECEIPT_TITLE_BYTES = 120;
+
+function receiptTitle(raw: string): string {
+  const normalized = raw.replace(/\s+/g, " ").trim();
+  if (Buffer.byteLength(normalized, "utf8") <= MAX_RECEIPT_TITLE_BYTES) {
+    return normalized;
+  }
+  return `${truncateUtf8(normalized, MAX_RECEIPT_TITLE_BYTES - 3).trimEnd()}…`;
+}
+
 /** The owner-facing line for one applied op: what Core did, never more. */
-export function cmoApplyReceipt(op: CmoPlannedOp, timeZone: string): string {
+export function cmoApplyReceipt(
+  op: CmoPlannedOp,
+  timeZone: string,
+  createdPostId?: string | null,
+): string {
   const network = "provider" in op ? op.provider : op.post.provider;
-  const title =
+  const title = receiptTitle(
     "entry" in op
       ? op.entry.title
-      : (planningOf(op.post)?.title ?? op.post.text.slice(0, 60));
+      : (planningOf(op.post)?.title ?? op.post.text.slice(0, 60)),
+  );
   switch (op.kind) {
     case "cancel":
-      return `Canceled the ${network} post "${title}" (${dayOf(op.post.scheduledAt, timeZone)})`;
+      return `Canceled the ${network} post "${title}" (post ${op.post.id}, ${dayOf(op.post.scheduledAt, timeZone)})`;
     case "move":
-      return `Moved the ${network} post "${title}" from ${dayOf(op.post.scheduledAt, timeZone)} to ${dayOf(op.scheduledAt, timeZone)}`;
+      return `Moved the ${network} post "${title}" (post ${op.post.id}) from ${dayOf(op.post.scheduledAt, timeZone)} to ${dayOf(op.scheduledAt, timeZone)}`;
     case "update":
-      return `Rewrote the ${network} post "${title}" for the new plan; it is a draft again until its words are written`;
+      return `Rewrote the ${network} post "${title}" (post ${op.post.id}) for the new plan; it is a draft again until its words are written`;
     case "create":
-      return `Added a ${network} draft "${title}" for ${op.entry.date}`;
+      return `Added a ${network} draft "${title}" (${createdPostId ? `post ${createdPostId}` : `entry ${op.entry.id}`}, for ${op.entry.date})`;
     case "swap":
-      return `Replaced the ${op.post.provider} post "${title}" with a ${network} ${op.entry.format} draft`;
+      return `Replaced the ${op.post.provider} post "${title}" (post ${op.post.id}) with a ${network} ${op.entry.format} draft${createdPostId ? ` (post ${createdPostId})` : ""}`;
   }
 }
 
@@ -2141,7 +2157,7 @@ export async function applyCmoChange(input: {
           state: "done",
           after,
         });
-        receipts.push(cmoApplyReceipt(op, timeZone));
+        receipts.push(cmoApplyReceipt(op, timeZone, after?.postId));
       } catch (error) {
         if (!isRefusal(error)) throw error;
         if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);

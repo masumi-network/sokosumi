@@ -871,6 +871,8 @@ export interface MarketingStrategyPost {
   entry: CmoCalendarEntry;
   /** The plan's entry it was made from, if any. */
   entryId: string | null;
+  /** Non-empty first comment attached to the post, if any. */
+  firstComment?: string;
   media: SocialPostMediaRef[];
   /** The post's revision, which an edit of its words names. */
   revision: number;
@@ -938,6 +940,7 @@ export async function listMarketingStrategyPosts(
       id: true,
       provider: true,
       text: true,
+      firstComment: true,
       media: true,
       status: true,
       lastError: true,
@@ -968,6 +971,7 @@ export async function listMarketingStrategyPosts(
     const written = postWritten(post, planning);
     const status = CALENDAR_STATUS[post.status];
     const notSent = socialPostNotSent(post);
+    const firstComment = post.firstComment?.trim() || undefined;
     return {
       entry: {
         ...planning,
@@ -984,6 +988,7 @@ export async function listMarketingStrategyPosts(
         ...(notSent ? { notSent } : {}),
       },
       entryId: planning?.id ?? null,
+      ...(firstComment ? { firstComment } : {}),
       media: parseSocialPostMedia(post.media, post.id),
       revision: post.revision,
     };
