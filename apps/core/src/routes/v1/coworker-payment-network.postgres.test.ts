@@ -1433,13 +1433,21 @@ describe.runIf(enabled && onSplitLayout)(
               },
             );
             expect(hired.status).toBe(404);
+            const refund = await loaded.app.request(
+              `${ORIGIN}/v1/jobs/${id}/refund`,
+              {
+                method: "POST",
+                headers: {
+                  ...preprod,
+                  authorization: `Bearer ${keys.preprod}`,
+                },
+              },
+            );
+            expect(refund.status).toBe(403);
+            expect(await refund.json()).toMatchObject({
+              message: "You can only access your own jobs",
+            });
             for (const [path, body, token, kind] of [
-              [
-                `/v1/jobs/${id}/refund`,
-                undefined,
-                keys.preprod,
-                "network_mismatch",
-              ],
               [
                 `/v1/tasks/${task}/jobs`,
                 { ...job, agentId: id },

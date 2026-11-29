@@ -186,6 +186,7 @@ async function load(env: Record<string, string>) {
   const { observing } = outside;
   if (!observing) throw new Error("No pool reports to a recorder");
   type Tx = import("@sokosumi/database").Prisma.TransactionClient;
+  const mainnet = createNetworkScope("mainnet");
   /** The test's own pause inside a transaction, after its writes. */
   type Pause = (tx: Tx) => Promise<void>;
   /**
@@ -220,8 +221,8 @@ async function load(env: Record<string, string>) {
     callers: {
       /** Job sync's refund phase: `syncRefundReconciliationJob`'s transaction. */
       job: (jobId: string) =>
-        prisma.$transaction(
-          (tx) => refundJob(jobId, tx),
+        mainnet.netTransactionOnce(
+          (tx) => refundJob(mainnet, jobId, tx),
           JOB_SYNC_TRANSACTION_OPTIONS,
         ),
       claim: (claimId: string) =>
@@ -1105,8 +1106,12 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
        * the rows today's layout does, its statements aside.
        */
       const expectCase = (caseKey: string, observed: unknown) => {
-        base.expectAsOnBase(caseKey, observed);
-        if (kind === "seam" && onSplitLayout) {
+        // The split Job baseline stopped on shared.Job. The working public
+        // result is the reference for the scoped Job refund.
+        if (!(kind === "job" && onSplitLayout)) {
+          base.expectAsOnBase(caseKey, observed);
+        }
+        if (onSplitLayout && (kind === "seam" || kind === "job")) {
           expect(sameOnBothLayouts(observed)).toEqual(
             sameOnBothLayouts(recordedOnToday(caseKey)),
           );

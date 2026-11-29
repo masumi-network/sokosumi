@@ -14,7 +14,7 @@ export const linkRepository = {
       eventId: string;
       url: string;
     }[],
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "link">,
   ): Promise<void> {
     await tx.link.createMany({
       data,
