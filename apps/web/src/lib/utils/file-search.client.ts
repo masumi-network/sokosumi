@@ -141,25 +141,27 @@ export async function fetchFileSearchPage(input: {
 }
 
 /**
- * The `README.md` filed directly in `folder` (the root when empty), any case,
- * or null. Its own read, so a README sorted past the first page of a long
- * folder is still found. Cost: Core runs its filename, full-text and metadata
- * retrieval over this one folder's direct files (Postgres only); an explicit
- * name sort is never reranked, so no model is called. `limit` bounds only the
- * response, not that work. Exact filename matches come first. No narrower
- * authorized seam exists: `/v1/drive/files?q=` is a case-sensitive prefix
- * match over the Blob listing and returns no resource id.
+ * The file named `name` (any case) filed directly in `folder` (the root when
+ * empty), or null: a folder's `README.md`, a recording's transcript. Its own
+ * read, so a file sorted past the first page of a long folder is still found.
+ * Cost: Core runs its filename, full-text and metadata retrieval over this
+ * one folder's direct files (Postgres only); an explicit name sort is never
+ * reranked, so no model is called. `limit` bounds only the response, not that
+ * work. Exact filename matches come first. No narrower authorized seam
+ * exists: `/v1/drive/files?q=` is a case-sensitive prefix match over the Blob
+ * listing and returns no resource id.
  */
-export async function fetchFolderReadme(input: {
+export async function fetchFolderFile(input: {
   store: FileStore;
   folder: string;
+  name: string;
   signal?: AbortSignal;
 }): Promise<FileResource | null> {
   const response = await getDriveSearch({
     client: getBrowserCoreClient(),
     query: {
       ...storeQuery(input.store),
-      q: "README.md",
+      q: input.name,
       folder: input.folder || undefined,
       directOnly: "true",
       sortBy: "name",
@@ -170,9 +172,10 @@ export async function fetchFolderReadme(input: {
     throwOnError: true,
   });
 
+  const name = input.name.toLowerCase();
   return (
     response.data.data.items.find(
-      (item) => item.displayName.toLowerCase() === "readme.md",
+      (item) => item.displayName.toLowerCase() === name,
     ) ?? null
   );
 }

@@ -4,7 +4,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { forgetDriveRooms } from "@/lib/drive-blob";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
-import mountTranscript, { transcriptName } from "./transcript.js";
+import mountTranscript from "./transcript.js";
 
 vi.mock("@/middleware/auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/middleware/auth")>();
@@ -315,16 +315,5 @@ describe("POST /drive/files/transcript", () => {
     expect((await transcribe(CALL)).status).toBe(409);
     expect(state.files.has(target)).toBe(false);
     expect(spies.reserve).not.toHaveBeenCalled();
-  });
-});
-
-describe("transcriptName", () => {
-  it("swaps the extension for transcript.md", () => {
-    expect(transcriptName("Call 03.m4a")).toBe("Call 03 transcript.md");
-    expect(transcriptName("memo")).toBe("memo transcript.md");
-  });
-
-  it("stays within Drive's name limit", () => {
-    expect(transcriptName(`${"a".repeat(300)}.mp3`)).toHaveLength(255);
   });
 });

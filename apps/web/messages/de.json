@@ -11380,12 +11380,19 @@
         "pending": "Wird transkribiert…",
         "hint": "Speichert das Gesprochene als Textdatei neben dieser Aufnahme. Bis zu {max} MB.",
         "saved": "{name} neben dieser Aufnahme gespeichert.",
-        "open": "Transkript öffnen",
-        "exists": "{name} liegt bereits in diesem Ordner.",
         "taken": "In diesem Ordner gibt es schon eine Datei oder einen Ordner mit dem Namen des Transkripts. Benenne sie um und versuche es erneut.",
         "tooLarge": "Diese Aufnahme ist größer als {max} MB, das Maximum für Transkripte. Kürze sie oder speichere sie in geringerer Qualität.",
         "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
-        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es gleich noch einmal."
+        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es gleich noch einmal.",
+        "title": "Transkript",
+        "empty": "Noch kein Transkript",
+        "copy": "Kopieren",
+        "copied": "Transkript kopiert.",
+        "copyFailed": "Das Transkript konnte nicht kopiert werden. Markiere den Text und kopiere ihn so.",
+        "openInFiles": "In Dateien öffnen",
+        "text": "Text des Transkripts",
+        "loadFailed": "Das Transkript kann hier nicht angezeigt werden. Öffne es in Dateien, um es zu lesen.",
+        "tooLong": "Dieses Transkript ist zu lang für diese Ansicht. Öffne es in Dateien, um es zu lesen."
       }
     },
     "SokoBot": {

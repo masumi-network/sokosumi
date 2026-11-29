@@ -30,7 +30,7 @@ const api = vi.hoisted(() => ({
   deleteFileCollection: vi.fn(),
   deleteDriveUploads: vi.fn(),
   decideSuggestion: vi.fn(),
-  fetchFolderReadme: vi.fn(),
+  fetchFolderFile: vi.fn(),
 }));
 
 const listDriveItemsMock = vi.hoisted(() => vi.fn());
@@ -249,7 +249,7 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
       items: [],
       search: makeMeta(),
     } satisfies FileSearchPage);
-    api.fetchFolderReadme.mockResolvedValue(null);
+    api.fetchFolderFile.mockResolvedValue(null);
   });
 
   it("offers the page's create actions in an empty catalog, not in an empty search", async () => {
@@ -933,7 +933,7 @@ describe("DriveAllFilesPanel folder README", () => {
       ],
       search: makeMeta({ hasMore: true, nextCursor: "page-2" }),
     } satisfies FileSearchPage);
-    api.fetchFolderReadme.mockResolvedValue(readme);
+    api.fetchFolderFile.mockResolvedValue(readme);
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("Signed contracts go in /signed.")),
@@ -950,7 +950,7 @@ describe("DriveAllFilesPanel folder README", () => {
     expect(
       await screen.findByRole("region", { name: "readmeLabel" }),
     ).toHaveTextContent("Signed contracts go in /signed.");
-    expect(api.fetchFolderReadme).toHaveBeenCalledWith(
+    expect(api.fetchFolderFile).toHaveBeenCalledWith(
       expect.objectContaining({ store: orgA, folder: "Client work" }),
     );
     expect(fetch).toHaveBeenCalledWith(

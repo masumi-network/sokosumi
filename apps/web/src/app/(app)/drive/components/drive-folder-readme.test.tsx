@@ -4,13 +4,13 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchFolderReadme } = vi.hoisted(() => ({
-  fetchFolderReadme: vi.fn(),
+const { fetchFolderFile } = vi.hoisted(() => ({
+  fetchFolderFile: vi.fn(),
 }));
 
 vi.mock("@/lib/utils/file-search.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/utils/file-search.client")>()),
-  fetchFolderReadme,
+  fetchFolderFile,
 }));
 
 vi.mock("next-intl", () => ({
@@ -42,7 +42,7 @@ const LONG_README = [
 ].join("\n");
 
 function renderCard(text: string, onOpen = vi.fn()) {
-  fetchFolderReadme.mockResolvedValue(README_FILE);
+  fetchFolderFile.mockResolvedValue(README_FILE);
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(text)),
@@ -64,7 +64,7 @@ function renderCard(text: string, onOpen = vi.fn()) {
 
 describe("DriveFolderReadme", () => {
   beforeEach(() => {
-    fetchFolderReadme.mockReset();
+    fetchFolderFile.mockReset();
   });
 
   it("looks the README up for the browsed folder and reads it through the authorized route", async () => {
@@ -73,7 +73,7 @@ describe("DriveFolderReadme", () => {
     expect(
       await screen.findByRole("region", { name: "readmeLabel" }),
     ).toHaveTextContent("Signed contracts go in /signed.");
-    expect(fetchFolderReadme).toHaveBeenCalledWith(
+    expect(fetchFolderFile).toHaveBeenCalledWith(
       expect.objectContaining({ folder: "Client work" }),
     );
     expect(fetch).toHaveBeenCalledWith(
@@ -84,14 +84,14 @@ describe("DriveFolderReadme", () => {
   });
 
   it("renders nothing when the folder has no README", async () => {
-    fetchFolderReadme.mockResolvedValue(null);
+    fetchFolderFile.mockResolvedValue(null);
     const client = new QueryClient();
     const { container } = render(
       <QueryClientProvider client={client}>
         <DriveFolderReadme store={{ scope: "me" }} folder="" onOpen={vi.fn()} />
       </QueryClientProvider>,
     );
-    await vi.waitFor(() => expect(fetchFolderReadme).toHaveBeenCalled());
+    await vi.waitFor(() => expect(fetchFolderFile).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -162,7 +162,7 @@ describe("DriveFolderReadme", () => {
     const card = await screen.findByRole("region", { name: "readmeLabel" });
     expect(card).toHaveTextContent("Old rules.");
 
-    fetchFolderReadme.mockResolvedValue({ ...README_FILE, contentRevision: 2 });
+    fetchFolderFile.mockResolvedValue({ ...README_FILE, contentRevision: 2 });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("New rules.")),

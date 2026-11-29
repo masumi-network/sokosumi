@@ -83,25 +83,25 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const transcribe = viewer.getByRole("button", { name: "Transcribe" });
       await shot(page, size, "1-recording");
       await transcribe.click();
-      await viewer
-        .getByText("Saved Kickoff call transcript.md next to this recording.")
-        .waitFor({ timeout: 90_000 });
+      const text = viewer.getByRole("region", { name: "Transcript text" });
+      await text.getByText(/Instagram/).waitFor({ timeout: 90_000 });
       await shot(page, size, "2-saved");
-      await viewer.getByRole("link", { name: "Open transcript" }).click();
+
+      // Reopened, the recording shows its transcript without a new run.
+      await page.keyboard.press("Escape");
+      await page.getByRole("link", { name: "Kickoff call.m4a" }).click();
+      await text.getByText(/Instagram/).waitFor();
+      assert.equal(
+        await viewer.getByRole("button", { name: "Transcribe" }).count(),
+        0,
+      );
+      await viewer.getByRole("link", { name: "Open in Files" }).click();
       await page.waitForURL(/\/drive\/files\//);
       await page
         .getByText(/Instagram/)
         .first()
         .waitFor();
       await shot(page, size, "3-transcript");
-
-      await page.goto(`${BASE_URL}/drive?view=workspace`);
-      await page.getByRole("link", { name: "Kickoff call.m4a" }).click();
-      await viewer.getByRole("button", { name: "Transcribe" }).click();
-      await viewer
-        .getByText("Kickoff call transcript.md is already in this folder.")
-        .waitFor({ timeout: 60_000 });
-      await viewer.getByRole("link", { name: "Open transcript" }).waitFor();
 
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

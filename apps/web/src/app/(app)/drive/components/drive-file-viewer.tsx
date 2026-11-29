@@ -317,7 +317,7 @@ export function FileMediaDialog({
           className={
             children
               ? "min-h-0 overflow-y-auto p-4 sm:p-6"
-              : "flex min-h-64 flex-col items-center justify-center gap-6 overflow-y-auto p-6"
+              : "flex min-h-64 flex-col items-center justify-center gap-4 overflow-y-auto p-4 sm:gap-6 sm:p-6"
           }
         >
           {children ?? (

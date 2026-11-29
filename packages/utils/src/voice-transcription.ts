@@ -1,3 +1,4 @@
+import { DRIVE_FILE_MAX_NAME_LENGTH } from "./drive-file-path.js";
 import { resolveUserUploadContentType } from "./user-upload-content-type.js";
 
 /** A two-minute voice message at 128 kbps is about 2 MB. */
@@ -24,4 +25,11 @@ export function isTranscribableRecording(
 ): boolean {
   const type = resolveUserUploadContentType(fileName, contentType ?? "");
   return type !== null && TRANSCRIBABLE_RECORDING_CONTENT_TYPES.includes(type);
+}
+
+/** `Call 03.m4a` → `Call 03 transcript.md`, kept within Drive's name limit. */
+export function transcriptName(recordingName: string): string {
+  const base = recordingName.replace(/\.[^.]+$/, "") || recordingName;
+  const suffix = " transcript.md";
+  return `${base.slice(0, DRIVE_FILE_MAX_NAME_LENGTH - suffix.length)}${suffix}`;
 }

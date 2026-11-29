@@ -11380,12 +11380,19 @@
         "pending": "Transcribiendo…",
         "hint": "Guarda lo que se dijo como archivo de texto junto a esta grabación. Hasta {max} MB.",
         "saved": "{name} guardado junto a esta grabación.",
-        "open": "Abrir transcripción",
-        "exists": "{name} ya está en esta carpeta.",
         "taken": "Ya hay un archivo o una carpeta con el nombre de la transcripción en esta carpeta. Cámbiale el nombre y vuelve a intentarlo.",
         "tooLarge": "Esta grabación supera los {max} MB, el máximo que se puede transcribir. Acórtala o guárdala con menor calidad.",
         "noSpeech": "No se encontró voz en esta grabación.",
-        "failed": "No se pudo transcribir esta grabación. Inténtalo de nuevo en un momento."
+        "failed": "No se pudo transcribir esta grabación. Inténtalo de nuevo en un momento.",
+        "title": "Transcripción",
+        "empty": "Aún no hay transcripción",
+        "copy": "Copiar",
+        "copied": "Transcripción copiada.",
+        "copyFailed": "No se pudo copiar la transcripción. Selecciona el texto y cópialo.",
+        "openInFiles": "Abrir en Archivos",
+        "text": "Texto de la transcripción",
+        "loadFailed": "No se puede mostrar la transcripción aquí. Ábrela en Archivos para leerla.",
+        "tooLong": "Esta transcripción es demasiado larga para mostrarla aquí. Ábrela en Archivos para leerla."
       }
     },
     "SokoBot": {

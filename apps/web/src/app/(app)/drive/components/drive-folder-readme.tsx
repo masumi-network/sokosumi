@@ -15,11 +15,12 @@ import { Button } from "@/components/ui/button";
 import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-text";
 import {
   type FileStore,
-  fetchFolderReadme,
+  fetchFolderFile,
 } from "@/lib/utils/file-search.client";
 import { driveQueryKeys, splitDriveQueryKey } from "@/queries/drive";
 import { useScopedQuery } from "@/queries/scoped-queries";
 
+const README = "README.md";
 const EXCERPT_CHARS = 600;
 const EXCERPT_LINES = 12;
 
@@ -108,8 +109,9 @@ export function DriveFolderReadme({
   onOpen: (file: FileResource) => void;
 }) {
   const readmeQuery = useScopedQuery({
-    ...splitDriveQueryKey(driveQueryKeys.folderReadme(store, folder)),
-    queryFn: ({ signal }) => fetchFolderReadme({ store, folder, signal }),
+    ...splitDriveQueryKey(driveQueryKeys.folderFile(store, folder, README)),
+    queryFn: ({ signal }) =>
+      fetchFolderFile({ store, folder, name: README, signal }),
   });
   const file = readmeQuery.data ?? null;
   if (

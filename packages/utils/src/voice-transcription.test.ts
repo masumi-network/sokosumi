@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { isTranscribableRecording } from "./voice-transcription.js";
+import {
+  isTranscribableRecording,
+  transcriptName,
+} from "./voice-transcription.js";
 
 describe("isTranscribableRecording", () => {
   it("accepts recordings by type", () => {
@@ -20,5 +23,16 @@ describe("isTranscribableRecording", () => {
     expect(isTranscribableRecording("application/pdf", "a.mp4")).toBe(false);
     expect(isTranscribableRecording("video/quicktime", "a.mov")).toBe(false);
     expect(isTranscribableRecording("", "notes.txt")).toBe(false);
+  });
+});
+
+describe("transcriptName", () => {
+  it("swaps the extension for transcript.md", () => {
+    expect(transcriptName("Call 03.m4a")).toBe("Call 03 transcript.md");
+    expect(transcriptName("memo")).toBe("memo transcript.md");
+  });
+
+  it("stays within Drive's name limit", () => {
+    expect(transcriptName(`${"a".repeat(300)}.mp3`)).toHaveLength(255);
   });
 });

@@ -1,9 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import {
-  DRIVE_FILE_MAX_NAME_LENGTH,
   isTranscribableRecording,
   TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
+  transcriptName,
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
@@ -88,13 +88,6 @@ const route = withCoworkerContextHeaderParameters(
     },
   }),
 );
-
-/** `Call 03.m4a` → `Call 03 transcript.md`, kept within Drive's name limit. */
-export function transcriptName(recordingName: string): string {
-  const base = recordingName.replace(/\.[^.]+$/, "") || recordingName;
-  const suffix = " transcript.md";
-  return `${base.slice(0, DRIVE_FILE_MAX_NAME_LENGTH - suffix.length)}${suffix}`;
-}
 
 /** The catalog row of a Drive file: its id and the name people see. */
 function catalogFile(key: DriveResourceKey) {
