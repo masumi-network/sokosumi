@@ -185,6 +185,10 @@ export async function executeTool(
   const candidateOperationKeys = action
     ? candidateInputHashes.map(operationKeyForHash)
     : [];
+  const isCanonicalMatch = (auditCanonicalHash: string | null): boolean =>
+    auditCanonicalHash !== null &&
+    (auditCanonicalHash === createTaskIdentity?.canonicalHash ||
+      auditCanonicalHash === createTaskIdentity?.explicitTriggerCanonicalHash);
   const matchesToolCallInput = (row: {
     inputHash: string;
     input?: unknown;
@@ -201,7 +205,7 @@ export async function executeTool(
         row.input,
         createTaskIdentity.singleEventTaskId,
       );
-      if (auditCanonicalHash === createTaskIdentity.canonicalHash) {
+      if (isCanonicalMatch(auditCanonicalHash)) {
         return true;
       }
       if (
@@ -323,7 +327,7 @@ export async function executeTool(
             candidate.input,
             createTaskIdentity.singleEventTaskId,
           );
-          if (auditCanonicalHash === createTaskIdentity.canonicalHash) {
+          if (isCanonicalMatch(auditCanonicalHash)) {
             return candidate;
           }
           if (

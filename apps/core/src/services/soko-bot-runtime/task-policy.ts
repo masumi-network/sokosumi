@@ -185,6 +185,11 @@ export interface CreateTaskInputIdentity {
   primaryHash: string;
   candidateHashes: string[];
   canonicalHash: string | null;
+  /**
+   * The canonical digest with the event's Task named explicitly: what a
+   * clipped receipt kept when the wake's Job events still counted as Tasks.
+   */
+  explicitTriggerCanonicalHash: string | null;
   canonicalInput: Record<string, unknown> | null;
   singleEventTaskId: string | null;
 }
@@ -362,6 +367,7 @@ export async function createTaskInputIdentity(
     candidates.add(rawAlternateHash);
   }
   let canonicalHash: string | null = null;
+  let explicitTriggerCanonicalHash: string | null = null;
   if (canonical !== null) {
     canonicalHash = actionInputHash(canonical);
     candidates.add(canonicalHash);
@@ -369,12 +375,11 @@ export async function createTaskInputIdentity(
       singleEventTaskId !== null &&
       canonical.triggeringTaskId === undefined
     ) {
-      candidates.add(
-        actionInputHash({
-          ...canonical,
-          triggeringTaskId: singleEventTaskId,
-        }),
-      );
+      explicitTriggerCanonicalHash = actionInputHash({
+        ...canonical,
+        triggeringTaskId: singleEventTaskId,
+      });
+      candidates.add(explicitTriggerCanonicalHash);
     }
     if (canonical.status === "DRAFT") {
       const { status: _draft, ...withoutDraftStatus } = canonical;
@@ -400,6 +405,7 @@ export async function createTaskInputIdentity(
     primaryHash: rawHash,
     candidateHashes: Array.from(candidates),
     canonicalHash,
+    explicitTriggerCanonicalHash,
     canonicalInput: canonical,
     singleEventTaskId,
   };
