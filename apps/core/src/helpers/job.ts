@@ -665,8 +665,8 @@ export async function createAgentJobForUser(
   // A Preprod hire is admitted while Preprod is open, before its catalog is
   // read, so the generation it is admitted under covers the Agent, endpoint
   // and price it buys (503 while paused). Mainnet reads nothing.
-  const admittedGeneration =
-    scope.network === "preprod" ? await requireOpenPreprod() : undefined;
+  const admission = requireOpenPreprod(scope.network);
+  const admittedGeneration = admission && (await admission);
   const hire = await requireAgentForHire(scope, agentInput.agentId, maxCents);
   const { agent, cardanoV2ReadySources, preparedV2Sources } = hire;
   let cost = hire.cost;
@@ -739,10 +739,8 @@ export async function createAgentJobForUser(
   }
   // Again right before the seller: still open (503) and not reset since
   // admission (409: the catalog read is stale). The write checks once more.
-  if (
-    admittedGeneration !== undefined &&
-    (await requireOpenPreprod()) !== admittedGeneration
-  ) {
+  const recheck = requireOpenPreprod(scope.network);
+  if (recheck && (await recheck) !== admittedGeneration) {
     throw resetDuringHire();
   }
 

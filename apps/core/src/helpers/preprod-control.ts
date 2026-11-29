@@ -196,9 +196,16 @@ export async function networkStamp(
  * statement reads the pause and the generation, so both are one moment's.
  * Paused or unavailable throws `networkStamp`'s retryable 503. Locks
  * nothing: the transaction that writes the work stamps it, and that stamp is
- * the fence.
+ * the fence. Mainnet gets `undefined` at once, not a promise: no statement
+ * and nothing to await.
  */
-export async function requireOpenPreprod(): Promise<number> {
+export function requireOpenPreprod(
+  network: Network,
+): Promise<number> | undefined {
+  return network === "mainnet" ? undefined : openPreprodGeneration();
+}
+
+async function openPreprodGeneration(): Promise<number> {
   const control = await readPreprodControl();
   if (control.state === "unavailable") throw controlUnavailable();
   if (control.state === "paused") throw paused();
