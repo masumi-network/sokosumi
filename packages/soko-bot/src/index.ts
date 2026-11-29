@@ -1,4 +1,8 @@
-export { ACTION_LABELS, withoutActionReceipts } from "./action-labels.js";
+export {
+  ACTION_LABELS,
+  replyBesideCards,
+  withoutActionReceipts,
+} from "./action-labels.js";
 export * from "./avatar/index.js";
 export {
   CMO_BRAND_SECTIONS,
@@ -187,6 +191,9 @@ export {
   type BrandBrain,
   brandBrainSchema,
   CMO_AIDA_STAGES,
+  CMO_APPLY_MAX_COPIES,
+  CMO_APPLY_MAX_OPS,
+  CMO_APPLY_MAX_QUOTES,
   CMO_APPLY_STATES,
   CMO_BRAND_ANSWERS,
   CMO_BRAND_SECTION_KEYS,
@@ -351,6 +358,10 @@ export {
   sokoBotUpdateScheduleInputSchema,
   sokoBotUploadFileInputSchema,
 } from "./tool-contracts.js";
+export {
+  CMO_APPLY_CHANGES_SKILL,
+  cmoAppliesChanges,
+} from "./versions/cmo-apply-changes-skill.js";
 export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,

@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type CmoApplyLog,
   type CmoApplyOp,
   cmoApplyLogSchema,
+  cmoApplyOpSchema,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
 import { jsonInput } from "@/helpers/prisma-json";
@@ -71,32 +73,83 @@ async function writeLog(
   now: Date,
   extra: Prisma.MarketingStrategyUncheckedUpdateInput = {},
 ) {
+  const validated = cmoApplyLogSchema.parse({
+    ...log,
+    updatedAt: now.toISOString(),
+  });
   await tx.marketingStrategy.update({
     where: { id: candidate.id },
     data: {
       ...extra,
       plan: jsonInput({
         ...candidate.plan,
-        applyLog: { ...log, updatedAt: now.toISOString() },
+        applyLog: validated,
       }),
     },
   });
 }
 
-/** The approved version a change was written on, unchanged since. */
+/** Deterministic JSON serialization (sorted keys) so digests match across Postgres jsonb round-trips. */
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : stableJson(item))).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, item]) => item !== undefined)
+    .sort(([left], [right]) => left.localeCompare(right));
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
+}
+
+/** SHA-256 of the candidate plan content (excluding applyLog), checked at begin and commit. */
+export function candidatePlanDigest(plan: MarketingStrategyPlan): string {
+  const { applyLog: _applyLog, ...content } = plan;
+  return createHash("sha256").update(stableJson(content)).digest("hex");
+}
+
+/**
+ * Whether the pending candidate carries a "no" owner answer that was not
+ * already accepted on the approved base version (a new rejection or changed note).
+ */
+export function hasRejectedCandidateDecision(
+  candidate: MarketingStrategyPlan,
+  base: MarketingStrategyPlan | null,
+): boolean {
+  const baseNo = new Map(
+    (base?.questions ?? [])
+      .filter((question) => question.answer === "no")
+      .map((question) => [question.id, question.note ?? ""] as const),
+  );
+  return candidate.questions.some(
+    (question) =>
+      question.answer === "no" &&
+      baseNo.get(question.id) !== (question.note ?? ""),
+  );
+}
+
+/** The approved version a change was written on, locked FOR UPDATE and unchanged since. */
 async function baseStillApproved(
   tx: Prisma.TransactionClient,
   projectId: string,
   base: { id: string; updatedAt: string },
-): Promise<boolean> {
+): Promise<{ plan: MarketingStrategyPlan | null } | null> {
+  // Lock the base strategy row (after project + candidate) so a concurrent
+  // answerMarketingStrategyQuestion on the base cannot commit between this
+  // freshness check and the demotion update.
+  await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${base.id}::uuid FOR UPDATE`;
   const approved = await tx.marketingStrategy.findFirst({
     where: { projectId, approvedAt: { not: null } },
-    select: { id: true, updatedAt: true },
+    select: { id: true, updatedAt: true, plan: true },
   });
-  return (
-    approved?.id === base.id &&
-    approved.updatedAt.toISOString() === base.updatedAt
-  );
+  if (
+    approved?.id !== base.id ||
+    approved.updatedAt.toISOString() !== base.updatedAt
+  ) {
+    return null;
+  }
+  return { plan: parseMarketingPlan(approved.plan) };
 }
 
 /** Another version of the Project with an apply still running. */
@@ -132,6 +185,8 @@ export async function beginCmoChangeApply(input: {
   candidateId: string;
   baseVersionId: string;
   baseUpdatedAt: string;
+  expectedCandidateDigest?: string;
+  actorUserId?: string;
   now?: Date;
 }): Promise<CmoApplyStart> {
   const now = input.now ?? new Date();
@@ -147,9 +202,21 @@ export async function beginCmoChangeApply(input: {
         started: false,
         reason: "another change is being applied to the month",
       };
+    const digest = candidatePlanDigest(candidate.plan);
+    if (
+      input.expectedCandidateDigest &&
+      input.expectedCandidateDigest !== digest
+    ) {
+      return {
+        started: false,
+        reason: "the candidate changed before applying",
+      };
+    }
     const log: CmoApplyLog = {
       baseVersionId: input.baseVersionId,
       baseUpdatedAt: input.baseUpdatedAt,
+      candidateDigest: digest,
+      ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
       state: "applying",
       startedAt: now.toISOString(),
       updatedAt: now.toISOString(),
@@ -171,6 +238,12 @@ export async function beginCmoChangeApply(input: {
         reason: "the month changed since the change was written",
       };
     }
+    if (hasRejectedCandidateDecision(candidate.plan, fresh.plan)) {
+      return {
+        started: false,
+        reason: "the candidate has a rejected owner decision",
+      };
+    }
     await writeLog(tx, candidate, log, now);
     return { started: true };
   });
@@ -186,32 +259,70 @@ export async function recordCmoApplyOp(
   op: CmoApplyOp,
   now: Date = new Date(),
 ): Promise<void> {
+  const validatedOp = cmoApplyOpSchema.parse(op);
   await prisma.$transaction(async (tx) => {
     const candidate = await lockCandidate(tx, candidateId);
     const log = candidate?.plan.applyLog;
     if (!candidate || !log) throw new Error("No apply is open on that version");
     if (!(OPEN_STATES as readonly string[]).includes(log.state))
       throw new Error(`The apply is ${log.state}; it takes no more ops`);
-    const ops = log.ops.some((item) => item.opId === op.opId)
-      ? log.ops.map((item) => (item.opId === op.opId ? op : item))
-      : [...log.ops, op];
+    const ops = log.ops.some((item) => item.opId === validatedOp.opId)
+      ? log.ops.map((item) =>
+          item.opId === validatedOp.opId ? validatedOp : item,
+        )
+      : [...log.ops, validatedOp];
     await writeLog(tx, candidate, { ...log, ops }, now);
+  });
+}
+
+/**
+ * Runs one op's undo write(s) and records its durable `op.undone` receipt in
+ * the same PostgreSQL transaction under the Project + candidate lock, so a
+ * crash can never commit a post restore without its undo receipt.
+ */
+export async function runCmoApplyUndoStep(
+  candidateId: string,
+  opId: string,
+  execute: (
+    tx: Prisma.TransactionClient,
+    op: CmoApplyOp,
+  ) => Promise<NonNullable<CmoApplyOp["undone"]>>,
+  now: Date = new Date(),
+): Promise<NonNullable<CmoApplyOp["undone"]> | null> {
+  return prisma.$transaction(async (tx) => {
+    const candidate = await lockCandidate(tx, candidateId);
+    const log = candidate?.plan.applyLog;
+    if (!candidate || !log) throw new Error("No apply is open on that version");
+    if (!(OPEN_STATES as readonly string[]).includes(log.state))
+      throw new Error(`The apply is ${log.state}; it cannot undo ops`);
+    const liveOp = log.ops.find((item) => item.opId === opId);
+    if (!liveOp || liveOp.state === "refused") return null;
+    if (liveOp.undone) return liveOp.undone;
+    const undone = await execute(tx, liveOp);
+    const ops = log.ops.map((item) =>
+      item.opId === opId ? { ...liveOp, undone } : item,
+    );
+    await writeLog(tx, candidate, { ...log, ops }, now);
+    return undone;
   });
 }
 
 export type CmoApplyCommit =
   | "applied"
   | "base_changed"
+  | "candidate_changed"
+  | "candidate_rejected"
   | "not_applying"
   | "ops_open";
 
 /**
  * Makes the candidate the approved version once its post changes are in:
  * only while it is still applying and the base is still the approved
- * version, unchanged. The base's approval is cleared before the candidate's
- * is set, since the one-approved index is checked at once; the base's
- * unpublished posts follow the candidate, and its written files for the
- * entries the candidate still has.
+ * version, unchanged, and the candidate itself still matches its authorized
+ * digest with no rejected owner decision. The base's approval is cleared
+ * before the candidate's is set, since the one-approved index is checked at
+ * once; the base's unpublished posts follow the candidate, and its written
+ * files for the entries the candidate still has.
  */
 export async function commitCmoChangeApply(input: {
   candidateId: string;
@@ -231,10 +342,22 @@ export async function commitCmoChangeApply(input: {
       updatedAt: log.baseUpdatedAt,
     });
     if (!fresh) return "base_changed";
-    await tx.marketingStrategy.update({
-      where: { id: log.baseVersionId },
+    if (hasRejectedCandidateDecision(candidate.plan, fresh.plan))
+      return "candidate_rejected";
+    if (
+      log.candidateDigest &&
+      candidatePlanDigest(candidate.plan) !== log.candidateDigest
+    )
+      return "candidate_changed";
+    const demoted = await tx.marketingStrategy.updateMany({
+      where: {
+        id: log.baseVersionId,
+        approvedAt: { not: null },
+        updatedAt: new Date(log.baseUpdatedAt),
+      },
       data: { approvedAt: null, approvedByUserId: null },
     });
+    if (demoted.count !== 1) return "base_changed";
     await writeLog(
       tx,
       candidate,

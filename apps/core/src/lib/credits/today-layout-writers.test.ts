@@ -110,6 +110,7 @@ function makeTodayTx() {
     polarSubscriptionFindFirst,
     projectFindFirst,
     sokoBotFindFirst,
+    sokoBotUpdateMany,
     executeRaw,
     queryRaw,
   };
@@ -276,6 +277,25 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
       data: Record<string, unknown>;
     };
     expect("id" in refundCall.data).toBe(false);
+    expect(mock.executeRaw).not.toHaveBeenCalled();
+
+    // A Project part: the Cuso check is the model call, as on origin/main,
+    // not the split layout's raw UPDATE; no live Cuso, nothing left to write off.
+    mock.transactionCreate.mockClear();
+    mock.queryRaw.mockResolvedValueOnce([]);
+    await createCompensatingRefund(mock.tx, {
+      amount: 15n,
+      actorUserId: "user-1",
+      organizationId: "org-1",
+      referenceId: "ref-2",
+      consumptions: [{ amount: 15n, bucket: { projectId: "proj-1" } }],
+    });
+    expect(mock.transactionCreate).toHaveBeenCalledOnce();
+    const projectRefund = mock.transactionCreate.mock.calls[0]?.[0] as {
+      data: Record<string, unknown>;
+    };
+    expect("id" in projectRefund.data).toBe(false);
+    expect(mock.sokoBotUpdateMany).toHaveBeenCalledOnce();
     expect(mock.executeRaw).not.toHaveBeenCalled();
   });
 
