@@ -50,8 +50,10 @@ const privateDatabase = await vi.hoisted(async () => {
 
 const fixture = vi.hoisted(() => ({
   pools: [] as Pool[],
-  /** Runs after the wallet check, before the reservation's admission. */
-  beforeReservation: undefined as (() => Promise<void>) | undefined,
+  /** Runs before the real Mainnet wallet check. */
+  beforeFunding: undefined as (() => Promise<void>) | undefined,
+  /** Runs in settlement's transaction, after it charged the turn. */
+  charged: undefined as (() => Promise<void>) | undefined,
 }));
 vi.mock("@vercel/functions", async (load) => {
   const actual = await load<typeof import("@vercel/functions")>();
@@ -83,7 +85,7 @@ vi.mock("@/lib/soko-bot/preference-capture", async (load) => ({
   ...(await load<typeof import("@/lib/soko-bot/preference-capture")>()),
   capturePreference: vi.fn(async () => null),
 }));
-// The real Mainnet wallet check; a case may act after it, before reservation.
+// The real Mainnet wallet check and charge; a case may look or act there.
 vi.mock("./soko-bot-billing.service", async (load) => {
   const actual = await load<typeof import("./soko-bot-billing.service")>();
   return {
@@ -91,8 +93,14 @@ vi.mock("./soko-bot-billing.service", async (load) => {
     requireSokoBotTurnFunding: async (
       ...args: Parameters<typeof actual.requireSokoBotTurnFunding>
     ) => {
-      const result = await actual.requireSokoBotTurnFunding(...args);
-      await fixture.beforeReservation?.();
+      await fixture.beforeFunding?.();
+      return actual.requireSokoBotTurnFunding(...args);
+    },
+    recordSokoBotTurnUsage: async (
+      ...args: Parameters<typeof actual.recordSokoBotTurnUsage>
+    ) => {
+      const result = await actual.recordSokoBotTurnUsage(...args);
+      await fixture.charged?.();
       return result;
     },
   };
@@ -326,13 +334,41 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
       onTestFinished(() => spy.mockRestore());
     }
 
+    /** Runs `before` as the first start transaction begins. */
+    function beforeStart(before: () => Promise<void>) {
+      const real = transactions.serializableTransaction;
+      const spy = vi
+        .spyOn(transactions, "serializableTransaction")
+        .mockImplementation(async (run, message, timing) => {
+          if (message === "Soko Bot turn collided with another request") {
+            spy.mockRestore();
+            await before();
+          }
+          return real(run, message, timing);
+        });
+      onTestFinished(() => spy.mockRestore());
+    }
+
+    /** Resolves once another connection waits for a lock in this database. */
+    async function lockWaited(settled: Promise<unknown>) {
+      let done = false;
+      const stop = () => {
+        done = true;
+      };
+      settled.then(stop, stop);
+      while (!done) {
+        const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+          SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (waiting > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+
     describe("admitted once, then runs to the end (Astra 1, 2)", () => {
       it("a raise before a direct start's admission admits it at the new generation, the first it observes", async () => {
         const world = await seed();
-        fixture.beforeReservation = world.raise;
-        onTestFinished(() => {
-          fixture.beforeReservation = undefined;
-        });
+        beforeStart(world.raise);
         const stub = plane();
         await expect(start(stub, world)).resolves.toMatchObject({
           status: "RUNNING",
@@ -346,10 +382,7 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         "a %s before admission of work saved at generation 3 saves nothing and calls no model",
         async (operator: Operator) => {
           const world = await seed();
-          fixture.beforeReservation = world[operator];
-          onTestFinished(() => {
-            fixture.beforeReservation = undefined;
-          });
+          beforeStart(world[operator]);
           const stub = plane();
           await expect(
             start(stub, world, { expectedPreprodGeneration: 3 }),
@@ -423,6 +456,63 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           expect.objectContaining({ preprodGeneration: 3, status: "RUNNING" }),
         ]);
       });
+
+      // Astra, PR 2 round 3 (2): the reservation's transaction is retried
+      // (`retriedTransactionOn`); a retry must not admit a later generation.
+      it("a raise after a direct start's first admission read is stale on the retry, never admitted at the new generation", async () => {
+        const world = await seed();
+        const real = control.requirePreprodTurnMayProceed;
+        const reads: (number | string)[] = [];
+        const admission = vi
+          .spyOn(control, "requirePreprodTurnMayProceed")
+          .mockImplementation(async (...args) => {
+            try {
+              const generation = await real(...args);
+              reads.push(generation);
+              // Between the first read and its fenced stamp: the stamp's
+              // FOR SHARE then fails with 40001 and the transaction reruns.
+              if (reads.length === 1) await world.raise();
+              return generation;
+            } catch (error) {
+              reads.push((error as { kind?: string }).kind ?? "error");
+              throw error;
+            }
+          });
+        onTestFinished(() => admission.mockRestore());
+        const stub = plane();
+        await expect(start(stub, world)).rejects.toMatchObject({
+          kind: KIND.raise,
+        });
+        expect(reads).toEqual([3, KIND.raise]);
+        expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        await expect(turnsOf(world)).resolves.toEqual([]);
+      });
+
+      // Astra, PR 2 round 3 (3): a Preprod start's own refusals come first;
+      // its wallet is checked once a reservation is held, before the model.
+      it("an empty wallet is checked after admission and releases the reservation before the classifier", async () => {
+        const world = await seed();
+        await wallet.creditBucket.updateMany({
+          where: { userId: world.userId },
+          data: { amount: 0n },
+        });
+        const atFunding: unknown[] = [];
+        fixture.beforeFunding = async () => {
+          atFunding.push(...(await turnsOf(world)));
+        };
+        onTestFinished(() => {
+          fixture.beforeFunding = undefined;
+        });
+        const stub = plane();
+        await expect(start(stub, world)).rejects.toMatchObject({
+          reason: "credits",
+        });
+        expect(atFunding).toEqual([
+          expect.objectContaining({ status: "QUEUED", preprodGeneration: 3 }),
+        ]);
+        expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        await expect(turnsOf(world)).resolves.toEqual([]);
+      });
     });
 
     // Astra, PR 2 round 2 (3): a takeover of a stale reservation is an
@@ -495,6 +585,40 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         await expect(
           prisma.sokoBotTurn.findUnique({ where: { id: reservation.id } }),
         ).resolves.toBeNull();
+      });
+
+      // Astra, PR 2 round 3 (4): admission checked the saved asker; the
+      // promotion writes the request's. A retry for another asker is refused
+      // before the takeover, and the reservation stays as it was.
+      it("refuses a retry that carries a different asker before taking the reservation over", async () => {
+        const world = await seed();
+        const clientTurnId = randomUUID();
+        const reservation = await staleReservation(world, clientTurnId);
+        const stranger = await user("user", false);
+        const stub = plane();
+        await expect(
+          start(stub, world, {
+            clientTurnId,
+            chat: { askedByUserId: stranger },
+          }),
+        ).rejects.toThrow(
+          "Client turn id was already used for different input",
+        );
+        expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        await expect(
+          prisma.sokoBotTurn.findUniqueOrThrow({
+            where: { id: reservation.id },
+            select: { status: true, leaseToken: true, askedByUserId: true },
+          }),
+        ).resolves.toEqual({
+          status: "QUEUED",
+          leaseToken: "stopped-starter",
+          askedByUserId: null,
+        });
+        // The saved asker's own retry takes it over and runs.
+        await expect(
+          start(stub, world, { clientTurnId }),
+        ).resolves.toMatchObject({ turnId: reservation.id, status: "RUNNING" });
       });
     });
 
@@ -1158,6 +1282,77 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           mention: { status: "responded" },
           usage: 1,
           debits: 1,
+        });
+      });
+
+      // Astra, PR 2 round 3 (1): the reviewer's two-connection schedule.
+      // Settlement has read generation 3 and charged; the real raise runs on
+      // another connection. It waits for settlement's fence, so settlement
+      // commits first and its charge stands.
+      it("a raise that starts after settlement read its generation commits after settlement", async () => {
+        const world = await seed();
+        const turn = await answered(world);
+        let raiseCommitted = false;
+        let atCharge: string | undefined;
+        let raised: Promise<void> | undefined;
+        fixture.charged = async () => {
+          fixture.charged = undefined;
+          raised = world.raise().then(() => {
+            raiseCommitted = true;
+          });
+          await lockWaited(raised);
+          // Settlement goes on to its commit from here.
+          atCharge = raiseCommitted ? "raise committed" : "raise waits";
+        };
+        onTestFinished(() => {
+          fixture.charged = undefined;
+        });
+        await expect(turn.settle()).resolves.toBe(true);
+        await raised;
+        expect(atCharge).toBe("raise waits");
+        await expect(control.readPreprodControl()).resolves.toEqual({
+          state: "open",
+          generation: 4,
+        });
+        await turn.deliver();
+        await expect(turn.read()).resolves.toMatchObject({
+          turn: { status: "COMPLETED", errorKind: null },
+          reply: { content: "All good.", deletedAt: null },
+          usage: 1,
+          debits: 1,
+        });
+      });
+
+      // The other order: the operator's raise holds the fence first.
+      it("a raise holding the fence before settlement makes it wait, then fail stale with no charge", async () => {
+        const world = await seed();
+        const turn = await answered(world);
+        const { Client } = await import("pg");
+        const operator = new Client({
+          connectionString: process.env.DATABASE_URL,
+        });
+        await operator.connect();
+        onTestFinished(() => operator.end());
+        const shared = process.env.DATABASE_SCHEMA_SHARED ?? "public";
+        await operator.query("BEGIN");
+        await operator.query(
+          `UPDATE "${shared}"."sync_metadata" SET "cursorId" = "cursorId" WHERE "key" = $1`,
+          [control.PREPROD_PAUSE_KEY],
+        );
+        await operator.query(
+          `UPDATE "${shared}"."sync_metadata" SET "cursorId" = '4' WHERE "key" = $1`,
+          [control.PREPROD_GENERATION_KEY],
+        );
+        const settled = turn.settle();
+        await lockWaited(settled);
+        await operator.query("COMMIT");
+        await expect(settled).resolves.toBe(true);
+        await turn.deliver();
+        await expect(turn.read()).resolves.toMatchObject({
+          turn: { status: "FAILED", errorKind: KIND.raise },
+          deliveries: [],
+          usage: 0,
+          debits: 0,
         });
       });
 

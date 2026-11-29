@@ -273,9 +273,13 @@ describe.skipIf(!enabled)(
     function startTurn(
       { userId, workspaceId }: Fixture,
       network: "mainnet" | "preprod",
+      expectedPreprodGeneration?: number,
     ) {
       return controlPlane.startTurn({
         network,
+        ...(expectedPreprodGeneration === undefined
+          ? {}
+          : { expectedPreprodGeneration }),
         userId,
         workspaceId,
         clientTurnId: randomUUID(),
@@ -460,11 +464,14 @@ describe.skipIf(!enabled)(
       },
     );
 
-    it.runIf(onSplitLayout).each(["off", "paused", "unavailable"] as const)(
-      // 30-3: off is refused at once; paused and unavailable at admission,
-      // in the reservation's transaction, so after the wallet check: an
-      // empty wallet gets the wallet's refusal first, as on Mainnet.
-      "refuses fresh Preprod work while %s, saving nothing, with both wallet balances",
+    it
+      .runIf(onSplitLayout)
+      .each(["off", "paused", "unavailable", "stale"] as const)(
+      // 30-3: off is refused at once; paused, unavailable and work saved at
+      // another generation at admission, in the reservation's transaction.
+      // The wallet is checked only once a reservation is held, so each of
+      // these comes before the wallet's refusal and calls no funding.
+      "refuses fresh Preprod work while %s, saving nothing and checking no wallet, with both wallet balances",
       async (state) => {
         const { createNetworkScope } = await import("@/lib/db/network-scope");
         const fixture = await seed();
@@ -489,20 +496,22 @@ describe.skipIf(!enabled)(
           state === "off"
             ? // A planned refusal, never a 500 (30-3, Carbon 4).
               { status: 403, cause: { kind: "preprod_off" } }
-            : {
-                status: 503,
-                cause: {
-                  kind:
-                    state === "paused"
-                      ? "preprod_paused"
-                      : "preprod_control_unavailable",
-                },
-              };
+            : state === "stale"
+              ? { status: 409, cause: { kind: "soko_bot_network_stale" } }
+              : {
+                  status: 503,
+                  cause: {
+                    kind:
+                      state === "paused"
+                        ? "preprod_paused"
+                        : "preprod_control_unavailable",
+                  },
+                };
         if (state === "unavailable")
           expectCoreLog(
             "error",
             "Could not read the Preprod pause and generation",
-            2,
+            4,
           );
         const { OpenAPIHonoWithAuth } = await import("@/lib/hono");
         const turns = new OpenAPIHonoWithAuth({
@@ -528,13 +537,19 @@ describe.skipIf(!enabled)(
                 where,
                 data: { amount: 0n },
               });
-            const refused =
-              state === "off" || funded ? refusal : { reason: "credits" };
             funding.mockClear();
-            await expect(startTurn(fixture, "preprod")).rejects.toMatchObject(
-              refused,
-            );
-            expect(funding).toHaveBeenCalledTimes(state === "off" ? 0 : 1);
+            await expect(
+              startTurn(
+                fixture,
+                "preprod",
+                // Work saved at generation 2, while 3 is open.
+                state === "stale" ? 2 : undefined,
+              ),
+            ).rejects.toMatchObject(refusal);
+            expect(funding).not.toHaveBeenCalled();
+            // A request over HTTP is a direct start: it never carries a
+            // saved generation, so it is not stale.
+            if (state === "stale") continue;
             const response = await turns.request("/me/turns", {
               method: "POST",
               headers: {
@@ -546,16 +561,11 @@ describe.skipIf(!enabled)(
                 clientTurnId: randomUUID(),
               }),
             });
-            const body = await response.json();
-            if (state === "off" || funded) {
-              expect(response.status).toBe(state === "off" ? 403 : 503);
-              expect(body).toMatchObject({
-                kind: state === "off" ? "preprod_off" : refusal.cause?.kind,
-              });
-            } else {
-              expect(response.status).toBe(403);
-              expect(body.message).toContain("Insufficient personal credits");
-            }
+            await expect(response.json()).resolves.toMatchObject({
+              kind: refusal.cause.kind,
+            });
+            expect(response.status).toBe(refusal.status);
+            expect(funding).not.toHaveBeenCalled();
           }
         } finally {
           funding.mockReset();

@@ -759,6 +759,41 @@ function turnDeadlineMs(
       : TURN_DEADLINE_MS;
 }
 
+/**
+ * The notice a wallet refusal posts in the owner's chat, if any: a chat
+ * turn's sender sees the refusal; a self-started one has nobody watching, so
+ * the owner hears about it in their chat instead. A paused Cuso is not out of
+ * credits; CMO shows why he is paused. Not an async function: awaited, it is
+ * the same one step as origin/main's inline notice.
+ */
+function outOfCreditsNotice(
+  error: unknown,
+  source: SokoBotTurnSource,
+  sokoBotId: string,
+): Promise<unknown> | undefined {
+  if (
+    !(error instanceof SokoBotBillingAccessError) ||
+    error.reason === "cmo_paused" ||
+    source === "CHAT"
+  )
+    return undefined;
+  return notifySokoBotOutOfCredits(sokoBotId).catch((noticeError: unknown) => {
+    recordCoreWarning(
+      TURN_LOG,
+      {
+        message: "Could not tell a Soko Bot's owner that it is out of credits",
+        why: "Posting the out-of-credits notice in the owner's chat failed",
+        fix: "The turn is still refused. The owner sees the balance on the billing page; the next self-started turn posts the notice again.",
+      },
+      // The name only: the notice's text is about the owner.
+      {
+        sokoBot: { id: sokoBotId },
+        errorName: noticeError instanceof Error ? noticeError.name : "unknown",
+      },
+    );
+  });
+}
+
 /** A Preprod start in progress: its reservation, until the turn has started. */
 interface PreprodAdmission {
   reserved?: SokoBotTurn;
@@ -785,6 +820,9 @@ async function reservePreprodTurn(params: {
   workspaceId: string;
 }): Promise<SokoBotTurn> {
   const { input, sokoBotId, clientTurnId } = params;
+  // Kept across the transaction's retries: a direct start is admitted at the
+  // first generation it observed, never at a later one.
+  let expectedPreprodGeneration = input.expectedPreprodGeneration;
   try {
     return await serializableTransaction(async (tx) => {
       await tx.$queryRaw`
@@ -840,10 +878,11 @@ async function reservePreprodTurn(params: {
           workspaceId: params.workspaceId,
           askerId: input.chat?.askedByUserId ?? input.userId,
           chatMentionId: input.chat?.mentionId ?? null,
-          expectedPreprodGeneration: input.expectedPreprodGeneration,
+          expectedPreprodGeneration,
         },
         { db: tx },
       );
+      expectedPreprodGeneration = admittedGeneration;
       const stamp = await networkStamp(
         {
           network: "preprod",
@@ -2113,13 +2152,22 @@ export class SokoBotControlPlane {
       // An admitted Preprod turn decides its charge and its reply here, in
       // this one transaction: its generation current, it is charged once and
       // its reply committed (a pause passes); raised, it fails stale with
-      // neither.
+      // neither. A Preprod turn's generation is read under the pause row's
+      // fence (`networkStamp`), held to this commit: a raise commits first,
+      // and this settlement fails stale, or waits until it has committed.
       if (canCharge && (turn.network === "preprod" || turn.network === null)) {
         try {
-          resumedScope = await admittedTurnScope(
-            { ...turn, id: input.turnId },
-            tx,
-          );
+          if (turn.network === "preprod") {
+            await networkStamp(
+              admittedTurnProvenance({ ...turn, id: input.turnId }),
+              tx,
+            );
+          } else {
+            resumedScope = await admittedTurnScope(
+              { ...turn, id: input.turnId },
+              tx,
+            );
+          }
         } catch (error) {
           if (!(error instanceof DetachedNetworkRefusal)) throw error;
           canCharge = false;
@@ -2584,7 +2632,14 @@ export class SokoBotControlPlane {
     });
   }
 
-  async startTurn(
+  startTurn(input: StartSokoBotTurnInput): Promise<SokoBotTurnStartResult> {
+    return input.network === "preprod"
+      ? this.startPreprodTurn(input)
+      : this.startAdmittedTurn(input, {});
+  }
+
+  /** A failed Preprod start releases the reservation it made or took over. */
+  private async startPreprodTurn(
     input: StartSokoBotTurnInput,
   ): Promise<SokoBotTurnStartResult> {
     const admission: PreprodAdmission = {};
@@ -2594,6 +2649,54 @@ export class SokoBotControlPlane {
       admission.stopRenewing?.();
       if (admission.reserved && !admission.started)
         await releasePreprodReservation(admission.reserved);
+      throw error;
+    }
+  }
+
+  /**
+   * An admitted Preprod reservation, made or taken over, is ours from here:
+   * a later refusal releases it, and it is renewed, so a retry takes over
+   * only one whose starter stopped, never one whose classifier is still
+   * running. Then its wallet is checked, before any classifier call.
+   */
+  private async holdPreprodReservation(
+    reserved: SokoBotTurn,
+    admission: PreprodAdmission,
+    input: StartSokoBotTurnInput,
+    sokoBotId: string,
+  ): Promise<void> {
+    admission.reserved = reserved;
+    if (reserved.leaseToken)
+      admission.stopRenewing = this.holdTurnLease(
+        reserved.id,
+        reserved.leaseToken,
+      );
+    await this.requirePreprodTurnFunding(input, sokoBotId);
+  }
+
+  private async requirePreprodTurnFunding(
+    input: StartSokoBotTurnInput,
+    sokoBotId: string,
+  ): Promise<void> {
+    try {
+      await requireSokoBotTurnFunding(input.userId, sokoBotId);
+    } catch (error) {
+      const notice = outOfCreditsNotice(
+        error,
+        input.source ?? "CHAT",
+        sokoBotId,
+      );
+      if (notice) await notice;
+      // The same Mainnet wallet pays on either Network; a Preprod turn says so.
+      if (
+        error instanceof SokoBotBillingAccessError &&
+        error.reason === "credits"
+      ) {
+        throw new SokoBotBillingAccessError(
+          `${error.message} Soko Bot turns cost Mainnet credits on either Network.`,
+          error.reason,
+        );
+      }
       throw error;
     }
   }
@@ -2704,18 +2807,25 @@ export class SokoBotControlPlane {
         );
       }
       if (duplicate.status === "QUEUED" && duplicate.network === "preprod") {
+        // Admitted for its saved requester, asker and mention, which its
+        // start then writes from this request: a retry for anyone else is
+        // other input.
+        if (
+          duplicate.requestedByUserId !== input.userId ||
+          (duplicate.askedByUserId ?? duplicate.requestedByUserId) !==
+            (input.chat?.askedByUserId ?? input.userId) ||
+          duplicate.chatMentionId !== (input.chat?.mentionId ?? null)
+        ) {
+          throw new SokoBotIdempotencyConflictError(
+            "Client turn id was already used for different input",
+          );
+        }
         // Reserved before its classifier and not yet started: a stale
         // reservation is taken over and admitted again; a held one is busy.
         reserved = await takeOverPreprodReservation(duplicate);
         if (!reserved)
           throw new SokoBotTurnInProgressError("Soko Bot is already working");
-        // Ours from here: a later refusal releases it, and it is renewed.
-        admission.reserved = reserved;
-        if (reserved.leaseToken)
-          admission.stopRenewing = this.holdTurnLease(
-            reserved.id,
-            reserved.leaseToken,
-          );
+        await this.holdPreprodReservation(reserved, admission, input, bot.id);
       }
     }
     if (duplicate && !reserved) {
@@ -2771,52 +2881,18 @@ export class SokoBotControlPlane {
       await requireOpenMention(prisma, input.chat.mentionId);
 
     // Preprod off answers its 403 at once (no statement); every other
-    // refusal is admission's, in the reservation's transaction.
+    // refusal is admission's, in the reservation's transaction, and comes
+    // before the wallet's (`holdPreprodReservation`).
     if (input.network === "preprod" && !isPreprodOn())
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
-    try {
-      await requireSokoBotTurnFunding(input.userId, bot.id);
-    } catch (error) {
-      // A chat turn's sender sees the refusal; a self-started one has nobody
-      // watching, so the owner hears about it in their chat instead.
-      // A paused Cuso is not out of credits; CMO shows why he is paused.
-      if (
-        error instanceof SokoBotBillingAccessError &&
-        error.reason !== "cmo_paused" &&
-        source !== "CHAT"
-      ) {
-        await notifySokoBotOutOfCredits(bot.id).catch(
-          (noticeError: unknown) => {
-            recordCoreWarning(
-              TURN_LOG,
-              {
-                message:
-                  "Could not tell a Soko Bot's owner that it is out of credits",
-                why: "Posting the out-of-credits notice in the owner's chat failed",
-                fix: "The turn is still refused. The owner sees the balance on the billing page; the next self-started turn posts the notice again.",
-              },
-              // The name only: the notice's text is about the owner.
-              {
-                sokoBot: { id: bot.id },
-                errorName:
-                  noticeError instanceof Error ? noticeError.name : "unknown",
-              },
-            );
-          },
-        );
+    if (input.network === "mainnet") {
+      try {
+        await requireSokoBotTurnFunding(input.userId, bot.id);
+      } catch (error) {
+        const notice = outOfCreditsNotice(error, source, bot.id);
+        if (notice) await notice;
+        throw error;
       }
-      // The same Mainnet wallet pays on either Network; a Preprod turn says so.
-      if (
-        input.network === "preprod" &&
-        error instanceof SokoBotBillingAccessError &&
-        error.reason === "credits"
-      ) {
-        throw new SokoBotBillingAccessError(
-          `${error.message} Soko Bot turns cost Mainnet credits on either Network.`,
-          error.reason,
-        );
-      }
-      throw error;
     }
 
     const askedByTeammate =
@@ -2986,16 +3062,8 @@ export class SokoBotControlPlane {
         deadlineMs: turnDeadlineMs(input, personAsked),
         workspaceId: workspace.id,
       });
-    if (reserved && !admission.reserved) {
-      admission.reserved = reserved;
-      // Renewed from here on: a retry takes over only a reservation whose
-      // starter stopped, never one whose classifier is still running.
-      if (reserved.leaseToken)
-        admission.stopRenewing = this.holdTurnLease(
-          reserved.id,
-          reserved.leaseToken,
-        );
-    }
+    if (reserved && !admission.reserved)
+      await this.holdPreprodReservation(reserved, admission, input, bot.id);
     const preClassificationCandidates =
       version.decisionReceipts && !input.presetRoute
         ? routeCandidatesForTurn({
