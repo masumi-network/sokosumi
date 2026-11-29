@@ -4638,4 +4638,216 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(reconstructed.brief).toContain("$29/mo");
     expect(reconstructed.slides?.[9]).toContain("批准版本旧价$29");
   });
+
+  it("paginates 96 identical-slot range entries via a version-pinned cursor through entry 96 with lossless executeTool replay", async () => {
+    const world = await seed();
+    const otherWorld = await seed();
+    const sameSlotEntries: CmoCalendarEntry[] = Array.from(
+      { length: 96 },
+      (_, i) => ({
+        id: `same-slot-${String(i + 1).padStart(2, "0")}`,
+        date: "2026-06-15",
+        channel: "x",
+        format: "post",
+        title: `Same-day launch post ${i + 1}`,
+        pillar: "Launches",
+        status: "idea",
+        brief:
+          i === 95
+            ? "Entry 96 approved copy $29"
+            : `Approved slot brief ${i + 1}`,
+      }),
+    );
+
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { approvedAt: null, approvedByUserId: null },
+    });
+    const approvedVersion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan(sameSlotEntries)),
+        approvedAt: new Date(),
+        approvedByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage: "Read all 96 launch posts for 2026-06-15.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+        intentId: null,
+        intentRevision: 0,
+      },
+      askedByKind: "OWNER" as const,
+      toolCallLimit: 20,
+    };
+    const runtimeOps = {
+      authorize: async () => authorized,
+      executeAuthorizedTool: (
+        toolInput: Parameters<typeof executeCmoRead>[0],
+      ) => executeCmoRead(toolInput, authorized as never),
+    };
+    const sessionId = randomUUID();
+    const baseFilter = {
+      from: "2026-06-15",
+      to: "2026-06-15",
+      network: "x",
+      pillar: "Launches",
+      status: "idea",
+      fields: ["id"],
+    };
+
+    type RangeCalendarPage = {
+      strategy: { versionId?: string; approved: boolean };
+      from: string;
+      to: string;
+      pieces: { id: string }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      note?: string;
+      truncated?: boolean;
+      preview?: string;
+    };
+
+    const page1Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-96-range-page-1",
+      capability: "read_calendar" as const,
+      input: baseFilter,
+    };
+    const page1 = (await executeTool(
+      runtimeOps as never,
+      page1Call as never,
+    )) as RangeCalendarPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(page1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(
+      Buffer.byteLength(JSON.stringify(page1), "utf8"),
+    ).toBeLessThanOrEqual(TOOL_RESULT_MAX_BYTES);
+    expect(page1.strategy.versionId).toBe(approvedVersion.id);
+    expect(page1.matched).toBe(96);
+    expect(page1.pieces).toHaveLength(95);
+    expect(page1.more).toBe(1);
+    expect(page1.nextCursor).toBe(`v1:${approvedVersion.id}:95`);
+    expect(page1.note).toContain(page1.nextCursor);
+
+    // Same-call replay preserves the full 95-piece page and nextCursor verbatim.
+    const page1Replayed = (await executeTool(
+      runtimeOps as never,
+      page1Call as never,
+    )) as RangeCalendarPage;
+    expect(page1Replayed.truncated).toBeUndefined();
+    expect(page1Replayed.preview).toBeUndefined();
+    expect(page1Replayed).toEqual(page1);
+
+    // Create a newer pending strategy after Page 1: cursor must stay pinned to approvedVersion.
+    await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            ...sameSlotEntries.slice(0, 95),
+            {
+              ...sameSlotEntries[95]!,
+              id: "pending-entry-96",
+              brief: "Pending proposal $99",
+            },
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+
+    const page2Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-96-range-page-2",
+      capability: "read_calendar" as const,
+      input: { ...baseFilter, cursor: page1Replayed.nextCursor },
+    };
+    const page2 = (await executeTool(
+      runtimeOps as never,
+      page2Call as never,
+    )) as RangeCalendarPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(page2), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(page2.strategy.versionId).toBe(approvedVersion.id);
+    expect(page2.strategy.approved).toBe(true);
+    expect(page2.matched).toBe(96);
+    expect(page2.pieces).toEqual([{ id: "same-slot-96" }]);
+    expect(page2.more).toBeUndefined();
+    expect(page2.nextCursor).toBeUndefined();
+
+    // Same-call replay on Page 2 returns identical final match.
+    const page2Replayed = (await executeTool(
+      runtimeOps as never,
+      page2Call as never,
+    )) as RangeCalendarPage;
+    expect(page2Replayed).toEqual(page2);
+
+    expect([...page1.pieces, ...page2.pieces].map((p) => p.id)).toEqual(
+      sameSlotEntries.map((e) => e.id),
+    );
+
+    // Cross-project cursor is rejected cleanly.
+    await expect(
+      executeCmoRead(
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-96-other-project-cursor",
+          capability: "read_calendar",
+          input: { ...baseFilter, cursor: `v1:${otherWorld.baseId}:95` },
+        } as never,
+        authorized as never,
+      ),
+    ).rejects.toThrow(/No strategy version with this id exists/);
+  });
 });

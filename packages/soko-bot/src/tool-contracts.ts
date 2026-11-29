@@ -1598,6 +1598,7 @@ export const cmoReadCalendarInputSchema = z.object({
   versionId: z.string().uuid().optional(),
   fields: z.array(z.string().trim().min(1).max(40)).min(1).max(20).optional(),
   offset: z.number().int().min(0).max(500_000).optional(),
+  cursor: z.string().trim().min(1).max(120).optional(),
   network: z.string().trim().min(1).max(40).optional(),
   pillar: z.string().trim().min(1).max(80).optional(),
   status: z.string().trim().min(1).max(40).optional(),
@@ -2150,7 +2151,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   write_strategy:
     "Core writes the strategy for you in one step: from your strategy skill, the Brand Brain, the industry research and the turn's brief, it writes every part of the plan and its example posts, checks the whole plan against every rule at once, fixes what the checks find, and saves it. Without change it writes a new strategy (a strategy turn); with change (the owner's request in their own words, plus what the chat says it needs) it changes only what the request touches. In a strategy turn its answer ends the turn with the sentence for the owner; in a chat it says what changed and you go on with the rest of the request. When it says Core is still writing, call it again with the same input to wait.",
   read_calendar:
-    "Read pieces of the month's calendar in full: words, brief, claim, visual, status and the Social post id. Give from and to (YYYY-MM-DD, at most 31 days apart; a week is plenty) and narrow with network (x, linkedin, instagram, …), pillar or status, or pass ids for named pieces (optionally versionId for a specific strategy version, fields to read selected entry fields, or offset to continue an entry larger than the size cap). Without from it starts today. Long answers stop at a size cap and say how many more match: read a narrower range then. The month a turn carries out is the approved strategy; other turns read the newest one unless versionId is given.",
+    "Read pieces of the month's calendar in full: words, brief, claim, visual, status and the Social post id. Give from and to (YYYY-MM-DD, at most 31 days apart; a week is plenty) and narrow with network (x, linkedin, instagram, …), pillar or status, or pass ids for named pieces (optionally versionId for a specific strategy version, fields to read selected entry fields, cursor from nextCursor to continue a range read on the same strategy version, or offset to continue an entry larger than the size cap). Without from it starts today. Long answers stop at a size cap and return nextCursor (or remainingIds for ids reads) with how many more match: pass cursor to continue, or read a narrower range. The month a turn carries out is the approved strategy; other turns read the newest one unless versionId or cursor is given.",
   read_strategy:
     "Read one part of the strategy in full (goals, pillars, channels, funnel, campaigns, measurement, ads, previews, proposals, weeks, …), from the same version your context's core names. The calendar is read_calendar.",
   read_brand_brain:

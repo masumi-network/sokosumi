@@ -43,6 +43,32 @@ const CALENDAR_MAX_PIECES_PER_PAGE = 95;
 const MAX_CALENDAR_DAYS = 31;
 const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
+const CALENDAR_CURSOR_RE =
+  /^v1:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9]\d*)$/i;
+const MAX_CALENDAR_CURSOR_INDEX = 100_000;
+
+function formatCalendarCursor(versionId: string, index: number): string {
+  return `v1:${versionId}:${index}`;
+}
+
+function parseCalendarCursor(raw: string): {
+  versionId: string;
+  index: number;
+} {
+  const match = CALENDAR_CURSOR_RE.exec(raw);
+  if (!match) {
+    throw new SokoBotRuntimeValidationError(
+      "Invalid read_calendar cursor: pass the nextCursor returned by a previous range read.",
+    );
+  }
+  const index = Number(match[2]);
+  if (!Number.isSafeInteger(index) || index > MAX_CALENDAR_CURSOR_INDEX) {
+    throw new SokoBotRuntimeValidationError(
+      "Invalid read_calendar cursor index.",
+    );
+  }
+  return { versionId: match[1]!, index };
+}
 
 function bytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
@@ -250,6 +276,24 @@ export async function executeCmoRead(
       const query = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_calendar.parse(
         input.input,
       );
+      if (query.cursor && query.ids) {
+        throw new SokoBotRuntimeValidationError(
+          "cursor is only supported on range reads (without ids); with ids, pass remainingIds or offset.",
+        );
+      }
+      const parsedCursor = query.cursor
+        ? parseCalendarCursor(query.cursor)
+        : null;
+      if (
+        parsedCursor &&
+        query.versionId &&
+        parsedCursor.versionId.toLowerCase() !== query.versionId.toLowerCase()
+      ) {
+        throw new SokoBotRuntimeValidationError(
+          "cursor belongs to a different strategy version than versionId.",
+        );
+      }
+      const effectiveVersionId = query.versionId ?? parsedCursor?.versionId;
       const from = query.from ?? isoDay(now);
       const to = query.to ?? isoDay(new Date(Date.parse(from) + 6 * DAY_MS));
       if (
@@ -263,7 +307,7 @@ export async function executeCmoRead(
         versionId: resolvedVersionId,
         plan,
         approved,
-      } = await workingPlan(authorized, cuso.projectId, query.versionId);
+      } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
       const matching = plan.calendar.filter(
@@ -279,6 +323,11 @@ export async function executeCmoRead(
       const projected = matching.map((entry) =>
         projectCalendarEntry(entry, query.fields),
       );
+      const startIndex = parsedCursor?.index ?? 0;
+      const pageMatching =
+        startIndex > 0 ? matching.slice(startIndex) : matching;
+      const pageProjected =
+        startIndex > 0 ? projected.slice(startIndex) : projected;
       const strategyMeta = {
         ...(resolvedVersionId ? { versionId: resolvedVersionId } : {}),
         month: plan.month,
@@ -296,15 +345,20 @@ export async function executeCmoRead(
       const buildStructuredResponse = (
         keptItems: Record<string, unknown>[],
       ) => {
-        const more = projected.length - keptItems.length;
+        const nextIndex = startIndex + keptItems.length;
+        const more = Math.max(0, pageProjected.length - keptItems.length);
         const remainingRaw =
           ids && more > 0
-            ? matching.slice(keptItems.length).map((e) => e.id)
+            ? pageMatching.slice(keptItems.length).map((e) => e.id)
             : [];
         const boundedRemaining = packWholeIdsWithinBytes(
           remainingRaw,
           CALENDAR_ID_LIST_MAX_BYTES,
         );
+        const nextCursor =
+          !ids && more > 0 && resolvedVersionId
+            ? formatCalendarCursor(resolvedVersionId, nextIndex)
+            : null;
         return {
           strategy: strategyMeta,
           ...scopeFields,
@@ -313,6 +367,7 @@ export async function executeCmoRead(
           ...(more > 0
             ? {
                 more,
+                ...(nextCursor ? { nextCursor } : {}),
                 ...(boundedRemaining.kept.length > 0
                   ? { remainingIds: boundedRemaining.kept }
                   : {}),
@@ -322,22 +377,26 @@ export async function executeCmoRead(
                 note:
                   boundedRemaining.kept.length > 0
                     ? `${more} more matched ${more === 1 ? "piece did" : "pieces did"} not fit in one read: call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""}${boundedRemaining.omitted > 0 ? ` (${boundedRemaining.omitted} additional matched ids omitted; narrow the request)` : ""} (or narrow with fields).`
-                    : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
+                    : nextCursor
+                      ? `${more} more ${more === 1 ? "piece matches" : "pieces match"}: pass cursor: ${JSON.stringify(nextCursor)} to continue on this version, or read a narrower range (network, pillar or status).`
+                      : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
               }
             : {}),
           ...(matching.length === 0
             ? { note: "No piece matches: say so rather than guess." }
-            : {}),
+            : pageProjected.length === 0
+              ? { note: "No more pieces match after this cursor." }
+              : {}),
         };
       };
-      if (projected.length === 0) {
+      if (pageProjected.length === 0) {
         return buildStructuredResponse([]);
       }
       if (query.offset === undefined) {
         const items: Record<string, unknown>[] = [];
         let bestResponse: ReturnType<typeof buildStructuredResponse> | null =
           null;
-        for (const entry of projected) {
+        for (const entry of pageProjected) {
           if (items.length >= CALENDAR_MAX_PIECES_PER_PAGE) break;
           const candidateItems = [...items, entry];
           const candidateResponse = buildStructuredResponse(candidateItems);
@@ -347,8 +406,8 @@ export async function executeCmoRead(
         }
         if (bestResponse) return bestResponse;
       }
-      const target = projected[0]!;
-      const fullTarget = matching[0]!;
+      const target = pageProjected[0]!;
+      const fullTarget = pageMatching[0]!;
       const raw = JSON.stringify(target);
       const requestedOffset = query.offset ?? 0;
       const start =
@@ -358,13 +417,19 @@ export async function executeCmoRead(
         raw.charCodeAt(requestedOffset) <= 0xdfff
           ? requestedOffset - 1
           : Math.min(requestedOffset, raw.length);
-      const remainingPieces = projected.length - 1;
+      const remainingPieces = pageProjected.length - 1;
       const remainingRaw =
-        ids && remainingPieces > 0 ? matching.slice(1).map((e) => e.id) : [];
+        ids && remainingPieces > 0
+          ? pageMatching.slice(1).map((e) => e.id)
+          : [];
       const boundedRemaining = packWholeIdsWithinBytes(
         remainingRaw,
         CALENDAR_ID_LIST_MAX_BYTES,
       );
+      const nextCursor =
+        !ids && remainingPieces > 0 && resolvedVersionId
+          ? formatCalendarCursor(resolvedVersionId, startIndex + 1)
+          : null;
       const versionArg = resolvedVersionId
         ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
         : "";
@@ -393,6 +458,7 @@ export async function executeCmoRead(
         ...(remainingPieces > 0
           ? {
               more: remainingPieces,
+              ...(nextCursor ? { nextCursor } : {}),
               ...(boundedRemaining.kept.length > 0
                 ? { remainingIds: boundedRemaining.kept }
                 : {}),
@@ -403,9 +469,9 @@ export async function executeCmoRead(
           : {}),
         note:
           nextOffset !== null
-            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : ""}.` : ""}`
+            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : nextCursor ? ` (pass cursor: ${JSON.stringify(nextCursor)} to continue the range)` : ""}.` : ""}`
             : remainingPieces > 0
-              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : ""}.`
+              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : nextCursor ? ` (pass cursor: ${JSON.stringify(nextCursor)} to continue the range)` : ""}.`
               : `Reached the end of entry ${fullTarget.id}.`,
       });
       const emptyEnvelopeBytes = bytes(buildChunkResponse("", raw.length));
