@@ -86,12 +86,24 @@ describe("a version with one fixed tool set", () => {
     const readOnly = {
       grant: { capabilities: ["read_calendar"] },
       turn: { source: "SCHEDULE", chainDepth: 0 },
+      scope: { network: "mainnet" },
     } as never;
     const offered = offeredCapabilities(v24, readOnly, { sandbox: true });
     expect(offered).toContain("create_social_post");
     expect(turnRequiresActionProof(offered)).toBe(true);
     // Before the fixed tool set, the grant alone decided.
     expect(turnRequiresActionProof(["read_calendar"])).toBe(false);
+  });
+
+  it("offers a Preprod turn its grant only, also on a version with skills on demand", () => {
+    const preprod = {
+      grant: { capabilities: ["read_memory", "list_tasks"] },
+      turn: { source: "CHAT", chainDepth: 0 },
+      scope: { network: "preprod" },
+    } as never;
+    const offered = offeredCapabilities(v24, preprod, { sandbox: true });
+    expect(offered).toEqual(["read_memory", "list_tasks"]);
+    expect(turnRequiresActionProof(offered)).toBe(false);
   });
 
   it("offers the sandbox's own tools only when the route grants them", () => {
@@ -110,6 +122,7 @@ describe("a version with one fixed tool set", () => {
     const owner = {
       grant: { capabilities: ["update_plan", "bash", "create_task"] },
       turn: { source: "CHAT", chainDepth: 0 },
+      scope: { network: "mainnet" },
     } as never;
     const v37 = getSokoBotVersion("v37");
     expect(

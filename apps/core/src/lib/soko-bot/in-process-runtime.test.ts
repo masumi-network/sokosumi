@@ -394,6 +394,7 @@ describe("InProcessSokoBotRuntime", () => {
       });
     try {
       authorizeMock.mockResolvedValue({
+        scope: { network: "mainnet" },
         turn: {
           id: TURN_ID,
           versionId: "cmo-v24",
@@ -1139,6 +1140,7 @@ describe("InProcessSokoBotRuntime", () => {
       async ({ inputTokens, exhausted }) => {
         authorizeMock.mockResolvedValueOnce({
           askedByKind: "OWNER",
+          scope: { network: "mainnet" },
           turn: { id: TURN_ID, versionId: "cmo-v24", sokoBotId: "bot_1" },
           grant: { capabilities: ["save_strategy"] },
         });

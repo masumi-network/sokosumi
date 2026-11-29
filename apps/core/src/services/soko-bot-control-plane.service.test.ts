@@ -1171,6 +1171,26 @@ describe("SokoBotControlPlane lifecycle", () => {
       verifierVersion: "test-verifier",
       assessedAt: new Date(),
     });
+    // The settlement's one read of whether the Preprod turn may finish:
+    // open at its generation, its asker with access.
+    transactionQueryRawMock.mockResolvedValueOnce([
+      {
+        expected: 7,
+        pause: { cursorId: "open" },
+        generation: { cursorId: "7" },
+        askerRole: "user",
+        workspaces: [
+          {
+            personal: true,
+            ownerPreprod: true,
+            ownerRole: "user",
+            organizationPreprod: null,
+          },
+        ],
+        workspaceCount: 1,
+        roomOrganizationPreprod: null,
+      },
+    ]);
     await new SokoBotControlPlane()["settleTurn"]({
       turnId: "turn_1",
       status: "COMPLETED",

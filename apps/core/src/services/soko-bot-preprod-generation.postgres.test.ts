@@ -448,9 +448,11 @@ describe.skipIf(!enabled)(
           await import("@/lib/credits/funding"),
           "buildCreditsPayload",
         );
-        await expect(startTurn(fixture, "preprod")).rejects.toThrow(
-          "Preprod is off",
-        );
+        // The planned 403 refusal (30-3), not the scope's internal 500.
+        await expect(startTurn(fixture, "preprod")).rejects.toMatchObject({
+          status: 403,
+          message: "Preprod is switched off",
+        });
         expect(credits).not.toHaveBeenCalled();
         await expect(
           prisma.sokoBotTurn.count({ where: { sokoBotId: fixture.bot.id } }),
@@ -482,10 +484,8 @@ describe.skipIf(!enabled)(
         funding.mockImplementation(realBilling.requireSokoBotTurnFunding);
         const refusal =
           state === "off"
-            ? {
-                status: 500,
-                message: expect.stringContaining("Preprod is off"),
-              }
+            ? // A planned refusal, never a 500 (30-3, Carbon 4).
+              { status: 403, cause: { kind: "preprod_off" } }
             : {
                 status: 503,
                 cause: {
@@ -1455,64 +1455,55 @@ describe.skipIf(!enabled)(
         await expect(mentionsOf(fixture)).resolves.toEqual([]);
       });
 
-      it.each([
-        ["paused", "3", "preprod_paused", "PROCESSING"],
-        ["paused", "4", "soko_bot_network_stale", "EXPIRED"],
-      ] as const)(
-        "settles a resumed Task approval refused after admission at generation %s/%s",
-        async (pause, generation, kind, status) => {
-          const { prepareDecision } = await import(
-            "./soko-bot-runtime/decision-claim"
-          );
-          const { applyDecision } = await import(
-            "./soko-bot-runtime/decision-apply"
-          );
-          await writeControl("open", "3");
-          const fixture = await seed();
-          const { turn, decision } = await seedHireApproval(fixture);
-          await prisma.sokoBotTurn.update({
-            where: { id: turn.id },
-            data: { capabilityNames: ["create_task"] },
-          });
-          const taskName = "Task refused after admission";
-          await prisma.sokoBotPendingDecision.update({
+      // 30-3: Preprod's tool list holds at execution, also for an approved
+      // decision resumed in PROCESSING; the decision ends there.
+      it("refuses a resumed, approved Task decision of a Preprod turn and ends it", async () => {
+        const { prepareDecision } = await import(
+          "./soko-bot-runtime/decision-claim"
+        );
+        await writeControl("open", "3");
+        const fixture = await seed();
+        const { turn, decision } = await seedHireApproval(fixture);
+        await prisma.sokoBotTurn.update({
+          where: { id: turn.id },
+          data: { capabilityNames: ["create_task"] },
+        });
+        const taskName = "Task refused at execution";
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: decision.id },
+          data: {
+            toolName: "create_task",
+            proposal: { name: taskName, status: "READY" },
+          },
+        });
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
             where: { id: decision.id },
-            data: {
-              toolName: "create_task",
-              proposal: { name: taskName, status: "READY" },
-            },
-          });
-          const operations = runtime["operations"];
-          const prepared = await prepareDecision(
-            operations,
+          }),
+        ).resolves.toMatchObject({ status: "PROCESSING" });
+        await expect(
+          prepareDecision(
+            runtime["operations"],
             fixture.userId,
             decision.id,
             true,
             true,
-          );
-          if (prepared.done)
-            throw new Error("The approval should be ready to apply");
-          expect(prepared.resumeProcessing).toBe(true);
-
-          await writeControl(pause, generation);
-          await expect(
-            applyDecision(operations, prepared),
-          ).rejects.toMatchObject({ kind });
-          await expect(
-            prisma.sokoBotPendingDecision.findUnique({
-              where: { id: decision.id },
-            }),
-          ).resolves.toMatchObject({ status });
-          await expect(
-            prisma.task.count({
-              where: { workspaceId: fixture.workspaceId, name: taskName },
-            }),
-          ).resolves.toBe(0);
-          await expect(
-            prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
-          ).resolves.toBe(0);
-        },
-      );
+          ),
+        ).rejects.toThrow("Capability is not available on Preprod");
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
+            where: { id: decision.id },
+          }),
+        ).resolves.toMatchObject({ status: "EXPIRED" });
+        await expect(
+          prisma.task.count({
+            where: { workspaceId: fixture.workspaceId, name: taskName },
+          }),
+        ).resolves.toBe(0);
+        await expect(
+          prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
+      });
 
       it("keeps the admin failed-turn retry open while Preprod is paused", async () => {
         await writeControl("paused", "3");

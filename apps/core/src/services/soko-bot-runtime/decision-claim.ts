@@ -1,6 +1,9 @@
 import type { Prisma, SokoBotTurn } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { sokoBotProvideJobInputSchema as provideJobInputSchema } from "@sokosumi/soko-bot";
+import {
+  isSokoBotPreprodCapability,
+  sokoBotProvideJobInputSchema as provideJobInputSchema,
+} from "@sokosumi/soko-bot";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { serviceUnavailable } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
@@ -18,6 +21,7 @@ import {
 import {
   DetachedNetworkRefusal,
   detachedNetworkScope,
+  proceedingPreprodScope,
   requireDetachedTurnProvenance,
   turnProvenance,
 } from "@/lib/soko-bot/detached-network";
@@ -122,7 +126,21 @@ export async function prepareDecision(
     }
     throw error;
   };
-  const scope = await detachedNetworkScope(decision.turn).catch(handleRefusal);
+  // On Preprod: open at the turn's generation, the asker's access kept, and
+  // a target Preprod's list holds, also for a resumed or approved decision.
+  const scope = await (decision.turn.network === "preprod"
+    ? proceedingPreprodScope(decision.turn)
+    : detachedNetworkScope(decision.turn)
+  ).catch(handleRefusal);
+  if (
+    scope.network === "preprod" &&
+    !isSokoBotPreprodCapability(decision.toolName)
+  ) {
+    await expireStaleDecision(decision.id);
+    throw new SokoBotRuntimeAuthorizationError(
+      "Capability is not available on Preprod",
+    );
+  }
   const provenance = turnProvenance(decision.turn);
   const stale = () =>
     new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE);
@@ -379,6 +397,9 @@ export async function prepareDecision(
   }
 
   if (scope.network === "preprod" && externalDecision) {
+    // Resolved inside its own turn, nobody would answer it later: it ends
+    // here. An owner's approval stays open for the seller ticket 30-4 adds.
+    if (!ownerConfirmed) await expireStaleDecision(decision.id);
     // The scoped seller, payment and Job input path belongs to ticket 30.
     throw serviceUnavailable("A new Preprod seller request is unavailable", {
       reportToSentry: false,

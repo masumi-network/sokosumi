@@ -11,6 +11,7 @@ import {
   RESULT_SNAPSHOTS_KEY,
 } from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
+import { preprodAnswerRefusal } from "@/helpers/preprod-control";
 import {
   resolveNoticeRoom,
   SOKO_BOT_NOTICE_BOT_SELECT,
@@ -498,12 +499,19 @@ export async function persistSokoBotChatTurn(
   const responseMessageId = turn.chatResponseMessageId;
 
   const answer = turn.finalAnswer?.trim() ?? "";
-  const succeeded = turn.status === "COMPLETED" && answer.length > 0;
+  // A Preprod answer whose generation moved or whose asker lost access is
+  // not published: the reply fails instead.
+  const refusal =
+    turn.status === "COMPLETED" ? preprodAnswerRefusal(turn, tx) : undefined;
+  const withheld = refusal ? (await refusal) !== null : false;
+  const succeeded =
+    !withheld && turn.status === "COMPLETED" && answer.length > 0;
   // A bot answering another bot may say nothing at all. Without this every
   // hop must produce a message, so a depth ceiling would bound how long an
   // exchange runs without ever letting one end early — and "thanks" would
   // cost a turn. The placeholder goes away rather than becoming an answer.
   const stayedSilent =
+    !withheld &&
     turn.chainDepth > 0 &&
     turn.status === "COMPLETED" &&
     isSokoBotSilentAnswer(answer);

@@ -8,6 +8,7 @@
  * the failed-turn lookup of a follow-up retry is scoped by Network.
  */
 import { randomUUID } from "node:crypto";
+import { appendFileSync } from "node:fs";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { Client, Pool, type PoolClient } from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -2006,6 +2007,68 @@ describe.runIf(onSplitLayout)(
       expect(await tick(botId)).toMatchObject({ woken: 0 });
     });
 
+    // Astra, #8659: a final refusal for lost access was retried every tick.
+    it("sees a Preprod Job change once when its asker lost access, and refuses it no more", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const job = await createJob("preprod", { name: "Refused for access" });
+      const refused = await delegate(turnId, "preprod", { jobId: job.id });
+      const siblingJob = await createJob("preprod", { status: "RUNNING" });
+      const sibling = await prisma.sokoBotDelegation.create({
+        data: {
+          turnId,
+          toolCallId: randomUUID(),
+          kind: "JOB",
+          action: "delegate",
+          network: "preprod",
+          preprodGeneration: GENERATION,
+          lastSeenStatus: null,
+          jobId: siblingJob.id,
+        },
+      });
+      await setControl("open", String(GENERATION));
+      recordStarts(async (input) => {
+        if (input.network === "preprod")
+          throw new DetachedNetworkRefusal(
+            CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+          );
+      });
+      const perTick: unknown[] = [];
+      for (let index = 0; index < 4; index++) perTick.push(await tick(botId));
+      expect(perTick).toEqual([
+        expect.objectContaining({ woken: 0, failed: 1 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+        expect.objectContaining({ woken: 0, failed: 0 }),
+      ]);
+      expect(starts).toHaveLength(1);
+      // The refused change and its sibling's baseline are seen, once.
+      expect(await row(refused.id)).toMatchObject({
+        lastSeenStatus: "COMPLETED",
+        lastSeenEventId: job.eventId,
+      });
+      expect(await row(sibling.id)).toMatchObject({
+        lastSeenStatus: "RUNNING",
+        lastSeenEventId: siblingJob.eventId,
+      });
+    });
+
+    it("leaves a stale Preprod Job change unseen for the next generation to drop", async () => {
+      const { botId, turnId } = await createBot(owner);
+      const job = await createJob("preprod", { name: "Raised during start" });
+      const stale = await delegate(turnId, "preprod", { jobId: job.id });
+      const before = await row(stale.id);
+      await setControl("open", String(GENERATION));
+      recordStarts(async (input) => {
+        if (input.network !== "preprod") return;
+        await raisePreprodGeneration();
+        throw new DetachedNetworkRefusal(
+          CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+        );
+      });
+      expect(await tick(botId)).toMatchObject({ woken: 0, failed: 1 });
+      expect(await row(stale.id)).toEqual(before);
+    });
+
     it("counts an admitted Preprod start and drains it when a sibling's cursor vanished meanwhile", async () => {
       const { botId, turnId } = await createBot(owner);
       const pendingJob = await createJob("preprod", { name: "Pending" });
@@ -2140,9 +2203,27 @@ describe.runIf(onSplitLayout)(
         });
 
         const perTick: number[] = [];
+        // Astra, #8659: Mainnet's first wake waits on no Preprod statement.
+        const recorded = recordStatements();
+        let beforeFirstMainnetWake: string[] | undefined;
+        let firstWakeMs: number | undefined;
+        const tickStarted = performance.now();
+        const counting = vi
+          .mocked(sokoBotControlPlane.startTurn)
+          .getMockImplementation();
+        vi.mocked(sokoBotControlPlane.startTurn).mockImplementation(
+          async (input) => {
+            if (input.network === "mainnet" && !beforeFirstMainnetWake) {
+              beforeFirstMainnetWake = [...recorded.texts];
+              firstWakeMs = performance.now() - tickStarted;
+            }
+            return counting!(input);
+          },
+        );
         for (let index = 0; index < 4; index++) {
           starts = [];
           await tick();
+          if (index === 0) recorded.restore();
           perTick.push(
             starts.filter(
               (start) =>
@@ -2151,7 +2232,21 @@ describe.runIf(onSplitLayout)(
             ).length,
           );
         }
+        const recordingPath = process.env.SOKO_BOT_FIRST_WAKE_RECORDING;
+        if (recordingPath)
+          appendFileSync(
+            recordingPath,
+            `${JSON.stringify({ preprodCount, statements: beforeFirstMainnetWake?.length, ms: firstWakeMs })}\n`,
+          );
         expect(perTick).toEqual([20, 0, 0, 0]);
+        expect(beforeFirstMainnetWake).toBeDefined();
+        expect(
+          beforeFirstMainnetWake?.filter(
+            (sql) =>
+              sql.includes('"preprodGeneration" =') ||
+              sql.includes('"preprod"."Job"'),
+          ),
+        ).toEqual([]);
         expect(await preprodRows()).toEqual(before);
       },
       120_000,

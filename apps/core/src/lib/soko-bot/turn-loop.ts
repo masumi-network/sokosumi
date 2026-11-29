@@ -498,14 +498,16 @@ export function offeredCapabilities(
   version: SokoBotVersion,
   authorized: Pick<
     AuthorizedSokoBotRuntime,
-    "grant" | "meetingPrep" | "askedByKind" | "turn"
+    "grant" | "meetingPrep" | "askedByKind" | "turn" | "scope"
   >,
   options: { sandbox: boolean; web?: boolean },
 ): SokoBotCapability[] {
+  // A Preprod turn is offered its grant only: Preprod's tools, nothing else.
   const offerable =
     version.skillsOnDemand &&
     !authorized.meetingPrep &&
-    authorized.askedByKind !== "ASSISTANT"
+    authorized.askedByKind !== "ASSISTANT" &&
+    authorized.scope.network !== "preprod"
       ? stableCapabilities(version, authorized.grant.capabilities)
       : authorized.grant.capabilities;
   return (

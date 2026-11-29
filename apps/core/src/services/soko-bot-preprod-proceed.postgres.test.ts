@@ -1,0 +1,1035 @@
+/**
+ * One check decides whether a Preprod Soko Bot turn may proceed now
+ * (`requirePreprodTurnMayProceed`): at its reservation, before the paid
+ * classifier call, before the runtime starts, at every tool dispatch, in
+ * settlement and in the reply. Each case is a reviewer's reproduction of
+ * #8659 (Codex Astra, Gemini Carbon), on a private copy of a migrated split
+ * database, with only the model, Eve and the operator's timing faked.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… DATABASE_SCHEMA_SHARED=shared DATABASE_SCHEMA_MAINNET=mainnet DATABASE_SCHEMA_PREPROD=preprod pnpm --filter core test src/services/soko-bot-preprod-proceed.postgres.test.ts
+ *
+ * The long hold (a classifier call held past the 45-second stale heartbeat)
+ * holds a Serializable reservation's row for 46 seconds, so it runs only with
+ * RUN_SOKO_BOT_RESERVATION_HOLD=true.
+ */
+import "@hono/zod-openapi";
+
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { onSplitLayout } from "@/test/split-layout";
+
+const privateDatabase = await vi.hoisted(async () => {
+  const source =
+    process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+  if (
+    process.env.RUN_DATABASE_INTEGRATION_TESTS !== "true" ||
+    !source?.startsWith("postgres") ||
+    process.env.DATABASE_SCHEMA_PREPROD !== "preprod"
+  )
+    return undefined;
+  const { copyPostgresTestDatabase } = await import(
+    "@/test/postgres-database-copy"
+  );
+  const copy = await copyPostgresTestDatabase(source, "preprod_proceed_test");
+  vi.stubEnv("DATABASE_URL", copy.url);
+  vi.stubEnv("DATABASE_URL_UNPOOLED", copy.url);
+  vi.stubEnv("NETWORK_PREPROD_ENABLED", "true");
+  return copy;
+});
+
+const fixture = vi.hoisted(() => ({
+  pools: [] as Pool[],
+  /** Runs between the admission check and the reservation. */
+  beforeReservation: undefined as (() => Promise<void>) | undefined,
+}));
+vi.mock("@vercel/functions", async (load) => {
+  const actual = await load<typeof import("@vercel/functions")>();
+  return {
+    ...actual,
+    attachDatabasePool: (pool: Pool) => {
+      fixture.pools.push(pool);
+      actual.attachDatabasePool(pool);
+    },
+    waitUntil: vi.fn(),
+  };
+});
+vi.mock("@/lib/ably/client", async () =>
+  (await import("@/test/ably-client")).fakeAblyClientModule(),
+);
+vi.mock("@/helpers/chat-room-message-realtime", () => ({
+  publishChatRoomMessageRealtimeById: vi.fn(async () => undefined),
+  publishChatRoomMessageRealtime: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/chat-room-message-created-effects", () => ({
+  emitChatRoomMessageCreatedEffects: vi.fn(),
+  invalidateChatRoomMessageReaders: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/chat-human-mentions", async (load) => ({
+  ...(await load<typeof import("@/helpers/chat-human-mentions")>()),
+  emitChatMessageNotifications: vi.fn(),
+}));
+vi.mock("@/lib/soko-bot/preference-capture", async (load) => ({
+  ...(await load<typeof import("@/lib/soko-bot/preference-capture")>()),
+  capturePreference: vi.fn(async () => null),
+}));
+// The real Mainnet wallet check; a case may act after it, before reservation.
+vi.mock("./soko-bot-billing.service", async (load) => {
+  const actual = await load<typeof import("./soko-bot-billing.service")>();
+  return {
+    ...actual,
+    requireSokoBotTurnFunding: async (
+      ...args: Parameters<typeof actual.requireSokoBotTurnFunding>
+    ) => {
+      const result = await actual.requireSokoBotTurnFunding(...args);
+      await fixture.beforeReservation?.();
+      return result;
+    },
+  };
+});
+
+const COLD_IMPORT_TIMEOUT_MS = 60_000;
+const HOLD = process.env.RUN_SOKO_BOT_RESERVATION_HOLD === "true";
+
+describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
+  "May a Preprod turn proceed now",
+  () => {
+    let prisma: typeof import("@/lib/db/prisma").default;
+    let control: typeof import("@/helpers/preprod-control");
+    let transactions: typeof import("@/lib/db/transaction");
+    let wallet: import("@/lib/db/network-scope").NetworkDb;
+    let ControlPlane: typeof import("./soko-bot-control-plane.service").SokoBotControlPlane;
+    let preset: typeof import("@/lib/soko-bot/classifier").presetClassificationResult;
+
+    beforeAll(async () => {
+      prisma = (await import("@/lib/db/prisma")).default;
+      control = await import("@/helpers/preprod-control");
+      transactions = await import("@/lib/db/transaction");
+      wallet = (await import("@/lib/db/network-scope")).createNetworkScope(
+        "mainnet",
+      ).networkDb;
+      ControlPlane = (await import("./soko-bot-control-plane.service"))
+        .SokoBotControlPlane;
+      preset = (await import("@/lib/soko-bot/classifier"))
+        .presetClassificationResult;
+    }, COLD_IMPORT_TIMEOUT_MS);
+
+    afterAll(async () => {
+      try {
+        await Promise.all(fixture.pools.map((pool) => pool.end()));
+      } finally {
+        vi.unstubAllEnvs();
+        await privateDatabase?.drop();
+      }
+    });
+
+    async function openPreprod(generation = 3) {
+      for (const [key, cursorId] of [
+        [control.PREPROD_PAUSE_KEY, "open"],
+        [control.PREPROD_GENERATION_KEY, String(generation)],
+      ] as const) {
+        await prisma.syncMetadata.upsert({
+          where: { key },
+          create: { key, cursorId, lastSyncedAt: new Date() },
+          update: { cursorId },
+        });
+      }
+    }
+
+    async function user(role: "user" | "admin", preprodEnabled: boolean) {
+      const id = randomUUID();
+      await prisma.user.create({
+        data: {
+          id,
+          name: `Asker ${role}`,
+          email: `${id}@example.test`,
+          emailVerified: true,
+          role,
+          preprodEnabled,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      return id;
+    }
+
+    /** A person with Preprod access on their own flag, and their bot, funded. */
+    async function seed() {
+      await openPreprod();
+      const userId = await user("user", true);
+      const { createPersonalWorkspace } = await import(
+        "@/helpers/personal-workspace"
+      );
+      const { id: workspaceId } = await createPersonalWorkspace(userId);
+      const bot = await prisma.sokoBot.create({
+        data: { userId, workspaceId },
+      });
+      await wallet.transaction.create({
+        data: {
+          userId,
+          amount: 1_000_000_000_000_000n,
+          sourceCreditBucket: {
+            create: { userId, amount: 1_000_000_000_000_000n },
+          },
+        },
+      });
+      const revoke = async () => {
+        await prisma.user.update({
+          where: { id: userId },
+          data: { preprodEnabled: false },
+        });
+      };
+      const pause = async () => {
+        await control.setPreprodPaused({
+          paused: true,
+          operatorId: userId,
+          reason: "Proceed fixture",
+        });
+      };
+      const raise = async () => {
+        await control.raisePreprodGeneration();
+      };
+      return { userId, workspaceId, bot, revoke, pause, raise };
+    }
+
+    type Fixture = Awaited<ReturnType<typeof seed>>;
+    type Operator = "pause" | "raise" | "revoke";
+    const KIND = {
+      pause: "preprod_paused",
+      raise: "soko_bot_network_stale",
+      revoke: "preprod_access_required",
+    } as const;
+
+    function plane(
+      hooks: {
+        classify?: (options: unknown) => Promise<void> | undefined;
+        adjust?: (
+          result: ReturnType<typeof preset>,
+        ) => ReturnType<typeof preset>;
+      } = {},
+    ) {
+      const calls = { classify: 0, runtime: 0 };
+      const instance = new ControlPlane(
+        {
+          createSession: async () => {
+            calls.runtime += 1;
+            return {
+              sessionId: randomUUID(),
+              runtimeVersion: "test",
+              acceptedAt: new Date().toISOString(),
+            };
+          },
+          streamEvents: () => {
+            throw new Error("This fixture stops at admission");
+          },
+          cancelTurn: async () => undefined,
+          resetSession: async () => undefined,
+          inspectSession: async () => ({
+            healthy: true,
+            runtimeVersion: "test",
+            sessionStatus: "waiting",
+          }),
+        },
+        undefined,
+        {
+          classify: async (message, options) => {
+            calls.classify += 1;
+            await hooks.classify?.(options);
+            const result = preset(message, {
+              route: "DIRECT_RESPONSE",
+              reason: "Fixture without a model call",
+            });
+            return hooks.adjust?.(result) ?? result;
+          },
+        },
+      );
+      return { instance, calls };
+    }
+
+    function start(
+      { instance }: ReturnType<typeof plane>,
+      { userId, workspaceId, bot }: Fixture,
+      overrides: Partial<
+        Parameters<InstanceType<typeof ControlPlane>["startTurn"]>[0]
+      > = {},
+    ) {
+      return instance.startTurn({
+        network: "preprod",
+        userId,
+        sokoBotId: bot.id,
+        workspaceId,
+        clientTurnId: randomUUID(),
+        message: "How is my board doing?",
+        ...overrides,
+      });
+    }
+
+    const turnsOf = ({ bot }: Fixture) =>
+      prisma.sokoBotTurn.findMany({
+        where: { sokoBotId: bot.id },
+        select: {
+          id: true,
+          network: true,
+          preprodGeneration: true,
+          status: true,
+          errorKind: true,
+        },
+      });
+    const usageOf = ({ bot }: Fixture) =>
+      wallet.sokoBotUsage.count({ where: { sokoBotId: bot.id } });
+
+    /** Runs `after` once the `index`th start transaction has committed. */
+    function afterStartCommit(index: 1 | 2, after: () => Promise<void>) {
+      const real = transactions.serializableTransaction;
+      let seen = 0;
+      const spy = vi
+        .spyOn(transactions, "serializableTransaction")
+        .mockImplementation(async (run, message, timing) => {
+          const result = await real(run, message, timing);
+          if (message === "Soko Bot turn collided with another request") {
+            seen += 1;
+            if (seen === index) await after();
+          }
+          return result;
+        });
+      onTestFinished(() => spy.mockRestore());
+    }
+
+    describe("admission and the paid boundaries (Astra 1, 2)", () => {
+      it.each(["revoke", "raise"] as const)(
+        "a %s between the admission check and the reservation saves nothing and calls no model",
+        async (operator: Operator) => {
+          const world = await seed();
+          fixture.beforeReservation = world[operator];
+          onTestFinished(() => {
+            fixture.beforeReservation = undefined;
+          });
+          const stub = plane();
+          await expect(start(stub, world)).rejects.toMatchObject({
+            kind: KIND[operator],
+          });
+          expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+          await expect(turnsOf(world)).resolves.toEqual([]);
+          await expect(usageOf(world)).resolves.toBe(0);
+        },
+      );
+
+      it.each(["pause", "raise", "revoke"] as const)(
+        "a %s after the reservation commits stops the classifier's paid call",
+        async (operator: Operator) => {
+          const world = await seed();
+          afterStartCommit(1, world[operator]);
+          const stub = plane();
+          await expect(start(stub, world)).rejects.toMatchObject({
+            kind: KIND[operator],
+          });
+          expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+          // The reservation is released: a retry starts afresh.
+          await expect(turnsOf(world)).resolves.toEqual([]);
+          await expect(usageOf(world)).resolves.toBe(0);
+        },
+      );
+
+      it.each(["pause", "raise", "revoke"] as const)(
+        "a %s after the turn starts stops the runtime and its sandbox",
+        async (operator: Operator) => {
+          const world = await seed();
+          afterStartCommit(2, world[operator]);
+          const stub = plane();
+          await expect(start(stub, world)).rejects.toMatchObject({
+            kind: KIND[operator],
+          });
+          expect(stub.calls).toEqual({ classify: 1, runtime: 0 });
+          await expect(turnsOf(world)).resolves.toEqual([
+            expect.objectContaining({
+              network: "preprod",
+              preprodGeneration: 3,
+              status: "FAILED",
+              errorKind: KIND[operator],
+            }),
+          ]);
+          // Nothing ran: no customer is charged.
+          await expect(usageOf(world)).resolves.toBe(0);
+        },
+      );
+
+      it("admits an open turn once and keeps its first generation", async () => {
+        const world = await seed();
+        const stub = plane();
+        await expect(start(stub, world)).resolves.toMatchObject({
+          status: "RUNNING",
+        });
+        expect(stub.calls).toEqual({ classify: 1, runtime: 1 });
+        await expect(turnsOf(world)).resolves.toEqual([
+          expect.objectContaining({ preprodGeneration: 3, status: "RUNNING" }),
+        ]);
+      });
+    });
+
+    describe("who may ask, and where (Carbon 4, 5)", () => {
+      it("admits a teammate's Preprod request to an admin's personal bot", async () => {
+        await openPreprod();
+        // An admin may use Preprod in their personal Workspace without the flag.
+        const admin = await user("admin", false);
+        const teammate = await user("user", true);
+        const { createPersonalWorkspace } = await import(
+          "@/helpers/personal-workspace"
+        );
+        const { id: workspaceId } = await createPersonalWorkspace(admin);
+        const bot = await prisma.sokoBot.create({
+          data: { userId: admin, workspaceId },
+        });
+        await wallet.transaction.create({
+          data: {
+            userId: admin,
+            amount: 1_000_000_000_000_000n,
+            sourceCreditBucket: {
+              create: { userId: admin, amount: 1_000_000_000_000_000n },
+            },
+          },
+        });
+        const stub = plane();
+        await expect(
+          stub.instance.startTurn({
+            network: "preprod",
+            userId: admin,
+            sokoBotId: bot.id,
+            workspaceId,
+            clientTurnId: randomUUID(),
+            message: "A teammate asked: how is the board?",
+            chat: { askedByUserId: teammate },
+          }),
+        ).resolves.toMatchObject({ status: "RUNNING" });
+      });
+
+      it.each([
+        [false, "refuses"],
+        [true, "admits"],
+      ] as const)(
+        "with the room's Organization flag %s, %s a mention there",
+        async (organizationPreprod, _outcome) => {
+          const world = await seed();
+          const organization = await prisma.organization.create({
+            data: {
+              id: randomUUID(),
+              slug: `proceed-${randomUUID()}`,
+              name: "Room Organization",
+              preprodEnabled: organizationPreprod,
+            },
+          });
+          const room = await prisma.chatRoom.create({
+            data: {
+              name: "Organization room",
+              kind: "channel",
+              slug: `room-${randomUUID()}`,
+              organizationId: organization.id,
+              createdByUserId: world.userId,
+              userMembers: { create: { userId: world.userId } },
+              sokoBotMembers: { create: { sokoBotId: world.bot.id } },
+            },
+          });
+          const message = await prisma.chatRoomMessage.create({
+            data: {
+              roomId: room.id,
+              senderUserId: world.userId,
+              content: "@bot please look",
+            },
+          });
+          const mention = await prisma.chatRoomMention.create({
+            data: {
+              messageId: message.id,
+              sokoBotId: world.bot.id,
+              status: "sent",
+              network: "preprod",
+              preprodGeneration: 3,
+            },
+          });
+          const stub = plane();
+          const started = start(stub, world, {
+            chat: { mentionId: mention.id },
+          });
+          if (organizationPreprod) {
+            await expect(started).resolves.toMatchObject({ status: "RUNNING" });
+          } else {
+            await expect(started).rejects.toMatchObject({
+              kind: "preprod_access_required",
+            });
+            expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+            await expect(turnsOf(world)).resolves.toEqual([]);
+          }
+        },
+      );
+    });
+
+    describe("each Network's own offers and previous reply (Carbon 2)", () => {
+      /** A completed chat turn of `network` with an open offer awaiting yes. */
+      async function offered(
+        world: Fixture,
+        network: "mainnet" | "preprod" | null,
+        marker: string,
+      ) {
+        const turn = await prisma.sokoBotTurn.create({
+          data: {
+            network,
+            preprodGeneration: network === "preprod" ? 3 : null,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "COMPLETED",
+            clientTurnId: randomUUID(),
+            userMessage: "Make a Task for the launch",
+            finalAnswer: marker,
+            capabilityNames: ["create_task"],
+            deadlineAt: new Date(Date.now() + 60_000),
+            completedAt: new Date(),
+          },
+        });
+        const intent = await prisma.sokoBotIntent.create({
+          data: {
+            sokoBotId: world.bot.id,
+            workspaceId: world.workspaceId,
+            requesterId: world.userId,
+            originatingTurnId: turn.id,
+            desiredOutcome: "Create the launch Task",
+            targetIds: [],
+            allowedActions: ["create_task"],
+            acceptanceCriteria: [],
+            evidenceIds: [],
+            state: "AWAITING_CONFIRMATION",
+            expiresAt: new Date(Date.now() + 60 * 60_000),
+          },
+        });
+        const decision = await prisma.sokoBotPendingDecision.create({
+          data: {
+            turnId: turn.id,
+            intentId: intent.id,
+            workspaceId: world.workspaceId,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            toolName: "create_task",
+            proposal: { name: "Launch" },
+            reason: "Fixture",
+            expiresAt: new Date(Date.now() + 60 * 60_000),
+          },
+        });
+        const read = async () => ({
+          decision: (
+            await prisma.sokoBotPendingDecision.findUniqueOrThrow({
+              where: { id: decision.id },
+              select: { status: true },
+            })
+          ).status,
+          intent: (
+            await prisma.sokoBotIntent.findUniqueOrThrow({
+              where: { id: intent.id },
+              select: { state: true },
+            })
+          ).state,
+        });
+        return { turn, intent, decision, read };
+      }
+
+      /** Starts a "never mind" chat turn on `network`; what its classifier and packet got. */
+      async function cancelOn(world: Fixture, network: "mainnet" | "preprod") {
+        const seen: unknown[] = [];
+        const stub = plane({
+          classify: async (options) => {
+            seen.push(options);
+          },
+          adjust: (result) => ({
+            ...result,
+            classification: {
+              ...result.classification,
+              route: "CLARIFY",
+              continuation: "CANCEL",
+            },
+          }),
+        });
+        const { turnId } = await start(stub, world, {
+          network,
+          message: "Never mind that, list my agents instead",
+        });
+        const snapshot = await prisma.sokoBotContextSnapshot.findUniqueOrThrow({
+          where: { turnId },
+          select: { packet: true },
+        });
+        const packet = snapshot.packet as {
+          pendingDecisions: { id: string }[];
+          recentTurns: { id: string }[];
+        };
+        return {
+          classifier: seen[0] as {
+            previousReply: unknown;
+            pendingIntents: unknown[];
+          },
+          decisionIds: packet.pendingDecisions.map(({ id }) => id),
+          recentTurnIds: packet.recentTurns.map(({ id }) => id),
+        };
+      }
+
+      it("a Preprod turn's cancel sees and withdraws none of Mainnet's", async () => {
+        const world = await seed();
+        const mainnet = await offered(world, "mainnet", "MAINNET_MARKER");
+        const seen = await cancelOn(world, "preprod");
+        expect(seen.classifier).toMatchObject({
+          previousReply: null,
+          pendingIntents: [],
+        });
+        expect(seen.decisionIds).not.toContain(mainnet.decision.id);
+        expect(seen.recentTurnIds).not.toContain(mainnet.turn.id);
+        await expect(mainnet.read()).resolves.toEqual({
+          decision: "PENDING",
+          intent: "AWAITING_CONFIRMATION",
+        });
+      });
+
+      it("a Mainnet turn's cancel sees and withdraws none of Preprod's while Preprod is on", async () => {
+        const world = await seed();
+        const preprod = await offered(world, "preprod", "PREPROD_MARKER");
+        const seen = await cancelOn(world, "mainnet");
+        expect(seen.classifier).toMatchObject({
+          previousReply: null,
+          pendingIntents: [],
+        });
+        expect(seen.decisionIds).not.toContain(preprod.decision.id);
+        expect(seen.recentTurnIds).not.toContain(preprod.turn.id);
+        await expect(preprod.read()).resolves.toEqual({
+          decision: "PENDING",
+          intent: "AWAITING_CONFIRMATION",
+        });
+      });
+
+      it("a legacy turn without a Network is Mainnet's: a Mainnet cancel sees and withdraws its offer", async () => {
+        const world = await seed();
+        const legacy = await offered(world, null, "LEGACY_MARKER");
+        const seen = await cancelOn(world, "mainnet");
+        expect(seen.classifier).toMatchObject({
+          previousReply: "LEGACY_MARKER",
+          pendingIntents: [expect.objectContaining({ id: legacy.intent.id })],
+        });
+        expect(seen.decisionIds).toContain(legacy.decision.id);
+        expect(seen.recentTurnIds).toContain(legacy.turn.id);
+        await expect(legacy.read()).resolves.toEqual({
+          decision: "REJECTED",
+          intent: "CANCELLED",
+        });
+      });
+    });
+
+    describe("a duplicate found after a lost race (Astra, additional)", () => {
+      it("never answers a direct Mainnet start with a raced Preprod turn", async () => {
+        const world = await seed();
+        const clientTurnId = randomUUID();
+        const message = "How is my board doing?";
+        const stub = plane({
+          // Another request saves a Preprod turn under the same key meanwhile.
+          classify: async () => {
+            await prisma.sokoBotTurn.create({
+              data: {
+                network: "preprod",
+                preprodGeneration: 3,
+                sokoBotId: world.bot.id,
+                requestedByUserId: world.userId,
+                workspaceId: world.workspaceId,
+                source: "CHAT",
+                status: "COMPLETED",
+                clientTurnId,
+                userMessage: message,
+                capabilityNames: [],
+                deadlineAt: new Date(Date.now() + 60_000),
+              },
+            });
+          },
+        });
+        await expect(
+          start(stub, world, { network: "mainnet", clientTurnId, message }),
+        ).rejects.toThrow(
+          "Client turn id was already used on the other Network",
+        );
+        expect(stub.calls.runtime).toBe(0);
+      });
+    });
+
+    describe("tool dispatch (Astra 3, Carbon 3)", () => {
+      async function runningTurn(world: Fixture, capabilityNames: string[]) {
+        const future = new Date(Date.now() + 60_000);
+        const sessionId = `session-${randomUUID()}`;
+        const turn = await prisma.sokoBotTurn.create({
+          data: {
+            network: "preprod",
+            preprodGeneration: 3,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "RUNNING",
+            clientTurnId: randomUUID(),
+            userMessage: "Forged grant",
+            // A forged or replayed row: Preprod's list decides, not this.
+            capabilityNames,
+            eveSessionId: sessionId,
+            deadlineAt: future,
+            leaseExpiresAt: future,
+            contextSnapshot: {
+              create: {
+                generatedAt: new Date(),
+                schemaVersion: 1,
+                hash: "fixture",
+                packet: { memory: { version: 0 } },
+                byteSize: 0,
+                tokenEstimate: 0,
+                counts: {},
+                omissions: {},
+              },
+            },
+          },
+        });
+        return {
+          turn,
+          claims: { turnId: turn.id, sessionId, expiresAt: future.getTime() },
+        };
+      }
+
+      it("refuses forged sandbox and Core tools and writes nothing", async () => {
+        const world = await seed();
+        const { turn, claims } = await runningTurn(world, [
+          "bash",
+          "upload_file",
+          "workspace_import_file",
+          "create_task",
+          "update_plan",
+          "read_memory",
+        ]);
+        const sandbox = await import("./soko-bot-sandbox-turn.service");
+        await expect(
+          sandbox.recordSandboxAction(claims, {
+            name: "bash",
+            toolCallId: "forged-bash",
+            toolInput: { command: "ls" },
+          }),
+        ).rejects.toMatchObject({ status: 403 });
+        await expect(
+          sandbox.grantSandboxUpload(claims, {
+            filename: "leak.pdf",
+            size: 10,
+          }),
+        ).rejects.toMatchObject({ status: 403 });
+        await expect(
+          sandbox.sandboxFileSource(claims, randomUUID()),
+        ).rejects.toMatchObject({ status: 403 });
+        const { sokoBotRuntimeService } = await import(
+          "./soko-bot-runtime.service"
+        );
+        for (const capability of ["create_task", "update_plan"] as const)
+          await expect(
+            sokoBotRuntimeService.executeTool({
+              sessionId: claims.sessionId,
+              turnId: turn.id,
+              toolCallId: `forged-${capability}`,
+              capability,
+              input: { name: "Forged" },
+            }),
+          ).rejects.toThrow("Capability is not available on Preprod");
+        await expect(
+          prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
+        await expect(
+          prisma.sokoBotRuntimeEvent.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
+        await expect(
+          prisma.task.count({ where: { workspaceId: world.workspaceId } }),
+        ).resolves.toBe(0);
+      });
+
+      it.each([
+        ["pause", "RUNNING"],
+        ["revoke", "FAILED"],
+        ["raise", "FAILED"],
+      ] as const)(
+        "a %s stops the next tool call (the turn then is %s)",
+        async (operator, status) => {
+          const world = await seed();
+          const { turn, claims } = await runningTurn(world, ["read_memory"]);
+          await world[operator]();
+          const { sokoBotRuntimeService } = await import(
+            "./soko-bot-runtime.service"
+          );
+          await expect(
+            sokoBotRuntimeService.executeTool({
+              sessionId: claims.sessionId,
+              turnId: turn.id,
+              toolCallId: "read",
+              capability: "read_memory",
+              input: {},
+            }),
+          ).rejects.toMatchObject({ kind: KIND[operator] });
+          await expect(
+            prisma.sokoBotTurn.findUniqueOrThrow({
+              where: { id: turn.id },
+              select: { status: true },
+            }),
+          ).resolves.toEqual({ status });
+          await expect(usageOf(world)).resolves.toBe(0);
+        },
+      );
+    });
+
+    describe("settlement and the reply (Astra 4)", () => {
+      /** A Preprod mention turn whose model answered and cost 10,000 µ$. */
+      async function answered(world: Fixture) {
+        const room = await prisma.chatRoom.create({
+          data: {
+            name: "Reply room",
+            kind: "direct",
+            directKey: `proceed:${randomUUID()}`,
+            createdByUserId: world.userId,
+            userMembers: { create: { userId: world.userId } },
+            sokoBotMembers: { create: { sokoBotId: world.bot.id } },
+          },
+        });
+        const asked = await prisma.chatRoomMessage.create({
+          data: {
+            roomId: room.id,
+            senderUserId: world.userId,
+            content: "@bot how is it going?",
+          },
+        });
+        const reply = await prisma.chatRoomMessage.create({
+          data: {
+            roomId: room.id,
+            senderSokoBotId: world.bot.id,
+            content: "",
+            metadata: { streaming: true },
+          },
+        });
+        const mention = await prisma.chatRoomMention.create({
+          data: {
+            messageId: asked.id,
+            sokoBotId: world.bot.id,
+            status: "sent",
+            responseMessageId: reply.id,
+            network: "preprod",
+            preprodGeneration: 3,
+          },
+        });
+        const future = new Date(Date.now() + 60_000);
+        const turn = await prisma.sokoBotTurn.create({
+          data: {
+            network: "preprod",
+            preprodGeneration: 3,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "RUNNING",
+            clientTurnId: `chat:${mention.id}`,
+            userMessage: "how is it going?",
+            capabilityNames: ["read_memory"],
+            chatMentionId: mention.id,
+            chatResponseMessageId: reply.id,
+            destinationRoomId: room.id,
+            destinationAudience: {
+              userIds: [world.userId],
+              coworkerIds: [],
+              botIds: [world.bot.id],
+            },
+            finalAnswer: "All good.",
+            costUsdMicros: 10_000n,
+            startedAt: new Date(),
+            deadlineAt: future,
+            leaseToken: "lease",
+            leaseExpiresAt: future,
+          },
+        });
+        const settle = () =>
+          new ControlPlane()["settleTurn"]({
+            turnId: turn.id,
+            status: "COMPLETED",
+            leaseToken: "lease",
+          });
+        const deliver = async () => {
+          const { deliverSokoBotTurnOutbox } = await import(
+            "./soko-bot-delivery.service"
+          );
+          // Settlement hands its delivery to `waitUntil`: let it finish first.
+          const { waitUntil } = await import("@vercel/functions");
+          await Promise.allSettled(
+            vi.mocked(waitUntil).mock.calls.map(([work]) => work),
+          );
+          await deliverSokoBotTurnOutbox(turn.id);
+        };
+        const read = async () => ({
+          turn: await prisma.sokoBotTurn.findUniqueOrThrow({
+            where: { id: turn.id },
+            select: { status: true, errorKind: true, finalAnswer: true },
+          }),
+          reply: await prisma.chatRoomMessage.findUniqueOrThrow({
+            where: { id: reply.id },
+            select: { content: true, metadata: true, deletedAt: true },
+          }),
+          mention: await prisma.chatRoomMention.findUniqueOrThrow({
+            where: { id: mention.id },
+            select: { status: true },
+          }),
+          deliveries: await prisma.sokoBotDelivery.findMany({
+            where: { turnId: turn.id },
+            select: { status: true, reason: true },
+          }),
+          usage: await usageOf(world),
+          debits: await wallet.transaction.count({
+            where: { userId: world.userId, amount: { lt: 0n } },
+          }),
+        });
+        return { turn, settle, deliver, read };
+      }
+
+      it("a pause after the model answered keeps the answer and charges it once", async () => {
+        const world = await seed();
+        const turn = await answered(world);
+        await world.pause();
+        await expect(turn.settle()).resolves.toBe(true);
+        await turn.deliver();
+        const once = await turn.read();
+        expect(once).toMatchObject({
+          turn: {
+            status: "COMPLETED",
+            errorKind: null,
+            finalAnswer: "All good.",
+          },
+          reply: {
+            content: "All good.",
+            metadata: expect.objectContaining({
+              soko_bot: expect.objectContaining({ network: "preprod" }),
+            }),
+            deletedAt: null,
+          },
+          mention: { status: "responded" },
+          usage: 1,
+          debits: 1,
+        });
+        // A retry, a resume after reopening and a second delivery add nothing.
+        await expect(turn.settle()).resolves.toBe(false);
+        await openPreprod();
+        await expect(turn.settle()).resolves.toBe(false);
+        await turn.deliver();
+        await expect(turn.read()).resolves.toEqual(once);
+      });
+
+      it.each(["raise", "revoke"] as const)(
+        "a %s after the model answered publishes nothing and charges nothing",
+        async (operator) => {
+          const world = await seed();
+          const turn = await answered(world);
+          await world[operator]();
+          await expect(turn.settle()).resolves.toBe(true);
+          await turn.deliver();
+          const { persistSokoBotChatTurn } = await import(
+            "./soko-bot-chat.service"
+          );
+          await prisma.$transaction((tx) =>
+            persistSokoBotChatTurn(turn.turn.id, tx),
+          );
+          await expect(turn.read()).resolves.toMatchObject({
+            turn: { status: "FAILED", errorKind: KIND[operator] },
+            reply: {
+              content: "",
+              metadata: expect.objectContaining({ mention_failed: true }),
+            },
+            mention: { status: "failed" },
+            deliveries: [],
+            usage: 0,
+            debits: 0,
+          });
+        },
+      );
+
+      it.each(["raise", "revoke"] as const)(
+        "a %s between settlement and the reply withholds the answer; the charge stays",
+        async (operator) => {
+          const world = await seed();
+          const turn = await answered(world);
+          // Settlement's own immediate delivery waits until after the change.
+          const delivery = await import("./soko-bot-delivery.service");
+          const immediate = vi
+            .spyOn(delivery, "deliverSokoBotTurnOutbox")
+            .mockImplementationOnce(async () => undefined);
+          onTestFinished(() => immediate.mockRestore());
+          await expect(turn.settle()).resolves.toBe(true);
+          await world[operator]();
+          await turn.deliver();
+          expect(immediate).toHaveBeenCalledTimes(2);
+          await expect(turn.read()).resolves.toMatchObject({
+            turn: { status: "COMPLETED" },
+            reply: { content: "", deletedAt: expect.any(Date) },
+            mention: { status: "failed" },
+            deliveries: [{ status: "SUPPRESSED", reason: KIND[operator] }],
+            // The remaining window: the turn's Mainnet debit stays, as a
+            // wiped turn's does (brief, proof 1).
+            usage: 1,
+            debits: 1,
+          });
+        },
+      );
+    });
+
+    it.runIf(HOLD)(
+      "keeps a live classifier's reservation from a same-key retry after 45 seconds",
+      async () => {
+        const world = await seed();
+        const clientTurnId = randomUUID();
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let entered!: () => void;
+        const classifying = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        const stub = plane({
+          classify: async () => {
+            if (stub.calls.classify > 1) return;
+            entered();
+            await held;
+          },
+        });
+        const first = start(stub, world, { clientTurnId });
+        await classifying;
+        const [reserved] = await turnsOf(world);
+        const reservedAt = (
+          await prisma.sokoBotTurn.findUniqueOrThrow({
+            where: { id: reserved?.id },
+            select: { reconcilerHeartbeatAt: true },
+          })
+        ).reconcilerHeartbeatAt;
+        await new Promise((resolve) => setTimeout(resolve, 46_250));
+        const heartbeat = (
+          await prisma.sokoBotTurn.findUniqueOrThrow({
+            where: { id: reserved?.id },
+            select: { reconcilerHeartbeatAt: true },
+          })
+        ).reconcilerHeartbeatAt;
+        expect(heartbeat?.getTime()).toBeGreaterThan(
+          reservedAt?.getTime() ?? 0,
+        );
+        await expect(start(stub, world, { clientTurnId })).rejects.toThrow(
+          "Soko Bot is already working",
+        );
+        release();
+        await expect(first).resolves.toMatchObject({
+          turnId: reserved?.id,
+          status: "RUNNING",
+        });
+        expect(stub.calls).toEqual({ classify: 1, runtime: 1 });
+      },
+      120_000,
+    );
+  },
+);

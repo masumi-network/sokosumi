@@ -596,8 +596,6 @@ export const SOKO_BOT_PREPROD_CAPABILITIES = [
   "hire_agent",
   "get_job_status",
   "provide_job_input",
-  // Writes only the turn's own plan row.
-  "update_plan",
 ] as const satisfies readonly SokoBotCapability[];
 
 export function isSokoBotPreprodCapability(value: string): boolean {

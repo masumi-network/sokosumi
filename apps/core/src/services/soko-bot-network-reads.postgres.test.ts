@@ -11,7 +11,15 @@ import {
   type SokoBotRuntime,
 } from "@sokosumi/soko-bot";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
 import {
   PREPROD_GENERATION_KEY,
@@ -935,6 +943,17 @@ describe.runIf(Boolean(privateDatabase))(
         ).resolves.toBeNull();
 
         const turnId = id(33);
+        // A Preprod turn's tool calls need its asker's access (30-3).
+        await prisma.organization.update({
+          where: { id: ORG },
+          data: { preprodEnabled: true },
+        });
+        onTestFinished(async () => {
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: false },
+          });
+        });
         await runningTurn(turnId, "preprod");
         await expect(
           tool(turnId, "get_job_status", { jobId: JOB }),
@@ -1084,17 +1103,23 @@ describe.runIf(Boolean(privateDatabase))(
         );
         expect(preprodShared.jobIds).not.toContain(ACTION_JOB);
 
-        const claimed = await prepareDecision(
-          {} as RuntimeOperations,
-          OWNER,
-          decision.id,
-          true,
-          false,
-        );
-        expect(claimed.done).toBe(false);
-        if (claimed.done)
-          throw new Error("Decision did not retain its action context");
-        expect(claimed.actionContext.scope.network).toBe("preprod");
+        // 30-3: a Task decision of a Preprod turn is refused at execution,
+        // whatever its turn was granted, and ends instead of staying open.
+        await expect(
+          prepareDecision(
+            {} as RuntimeOperations,
+            OWNER,
+            decision.id,
+            true,
+            false,
+          ),
+        ).rejects.toThrow("Capability is not available on Preprod");
+        await expect(
+          prisma.sokoBotPendingDecision.findUniqueOrThrow({
+            where: { id: decision.id },
+            select: { status: true },
+          }),
+        ).resolves.toEqual({ status: "EXPIRED" });
 
         const scheduleId = id(91);
         const authority = resolveUiScheduleAuthority(OWNER, {
@@ -1126,6 +1151,27 @@ describe.runIf(Boolean(privateDatabase))(
             },
           },
         });
+        const stored = await prisma.sokoBotTurn.findUniqueOrThrow({
+          where: { id: turnId },
+        });
+        const actionTurn = {
+          id: stored.id,
+          sokoBotId: stored.sokoBotId,
+          actingUserId: OWNER,
+          requestedByUserId: stored.requestedByUserId,
+          askedByUserId: stored.askedByUserId,
+          parentTurnId: stored.parentTurnId,
+          botProjectId: null,
+          workspaceId: stored.workspaceId,
+          eveSessionId: stored.eveSessionId,
+          versionId: stored.versionId,
+          modelId: stored.modelId,
+          source: stored.source,
+          clientTurnId: stored.clientTurnId,
+          chainDepth: stored.chainDepth,
+          intentId: stored.intentId,
+          intentRevision: stored.intentRevision,
+        };
         const check = (scope: NetworkScope) =>
           requireScheduledRunMayEnd(
             prisma,
@@ -1135,7 +1181,7 @@ describe.runIf(Boolean(privateDatabase))(
             {
               scope,
               turn: {
-                ...claimed.actionContext.turn,
+                ...actionTurn,
                 source: "SCHEDULE",
                 versionId: "v36",
               },

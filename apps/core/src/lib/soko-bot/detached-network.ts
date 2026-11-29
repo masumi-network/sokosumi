@@ -1,6 +1,10 @@
+import type { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
-import { readPreprodControl } from "@/helpers/preprod-control";
+import {
+  readPreprodControl,
+  requirePreprodTurnMayProceed,
+} from "@/helpers/preprod-control";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { DbClient } from "@/lib/db/prisma";
 import { isPreprodOn, type Network, requireNetwork } from "@/lib/network";
@@ -8,6 +12,21 @@ import { isPreprodOn, type Network, requireNetwork } from "@/lib/network";
 import { DetachedNetworkRefusal } from "./detached-network-refusal";
 
 export { DetachedNetworkRefusal } from "./detached-network-refusal";
+
+/**
+ * The turns whose history (previous reply, pending offers and decisions,
+ * recent turns) a turn on `network` reads: a Preprod turn only Preprod's, a
+ * Mainnet turn Mainnet's and legacy NULL ones. None while Preprod is off, so
+ * Mainnet sends origin/main's statements: no Preprod turn starts while off.
+ */
+export function turnHistoryNetworkWhere(
+  network: Network,
+): Prisma.SokoBotTurnWhereInput | undefined {
+  if (network === "preprod") return { network: "preprod" };
+  return isPreprodOn()
+    ? { OR: [{ network: "mainnet" }, { network: null }] }
+    : undefined;
+}
 
 export interface DetachedTurnProvenance {
   network: Network;
@@ -92,6 +111,18 @@ async function resumeDetachedNetwork(
     }
   }
   return createNetworkScope(network);
+}
+
+/**
+ * A saved Preprod turn's scope while it may proceed now (one statement): its
+ * generation open, its asker's access kept. Call it for Preprod turns only.
+ */
+export async function proceedingPreprodScope(turn: {
+  id: string;
+  network: string | null;
+}) {
+  await requirePreprodTurnMayProceed(turn);
+  return createNetworkScope("preprod");
 }
 
 /** The read of both control keys is the resume point for Preprod work. */

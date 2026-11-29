@@ -33,6 +33,7 @@ import {
   type ContextPacketReaderInput,
   contextPacketScope,
 } from "./context-packet-scope";
+import { turnHistoryNetworkWhere } from "./detached-network";
 import { buildSourceCoverage } from "./source-coverage";
 
 const LIMITS = {
@@ -612,6 +613,14 @@ export class ContextPacketBuilder {
     const scope = contextPacketScope(input);
     const { askedByKind } = scope;
     const { networkScope, workspaceId } = input;
+    // A turn reads its own Network's decisions and recent turns.
+    const historyWhere = turnHistoryNetworkWhere(networkScope.network);
+    const pendingDecisionWhere = historyWhere
+      ? { AND: [scope.pendingDecisionWhere(), { turn: historyWhere }] }
+      : scope.pendingDecisionWhere();
+    const recentTurnWhere = historyWhere
+      ? { AND: [scope.recentTurnWhere, historyWhere] }
+      : scope.recentTurnWhere;
     const sharedLayout = networkUsesSharedSchema();
     const splitJobs = sharedLayout
       ? null
@@ -873,7 +882,7 @@ export class ContextPacketBuilder {
             },
           }),
       prisma.sokoBotPendingDecision.findMany({
-        where: scope.pendingDecisionWhere(),
+        where: pendingDecisionWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: LIMITS.pendingDecisions,
         select: {
@@ -885,7 +894,7 @@ export class ContextPacketBuilder {
         },
       }),
       prisma.sokoBotTurn.findMany({
-        where: scope.recentTurnWhere,
+        where: recentTurnWhere,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: LIMITS.recentTurns,
         select: {
@@ -935,9 +944,9 @@ export class ContextPacketBuilder {
             where: { ...scope.jobWhere, workspaceId: input.workspaceId },
           }),
       prisma.sokoBotPendingDecision.count({
-        where: scope.pendingDecisionWhere(),
+        where: pendingDecisionWhere,
       }),
-      prisma.sokoBotTurn.count({ where: scope.recentTurnWhere }),
+      prisma.sokoBotTurn.count({ where: recentTurnWhere }),
       scope.askerUserId
         ? prisma.user.findUnique({
             where: { id: scope.askerUserId },

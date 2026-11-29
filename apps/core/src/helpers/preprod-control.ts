@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { CORE_API_ERROR_KINDS, hasAdminRole } from "@sokosumi/utils";
 import { v7 as uuidv7 } from "uuid";
 
 import { serviceUnavailable } from "@/helpers/error";
@@ -13,7 +14,11 @@ import { isPrismaTransactionConflict } from "@/helpers/prisma";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma, { type DbClient } from "@/lib/db/prisma";
 import { recordCoreError } from "@/lib/evlog";
-import { isPreprodOn, type Network } from "@/lib/network";
+import {
+  canUsePreprodInWorkspace,
+  isPreprodOn,
+  type Network,
+} from "@/lib/network";
 import type { DetachedTurnProvenance } from "@/lib/soko-bot/detached-network";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
 
@@ -123,6 +128,213 @@ export async function admittedPreprodGeneration(
   if (!isPreprodOn()) return null;
   const control = await readPreprodControl(db);
   return control.state === "open" ? control.generation : null;
+}
+
+/** The facts a Preprod turn is admitted on, before its row exists. */
+export interface PreprodTurnSubject {
+  sokoBotId: string;
+  /** The Workspace the turn acts in. */
+  workspaceId: string;
+  /** The person who asked: the teammate, else the requester; null for nobody. */
+  askerId: string | null;
+  /** A chat mention's room adds its Organization's Workspace. */
+  chatMentionId: string | null;
+  /**
+   * Detached work's saved generation (null: saved without one, stale); a
+   * direct start takes the open one.
+   */
+  expectedPreprodGeneration?: number | null;
+}
+
+/** A saved Preprod turn, checked on what its row says now. */
+interface SavedPreprodTurn {
+  id: string;
+}
+
+interface MayProceedRow {
+  expected: number | null;
+  pause: { cursorId: string | null } | null;
+  generation: { cursorId: string | null } | null;
+  askerRole: string | null;
+  workspaces: {
+    personal: boolean;
+    ownerPreprod: boolean | null;
+    ownerRole: string | null;
+    organizationPreprod: boolean | null;
+  }[];
+  workspaceCount: number;
+  roomOrganizationPreprod: boolean | null;
+}
+
+/**
+ * Whether a Preprod turn may proceed now: Preprod on and open at the turn's
+ * generation, and the person who asked with Preprod access in the turn's
+ * Workspace, the bot's Workspace and, for a mention, the room's
+ * Organization (`canUsePreprodInWorkspace`, the one rule; another person's
+ * personal Workspace counts as its owner's). Throws the refusal, returns the
+ * generation (null only while `finishing` cannot read it). One statement, on `db`: pass the open transaction that writes
+ * on the answer, so the answer and the write are one snapshot.
+ *
+ * Mainnet gets `undefined` at once, not a promise: no statement.
+ *
+ * `finishing`: the model has already answered (settlement, the reply). A
+ * temporary state (Preprod off, paused, unreadable) does not withdraw work
+ * that has already used the model; only a raise or lost access does.
+ */
+export function requirePreprodTurnMayProceed(
+  turn: { network: string | null } & (SavedPreprodTurn | PreprodTurnSubject),
+  options: {
+    db?: Pick<Prisma.TransactionClient, "$queryRaw">;
+    finishing?: boolean;
+  } = {},
+): Promise<number | null> | undefined {
+  if (turn.network !== "preprod") return undefined;
+  return preprodTurnMayProceed(turn, options);
+}
+
+/**
+ * Why a Preprod turn's answer may no longer be published (its generation
+ * moved, or its asker lost access), read in the reply's transaction; null
+ * when it may. A pause keeps it. Mainnet gets `undefined` at once.
+ */
+export function preprodAnswerRefusal(
+  turn: { id: string; network: string | null },
+  db: Pick<Prisma.TransactionClient, "$queryRaw">,
+): Promise<DetachedNetworkRefusal | null> | undefined {
+  return requirePreprodTurnMayProceed(
+    { id: turn.id, network: turn.network },
+    { db, finishing: true },
+  )?.then(
+    () => null,
+    (error: unknown) => {
+      if (error instanceof DetachedNetworkRefusal) return error;
+      throw error;
+    },
+  );
+}
+
+async function preprodTurnMayProceed(
+  turn: SavedPreprodTurn | PreprodTurnSubject,
+  {
+    db = prisma,
+    finishing = false,
+  }: { db?: Pick<Prisma.TransactionClient, "$queryRaw">; finishing?: boolean },
+): Promise<number | null> {
+  if (!isPreprodOn()) {
+    if (finishing) return null;
+    throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
+  }
+  if (!("id" in turn) && turn.expectedPreprodGeneration === null) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+    );
+  }
+  const subject =
+    "id" in turn
+      ? PrismaRaw.sql`
+          SELECT t."preprodGeneration" AS expected,
+            COALESCE(t."askedByUserId", t."requestedByUserId") AS asker,
+            t."workspaceId" AS source, b."workspaceId" AS bot,
+            t."chatMentionId" AS mention
+          FROM ${sharedTable("soko_bot_turn")} t
+          JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
+          WHERE t."id" = ${turn.id}::uuid`
+      : PrismaRaw.sql`
+          SELECT ${turn.expectedPreprodGeneration ?? null}::int AS expected,
+            ${turn.askerId}::text AS asker,
+            ${turn.workspaceId}::uuid AS source, b."workspaceId" AS bot,
+            ${turn.chatMentionId}::uuid AS mention
+          FROM ${sharedTable("soko_bot")} b
+          WHERE b."id" = ${turn.sokoBotId}::uuid`;
+  let row: MayProceedRow | undefined;
+  let control: KnownPreprodControl;
+  try {
+    [row] = await db.$queryRaw<MayProceedRow[]>`
+      WITH subject AS (${subject})
+      SELECT s.expected,
+        (SELECT json_build_object('cursorId', m."cursorId")
+          FROM ${sharedTable("sync_metadata")} m
+          WHERE m."key" = ${PREPROD_PAUSE_KEY}) AS pause,
+        (SELECT json_build_object('cursorId', m."cursorId")
+          FROM ${sharedTable("sync_metadata")} m
+          WHERE m."key" = ${PREPROD_GENERATION_KEY}) AS generation,
+        (SELECT u."role" FROM ${sharedTable("user")} u
+          WHERE u."id" = s.asker) AS "askerRole",
+        (SELECT COALESCE(json_agg(json_build_object(
+            'personal', w."organizationId" IS NULL,
+            'ownerPreprod', owner."preprodEnabled",
+            'ownerRole', owner."role",
+            'organizationPreprod', o."preprodEnabled")), '[]'::json)
+          FROM ${sharedTable("workspace")} w
+          LEFT JOIN ${sharedTable("user")} owner ON owner."id" = w."userId"
+          LEFT JOIN ${sharedTable("organization")} o
+            ON o."id" = w."organizationId"
+          WHERE w."id" IN (s.source, s.bot)) AS workspaces,
+        (CASE WHEN s.source = s.bot THEN 1 ELSE 2 END) AS "workspaceCount",
+        (SELECT COALESCE(o."preprodEnabled", false)
+          FROM ${sharedTable("chat_room_mention")} cm
+          JOIN ${sharedTable("chat_room_message")} msg
+            ON msg."id" = cm."messageId"
+          JOIN ${sharedTable("chat_room")} r ON r."id" = msg."roomId"
+          LEFT JOIN ${sharedTable("organization")} o
+            ON o."id" = r."organizationId"
+          WHERE cm."id" = s.mention AND r."organizationId" IS NOT NULL
+        ) AS "roomOrganizationPreprod"
+      FROM subject s`;
+    control = controlOf([
+      ...(row?.pause ? [{ key: PREPROD_PAUSE_KEY, ...row.pause }] : []),
+      ...(row?.generation
+        ? [{ key: PREPROD_GENERATION_KEY, ...row.generation }]
+        : []),
+    ]);
+  } catch (error) {
+    if (isPrismaTransactionConflict(error)) throw error;
+    reportUnavailable(error);
+    if (finishing) return null;
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
+    );
+  }
+  // The turn or its bot is gone, or a saved turn has no generation.
+  if (!row || ("id" in turn && row.expected === null)) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+    );
+  }
+  if (row.expected !== null && row.expected !== control.generation) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+    );
+  }
+  if (control.state !== "open" && !finishing) {
+    throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
+  }
+  const role = row.askerRole;
+  const allowed =
+    row.workspaces.length === row.workspaceCount &&
+    row.workspaces.every((workspace) =>
+      workspace.personal
+        ? canUsePreprodInWorkspace(
+            { preprodEnabled: workspace.ownerPreprod ?? false },
+            hasAdminRole(role) ? role : workspace.ownerRole,
+            { organization: null },
+          )
+        : canUsePreprodInWorkspace({}, role, {
+            organization: {
+              preprodEnabled: workspace.organizationPreprod ?? false,
+            },
+          }),
+    ) &&
+    (row.roomOrganizationPreprod === null ||
+      canUsePreprodInWorkspace({}, role, {
+        organization: { preprodEnabled: row.roomOrganizationPreprod },
+      }));
+  if (!allowed) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+    );
+  }
+  return control.generation;
 }
 
 const UNREADABLE = {

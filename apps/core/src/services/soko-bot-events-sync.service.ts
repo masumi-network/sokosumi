@@ -857,11 +857,6 @@ export class SokoBotEventsSyncService {
       create: { key: SOKO_EVENTS_SYNC_KEY, lastSyncedAt: new Date() },
       update: {},
     });
-    // Preprod Job work joins a tick only while Preprod is open, at the
-    // generation it was saved under; today's layout holds no Preprod rows.
-    const preprodGeneration = networkUsesSharedSchema()
-      ? null
-      : await admittedPreprodGeneration();
     const readSharedSchemaPage = (cursor?: string | null) =>
       prisma.sokoBotDelegation.findMany({
         where: {
@@ -985,197 +980,184 @@ export class SokoBotEventsSyncService {
         delegations.push(...page);
       }
     }
-    // Admitted Preprod Job work reads its own page from its own cursor after
-    // Mainnet's, so it never takes a place on Mainnet's page.
-    const preprodScan =
-      preprodGeneration === null || input.sokoBotId
-        ? null
-        : await prisma.syncMetadata.upsert({
-            where: { key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY) },
-            create: {
-              key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY),
-              lastSyncedAt: new Date(),
-            },
-            update: {},
-          });
-    const preprodDelegations =
-      preprodGeneration === null
-        ? []
-        : await readSplitDelegationPage(
-            input,
-            preprodScan?.cursorId,
-            preprodGeneration,
-          );
-    if (preprodGeneration !== null && input.sokoBotId) {
-      let page = preprodDelegations;
-      while (page.length === BATCH_SIZE) {
-        page = await readSplitDelegationPage(
-          input,
-          page.at(-1)?.id,
-          preprodGeneration,
-        );
-        preprodDelegations.push(...page);
-      }
-    }
-    const scanned = [...delegations, ...preprodDelegations];
-    result.scanned = scanned.length;
-    const retryableFollowUps = await failedFollowUpTurns(
-      scanned.flatMap((delegation) =>
-        delegation.followUp && delegation.followUpTurnId
-          ? [delegation.followUpTurnId]
-          : [],
-      ),
-    );
-    const revokedSources = await loadRevokedAuthoritySources(
-      scanned.flatMap((delegation) =>
-        delegation.followUp
-          ? [
-              resolveDelegationWakeAuthority(delegation, {
-                sokoBotId: delegation.turn.sokoBotId,
-                workspaceId: delegation.turn.workspaceId,
-                versionId: delegation.turn.versionId ?? null,
-              }),
-            ]
-          : [],
-      ),
-      prisma,
-    );
-
-    const byBot = new Map<string, BotWork>();
-    for (const delegation of scanned) {
-      if (!input.shouldContinue() || input.abortSignal.aborted) break;
-      if (
-        delegation.task &&
-        (delegation.task.archivedAt ||
-          delegation.task.workspaceId !== delegation.turn.workspaceId ||
-          !isPrivateTaskVisibleToHuman(
-            delegation.task,
-            sokoBotActingUserId(delegation.turn),
-          ))
-      )
-        continue;
-      if (
-        delegation.job &&
-        (delegation.job.workspaceId !== delegation.turn.workspaceId ||
-          delegation.job.ownerId !== sokoBotActingUserId(delegation.turn) ||
-          (delegation.job.task &&
-            !isPrivateTaskVisibleToHuman(
-              delegation.job.task,
-              sokoBotActingUserId(delegation.turn),
-            )))
-      )
-        continue;
-      const current = delegation.task
-        ? {
-            id: delegation.task.id,
-            name: delegation.task.name,
-            status: delegation.task.status,
-            note: delegation.task.events[0]?.comment ?? null,
-            eventId: delegation.task.events[0]?.id ?? null,
-            eventAt: delegation.task.events[0]?.createdAt,
-            byThisBot:
-              delegation.task.events[0]?.sokoBotId ===
-              delegation.turn.sokoBotId,
-          }
-        : delegation.job
-          ? {
-              id: delegation.job.id,
-              name: delegation.job.name ?? "Agent job",
-              status: delegation.job.events[0]?.status ?? null,
-              note: null,
-              eventId: delegation.job.events[0]?.id ?? null,
-              eventAt: delegation.job.events[0]?.createdAt,
-              byThisBot: false,
-            }
-          : null;
-      if (!current?.status) continue;
-      // The turn the plan was handed to failed before carrying it out: the
-      // change is already seen, so one more wake carries the plan, once.
-      const failedFollowUp =
-        delegation.followUp && delegation.followUpTurnId
-          ? retryableFollowUps.get(delegation.followUpTurnId)
-          : undefined;
-      const retryTurnId =
-        failedFollowUp && !failedFollowUp.retried.has(current.id)
-          ? delegation.followUpTurnId
-          : null;
-      if (
-        !retryTurnId &&
-        current.status === delegation.lastSeenStatus &&
-        (!current.eventId || current.eventId === delegation.lastSeenEventId)
-      ) {
-        continue;
-      }
-      // A shared bot's delegations belong to different members; each result
-      // turn runs for the member who asked for that work, never another one.
-      const actingUserId = sokoBotActingUserId({
-        requestedByUserId: delegation.turn.requestedByUserId,
-        sokoBot: { userId: delegation.turn.sokoBot?.userId ?? null },
-      });
-      // Task delegations and NULL-tagged legacy Job delegations are Mainnet by name.
-      const network =
-        delegation.task || delegation.network == null
-          ? "mainnet"
-          : requireNetwork(delegation.network);
-      const workKey = networkKey(
-        network,
-        `${delegation.turn.sokoBotId}:${actingUserId ?? ""}`,
+    // One page's work: Mainnet's first, then Preprod's from its own page.
+    const processPage = async (
+      scanned: typeof delegations,
+      preprodGeneration: number | null,
+    ) => {
+      result.scanned += scanned.length;
+      const retryableFollowUps = await failedFollowUpTurns(
+        scanned.flatMap((delegation) =>
+          delegation.followUp && delegation.followUpTurnId
+            ? [delegation.followUpTurnId]
+            : [],
+        ),
       );
-      const work = byBot.get(workKey) ?? {
-        network,
-        ...(network === "preprod" && preprodGeneration !== null
-          ? { preprodGeneration }
-          : {}),
-        sokoBotId: delegation.turn.sokoBotId,
-        userId: actingUserId,
-        workspaceId: delegation.turn.workspaceId,
-        changes: [],
-        baselines: [],
-      };
-      byBot.set(workKey, work);
-      if (retryTurnId) {
-        work.changes.push({
-          delegationId: delegation.id,
-          eventId: `${current.eventId ?? `${current.id}:${current.status}`}${FOLLOW_UP_RETRY_SUFFIX}`,
-          eventAt: current.eventAt,
-          designatedHandlerBotId: delegation.turn.sokoBotId,
-          kind: delegation.task ? "TASK" : "JOB",
-          entityId: current.id,
-          name: current.name,
-          from: delegation.lastSeenStatus,
-          to: current.status,
-          note: current.note,
-          followUp: delegation.followUp,
-          followUpAllows: delegationWakeAllows(delegation, revokedSources),
-          retryOfTurnId: retryTurnId,
-          ownerGranted: ownerRequestGrant(
-            {
-              ...delegation,
-              followUpTurnId: null,
-            },
-            revokedSources,
-          ),
-        });
-        continue;
-      }
-      // A background run follows the Tasks and Jobs it started itself; an
-      // event turn beside it would act on the same result without its plan.
-      // The change stays unseen meanwhile: a run that fails before reading it
-      // must not lose it, nor the follow-up waiting on it.
-      if (delegation.turn.parentTurnId) {
-        if (BACKGROUND_RUN_ACTIVE_STATUSES.has(delegation.turn.status))
-          continue;
-        // The owner stopped the run: its plan stops with it. A run that
-        // finished and read the change handled it. A failed run did neither,
-        // even if it read the result, so the follow-up wakes the bot.
+      const revokedSources = await loadRevokedAuthoritySources(
+        scanned.flatMap((delegation) =>
+          delegation.followUp
+            ? [
+                resolveDelegationWakeAuthority(delegation, {
+                  sokoBotId: delegation.turn.sokoBotId,
+                  workspaceId: delegation.turn.workspaceId,
+                  versionId: delegation.turn.versionId ?? null,
+                }),
+              ]
+            : [],
+        ),
+        prisma,
+      );
+
+      const byBot = new Map<string, BotWork>();
+      for (const delegation of scanned) {
+        if (!input.shouldContinue() || input.abortSignal.aborted) break;
         if (
-          delegation.turn.status === "CANCELLED" ||
-          (delegation.turn.status === "COMPLETED" &&
-            (await backgroundRunReadChange(
-              delegation.turnId,
-              current,
-              delegation,
-            )))
+          delegation.task &&
+          (delegation.task.archivedAt ||
+            delegation.task.workspaceId !== delegation.turn.workspaceId ||
+            !isPrivateTaskVisibleToHuman(
+              delegation.task,
+              sokoBotActingUserId(delegation.turn),
+            ))
+        )
+          continue;
+        if (
+          delegation.job &&
+          (delegation.job.workspaceId !== delegation.turn.workspaceId ||
+            delegation.job.ownerId !== sokoBotActingUserId(delegation.turn) ||
+            (delegation.job.task &&
+              !isPrivateTaskVisibleToHuman(
+                delegation.job.task,
+                sokoBotActingUserId(delegation.turn),
+              )))
+        )
+          continue;
+        const current = delegation.task
+          ? {
+              id: delegation.task.id,
+              name: delegation.task.name,
+              status: delegation.task.status,
+              note: delegation.task.events[0]?.comment ?? null,
+              eventId: delegation.task.events[0]?.id ?? null,
+              eventAt: delegation.task.events[0]?.createdAt,
+              byThisBot:
+                delegation.task.events[0]?.sokoBotId ===
+                delegation.turn.sokoBotId,
+            }
+          : delegation.job
+            ? {
+                id: delegation.job.id,
+                name: delegation.job.name ?? "Agent job",
+                status: delegation.job.events[0]?.status ?? null,
+                note: null,
+                eventId: delegation.job.events[0]?.id ?? null,
+                eventAt: delegation.job.events[0]?.createdAt,
+                byThisBot: false,
+              }
+            : null;
+        if (!current?.status) continue;
+        // The turn the plan was handed to failed before carrying it out: the
+        // change is already seen, so one more wake carries the plan, once.
+        const failedFollowUp =
+          delegation.followUp && delegation.followUpTurnId
+            ? retryableFollowUps.get(delegation.followUpTurnId)
+            : undefined;
+        const retryTurnId =
+          failedFollowUp && !failedFollowUp.retried.has(current.id)
+            ? delegation.followUpTurnId
+            : null;
+        if (
+          !retryTurnId &&
+          current.status === delegation.lastSeenStatus &&
+          (!current.eventId || current.eventId === delegation.lastSeenEventId)
+        ) {
+          continue;
+        }
+        // A shared bot's delegations belong to different members; each result
+        // turn runs for the member who asked for that work, never another one.
+        const actingUserId = sokoBotActingUserId({
+          requestedByUserId: delegation.turn.requestedByUserId,
+          sokoBot: { userId: delegation.turn.sokoBot?.userId ?? null },
+        });
+        // Task delegations and NULL-tagged legacy Job delegations are Mainnet by name.
+        const network =
+          delegation.task || delegation.network == null
+            ? "mainnet"
+            : requireNetwork(delegation.network);
+        const workKey = networkKey(
+          network,
+          `${delegation.turn.sokoBotId}:${actingUserId ?? ""}`,
+        );
+        const work = byBot.get(workKey) ?? {
+          network,
+          ...(network === "preprod" && preprodGeneration !== null
+            ? { preprodGeneration }
+            : {}),
+          sokoBotId: delegation.turn.sokoBotId,
+          userId: actingUserId,
+          workspaceId: delegation.turn.workspaceId,
+          changes: [],
+          baselines: [],
+        };
+        byBot.set(workKey, work);
+        if (retryTurnId) {
+          work.changes.push({
+            delegationId: delegation.id,
+            eventId: `${current.eventId ?? `${current.id}:${current.status}`}${FOLLOW_UP_RETRY_SUFFIX}`,
+            eventAt: current.eventAt,
+            designatedHandlerBotId: delegation.turn.sokoBotId,
+            kind: delegation.task ? "TASK" : "JOB",
+            entityId: current.id,
+            name: current.name,
+            from: delegation.lastSeenStatus,
+            to: current.status,
+            note: current.note,
+            followUp: delegation.followUp,
+            followUpAllows: delegationWakeAllows(delegation, revokedSources),
+            retryOfTurnId: retryTurnId,
+            ownerGranted: ownerRequestGrant(
+              {
+                ...delegation,
+                followUpTurnId: null,
+              },
+              revokedSources,
+            ),
+          });
+          continue;
+        }
+        // A background run follows the Tasks and Jobs it started itself; an
+        // event turn beside it would act on the same result without its plan.
+        // The change stays unseen meanwhile: a run that fails before reading it
+        // must not lose it, nor the follow-up waiting on it.
+        if (delegation.turn.parentTurnId) {
+          if (BACKGROUND_RUN_ACTIVE_STATUSES.has(delegation.turn.status))
+            continue;
+          // The owner stopped the run: its plan stops with it. A run that
+          // finished and read the change handled it. A failed run did neither,
+          // even if it read the result, so the follow-up wakes the bot.
+          if (
+            delegation.turn.status === "CANCELLED" ||
+            (delegation.turn.status === "COMPLETED" &&
+              (await backgroundRunReadChange(
+                delegation.turnId,
+                current,
+                delegation,
+              )))
+          ) {
+            work.baselines.push({
+              delegationId: delegation.id,
+              status: current.status,
+              eventId: current.eventId,
+              eventAt: current.eventAt ?? scan.createdAt,
+            });
+            continue;
+          }
+        }
+        if (
+          (!delegation.lastSeenEventAt &&
+            delegation.lastSeenStatus === null &&
+            !current.eventAt) ||
+          (current.eventAt && current.eventAt < scan.createdAt)
         ) {
           work.baselines.push({
             delegationId: delegation.id,
@@ -1185,373 +1167,387 @@ export class SokoBotEventsSyncService {
           });
           continue;
         }
-      }
-      if (
-        (!delegation.lastSeenEventAt &&
-          delegation.lastSeenStatus === null &&
-          !current.eventAt) ||
-        (current.eventAt && current.eventAt < scan.createdAt)
-      ) {
-        work.baselines.push({
-          delegationId: delegation.id,
-          status: current.status,
-          eventId: current.eventId,
-          eventAt: current.eventAt ?? scan.createdAt,
-        });
-        continue;
-      }
-      if (delegation.lastSeenEventAt) {
-        const cursorAt = new Date(
-          Math.max(
-            delegation.lastSeenEventAt.getTime(),
-            scan.createdAt.getTime(),
-          ),
-        );
-        const cursor = {
-          OR: [
-            { createdAt: { gt: cursorAt } },
-            {
-              createdAt: cursorAt,
-              id: {
-                gt:
-                  cursorAt.getTime() === delegation.lastSeenEventAt.getTime()
-                    ? (delegation.lastSeenEventId ?? "")
-                    : "",
+        if (delegation.lastSeenEventAt) {
+          const cursorAt = new Date(
+            Math.max(
+              delegation.lastSeenEventAt.getTime(),
+              scan.createdAt.getTime(),
+            ),
+          );
+          const cursor = {
+            OR: [
+              { createdAt: { gt: cursorAt } },
+              {
+                createdAt: cursorAt,
+                id: {
+                  gt:
+                    cursorAt.getTime() === delegation.lastSeenEventAt.getTime()
+                      ? (delegation.lastSeenEventId ?? "")
+                      : "",
+                },
               },
-            },
-          ],
-        };
-        const events = delegation.task
-          ? await prisma.taskEvent.findMany({
-              where: { taskId: current.id, ...cursor },
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              take: MAX_CHANGES_PER_TURN,
-              select: {
-                id: true,
-                createdAt: true,
-                status: true,
-                comment: true,
-                sokoBotId: true,
-              },
-            })
-          : (
-              await createNetworkScope(
-                delegation.network === "preprod" ? "preprod" : "mainnet",
-              ).networkDb.jobEvent.findMany({
-                where: { jobId: current.id, ...cursor },
+            ],
+          };
+          const events = delegation.task
+            ? await prisma.taskEvent.findMany({
+                where: { taskId: current.id, ...cursor },
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                 take: MAX_CHANGES_PER_TURN,
-                select: { id: true, createdAt: true, status: true },
+                select: {
+                  id: true,
+                  createdAt: true,
+                  status: true,
+                  comment: true,
+                  sokoBotId: true,
+                },
               })
-            ).map((event) => ({ ...event, comment: null, sokoBotId: null }));
-        // The bot's own status change is not news to it: Joseph completed a
-        // Task for its owner, then woke to report that the Task was completed.
-        const actionable = events.filter(
-          (event) =>
-            event.status &&
-            event.sokoBotId !== delegation.turn.sokoBotId &&
-            (delegation.task ? TASK_WAKE_STATUSES : JOB_WAKE_STATUSES).has(
-              event.status,
-            ),
-        );
-        for (const event of actionable) {
-          work.changes.push({
-            delegationId: delegation.id,
-            eventId: event.id,
-            eventAt: event.createdAt,
-            designatedHandlerBotId: delegation.task
-              ? (delegation.task.assigneeSokoBotId ??
-                (delegation.task.ownerId ===
-                sokoBotActingUserId(delegation.turn)
-                  ? delegation.turn.sokoBotId
-                  : null))
-              : delegation.turn.sokoBotId,
-            kind: delegation.task ? "TASK" : "JOB",
-            entityId: current.id,
-            name: current.name,
-            from: delegation.lastSeenStatus,
-            to: event.status ?? current.status,
-            note: event.comment,
-            followUp: pendingFollowUp(delegation),
-            followUpAllows: delegationWakeAllows(delegation, revokedSources),
-            ownerGranted: ownerRequestGrant(delegation, revokedSources),
-          });
+            : (
+                await createNetworkScope(
+                  delegation.network === "preprod" ? "preprod" : "mainnet",
+                ).networkDb.jobEvent.findMany({
+                  where: { jobId: current.id, ...cursor },
+                  orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                  take: MAX_CHANGES_PER_TURN,
+                  select: { id: true, createdAt: true, status: true },
+                })
+              ).map((event) => ({ ...event, comment: null, sokoBotId: null }));
+          // The bot's own status change is not news to it: Joseph completed a
+          // Task for its owner, then woke to report that the Task was completed.
+          const actionable = events.filter(
+            (event) =>
+              event.status &&
+              event.sokoBotId !== delegation.turn.sokoBotId &&
+              (delegation.task ? TASK_WAKE_STATUSES : JOB_WAKE_STATUSES).has(
+                event.status,
+              ),
+          );
+          for (const event of actionable) {
+            work.changes.push({
+              delegationId: delegation.id,
+              eventId: event.id,
+              eventAt: event.createdAt,
+              designatedHandlerBotId: delegation.task
+                ? (delegation.task.assigneeSokoBotId ??
+                  (delegation.task.ownerId ===
+                  sokoBotActingUserId(delegation.turn)
+                    ? delegation.turn.sokoBotId
+                    : null))
+                : delegation.turn.sokoBotId,
+              kind: delegation.task ? "TASK" : "JOB",
+              entityId: current.id,
+              name: current.name,
+              from: delegation.lastSeenStatus,
+              to: event.status ?? current.status,
+              note: event.comment,
+              followUp: pendingFollowUp(delegation),
+              followUpAllows: delegationWakeAllows(delegation, revokedSources),
+              ownerGranted: ownerRequestGrant(delegation, revokedSources),
+            });
+          }
+          if (!actionable.length && events.length) {
+            const last = events[events.length - 1];
+            work.baselines.push({
+              delegationId: delegation.id,
+              status: last.status ?? current.status,
+              eventId: last.id,
+              eventAt: last.createdAt,
+            });
+          }
+          continue;
         }
-        if (!actionable.length && events.length) {
-          const last = events[events.length - 1];
+        const wake = delegation.task
+          ? TASK_WAKE_STATUSES.has(current.status)
+          : JOB_WAKE_STATUSES.has(current.status);
+        // An ended run's change is new to it even on the first look: the run
+        // kept it unseen while it worked. So is work with a plan waiting on
+        // it: a hired Agent can finish before the first scan sees its Job.
+        if (
+          (delegation.lastSeenStatus === null &&
+            !delegation.turn.parentTurnId &&
+            !pendingFollowUp(delegation) &&
+            (current.status === "COMPLETED" ||
+              current.status === "CANCELED")) ||
+          current.byThisBot ||
+          !wake
+        ) {
           work.baselines.push({
             delegationId: delegation.id,
-            status: last.status ?? current.status,
-            eventId: last.id,
-            eventAt: last.createdAt,
+            status: current.status,
+            eventId: current.eventId,
+            eventAt: current.eventAt,
           });
+          continue;
         }
-        continue;
-      }
-      const wake = delegation.task
-        ? TASK_WAKE_STATUSES.has(current.status)
-        : JOB_WAKE_STATUSES.has(current.status);
-      // An ended run's change is new to it even on the first look: the run
-      // kept it unseen while it worked. So is work with a plan waiting on
-      // it: a hired Agent can finish before the first scan sees its Job.
-      if (
-        (delegation.lastSeenStatus === null &&
-          !delegation.turn.parentTurnId &&
-          !pendingFollowUp(delegation) &&
-          (current.status === "COMPLETED" || current.status === "CANCELED")) ||
-        current.byThisBot ||
-        !wake
-      ) {
-        work.baselines.push({
+        work.changes.push({
           delegationId: delegation.id,
-          status: current.status,
           eventId: current.eventId,
           eventAt: current.eventAt,
+          designatedHandlerBotId: delegation.task
+            ? (delegation.task.assigneeSokoBotId ??
+              (delegation.task.ownerId === sokoBotActingUserId(delegation.turn)
+                ? delegation.turn.sokoBotId
+                : null))
+            : delegation.turn.sokoBotId,
+          kind: delegation.task ? "TASK" : "JOB",
+          entityId: current.id,
+          name: current.name,
+          from: delegation.lastSeenStatus,
+          to: current.status,
+          note: current.note ?? null,
+          followUp: pendingFollowUp(delegation),
+          followUpAllows: delegationWakeAllows(delegation, revokedSources),
+          ownerGranted: ownerRequestGrant(delegation, revokedSources),
         });
-        continue;
       }
-      work.changes.push({
-        delegationId: delegation.id,
-        eventId: current.eventId,
-        eventAt: current.eventAt,
-        designatedHandlerBotId: delegation.task
-          ? (delegation.task.assigneeSokoBotId ??
-            (delegation.task.ownerId === sokoBotActingUserId(delegation.turn)
-              ? delegation.turn.sokoBotId
-              : null))
-          : delegation.turn.sokoBotId,
-        kind: delegation.task ? "TASK" : "JOB",
-        entityId: current.id,
-        name: current.name,
-        from: delegation.lastSeenStatus,
-        to: current.status,
-        note: current.note ?? null,
-        followUp: pendingFollowUp(delegation),
-        followUpAllows: delegationWakeAllows(delegation, revokedSources),
-        ownerGranted: ownerRequestGrant(delegation, revokedSources),
-      });
-    }
 
-    for (const work of byBot.values()) {
-      if (!input.shouldContinue()) break;
-      // Preprod cursors move only with an admitted start, or under the pause
-      // fence when there is nothing to start: a pause leaves every row as it was.
-      const preprod = work.network === "preprod";
-      const staged: BotWork["baselines"] = [];
-      if (work.baselines.length > 0) {
-        if (preprod) staged.push(...work.baselines);
-        else await this.markSeen(work.baselines);
-      }
-      if (work.changes.length === 0) {
-        if (preprod) await this.markPreprodSeen(staged, work, result);
-        continue;
-      }
-      // EVENT turns are self-started and bill the owner, so they answer to the
-      // owner's pause and daily cap like every other turn the bot begins. A
-      // bot that comments on its own Task produces an event that would
-      // otherwise wake it again, every minute, without a ceiling.
-      const gate = await proactiveGate(work.sokoBotId);
-      if (!gate.ok) {
-        // Logged rather than skipped in silence: a bot that stops reacting to
-        // its Coworkers looks identical to a broken sync from the outside,
-        // and this is the line that tells the two apart.
-        createCoreLogger({
-          operation: OPERATION,
-          sokoBot: { id: work.sokoBotId },
-          wakeWithheld: {
-            reason: gate.reason,
-            usedToday: gate.usedToday,
-            limit: gate.limit,
-            changes: work.changes.length,
-          },
-        }).emit();
-        // One deferral, matching the busy-bot case below: the counter is bots
-        // whose wake did not happen, not changes.
-        result.deferred += 1;
-        continue;
-      }
-      const consumed = await consumedEventOccurrences(
-        prisma,
-        work.sokoBotId,
-        work.network,
-        work.changes.flatMap((change) =>
-          change.eventId ? [change.eventId] : [],
-        ),
-      );
-      const consumedIds = new Set(
-        consumed.map((item) => `${item.purpose}:${item.eventId}`),
-      );
-      const isConsumed = (change: Change) =>
-        !!change.eventId &&
-        consumedIds.has(`${change.kind}_EVENT:${change.eventId}`);
-      // Advance only a consumed prefix for each delegation. A later event
-      // consumed by taskboard must not skip an earlier pending occurrence.
-      const blockedDelegations = new Set<string>();
-      const consumedPrefix: BotWork["baselines"] = [];
-      for (const change of work.changes) {
-        if (!isConsumed(change)) {
-          blockedDelegations.add(change.delegationId);
-        } else if (!blockedDelegations.has(change.delegationId)) {
-          consumedPrefix.push({
-            delegationId: change.delegationId,
-            status: change.to,
-            eventId: change.eventId,
-            eventAt: change.eventAt,
-          });
+      for (const work of byBot.values()) {
+        if (!input.shouldContinue()) break;
+        // Preprod cursors move only with an admitted start, or under the pause
+        // fence when there is nothing to start: a pause leaves every row as it was.
+        const preprod = work.network === "preprod";
+        const staged: BotWork["baselines"] = [];
+        if (work.baselines.length > 0) {
+          if (preprod) staged.push(...work.baselines);
+          else await this.markSeen(work.baselines);
         }
-      }
-      if (preprod) staged.push(...consumedPrefix);
-      else await this.markSeen(consumedPrefix);
-      work.changes = work.changes.filter((change) => !isConsumed(change));
-      if (!work.changes.length) {
-        if (preprod) await this.markPreprodSeen(staged, work, result);
-        continue;
-      }
-      // Collapse duplicate delegations, preserving distinct event occurrences.
-      const unique = new Map<string, Change>();
-      for (const change of work.changes)
-        unique.set(
-          `${change.kind}:${change.entityId}:${change.eventId ?? change.to}`,
-          change,
-        );
-      const changes = Array.from(unique.values())
-        .sort(
-          (a, b) =>
-            (a.eventAt?.getTime() ?? 0) - (b.eventAt?.getTime() ?? 0) ||
-            (a.eventId ?? "").localeCompare(b.eventId ?? ""),
-        )
-        .slice(0, MAX_CHANGES_PER_TURN);
-      const charged = await taskCreditsCharged(
-        changes
-          .filter((change) => change.kind === "TASK" && FINISHED.has(change.to))
-          .map((change) => change.entityId),
-      );
-      for (const change of changes)
-        if (change.kind === "TASK" && FINISHED.has(change.to))
-          change.creditsCharged = roundCredits(
-            charged.get(change.entityId) ?? 0,
-          );
-      const plans = followUpPlans(changes, work.changes);
-      // The last occurrence of an entity claims its plans, so a batch with two
-      // events on one Task hands the plan over once.
-      const claimsOf = new Map(
-        plans.flatMap((plan) => {
-          const last = changes.findLast(
-            (change) => change.entityId === plan.entityId,
-          );
-          return plan.due && last ? [[last, plan.delegationIds] as const] : [];
-        }),
-      );
-      // A plan this wake carries out keeps the drafting tools of the owner's
-      // request that attached it; any other wake keeps the event route's.
-      const claimed = new Set([...claimsOf.values()].flat());
-      const presetRoute = inheritedFollowUpRoute(
-        work.changes.flatMap((change) =>
-          claimed.has(change.delegationId) ? (change.ownerGranted ?? []) : [],
-        ),
-      );
-      try {
-        const started = await sokoBotControlPlane.startTurn({
-          network: work.network,
-          ...(work.preprodGeneration !== undefined
-            ? { expectedPreprodGeneration: work.preprodGeneration }
-            : {}),
-          userId: work.userId,
-          sokoBotId: work.sokoBotId,
-          workspaceId: work.workspaceId,
-          clientTurnId: sokoBotEventClientTurnId(changes, work.network),
-          message: buildEventMessage(changes, plans),
-          source: "EVENT",
-          presetRoute,
-          eventBatch: changes.map((change) => ({
-            eventId: inboxEventId(change),
-            entityId: change.entityId,
-            purpose: `${change.kind}_EVENT`,
-            status: change.to,
-            designatedHandlerBotId:
-              change.designatedHandlerBotId === undefined
-                ? work.sokoBotId
-                : change.designatedHandlerBotId,
-            delegationEventAt: change.eventAt,
-            delegationIds: work.changes
-              .filter((item) => item.entityId === change.entityId)
-              .map((item) => item.delegationId),
-            followUpDelegationIds: claimsOf.get(change),
-            ...(change.retryOfTurnId && claimsOf.has(change)
-              ? { followUpRetryOfTurnId: change.retryOfTurnId }
-              : {}),
-          })),
-        });
-        result.woken += 1;
-        // The admitted start counts and drains whatever its siblings' cursors do.
-        if (preprod) await this.markPreprodSeen(staged, work);
-        // The start result grants this call the drain after its own fresh start
-        // or won recovery claim, including when a CAS proves its acknowledgement
-        // committed despite a lost response. An observing duplicate leaves the
-        // drain to the owner. The watchdog can take over after the heartbeat
-        // goes stale, while the turn's deadline is still in the future.
-        if (
-          started.reconciliationLeaseToken &&
-          (started.status === "STARTING" || started.status === "RUNNING")
-        ) {
-          await sokoBotControlPlane
-            .reconcileTurn(
-              started.turnId,
-              input.abortSignal,
-              started.reconciliationLeaseToken,
-            )
-            .catch((error) => {
-              if (reportSokoBotReconciliationLeaseLoss(started.turnId, error))
-                return;
-              const log = createCoreLogger({
-                operation: OPERATION,
-                sokoBot: { id: work.sokoBotId },
-                turn: { id: started.turnId },
-              });
-              log.error(
-                createError({
-                  message: "Soko Bot event turn reconciliation failed",
-                  why: "Turn reconciliation threw",
-                  fix: "The soko-bot-turns sync picks the turn up. If the turn stays stuck, check failure.errorName and failure.status.",
-                }),
-                // Only safe fields: turn work can echo its prompt.
-                { failure: messageSafeErrorFields(error) },
-              );
-              log.emit();
-            });
+        if (work.changes.length === 0) {
+          if (preprod) await this.markPreprodSeen(staged, work, result);
+          continue;
         }
-      } catch (error) {
-        if (
-          error instanceof SokoBotBusyError ||
-          isTemporaryDetachedRefusal(work.network, error)
-        ) {
-          // The bot is mid-turn; the drift stays unseen and retries next tick.
+        // EVENT turns are self-started and bill the owner, so they answer to the
+        // owner's pause and daily cap like every other turn the bot begins. A
+        // bot that comments on its own Task produces an event that would
+        // otherwise wake it again, every minute, without a ceiling.
+        const gate = await proactiveGate(work.sokoBotId);
+        if (!gate.ok) {
+          // Logged rather than skipped in silence: a bot that stops reacting to
+          // its Coworkers looks identical to a broken sync from the outside,
+          // and this is the line that tells the two apart.
+          createCoreLogger({
+            operation: OPERATION,
+            sokoBot: { id: work.sokoBotId },
+            wakeWithheld: {
+              reason: gate.reason,
+              usedToday: gate.usedToday,
+              limit: gate.limit,
+              changes: work.changes.length,
+            },
+          }).emit();
+          // One deferral, matching the busy-bot case below: the counter is bots
+          // whose wake did not happen, not changes.
           result.deferred += 1;
           continue;
         }
-        // Another generation's work: later ticks leave it out of the page.
-        if (error instanceof DetachedNetworkRefusal && error.final) {
-          result.failed += 1;
+        const consumed = await consumedEventOccurrences(
+          prisma,
+          work.sokoBotId,
+          work.network,
+          work.changes.flatMap((change) =>
+            change.eventId ? [change.eventId] : [],
+          ),
+        );
+        const consumedIds = new Set(
+          consumed.map((item) => `${item.purpose}:${item.eventId}`),
+        );
+        const isConsumed = (change: Change) =>
+          !!change.eventId &&
+          consumedIds.has(`${change.kind}_EVENT:${change.eventId}`);
+        // Advance only a consumed prefix for each delegation. A later event
+        // consumed by taskboard must not skip an earlier pending occurrence.
+        const blockedDelegations = new Set<string>();
+        const consumedPrefix: BotWork["baselines"] = [];
+        for (const change of work.changes) {
+          if (!isConsumed(change)) {
+            blockedDelegations.add(change.delegationId);
+          } else if (!blockedDelegations.has(change.delegationId)) {
+            consumedPrefix.push({
+              delegationId: change.delegationId,
+              status: change.to,
+              eventId: change.eventId,
+              eventAt: change.eventAt,
+            });
+          }
+        }
+        if (preprod) staged.push(...consumedPrefix);
+        else await this.markSeen(consumedPrefix);
+        work.changes = work.changes.filter((change) => !isConsumed(change));
+        if (!work.changes.length) {
+          if (preprod) await this.markPreprodSeen(staged, work, result);
           continue;
         }
-        result.failed += 1;
-        const log = createCoreLogger({
-          operation: OPERATION,
-          sokoBot: { id: work.sokoBotId },
-        });
-        log.error(
-          createError({
-            message:
-              "Could not wake a Soko Bot for changes in its delegated work",
-            why: "Starting the event turn threw",
-            fix: "The changes stay unseen, so the next soko-bot-events sync wakes the bot again. If it fails every run, check failure.errorName and failure.status.",
-          }),
-          // Only safe fields: turn work can echo its prompt.
-          { failure: messageSafeErrorFields(error) },
+        // Collapse duplicate delegations, preserving distinct event occurrences.
+        const unique = new Map<string, Change>();
+        for (const change of work.changes)
+          unique.set(
+            `${change.kind}:${change.entityId}:${change.eventId ?? change.to}`,
+            change,
+          );
+        const changes = Array.from(unique.values())
+          .sort(
+            (a, b) =>
+              (a.eventAt?.getTime() ?? 0) - (b.eventAt?.getTime() ?? 0) ||
+              (a.eventId ?? "").localeCompare(b.eventId ?? ""),
+          )
+          .slice(0, MAX_CHANGES_PER_TURN);
+        const charged = await taskCreditsCharged(
+          changes
+            .filter(
+              (change) => change.kind === "TASK" && FINISHED.has(change.to),
+            )
+            .map((change) => change.entityId),
         );
-        log.emit();
+        for (const change of changes)
+          if (change.kind === "TASK" && FINISHED.has(change.to))
+            change.creditsCharged = roundCredits(
+              charged.get(change.entityId) ?? 0,
+            );
+        const plans = followUpPlans(changes, work.changes);
+        // The last occurrence of an entity claims its plans, so a batch with two
+        // events on one Task hands the plan over once.
+        const claimsOf = new Map(
+          plans.flatMap((plan) => {
+            const last = changes.findLast(
+              (change) => change.entityId === plan.entityId,
+            );
+            return plan.due && last
+              ? [[last, plan.delegationIds] as const]
+              : [];
+          }),
+        );
+        // A plan this wake carries out keeps the drafting tools of the owner's
+        // request that attached it; any other wake keeps the event route's.
+        const claimed = new Set([...claimsOf.values()].flat());
+        const presetRoute = inheritedFollowUpRoute(
+          work.changes.flatMap((change) =>
+            claimed.has(change.delegationId) ? (change.ownerGranted ?? []) : [],
+          ),
+        );
+        try {
+          const started = await sokoBotControlPlane.startTurn({
+            network: work.network,
+            ...(work.preprodGeneration !== undefined
+              ? { expectedPreprodGeneration: work.preprodGeneration }
+              : {}),
+            userId: work.userId,
+            sokoBotId: work.sokoBotId,
+            workspaceId: work.workspaceId,
+            clientTurnId: sokoBotEventClientTurnId(changes, work.network),
+            message: buildEventMessage(changes, plans),
+            source: "EVENT",
+            presetRoute,
+            eventBatch: changes.map((change) => ({
+              eventId: inboxEventId(change),
+              entityId: change.entityId,
+              purpose: `${change.kind}_EVENT`,
+              status: change.to,
+              designatedHandlerBotId:
+                change.designatedHandlerBotId === undefined
+                  ? work.sokoBotId
+                  : change.designatedHandlerBotId,
+              delegationEventAt: change.eventAt,
+              delegationIds: work.changes
+                .filter((item) => item.entityId === change.entityId)
+                .map((item) => item.delegationId),
+              followUpDelegationIds: claimsOf.get(change),
+              ...(change.retryOfTurnId && claimsOf.has(change)
+                ? { followUpRetryOfTurnId: change.retryOfTurnId }
+                : {}),
+            })),
+          });
+          result.woken += 1;
+          // The admitted start counts and drains whatever its siblings' cursors do.
+          if (preprod) await this.markPreprodSeen(staged, work);
+          // The start result grants this call the drain after its own fresh start
+          // or won recovery claim, including when a CAS proves its acknowledgement
+          // committed despite a lost response. An observing duplicate leaves the
+          // drain to the owner. The watchdog can take over after the heartbeat
+          // goes stale, while the turn's deadline is still in the future.
+          if (
+            started.reconciliationLeaseToken &&
+            (started.status === "STARTING" || started.status === "RUNNING")
+          ) {
+            await sokoBotControlPlane
+              .reconcileTurn(
+                started.turnId,
+                input.abortSignal,
+                started.reconciliationLeaseToken,
+              )
+              .catch((error) => {
+                if (reportSokoBotReconciliationLeaseLoss(started.turnId, error))
+                  return;
+                const log = createCoreLogger({
+                  operation: OPERATION,
+                  sokoBot: { id: work.sokoBotId },
+                  turn: { id: started.turnId },
+                });
+                log.error(
+                  createError({
+                    message: "Soko Bot event turn reconciliation failed",
+                    why: "Turn reconciliation threw",
+                    fix: "The soko-bot-turns sync picks the turn up. If the turn stays stuck, check failure.errorName and failure.status.",
+                  }),
+                  // Only safe fields: turn work can echo its prompt.
+                  { failure: messageSafeErrorFields(error) },
+                );
+                log.emit();
+              });
+          }
+        } catch (error) {
+          if (
+            error instanceof SokoBotBusyError ||
+            isTemporaryDetachedRefusal(work.network, error)
+          ) {
+            // The bot is mid-turn; the drift stays unseen and retries next tick.
+            result.deferred += 1;
+            continue;
+          }
+          // Final: another generation's work, which later ticks leave out of
+          // the page, or work whose asker lost Preprod access, which is seen
+          // here so it is not refused again every tick. Behind the pause
+          // fence at this tick's generation: a stale one writes nothing.
+          if (error instanceof DetachedNetworkRefusal && error.final) {
+            result.failed += 1;
+            if (preprod)
+              await this.markPreprodSeen(
+                [
+                  ...staged,
+                  ...work.changes.flatMap((change) =>
+                    change.retryOfTurnId
+                      ? []
+                      : [
+                          {
+                            delegationId: change.delegationId,
+                            status: change.to,
+                            eventId: change.eventId,
+                            eventAt: change.eventAt,
+                          },
+                        ],
+                  ),
+                ],
+                work,
+              );
+            continue;
+          }
+          result.failed += 1;
+          const log = createCoreLogger({
+            operation: OPERATION,
+            sokoBot: { id: work.sokoBotId },
+          });
+          log.error(
+            createError({
+              message:
+                "Could not wake a Soko Bot for changes in its delegated work",
+              why: "Starting the event turn threw",
+              fix: "The changes stay unseen, so the next soko-bot-events sync wakes the bot again. If it fails every run, check failure.errorName and failure.status.",
+            }),
+            // Only safe fields: turn work can echo its prompt.
+            { failure: messageSafeErrorFields(error) },
+          );
+          log.emit();
+        }
       }
-    }
+    };
+    await processPage(delegations, null);
     if (
       !input.sokoBotId &&
       input.shouldContinue() &&
@@ -1565,18 +1561,56 @@ export class SokoBotEventsSyncService {
           lastSyncedAt: new Date(),
         },
       });
-      if (preprodScan)
-        await prisma.syncMetadata.update({
-          where: { key: preprodScan.key },
-          data: {
-            cursorId:
-              preprodDelegations.length === BATCH_SIZE
-                ? preprodDelegations.at(-1)!.id
-                : null,
+    }
+    if (!input.shouldContinue() || input.abortSignal.aborted) return result;
+    // Preprod Job work runs after Mainnet's page has started its turns and
+    // saved its cursor, only while Preprod is open, at the generation it was
+    // saved under; today's layout holds no Preprod rows. Off: nothing read.
+    const preprodGeneration = networkUsesSharedSchema()
+      ? null
+      : await admittedPreprodGeneration();
+    if (preprodGeneration === null) return result;
+    // Admitted Preprod Job work reads its own page from its own cursor after
+    // Mainnet's, so it never takes a place on Mainnet's page.
+    const preprodScan = input.sokoBotId
+      ? null
+      : await prisma.syncMetadata.upsert({
+          where: { key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY) },
+          create: {
+            key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY),
             lastSyncedAt: new Date(),
           },
+          update: {},
         });
+    const preprodDelegations = await readSplitDelegationPage(
+      input,
+      preprodScan?.cursorId,
+      preprodGeneration,
+    );
+    if (input.sokoBotId) {
+      let page = preprodDelegations;
+      while (page.length === BATCH_SIZE) {
+        page = await readSplitDelegationPage(
+          input,
+          page.at(-1)?.id,
+          preprodGeneration,
+        );
+        preprodDelegations.push(...page);
+      }
     }
+    if (preprodDelegations.length > 0)
+      await processPage(preprodDelegations, preprodGeneration);
+    if (preprodScan && input.shouldContinue() && !input.abortSignal.aborted)
+      await prisma.syncMetadata.update({
+        where: { key: preprodScan.key },
+        data: {
+          cursorId:
+            preprodDelegations.length === BATCH_SIZE
+              ? preprodDelegations.at(-1)!.id
+              : null,
+          lastSyncedAt: new Date(),
+        },
+      });
     return result;
   }
 

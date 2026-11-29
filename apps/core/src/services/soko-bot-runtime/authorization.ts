@@ -18,6 +18,7 @@ import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
   DetachedNetworkRefusal,
   detachedNetworkScope,
+  proceedingPreprodScope,
   turnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
@@ -118,17 +119,20 @@ export async function authorize(
   ) {
     throw new SokoBotRuntimeAuthorizationError("Runtime session mismatch");
   }
-  const scope = await detachedNetworkScope(turn).catch(
-    async (error: unknown) => {
-      if (error instanceof DetachedNetworkRefusal && error.final) {
-        const { sokoBotControlPlane } = await import(
-          "../soko-bot-control-plane.service"
-        );
-        await sokoBotControlPlane.finishStaleTurn(turn.id);
-      }
-      throw error;
-    },
-  );
+  // Every tool call: a Preprod turn proceeds only while Preprod is open at
+  // its generation and its asker keeps access (one statement).
+  const scope = await (turn.network === "preprod"
+    ? proceedingPreprodScope(turn)
+    : detachedNetworkScope(turn)
+  ).catch(async (error: unknown) => {
+    if (error instanceof DetachedNetworkRefusal && error.final) {
+      const { sokoBotControlPlane } = await import(
+        "../soko-bot-control-plane.service"
+      );
+      await sokoBotControlPlane.finishStaleTurn(turn.id, error);
+    }
+    throw error;
+  });
   const now = await databaseNow();
   if (
     turn.deadlineAt <= now ||
@@ -151,12 +155,8 @@ export async function authorize(
     meetingPrep ? { ...turn, capabilityNames: [] } : turn,
     input.sessionId,
   );
-  if (input.capability && !grant.capabilities.includes(input.capability)) {
-    throw new SokoBotRuntimeAuthorizationError(
-      "Capability is not granted for this turn",
-    );
-  }
-  // A Preprod turn runs only Preprod's tools, whatever its row was granted.
+  // A Preprod turn runs only Preprod's tools, whatever its row was granted
+  // (the grant above holds no other).
   if (
     input.capability &&
     turn.network === "preprod" &&
@@ -164,6 +164,11 @@ export async function authorize(
   ) {
     throw new SokoBotRuntimeAuthorizationError(
       "Capability is not available on Preprod",
+    );
+  }
+  if (input.capability && !grant.capabilities.includes(input.capability)) {
+    throw new SokoBotRuntimeAuthorizationError(
+      "Capability is not granted for this turn",
     );
   }
   let storedSessionId = turn.eveSessionId;

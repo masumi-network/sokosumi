@@ -183,6 +183,21 @@ async function authorizeTurn(claims: TurnTokenClaims) {
   }
 }
 
+/**
+ * A Preprod turn's grant holds no sandbox tool, so its file reads and
+ * uploads are refused before anything is written. Mainnet keeps its checks.
+ */
+function requirePreprodSandboxTool(
+  authorized: Awaited<ReturnType<typeof authorizeTurn>>,
+  capability: string,
+) {
+  if (
+    authorized.scope.network === "preprod" &&
+    !(authorized.grant.capabilities as readonly string[]).includes(capability)
+  )
+    throw forbidden("Tool is not granted");
+}
+
 export interface SandboxTurnStart
   extends Omit<
     PreparedTurn,
@@ -351,6 +366,7 @@ export async function sandboxFileSource(
   fileId: string,
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "workspace_import_file");
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
@@ -377,6 +393,7 @@ export async function grantSandboxUpload(
   },
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "upload_file");
   const { sokoBotRuntimeService, WORKSPACE_UPLOAD_GRANTED_EVENT } =
     await import("@/services/soko-bot-runtime.service");
   // The same gates upload_file has: refused after taint where it would be,
