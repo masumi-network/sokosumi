@@ -1165,6 +1165,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"copy":{"summary":"Lamps","tone":"Calm","audience":[],"approvedLines":[]},"version":null}',
     ],
   },
+  "PATCH /projects/{id}/image-studio/brand-kit/assets": {
+    argv: [
+      ...API,
+      "projects",
+      "image-studio-brand-assets-update",
+      "p-1",
+      "--input-json",
+      '{"remove":"11111111-1111-4111-8111-111111111111"}',
+    ],
+  },
   "PUT /projects/{id}/image-studio/brand-kit/look": {
     argv: [
       ...API,
@@ -1440,6 +1450,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--input-json",
       '{"content":"# Design\\n"}',
     ],
+  },
+  "POST /projects/{id}/design-md/from-organization": {
+    argv: [...API, "projects", "copy-organization-design", "p-1"],
   },
   "DELETE /projects/{id}/design-md": {
     argv: [...API, "projects", "clear-design", "p-1"],
@@ -1933,6 +1946,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"terms": ["acme"]}',
     ],
   },
+  "POST /seo/audits/{id}/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-continue-crawl",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
+    ],
+  },
   "GET /seo/audits/{id}/brief": {
     argv: [
       ...API,
@@ -2124,6 +2147,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"terms": ["acme"]}',
+    ],
+  },
+  "POST /projects/{id}/seo/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "project-continue-crawl",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
     ],
   },
   "GET /projects/{id}/seo/brief": {

@@ -10,6 +10,7 @@ import {
   NEWSLETTER_PROJECT_ID,
   NEWSLETTER_WORKSPACE_ID,
 } from "@/test/newsletter";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 // putNewsletter runs for real against this in-memory newsletter, so the save
 // under test is the one the settings page gets.
@@ -92,6 +93,7 @@ const CURRENT: Newsletter = {
   welcomeBody: "Thanks for joining",
 };
 const AUTHORIZED: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
   turn: {
     id: "turn",
     sokoBotId: BOT_ID,
@@ -122,6 +124,7 @@ const AUTHORIZED: AuthorizedSokoBotRuntime = {
   },
   reader: { userId: "user", audience: "OWNER", sharedScope: null },
   classificationConfidence: 1,
+  scope: testNetworkScope(),
   toolCallLimit: 10,
   askedByKind: "OWNER",
 };

@@ -12,10 +12,12 @@ export function SeoCopyButton({
   text,
   label,
   className,
+  variant = "outline",
 }: {
   text: string;
   label: string;
   className?: string;
+  variant?: "outline" | "primary";
 }) {
   const t = useTranslations("App.Seo");
   const { copied, copy } = useClipboard({
@@ -25,7 +27,7 @@ export function SeoCopyButton({
   return (
     <Button
       size="sm"
-      variant="outline"
+      variant={variant}
       className={className}
       onClick={() => {
         void copy(text);
@@ -48,6 +50,18 @@ export function useSeoActionInstructions(
   const t = useSeoResultTranslations("App.Seo");
   return [
     t("actions.copyAgentLead"),
+    seoActionDetails(t, action, finding),
+  ].join("\n\n");
+}
+
+type ReportTranslator = ReturnType<typeof useSeoResultTranslations<"App.Seo">>;
+
+export function seoActionDetails(
+  t: ReportTranslator,
+  action: ProjectSeoAction,
+  finding: string,
+): string {
+  return [
     action.title,
     `${t("actions.copyPage")}: ${action.pageUrl}`,
     finding,
@@ -72,6 +86,17 @@ export function useSeoActionInstructions(
       ? `${t("actions.before")}:\n${action.edit.before?.trim() ? action.edit.before : t("actions.noBefore")}`
       : null,
     action.edit ? `${t("actions.after")}:\n${action.edit.after}` : null,
+    // Only a checked draft goes to the agent; a held-back one has no text to use.
+    action.bodyDraft && "after" in action.bodyDraft
+      ? [
+          action.bodyDraft.devices.length === 1
+            ? t("actions.draftDevice", { device: action.bodyDraft.devices[0] })
+            : null,
+          `${t("actions.draftBefore")}:\n${action.bodyDraft.before}\n\n${t("actions.draftAfter")}:\n${action.bodyDraft.after}\n\n${t("actions.draftNote")}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : null,
   ]
     .filter(Boolean)
     .join("\n\n");

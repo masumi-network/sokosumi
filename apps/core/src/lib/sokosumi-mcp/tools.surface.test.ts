@@ -219,6 +219,10 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       version: null,
     },
   },
+  projects_image_studio_brand_assets_update: {
+    id: "p-1",
+    body: { remove: "11111111-1111-4111-8111-111111111111" },
+  },
   projects_image_studio_brand_look_update: {
     id: "p-1",
     body: { look: null, lookRevision: 0 },
@@ -411,6 +415,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   projects_posting_instructions: { id: "p-1" },
   projects_set_design: { id: "p-1", body: { content: "# Design\n" } },
   projects_clear_design: { id: "p-1" },
+  projects_copy_organization_design: { id: "p-1" },
   projects_needs_attention: { id: "p-1" },
   projects_close_status: { id: "p-1" },
   projects_close: {
@@ -688,6 +693,20 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     id: "00000000-0000-4000-8000-0000000000a1",
     body: { terms: ["acme"] },
   },
+  seo_audit_continue_crawl: {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    body: {
+      continues:
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      price: {
+        kind: "cost_plus",
+        version: 1,
+        minimumCredits: 100,
+        markupPercent: 50,
+      },
+      idempotencyKey: "crawl-next-1",
+    },
+  },
   seo_audit_brief: { id: "00000000-0000-4000-8000-0000000000a1" },
   seo_audit_save_brief: {
     id: "00000000-0000-4000-8000-0000000000a1",
@@ -810,6 +829,20 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   seo_project_set_brand_terms: {
     id: "00000000-0000-4000-8000-0000000000b1",
     body: { terms: ["acme"] },
+  },
+  seo_project_continue_crawl: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    body: {
+      continues:
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      price: {
+        kind: "cost_plus",
+        version: 1,
+        minimumCredits: 100,
+        markupPercent: 50,
+      },
+      idempotencyKey: "crawl-next-1",
+    },
   },
   seo_project_brief: { id: "00000000-0000-4000-8000-0000000000b1" },
   seo_project_save_brief: {

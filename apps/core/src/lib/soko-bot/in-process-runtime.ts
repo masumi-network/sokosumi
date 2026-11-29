@@ -27,7 +27,9 @@ import { aiGatewayApiKey } from "@/lib/ai-gateway-purpose";
 import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { worldCheckMode, worldCheckModel } from "@/lib/evals/world-check";
 import { runAsBackgroundWork } from "@/lib/evlog";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { withModelCallTurn } from "@/lib/soko-bot/model-calls";
@@ -202,12 +204,17 @@ async function runTurn(
       inferenceRegion: turn.inferenceRegion,
       purpose,
     });
+    // A benchmark world check runs the turn on a script, never a model.
+    const scripted = worldCheckMode()
+      ? worldCheckModel(input.message, input.turnId)
+      : null;
     const callModel: typeof streamModelCall = async (options) => {
       await log.append(runtimeEvent("step.started", { modelId: turn.model }));
       const result = await withEvaluationTurn(input.turnId, () =>
         streamModelCall({
           ...options,
           ...request,
+          ...(scripted ? { model: scripted } : {}),
           providerOptions: {
             ...options.providerOptions,
             ...request.providerOptions,
@@ -308,10 +315,11 @@ async function runTurn(
         message: userMessage,
         cacheKey: turn.cacheKey,
         fullCacheKey: turn.fullCacheKey,
-        ...(turn.planLoop
+        ...(turn.planLoop || turn.completionDecider
           ? {
               plan: {
                 inherited: turn.planInherited,
+                checkWithoutPlan: turn.completionDecider,
                 doneCheck: (draft: string) =>
                   evaluateTurnDoneCheck({
                     turnId: input.turnId,
@@ -327,6 +335,7 @@ async function runTurn(
       callModel,
     );
     await finishTurn({
+      scope: turn.scope,
       log,
       turnId: input.turnId,
       text: result.text,
@@ -334,6 +343,7 @@ async function runTurn(
       requiresActionProof: turn.requiresActionProof,
     });
   } catch (error) {
+    if (error instanceof DetachedNetworkRefusal) return;
     await failTurn(log, {
       code: error instanceof Error ? error.name : "runtime_failed",
       message: error instanceof Error ? error.message : "Soko Bot turn failed",

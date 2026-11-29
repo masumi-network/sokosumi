@@ -20,12 +20,14 @@ import {
   saveStudioPairwisePick as coreSaveStudioPairwisePick,
   setStudioAssetFeedback as coreSetStudioAssetFeedback,
   suggestTaskTags as coreSuggestTaskTags,
+  updateStudioBrandAssets as coreUpdateStudioBrandAssets,
   uploadStudioProjectLogo as coreUploadStudioProjectLogo,
   type SaveStudioBrandCopy,
   type SaveStudioBrandLook,
   type SaveStudioPairwisePick,
   type SetStudioAssetFeedbackData,
   type StudioProductCatalog,
+  type UpdateStudioBrandAssets,
 } from "@sokosumi/core-client";
 import { mapCorePublicSharedResourceResponse } from "@/lib/clients/core.job-share";
 
@@ -514,6 +516,7 @@ import {
   postProjectsByIdClose as corePostProjectsByIdClose,
   postProjectsByIdCloseCancelOwed as corePostProjectsByIdCloseCancelOwed,
   postProjectsByIdCloseRetry as corePostProjectsByIdCloseRetry,
+  postProjectsByIdDesignMdFromOrganization as corePostProjectsByIdDesignMdFromOrganization,
   postProjectsByIdHide as corePostProjectsByIdHide,
   postProjectsByIdImageStudioAssetsByAssetIdCaption as corePostProjectsByIdImageStudioAssetsByAssetIdCaption,
   postProjectsByIdImageStudioJobs as corePostProjectsByIdImageStudioJobs,
@@ -4381,6 +4384,17 @@ export function createCoreClient(getClient: GetCoreClient) {
     );
   }
 
+  async function updateStudioBrandAssets(
+    id: string,
+    body: UpdateStudioBrandAssets,
+  ) {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreUpdateStudioBrandAssets({ client, path: { id }, body }),
+      "Failed to update Studio brand images",
+    );
+  }
+
   async function saveStudioBrandLook(id: string, body: SaveStudioBrandLook) {
     return executeCoreOperation(
       getClient,
@@ -5086,6 +5100,18 @@ export function createCoreClient(getClient: GetCoreClient) {
           body,
         }),
       "Failed to save project DESIGN.md",
+    );
+  }
+
+  async function postProjectsByIdDesignMdFromOrganization(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        corePostProjectsByIdDesignMdFromOrganization({
+          client,
+          path: { id },
+        }),
+      "Failed to copy the organization DESIGN.md",
     );
   }
 
@@ -7658,6 +7684,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     getStudioModelScoreboard,
     saveStudioAdHeadline,
     saveStudioBrandCopy,
+    updateStudioBrandAssets,
     saveStudioBrandLook,
     uploadStudioProjectLogo,
     findStudioWebsiteLogo,
@@ -7704,6 +7731,7 @@ export function createCoreClient(getClient: GetCoreClient) {
     patchJob,
     provideJobInput,
     patchProjectsById,
+    postProjectsByIdDesignMdFromOrganization,
     putProjectsByIdDesignMd,
     putProjectsByIdSocialQueueSlots,
     postProjects,

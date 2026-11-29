@@ -24,6 +24,7 @@ import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
 import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
@@ -154,6 +155,7 @@ function logFor(claims: TurnTokenClaims): RuntimeEventLog {
  * call's failure.
  */
 function turnInactive(error: unknown) {
+  if (error instanceof DetachedNetworkRefusal) return error;
   return conflict(
     error instanceof Error ? error.message : "Turn is not active",
     {
@@ -179,7 +181,7 @@ async function authorizeTurn(claims: TurnTokenClaims) {
 export interface SandboxTurnStart
   extends Omit<
     PreparedTurn,
-    "inferenceRegion" | "meetingPrep" | "granted" | "requestPlan"
+    "inferenceRegion" | "meetingPrep" | "granted" | "requestPlan" | "scope"
   > {
   message: string;
   deadlineAt: string;
@@ -227,6 +229,7 @@ export async function startSandboxTurn(
   await announceTurn(logFor(claims), stored.userMessage);
   const {
     inferenceRegion: _region,
+    scope: _scope,
     meetingPrep: _meetingPrep,
     // Already in the message below; the runner needs only planInherited.
     requestPlan: _requestPlan,
@@ -244,7 +247,9 @@ export async function startSandboxTurn(
     ...turn,
     message: shellNote ? `${message}\n\n${shellNote}` : message,
     ...(shell ? { shell } : {}),
-    ...(turn.planLoop ? { changeTools: [...changeTools()] } : {}),
+    ...(turn.planLoop || turn.completionDecider
+      ? { changeTools: [...changeTools()] }
+      : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
     budgetMs: Math.max(
       30_000,
@@ -794,6 +799,7 @@ export async function completeSandboxTurn(
   const log = logFor(claims);
   try {
     await finishTurn({
+      scope: authorized.scope,
       log,
       turnId: claims.turnId,
       text: input.text,

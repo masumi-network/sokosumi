@@ -5,9 +5,11 @@ The owner benchmark measures whether Soko Bot and Cuso finish real, multi-step o
 ## What a run measures
 
 - **Journeys.** Each journey is a short chain of steps: an owner message, a Coworker answering on its Task, or the bot's own schedule firing. Code checks every step (tools, answer, and what was saved: schedules, Tasks, images, drafts, tables). A judge then grades the whole chain. A journey passes when every step's checks pass and the judge passes it.
+- **Per-item judge (opt-in, `--judge per-item`).** By default, the judge grades the whole prose rubric in one call (`holistic`, passing `"pass"` and `"weak"`). Passing `--judge per-item` grades each journey against frozen atomic yes/no criteria (3 votes per item; every item majority must pass). Dev splits live in `apps/core/src/services/evals/ownerbench/dev-rubric-splits.json`; private held-out splits are supplied outside the repo with `--splits FILE`. Review every split with [`rubric-split-checklist.md`](rubric-split-checklist.md). Stored runs can be re-scored non-destructively with `evals:local --rejudge RUN_ID --judge per-item --json-out FILE`; `ownerbench-compare.mts` refuses to mix holistic and per-item reports.
 - **Dev set.** 18 journeys in the repository (11 Soko Bot, 7 Cuso), one repeat each. Builders may read and debug them.
 - **Held-out set.** 10 journeys kept outside every checkout, three repeats each. Nobody tunes to it. Files here report it as totals only: pass^3, pass^1, steps right, lost passes, tokens per turn and the verdict. No ids, titles, checks or judge notes.
-- **Real-Jev plan runs.** A decision run uses `pnpm evals:local --plan` with `SOKO_BOT_PLAN_REAL_JEV=1` (the `--plan` default). The agent and judge run on the ChatGPT plan. Only Jev (`typesafe-ai/jev`, routing and the context organizer) goes to the AI Gateway, as it does in production. Each result is labelled `jev: "real"` or `"stand-in"`, and a comparison counts only results labelled real. A run that fell back to the stand-in is labelled and rerun.
+- **Real-Jev plan runs.** A decision run uses `pnpm evals:local --plan` with `SOKO_BOT_PLAN_REAL_JEV=1` (the `--plan` default). The bots' agent turns run on the ChatGPT plan. Jev (`typesafe-ai/jev`: routing and the context organizer) goes to the AI Gateway, as it does in production. Each result is labelled `jev: "real"` or `"stand-in"`, and a comparison counts only results labelled real. A run that fell back to the stand-in is labelled and rerun.
+- **Judge.** On a plan run the judge defaults to Claude Code on its subscription (`sokoBotJudgeRunner` in `soko-bot-lab-judge.service.ts`), recorded per verdict as `claude-code:<model>`, for example `claude-code:claude-opus-5-5`. `SOKO_BOT_JUDGE_RUNNER` overrides it. Every result file names the judge both sides were graded by. Two runs are comparable only under the same judge: if an experiment changes the judge, both arms are re-judged under it before they are compared.
 
 ## The fleet bar
 
@@ -66,5 +68,6 @@ A journey that fails B2 is fixed in the world, the grader or the journey before 
 
 - `YYYY-MM-DD-<slug>.md`: one per measurement run, named like [`docs/evals/runs/`](../runs/README.md) files: what ran (pin, versions, run ids, flags), totals for both sets, the dev per-journey table, failure causes, Jev calls and cost, and the verdict.
 - [`experiments.md`](experiments.md): one row per harness experiment, with its flag, PR, result and whether it was kept.
+- [`cuso-harness-architecture.md`](cuso-harness-architecture.md): first-principles harness laws, the six structural root causes behind Cuso's benchmark failures, why each experiment (`E1`–`E18`, `B1`–`B10`) was built, kept, parked, or discarded, and why `gpt-6.2-astra` was calibrated as a non-Claude local eval judge.
 
 The current baseline is [`2026-11-26-real-jev-baseline.md`](2026-11-26-real-jev-baseline.md).

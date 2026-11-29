@@ -9,7 +9,6 @@ import {
   sokoBotUpdateScheduleInputSchema as updateScheduleInputSchema,
 } from "@sokosumi/soko-bot";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { commitActionReceipt } from "@/lib/soko-bot/action-receipts";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { manageSokoBotReminder } from "@/services/soko-bot-proactive.service";
@@ -141,7 +140,7 @@ export async function dispatchSchedulesTools(
           } = authorized.turn;
           const scope = { userId, workspaceId, sokoBotId };
           let schedule:
-            | Omit<SokoBotSchedule, "network">
+            | Omit<SokoBotSchedule, "network" | "preprodGeneration">
             | Awaited<ReturnType<typeof deleteSokoBotSchedule>>;
           if (input.capability === "create_schedule") {
             const {
@@ -158,7 +157,7 @@ export async function dispatchSchedulesTools(
               {
                 ...scope,
                 ...scheduleInput,
-                network: DETACHED_SOKO_BOT_NETWORK,
+                ...authorized.provenance,
                 capabilityNames,
                 explicitCapabilities: capabilities !== undefined,
                 resolveAuthority: resolveBotScheduleAuthority(
@@ -173,7 +172,11 @@ export async function dispatchSchedulesTools(
               },
               tx,
             );
-            const { network: _network, ...created } = row;
+            const {
+              network: _network,
+              preprodGeneration: _generation,
+              ...created
+            } = row;
             schedule = created;
           } else if (input.capability === "update_schedule") {
             const {
@@ -215,7 +218,11 @@ export async function dispatchSchedulesTools(
               },
               tx,
             );
-            const { network: _network, ...updated } = row;
+            const {
+              network: _network,
+              preprodGeneration: _generation,
+              ...updated
+            } = row;
             schedule = updated;
           } else {
             schedule = await deleteSokoBotSchedule(

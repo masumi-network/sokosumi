@@ -13,6 +13,7 @@ import {
   NEWSLETTER_SUBSCRIBER,
   NEWSLETTER_WORKSPACE_ID,
 } from "@/test/newsletter";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 // The Subscribers page's services run for real against these mocks; only the
 // database, the contact links, Jev and the outgoing email are stand-ins.
@@ -126,6 +127,7 @@ const BOT_ID = "77777777-7777-4777-8777-777777777777";
 const SUBSCRIBER_ID = NEWSLETTER_SUBSCRIBER.id;
 const SUBSCRIBERS_URL = `/newsletter/subscribers?projectId=${NEWSLETTER_PROJECT_ID}`;
 const AUTHORIZED: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
   turn: {
     id: "turn",
     sokoBotId: BOT_ID,
@@ -162,6 +164,7 @@ const AUTHORIZED: AuthorizedSokoBotRuntime = {
   },
   reader: { userId: "user", audience: "OWNER", sharedScope: null },
   classificationConfidence: 1,
+  scope: testNetworkScope(),
   toolCallLimit: 10,
   askedByKind: "OWNER",
 };

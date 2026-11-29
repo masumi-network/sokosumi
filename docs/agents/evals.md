@@ -31,13 +31,13 @@ Fixed Soko Bot and CMO (Cuso) cases with checks, run against what is deployed. E
 
 ## Where runs happen
 
-| Run              | Where                                                      | Started by                              |
-| ---------------- | ---------------------------------------------------------- | --------------------------------------- |
-| Weekly           | mainnet production (main), Monday 04:00 UTC                | `/sync/evals`, once a week              |
-| After a merge    | mainnet                                                    | Admin → Evals → Run evals, or the CLI   |
-| While developing | preprod, a PR preview (`/deploy preprod`), or a local Core | Admin → Evals, or the CLI with `--tick` |
+| Run              | Where                                             | Started by                              |
+| ---------------- | ------------------------------------------------- | --------------------------------------- |
+| Weekly           | mainnet production (main), Monday 04:00 UTC       | `/sync/evals`, once a week              |
+| After a merge    | mainnet                                           | Admin → Evals → Run evals, or the CLI   |
+| While developing | a PR preview (`/deploy mainnet`), or a local Core | Admin → Evals, or the CLI with `--tick` |
 
-The weekly run is the baseline every run is compared with. A run on a preview or a local Core is compared with the latest weekly run on that environment's database, so preprod and local runs need a first full run of their own before the comparison means anything.
+The weekly run is the baseline every run is compared with. A run on a preview or a local Core is compared with the latest weekly run on that environment's database, so preview and local runs need a first full run of their own before the comparison means anything. Preprod previews are gone: the old Preprod is frozen and `/deploy preprod` deploys nothing.
 
 ## Running them
 
@@ -150,6 +150,16 @@ pnpm evals:local --plan --ownerbench --holdout HELD_OUT.json --soko-bot-version 
 pnpm --filter @sokosumi/core exec tsx scripts/ownerbench-compare.mts baseline.json candidate.json --holdout HELD_OUT.json
 ```
 
+**Per-item judge (`--judge per-item`).** Optional 3-vote per-criterion judge (B1 / R1-A) that replaces holistic `pass`/`weak`/`fail` grading with frozen atomic yes/no splits (every item majority must pass). Dev splits live in `apps/core/src/services/evals/ownerbench/dev-rubric-splits.json`; held-out splits stay outside the repo beside the held-out journeys file and are passed via `--splits FILE` (`OWNERBENCH_SPLITS_FILE`, JSON object or module exporting `HELDOUT_RUBRIC_SPLITS`). Review every new or updated split against [`docs/evals/benchmark/rubric-split-checklist.md`](../evals/benchmark/rubric-split-checklist.md). To re-score finished runs without re-running bots or modifying Postgres (keeping both old and new views):
+
+```bash
+pnpm evals:local --rejudge BASELINE_RUN_ID --judge per-item --holdout HELD_OUT.ts --splits HELD_OUT_SPLITS.json --json-out baseline-b1.json
+pnpm evals:local --rejudge CANDIDATE_RUN_ID --judge per-item --holdout HELD_OUT.ts --splits HELD_OUT_SPLITS.json --json-out candidate-b1.json
+pnpm --filter @sokosumi/core exec tsx scripts/ownerbench-compare.mts baseline-b1.json candidate-b1.json --holdout HELD_OUT.ts
+```
+
+Holistic and per-item scores are not comparable (`ownerbench-compare.mts` rejects mixed judge modes); always compare runs scored under the same judge.
+
 **Held-out journeys.** A second set nobody iterates on, written from real prod requests and kept out of this repository so builders never tune to it. Whoever owns the benchmark keeps the file outside every checkout and hands its path only to whoever runs a version comparison; builders don't read it. Its results are reported as totals and a verdict only (journeys passed, steps right, tokens per turn, how many regressed), never per journey or by id, and don't enter the dev scoreboard. It's a JSON array of journeys in the same shape as `journeys.ts`, or a TypeScript module exporting them as `HELDOUT_JOURNEYS`, with ids starting `owner-holdout-`, using only the benchmark's world, `prepare` kinds, step kinds and outcome kinds (`ownerbench/holdout.ts` checks every journey and names each problem). What a prepare seeds comes from the journey's own `fixtures`, so the repository holds the mechanism and never the set's content. Each held-out journey runs three times in a run (`HOLDOUT_REPEATS`): it counts as passed only when all three did (pass^3), and its pass^1 share and mean steps count too. Run it with `--holdout FILE` beside `--ownerbench`, in both the baseline and the candidate run. Its per-journey results stay in the database of whoever ran it (area "Owner bench (held out)"); only `ownerbench-compare`'s totals and verdict are shared. Fix mechanisms, never a journey's wording: no prompt text, rule or check may name a benchmark case, account, Coworker or phrasing.
 
 It prints each journey side by side, marks every journey that passed on the baseline and fails on the candidate, and says whether the bar holds, on the dev set and on the held-out set separately: at least as many journeys passed, a pass^1 share and steps right no lower, every repeat scored (no ERROR) and as many on both sides, at least three per held-out journey, no such regression, and input tokens per turn no higher. It must hold on both; a dev gain with a held-out drop is overfitting, and without held-out journeys in both runs the bar is not met.
@@ -158,8 +168,10 @@ It prints each journey side by side, marks every journey that passed on the base
 
 ```bash
 pnpm evals:local --plan --ownerbench --json-out local.json
-sokosumi --preprod evals run --cases owner-codepat-daily-post,owner-cuso-launch --wait   # or a PR preview
-sokosumi --preprod evals show RUN_ID --json > deployed.json
+# The old Preprod is frozen. PREVIEW_CORE_ORIGIN is the PR's Mainnet Core preview origin
+# (after `/deploy mainnet`): https://sokosumi-core-mainnet-git-<branch>.preview.sokosumi.com
+sokosumi --api-url "$PREVIEW_CORE_ORIGIN" evals run --cases owner-codepat-daily-post,owner-cuso-launch --wait --tick
+sokosumi --api-url "$PREVIEW_CORE_ORIGIN" evals show RUN_ID --json > deployed.json
 pnpm --filter @sokosumi/core exec tsx scripts/ownerbench-parity.mts local.json deployed.json
 ```
 

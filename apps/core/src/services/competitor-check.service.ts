@@ -1,8 +1,7 @@
 import type { CompetitorPageKind, Prisma } from "@sokosumi/database";
-import { creditBucketRepository } from "@sokosumi/database/repositories";
+import { InsufficientBalanceError } from "@sokosumi/database/repositories";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { z } from "zod";
-
 import {
   type MetaAd,
   metaAdLibraryConfigured,
@@ -32,6 +31,9 @@ import {
 } from "@/lib/competitors/page-read";
 import { COMPETITOR_CHECK_CREDITS } from "@/lib/competitors/price";
 import { bareHost } from "@/lib/competitors/text";
+import { getBalance } from "@/lib/credits/balance";
+import { spend } from "@/lib/credits/spend";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { isEvalWorkspace } from "@/lib/evals/eval-guard";
@@ -562,54 +564,50 @@ export function competitorCheckUnfunded(
 export function chargeProjectCompetitorCheck(
   projectId: string,
 ): ChargeCompetitorCheck {
+  // A Mainnet-only feature names its Network.
+  const scope = createNetworkScope("mainnet");
   return ({ id, credits }) => {
     const expectedCents = convertCreditsToCents(credits);
     return serializableTransaction(async (tx) => {
-      const [check, project] = await Promise.all([
-        tx.competitorCheck.findUnique({
-          where: { id },
-          select: { transactionId: true, chargedCents: true },
-        }),
-        tx.project.findUnique({
-          where: { id: projectId },
-          select: {
-            workspace: { select: { userId: true, organizationId: true } },
-          },
-        }),
-      ]);
+      const check = await tx.competitorCheck.findUnique({
+        where: { id },
+        select: { transactionId: true, chargedCents: true },
+      });
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: {
+          workspace: { select: { userId: true, organizationId: true } },
+        },
+      });
       if (check?.transactionId)
         return { chargedCents: check.chargedCents, shortfall: false };
       if (!check || !project) return { chargedCents: 0n, shortfall: true };
       const { userId, organizationId } = project.workspace;
-      const balance = await creditBucketRepository.getBalance(
-        userId,
-        organizationId,
-        tx,
-        { projectId },
-      );
-      if (balance < expectedCents) return { chargedCents: 0n, shortfall: true };
-      const consumptions = await creditBucketRepository.prepareConsumption(
-        "mainnet",
-        userId,
-        organizationId,
-        expectedCents,
-        tx,
-        { projectId },
-      );
-      const transaction = await tx.transaction.create({
-        data: {
-          amount: -expectedCents,
-          userId,
-          organizationId,
-          creditConsumptions: { createMany: { data: consumptions } },
-        },
-        select: { id: true },
+      const balance = await getBalance(scope, userId, organizationId, tx, {
+        projectId,
       });
+      if (balance < expectedCents) return { chargedCents: 0n, shortfall: true };
+      const spent = await spend({
+        scope,
+        tx,
+        kind: "competitor_check",
+        payer: { userId, organizationId, projectId },
+        quotedCents: expectedCents,
+        mode: "in_full",
+      });
+      // The balance covered the price, so only credits that went since then
+      // can fall short: the check fails and is run again later.
+      if (spent.shortfall) {
+        throw new InsufficientBalanceError(expectedCents, spent.availableCents);
+      }
       await tx.competitorCheck.update({
         where: { id },
-        data: { transactionId: transaction.id, chargedCents: expectedCents },
+        data: {
+          transactionId: spent.transactionId,
+          chargedCents: spent.chargedCents,
+        },
       });
-      return { chargedCents: expectedCents, shortfall: false };
+      return { chargedCents: spent.chargedCents, shortfall: false };
     }, "Credits changed while charging this check; try again.");
   };
 }

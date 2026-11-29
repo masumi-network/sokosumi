@@ -2,11 +2,20 @@ import { PrismaRaw as Prisma } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { CMO_SOKO_BOT_VERSION_IDS } from "@sokosumi/soko-bot";
 import { convertCentsToCredits } from "@sokosumi/utils";
-
 import { REFUND_PART_SEPARATOR } from "@/helpers/compensating-refund";
+import { refundParts, turnCharges } from "@/lib/credits/commercial-funding";
+import {
+  createNetworkScope,
+  type MainnetScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { labTurnTree } from "@/lib/soko-bot/lab-turns";
-import { roundCredits, taskCreditsCharged } from "@/lib/soko-bot/task-charges";
+import {
+  roundCredits,
+  splitTaskChargeUnits,
+  taskCreditsCharged,
+} from "@/lib/soko-bot/task-charges";
 
 /**
  * What one bot has spent since it was created.
@@ -45,7 +54,66 @@ export interface SokoBotUsageTotals {
 /** Delegation actions that hand work to someone who charges for it. */
 const SPENDING_TASK_ACTIONS = ["create_task", "assign_task"];
 
-async function delegatedCreditsSpent(sokoBotId: string): Promise<number> {
+async function additionalRefunds(
+  scope: MainnetScope,
+  refundedJobIds: string[],
+) {
+  const otherRefundParts = new Map<string, bigint>();
+  if (refundedJobIds.length > 0) {
+    const parts = await refundParts(scope, refundedJobIds);
+    for (const { referenceId, amount } of parts) {
+      const jobId = referenceId?.split(REFUND_PART_SEPARATOR)[0] ?? "";
+      otherRefundParts.set(jobId, (otherRefundParts.get(jobId) ?? 0n) + amount);
+    }
+  }
+  return otherRefundParts;
+}
+
+async function splitDelegatedUnits(scope: MainnetScope, sokoBotId: string) {
+  const delegations = await scope.networkDb.$queryRaw<
+    {
+      taskId: string | null;
+      jobId: string | null;
+      charge: bigint | null;
+      refund: bigint | null;
+    }[]
+  >`
+    SELECT d."taskId", job.id AS "jobId",
+      (SELECT amount FROM ${scope.networkTable("Transaction")} WHERE id = job."transactionId") AS charge,
+      (SELECT amount FROM ${scope.networkTable("Transaction")} WHERE id = job."refundedTransactionId") AS refund
+    FROM ${sharedTable("soko_bot_delegation")} d
+    LEFT JOIN ${scope.networkTable("Job")} job ON job.id = d."jobId"
+      AND (d.network IS NULL OR d.network = 'mainnet')
+    WHERE d."turnId" = ANY(ARRAY(
+      SELECT id FROM ${sharedTable("soko_bot_turn")} WHERE "sokoBotId" = ${sokoBotId}::uuid
+    ))
+      AND ((d."taskId" IS NOT NULL AND d.action = ANY(${SPENDING_TASK_ACTIONS}::text[]))
+        OR (d."jobId" IS NOT NULL AND d.action = 'hire_agent'))
+  `;
+  const taskIds = [
+    ...new Set(delegations.flatMap(({ taskId }) => (taskId ? [taskId] : []))),
+  ];
+  let units = 0n;
+  for (const charged of (await splitTaskChargeUnits(taskIds)).values())
+    units += charged;
+  const parts = await additionalRefunds(
+    scope,
+    delegations.flatMap(({ jobId, refund }) =>
+      jobId !== null && refund !== null ? [jobId] : [],
+    ),
+  );
+  for (const { jobId, charge, refund } of delegations) {
+    if (jobId === null) continue;
+    const net = -(charge ?? 0n) - (refund ?? 0n) - (parts.get(jobId) ?? 0n);
+    if (net > 0n) units += net;
+  }
+  return units;
+}
+
+async function delegatedCreditsSpent(
+  scope: MainnetScope,
+  sokoBotId: string,
+): Promise<number> {
   const delegations = await prisma.sokoBotDelegation.findMany({
     where: {
       turn: { sokoBotId },
@@ -76,22 +144,7 @@ async function delegatedCreditsSpent(sokoBotId: string): Promise<number> {
   const refundedJobIds = delegations.flatMap(({ job }) =>
     job?.refundedTransaction ? [job.id] : [],
   );
-  const otherRefundParts = new Map<string, bigint>();
-  if (refundedJobIds.length > 0) {
-    const parts = await prisma.creditBucket.findMany({
-      where: {
-        referenceType: "REFUND",
-        OR: refundedJobIds.map((id) => ({
-          referenceId: { startsWith: `${id}${REFUND_PART_SEPARATOR}` },
-        })),
-      },
-      select: { referenceId: true, amount: true },
-    });
-    for (const { referenceId, amount } of parts) {
-      const jobId = referenceId?.split(REFUND_PART_SEPARATOR)[0] ?? "";
-      otherRefundParts.set(jobId, (otherRefundParts.get(jobId) ?? 0n) + amount);
-    }
-  }
+  const otherRefundParts = await additionalRefunds(scope, refundedJobIds);
   for (const { job } of delegations) {
     const net =
       -(job?.transaction?.amount ?? 0n) -
@@ -140,13 +193,34 @@ export async function sokoBotUsageTotals(
     WHERE "sokoBotId" = ${sokoBotId}::uuid
   `;
 
-  const charged = await prisma.sokoBotUsage.aggregate({
-    where: { sokoBotId: sokoBotId },
-    _sum: { cents: true },
-  });
+  const scope = createNetworkScope("mainnet");
+  const charged = await turnCharges(scope, sokoBotId);
 
-  const ownCredits = convertCentsToCredits(charged._sum.cents ?? 0n);
-  const delegatedCredits = await delegatedCreditsSpent(sokoBotId);
+  const ownUnits = charged._sum.cents ?? 0n;
+  let creditTotals: Pick<
+    SokoBotUsageTotals,
+    "credits" | "delegatedCredits" | "totalCredits"
+  >;
+  // Converted here rather than in the response producer so the only number
+  // that leaves this service is already the user-facing one.
+  if (networkUsesSharedSchema()) {
+    const ownCredits = convertCentsToCredits(ownUnits);
+    const delegatedCredits = await delegatedCreditsSpent(scope, sokoBotId);
+    creditTotals = {
+      credits: roundCredits(ownCredits),
+      delegatedCredits: roundCredits(delegatedCredits),
+      totalCredits: roundCredits(ownCredits + delegatedCredits),
+    };
+  } else {
+    const delegatedUnits = await splitDelegatedUnits(scope, sokoBotId);
+    creditTotals = {
+      credits: roundCredits(convertCentsToCredits(ownUnits)),
+      delegatedCredits: roundCredits(convertCentsToCredits(delegatedUnits)),
+      totalCredits: roundCredits(
+        convertCentsToCredits(ownUnits + delegatedUnits),
+      ),
+    };
+  }
 
   const inputTokens = asNumber(row?.inputTokens ?? null);
   const outputTokens = asNumber(row?.outputTokens ?? null);
@@ -165,11 +239,7 @@ export async function sokoBotUsageTotals(
       inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
     costUsd: (billableMicros + overheadMicros) / 1e6,
     billableCostUsd: billableMicros / 1e6,
-    // Converted here rather than in the response producer so the only number
-    // that leaves this service is already the user-facing one.
-    credits: roundCredits(ownCredits),
-    delegatedCredits: roundCredits(delegatedCredits),
-    totalCredits: roundCredits(ownCredits + delegatedCredits),
+    ...creditTotals,
   };
 }
 
