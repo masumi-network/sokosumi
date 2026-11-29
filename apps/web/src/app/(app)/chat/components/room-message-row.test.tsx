@@ -119,6 +119,10 @@ vi.mock("@/components/markdown", () => ({
   },
 }));
 
+vi.mock("@/components/chat/result-previews", () => ({
+  ResultPreviews: () => null,
+}));
+
 vi.mock("@/components/ui/file-chip-mini-preview", () => ({
   FileChipMiniPreviewFrame: ({
     fileName,
@@ -400,6 +404,24 @@ describe("ChatMessageRow", () => {
     expect(
       screen.queryByTestId("coworker-avatar-badge"),
     ).not.toBeInTheDocument();
+  });
+
+  it("drops Core's receipt above a Soko Bot reply its result card shows", () => {
+    const card = {
+      id: "550e8400-e29b-41d4-a716-446655440010",
+      capturedAt: new Date("2026-11-29T09:00:00.000Z"),
+    };
+    const content =
+      "Configured schedule.\n\nDone — I'll remind you every Monday at 9:00.";
+    renderRow({
+      message: sokoBotMessage({ content, resultPreviews: [card] }),
+    });
+    expect(screen.queryByText(/Configured schedule\./)).toBeNull();
+    expect(screen.getByText(/Done — I'll remind you/)).toBeInTheDocument();
+    cleanup();
+
+    renderRow({ message: sokoBotMessage({ content }) });
+    expect(screen.getByText(/Configured schedule\./)).toBeInTheDocument();
   });
 
   it("draws a Soko Bot's live avatar without a ring", () => {
