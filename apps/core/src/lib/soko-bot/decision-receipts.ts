@@ -22,8 +22,9 @@ import {
   type SokoBotRoute,
   type SokoBotVersion,
 } from "@sokosumi/soko-bot";
+import { hasHireableForBot } from "@/lib/agent-catalog/bot";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { SOKO_BOT_HIREABLE_AGENT_WHERE } from "@/lib/soko-bot/agent-search";
 import { wellFormed } from "@/lib/soko-bot/well-formed";
 import { HOLDOUT_PREFIX } from "@/services/evals/ownerbench/holdout";
 import {
@@ -55,14 +56,13 @@ function scrubBounded(
 
 /**
  * Live check using the marketplace's canonical eligibility predicate
- * (`SOKO_BOT_HIREABLE_AGENT_WHERE`, including metadata-override endpoints).
+ * (`SOKO_BOT_HIREABLE_AGENT_WHERE`, including metadata-override endpoints)
+ * through the Network scope (`@/lib/agent-catalog/bot`).
  */
-export async function hasHireableMarketplaceAgent(): Promise<boolean> {
-  const agent = await prisma.agent.findFirst({
-    where: SOKO_BOT_HIREABLE_AGENT_WHERE,
-    select: { id: true },
-  });
-  return agent !== null;
+export function hasHireableMarketplaceAgent(
+  scope: NetworkScope,
+): Promise<boolean> {
+  return hasHireableForBot(scope);
 }
 
 /**

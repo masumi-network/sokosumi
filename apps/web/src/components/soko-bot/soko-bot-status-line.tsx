@@ -8,7 +8,7 @@ import {
   useFormatShortTimeAgo,
   useSharedNow,
 } from "@/components/short-time-ago";
-import { SOKO_BOT_STATUS_TONE } from "@/components/soko-bot/soko-bot-badges";
+import { SOKO_BOT_STATUS_TONE } from "@/components/soko-bot/soko-bot-status";
 import { statusToneTextClass } from "@/components/soko-bot/status-badge";
 import type { LiveSokoBotFields } from "@/hooks/effects/use-live-soko-bot-poll";
 import { cn } from "@/lib/utils";

@@ -1,5 +1,6 @@
 import type { Prisma } from "@sokosumi/database";
 import prisma from "@/lib/db/prisma";
+import { BENCHMARK_PAID_MEDIA_REFUSAL } from "./media-stub";
 
 /**
  * Eval lanes run on mainnet, so what an eval bot does must stay inside its
@@ -17,19 +18,26 @@ const CACHE_MS = 60_000;
 let cache: {
   at: number;
   workspaceIds: Set<string>;
+  organizationIds: Set<string>;
   cusoProjectIds: Set<string>;
 } | null = null;
+
+/** The lanes cached in this process, if still fresh; never a query. */
+function cachedLanes(): NonNullable<typeof cache> | null {
+  return cache && Date.now() - cache.at <= CACHE_MS ? cache : null;
+}
 
 async function evalLanes(): Promise<NonNullable<typeof cache> | null> {
   // A Prisma double without the eval tables (unit tests) has no lanes.
   if (typeof prisma.evalLane?.findMany !== "function") return null;
   if (!cache || Date.now() - cache.at > CACHE_MS) {
     const lanes = await prisma.evalLane.findMany({
-      select: { workspaceId: true, cusoProjectId: true },
+      select: { workspaceId: true, organizationId: true, cusoProjectId: true },
     });
     cache = {
       at: Date.now(),
       workspaceIds: new Set(lanes.map((lane) => lane.workspaceId)),
+      organizationIds: new Set(lanes.map((lane) => lane.organizationId)),
       cusoProjectIds: new Set(
         lanes.flatMap((lane) =>
           lane.cusoProjectId ? [lane.cusoProjectId] : [],
@@ -57,22 +65,49 @@ export async function isEvalWorkspace(workspaceId: string): Promise<boolean> {
   return (await evalLanes())?.workspaceIds.has(workspaceId) ?? false;
 }
 
+/** isEvalWorkspaceNow for a lane's organization (its chat rooms). */
+export async function isEvalOrganizationNow(
+  organizationId: string,
+): Promise<boolean> {
+  if (cachedLanes()?.organizationIds.has(organizationId)) return true;
+  if (typeof prisma.evalLane?.findFirst !== "function") return false;
+  const lane = await prisma.evalLane.findFirst({
+    where: { organizationId },
+    select: { lane: true },
+  });
+  if (lane) forgetEvalWorkspaces();
+  return Boolean(lane);
+}
+
+/** A lane's organization: its chat rooms belong to the eval world too. */
+export async function isEvalOrganization(
+  organizationId: string,
+): Promise<boolean> {
+  return (await evalLanes())?.organizationIds.has(organizationId) ?? false;
+}
+
 /**
- * Read now, in the caller's transaction: a guard that keeps a lane from
- * sending must see a lane another Core process registered a moment ago,
- * which the cache above can miss for a minute.
+ * Fail-closed: whether the workspace is a lane's, read now (in the caller's
+ * transaction when given one). A guard that keeps a lane from sending, or
+ * selects the eval world, must see a lane another Core process registered a
+ * moment ago, which the per-process cache above can miss for a minute. A
+ * cached lane answers at once: lanes are only ever added for a run, so a
+ * cached "yes" can only make the guard stricter.
  */
 export async function isEvalWorkspaceNow(
   db: Pick<typeof prisma, "evalLane">,
   workspaceId: string,
 ): Promise<boolean> {
+  // Only a cache already warm: loading it here would take a second
+  // connection while the caller holds a transaction (Codex, 7c43aa0830).
+  if (cachedLanes()?.workspaceIds.has(workspaceId)) return true;
   if (typeof db.evalLane?.findUnique !== "function") return false;
-  return (
-    (await db.evalLane.findUnique({
-      where: { workspaceId },
-      select: { lane: true },
-    })) !== null
-  );
+  const lane = await db.evalLane.findUnique({
+    where: { workspaceId },
+    select: { lane: true },
+  });
+  if (lane) forgetEvalWorkspaces();
+  return Boolean(lane);
 }
 
 /**
@@ -112,18 +147,25 @@ const SIMULATED: Record<string, (input: unknown) => Record<string, unknown>> = {
   edit_ad_campaign: () => ({ updated: true }),
   delete_ad_campaign: () => ({ deleted: true }),
   handle_social_comment: () => ({ handled: true }),
-  // A real one costs more than a dollar of provider time per run.
-  generate_talking_video: () => ({
-    jobId: "eval-simulated-talking-video",
-    status: "QUEUED",
-    note: "Started. A talking video takes a few minutes; it lands in the owner's Files when it is ready.",
-  }),
   // A paid check by the global SEO service; the case checks that Cuso asked.
   check_search_rankings: () => ({
     status: "started",
     note: "The SEO specialist is checking now; it usually takes a few minutes. End your turn: tell the owner in one sentence that you asked the SEO specialist and will answer here once the result is in. Core wakes you with it.",
   }),
 };
+
+/** Paid media with no benchmark stub: refused unsent in an eval workspace. */
+const UNSTUBBED_PAID_MEDIA = new Set([
+  "generate_talking_video",
+  "generate_voiceover",
+]);
+
+/** Why an eval workspace refuses this tool unsent; null lets it run. */
+export function evalPaidMediaRefusal(capability: string): string | null {
+  return UNSTUBBED_PAID_MEDIA.has(capability)
+    ? BENCHMARK_PAID_MEDIA_REFUSAL
+    : null;
+}
 
 /** What a tool answers in an eval workspace instead of running; null runs it. */
 export function simulatedEvalTool(

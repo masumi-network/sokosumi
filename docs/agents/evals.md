@@ -14,7 +14,7 @@ Fixed Soko Bot and CMO (Cuso) cases with checks, run against what is deployed. E
 
   Never paste `sokosumi evals show` output or commit a summary file for a held-out run. Case ids, titles, failed checks, observed values and judge notes stay with ownerbench.
 - **A new tool gets a case.** `apps/core/src/services/evals/eval-cases.test.ts` fails when a capability is in no case's `tools`, `anyTools` or `forbiddenTools`. Its `NOT_YET_COVERED` list only shrinks.
-- **Local and agent-run evals are judged by Claude Code.** Set `SOKO_BOT_JUDGE_RUNNER=claude-code` in `apps/core/.env`: the judge then runs through the local `claude` CLI on Patrick's Claude Code subscription, and the run records it as `claude-code:<model>`. The weekly run and every run on mainnet, preprod or a preview keep the Gateway judge; Core refuses `claude-code` on Vercel. The bots under test always run on their real models.
+- **Local and agent-run evals use a local subscription judge.** Set `SOKO_BOT_JUDGE_RUNNER=claude-code` in `apps/core/.env` to judge through the local `claude` CLI on Patrick's Claude Code subscription (`claude-code:<model>`), or set `SOKO_BOT_JUDGE_RUNNER=chatgpt-plan` (optional `SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL`, default `gpt-6.2-astra`) to judge directly on the local ChatGPT plan session (`chatgpt-plan:<slug>`) with zero AI Gateway or Claude spend. Both local runners work with `evals:local --plan --judge per-item` and `--rejudge`; Core refuses both on Vercel. The weekly run and every run on mainnet, preprod or a preview keep the Gateway judge. The bots under test always run on their real models.
 - **Local and agent runs use the ChatGPT plan by default: `pnpm evals:local --plan`.** See [On your own ChatGPT plan](#on-your-own-chatgpt-plan). Run only the cases the change touches, one repeat each. Repeat a case three times only when it failed, to tell chance from a regression; never rerun a suite to settle one case. Run one plan run at a time per machine.
 - **A PR's Evidence may be a plan run.** Run the touched cases on the final commit, and state the run's environment, `local-chatgpt-plan`, beside the table.
 - **The Gateway is for the final cost and cache proof only.** Run on the Gateway (mainnet or without `--plan`) only for a new bot version's final cost and cache proof, or for a case that cannot run on the plan. Each Gateway run costs real tokens from a shared budget, and an empty team budget fails customer turns. So before every Gateway run:
@@ -31,13 +31,13 @@ Fixed Soko Bot and CMO (Cuso) cases with checks, run against what is deployed. E
 
 ## Where runs happen
 
-| Run              | Where                                                      | Started by                              |
-| ---------------- | ---------------------------------------------------------- | --------------------------------------- |
-| Weekly           | mainnet production (main), Monday 04:00 UTC                | `/sync/evals`, once a week              |
-| After a merge    | mainnet                                                    | Admin → Evals → Run evals, or the CLI   |
-| While developing | preprod, a PR preview (`/deploy preprod`), or a local Core | Admin → Evals, or the CLI with `--tick` |
+| Run              | Where                                             | Started by                              |
+| ---------------- | ------------------------------------------------- | --------------------------------------- |
+| Weekly           | mainnet production (main), Monday 04:00 UTC       | `/sync/evals`, once a week              |
+| After a merge    | mainnet                                           | Admin → Evals → Run evals, or the CLI   |
+| While developing | a PR preview (`/deploy mainnet`), or a local Core | Admin → Evals, or the CLI with `--tick` |
 
-The weekly run is the baseline every run is compared with. A run on a preview or a local Core is compared with the latest weekly run on that environment's database, so preprod and local runs need a first full run of their own before the comparison means anything.
+The weekly run is the baseline every run is compared with. A run on a preview or a local Core is compared with the latest weekly run on that environment's database, so preview and local runs need a first full run of their own before the comparison means anything. Preprod previews are gone: the old Preprod is frozen and `/deploy preprod` deploys nothing.
 
 ## Running them
 
@@ -150,7 +150,7 @@ pnpm evals:local --plan --ownerbench --holdout HELD_OUT.json --soko-bot-version 
 pnpm --filter @sokosumi/core exec tsx scripts/ownerbench-compare.mts baseline.json candidate.json --holdout HELD_OUT.json
 ```
 
-**Per-item judge (`--judge per-item`).** Optional 3-vote per-criterion judge (B1 / R1-A) that replaces holistic `pass`/`weak`/`fail` grading with frozen atomic yes/no splits (every item majority must pass). Dev splits live in `apps/core/src/services/evals/ownerbench/dev-rubric-splits.json`; held-out splits stay outside the repo beside the held-out journeys file and are passed via `--splits FILE` (`OWNERBENCH_SPLITS_FILE`, JSON object or module exporting `HELDOUT_RUBRIC_SPLITS`). Review every new or updated split against [`docs/evals/benchmark/rubric-split-checklist.md`](../evals/benchmark/rubric-split-checklist.md). To re-score finished runs without re-running bots or modifying Postgres (keeping both old and new views):
+**Per-item judge (`--judge per-item`).** Optional 3-vote per-criterion judge (B1 / R1-A) that replaces holistic `pass`/`weak`/`fail` grading with frozen atomic yes/no splits (every item majority must pass). Dev splits live in `apps/core/src/services/evals/ownerbench/dev-rubric-splits.json`; held-out splits stay outside the repo beside the held-out journeys file and are passed via `--splits FILE` (`OWNERBENCH_SPLITS_FILE`, JSON object or module exporting `HELDOUT_RUBRIC_SPLITS`). Review every new or updated split against [`docs/evals/benchmark/rubric-split-checklist.md`](../evals/benchmark/rubric-split-checklist.md). To re-score finished runs without re-running bots or modifying Postgres (keeping both old and new views; defaults to `claude-code`, or set `SOKO_BOT_JUDGE_RUNNER=chatgpt-plan` to judge on the local ChatGPT plan instead):
 
 ```bash
 pnpm evals:local --rejudge BASELINE_RUN_ID --judge per-item --holdout HELD_OUT.ts --splits HELD_OUT_SPLITS.json --json-out baseline-b1.json
@@ -168,8 +168,10 @@ It prints each journey side by side, marks every journey that passed on the base
 
 ```bash
 pnpm evals:local --plan --ownerbench --json-out local.json
-sokosumi --preprod evals run --cases owner-codepat-daily-post,owner-cuso-launch --wait   # or a PR preview
-sokosumi --preprod evals show RUN_ID --json > deployed.json
+# The old Preprod is frozen. PREVIEW_CORE_ORIGIN is the PR's Mainnet Core preview origin
+# (after `/deploy mainnet`): https://sokosumi-core-mainnet-git-<branch>.preview.sokosumi.com
+sokosumi --api-url "$PREVIEW_CORE_ORIGIN" evals run --cases owner-codepat-daily-post,owner-cuso-launch --wait --tick
+sokosumi --api-url "$PREVIEW_CORE_ORIGIN" evals show RUN_ID --json > deployed.json
 pnpm --filter @sokosumi/core exec tsx scripts/ownerbench-parity.mts local.json deployed.json
 ```
 

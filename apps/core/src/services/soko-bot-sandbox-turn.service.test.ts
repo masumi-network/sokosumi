@@ -1,3 +1,4 @@
+import { getSokoBotVersion } from "@sokosumi/soko-bot";
 import { createGateway, stepCountIs, tool } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import {
   ModelStreamStalledError,
   streamModelCall,
 } from "@/lib/soko-bot/stream-model-call";
+import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
 import { expectCoreLog } from "@/test/core-log";
 
 const envState = vi.hoisted(() => ({
@@ -102,6 +104,9 @@ vi.mock("@/services/soko-bot-runtime.service", () => ({
     grantWorkspaceUpload: grantUploadMock,
   },
   WORKSPACE_UPLOAD_GRANTED_EVENT: "sandbox.upload_granted",
+}));
+vi.mock("@/services/cmo-hiring.service", () => ({
+  cmoTurnParts: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/services/soko-bot-version.service", () => ({
   resolveRunnableSokoBotVersion: vi.fn().mockResolvedValue({
@@ -235,6 +240,58 @@ describe("sandbox turn service", () => {
     expect(start.system).toContain("Recipient");
     expect(start.system).not.toContain("other-project");
     expect(start.capabilities).toEqual([]);
+    expect(start.deferredTools).toBeUndefined();
+    expect(start.partSystem).toBeUndefined();
+  });
+
+  it("sends both indexed system and pre-index partSystem when deferredTools is enabled", async () => {
+    vi.mocked(resolveRunnableSokoBotVersion).mockResolvedValueOnce({
+      ...getSokoBotVersion("cmo-v24"),
+      deferredTools: true,
+    });
+    authorizeMock.mockResolvedValueOnce({
+      turn: {
+        id: claims.turnId,
+        versionId: "cmo-v24",
+        source: "CHAT",
+        chainDepth: 0,
+      },
+      grant: {
+        capabilities: [
+          "search_exa",
+          "web_fetch",
+          "save_brand_brain",
+          "create_newsletter_issue",
+        ],
+      },
+    });
+    getContextMock.mockResolvedValueOnce({
+      version: {
+        id: "cmo-v24",
+        name: "cmo-v24",
+        systemPrompt: "You are Cuso.",
+      },
+      packet: { actor: { name: "Owner" }, memory: { version: 1 } },
+    });
+    storedTurnMock.mockResolvedValueOnce({
+      userMessage: "Onboard this brand",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      parentTurnId: null,
+      sokoBotId: "bot_1",
+      source: "CHAT",
+      versionId: "cmo-v24",
+    });
+
+    const start = await startSandboxTurn(claims);
+    expect(start.system).toContain("# Deferred tools");
+    expect(start.system).toContain("- save_brand_brain:");
+    expect(start.partSystem).toBeDefined();
+    expect(start.partSystem).toContain("You are Cuso.");
+    expect(start.partSystem).not.toContain("# Deferred tools");
+    expect(start.partSystem).not.toContain("find_tool");
+    expect(start.partSystem).not.toContain("call_tool");
+    expect(start.deferredTools?.deferred).toContain("save_brand_brain");
   });
 
   it("marks the 409 of a turn that is no longer active, so the runner stops", async () => {

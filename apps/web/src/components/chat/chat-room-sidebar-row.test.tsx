@@ -413,6 +413,50 @@ describe("ChatRoomSidebarRow leading slot", () => {
   });
 });
 
+describe("ChatRoomSidebarRow trailing link", () => {
+  it("puts its own link between the room and the room menu, at rest", () => {
+    const { container } = render(
+      <ChatRoomSidebarRow
+        room={makeRoom()}
+        href="/chat/rooms/room-1"
+        label="Juno"
+        subtitle={<span aria-hidden>Working now</span>}
+        trailingLink={<a href="/agents">Your team's Soko Bots</a>}
+        isActive={false}
+        leading={<span>J</span>}
+        onRoomUpdated={vi.fn()}
+      />,
+    );
+
+    // Tab order: the room, then the team, then the room's menu.
+    const controls = [
+      ...container.querySelectorAll(
+        '[data-slot="room-row-main"] a, [data-slot="room-row-main"] button',
+      ),
+    ].map((el) => el.getAttribute("href") ?? el.getAttribute("aria-label"));
+    expect(controls).toEqual([
+      "/chat/rooms/room-1",
+      "/agents",
+      "Chat actions for Juno",
+    ]);
+    // Status under the name: a second line, not the name line's end.
+    expect(
+      container
+        .querySelector('[data-testid="sidebar-menu-button"]')
+        ?.getAttribute("data-lines"),
+    ).toBe("2");
+    // The name stops short of the link, which shows at rest.
+    const spacer = container.querySelector(
+      '[data-slot="room-trailing-spacer"]',
+    );
+    // Menu, gap and the link's own 40px box (32px from `md`).
+    expect(spacer?.className).toContain("[@media(hover:hover)]:w-20");
+    expect(spacer?.className).toContain("[@media(hover:hover)]:md:w-14");
+    expect(spacer?.className).toContain("[@media(hover:none)]:w-20");
+    expect(spacer?.className).toContain("[@media(hover:none)]:md:w-14");
+  });
+});
+
 describe("ChatRoomSidebarRow row height", () => {
   function heightTokens(props: { subtitle?: string }) {
     const { container } = render(
@@ -484,7 +528,7 @@ describe("ChatRoomSidebarRow row height", () => {
 });
 
 describe("ChatRoomSidebarRow status", () => {
-  it("draws a status at the end of the name's line, for the eye only", () => {
+  it("draws a status at the end of the name's line and says it after the name", () => {
     const { container } = render(
       <ChatRoomSidebarRow
         room={makeRoom()}
@@ -500,8 +544,13 @@ describe("ChatRoomSidebarRow status", () => {
     const [status] = screen
       .getAllByText("Active 1m ago")
       .map((element) => element.parentElement);
-    expect(status).toHaveAttribute("aria-hidden");
-    expect(status?.parentElement).toHaveTextContent("JunoActive 1m ago");
+    expect(status).not.toHaveAttribute("aria-hidden");
+    expect(status?.parentElement).toHaveTextContent("Juno, Active 1m ago");
+    // Name first, then the status: "Juno, Active 1m ago". (The test's
+    // leading "J" is a stand-in mark; the test DOM spaces inline spans.)
+    expect(
+      container.querySelector('a[href="/chat/rooms/room-1"]'),
+    ).toHaveAccessibleName(/Juno ?, Active 1m ago$/);
     // The full words, for keyboard focus to reveal under the row.
     const reveal = container.querySelector('[data-slot="room-status-reveal"]');
     expect(reveal).toHaveTextContent("Active 1m ago");

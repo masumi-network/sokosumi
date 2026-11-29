@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   SOKO_BOT_SCENARIOS,
   sokoBotJudgeVerdictSchema,
@@ -36,11 +39,24 @@ vi.mock("@/lib/soko-bot/claude-code-judge", () => ({
   runClaudeCodeJudge: vi.fn(),
 }));
 
+vi.mock("@/lib/soko-bot/chatgpt-plan-judge", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/soko-bot/chatgpt-plan-judge")>();
+  return { ...actual, runChatGptPlanJudge: vi.fn() };
+});
+
 import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
+import { ChatGptPlanLimitError } from "@/lib/local-chatgpt-plan";
+import { runChatGptPlanJudge } from "@/lib/soko-bot/chatgpt-plan-judge";
 import { runClaudeCodeJudge } from "@/lib/soko-bot/claude-code-judge";
+import type { OwnerJourney } from "@/services/evals/ownerbench/journeys";
+import { rejudgeEvalRunReport } from "@/services/evals/ownerbench/per-item-judge";
+import { rubricHash } from "@/services/evals/ownerbench/rubric-splits";
 import {
   generateSokoBotJudgeText,
+  isFatalJudgeError,
+  type JudgeRunStopSignal,
   judgeEvalChainPerItem,
   judgeEvalScenarioTurn,
   judgeSokoBotLabTurn,
@@ -381,6 +397,18 @@ describe("soko-bot judge on a ChatGPT plan run", () => {
     vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "");
     vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "claude-code");
     expect(sokoBotJudgeRunner()).toBe("claude-code");
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    expect(sokoBotJudgeRunner()).toBe("chatgpt-plan");
+    expect(sokoBotJudgeModel()).toBe("chatgpt-plan:gpt-6.2-astra");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "openai/gpt-6.1-terra");
+    expect(sokoBotJudgeModel()).toBe("chatgpt-plan:gpt-6.1-terra");
+  });
+
+  it("throws on an unknown SOKO_BOT_JUDGE_RUNNER instead of silently billing Gateway", () => {
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt_plan");
+    expect(() => sokoBotJudgeRunner()).toThrow(
+      'Invalid SOKO_BOT_JUDGE_RUNNER "chatgpt_plan"',
+    );
   });
 });
 
@@ -619,7 +647,7 @@ describe("per-item 3-vote chain judge", () => {
     });
   });
 
-  it("fails closed and never calls Gateway when requireClaudeCode is true", async () => {
+  it("fails closed and never calls Gateway when requireLocalJudge is true", async () => {
     vi.mocked(getEnv).mockReturnValue({
       ...realEnv,
       SOKO_BOT_JUDGE_RUNNER: "gateway",
@@ -634,11 +662,292 @@ describe("per-item 3-vote chain judge", () => {
           roomLog: [],
           items: sampleItems,
           storeOnTurn: false,
-          requireClaudeCode: true,
+          requireLocalJudge: true,
         }),
       ).rejects.toThrow("refuses the paid AI Gateway");
       expect(generateText).not.toHaveBeenCalled();
       expect(runClaudeCodeJudge).not.toHaveBeenCalled();
+      expect(runChatGptPlanJudge).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("grades per-item with chatgpt-plan without touching Claude CLI or Gateway, and stops immediately on plan limit", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...realEnv,
+      SOKO_BOT_JUDGE_RUNNER: "gateway",
+    });
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "gpt-6.2-sol");
+    vi.mocked(runChatGptPlanJudge).mockResolvedValue({
+      output: { pass: true, reason: "Verified in tool result." },
+      usage: { inputTokens: 1000, outputTokens: 25, cacheReadTokens: 800 },
+    });
+    try {
+      const judged = await judgeEvalChainPerItem({
+        turnIds: ["turn-1"],
+        scenario,
+        roomLog: [],
+        items: sampleItems,
+        votes: 3,
+        storeOnTurn: false,
+        requireLocalJudge: true,
+      });
+
+      expect(judged.model).toBe("chatgpt-plan:gpt-6.2-sol");
+      expect(judged.verdict.verdict).toBe("pass");
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(6);
+      expect(runClaudeCodeJudge).not.toHaveBeenCalled();
+      expect(generateText).not.toHaveBeenCalled();
+      expect(prisma.sokoBotModelCall.create).not.toHaveBeenCalled();
+
+      // Plan usage limit must stop immediately without wasting retries or admitting queued votes.
+      vi.mocked(runChatGptPlanJudge).mockClear();
+      vi.mocked(runChatGptPlanJudge)
+        .mockResolvedValueOnce({
+          output: { pass: true, reason: "Prime vote succeeded." },
+          usage: { inputTokens: 1000, outputTokens: 25, cacheReadTokens: 0 },
+        })
+        .mockRejectedValue(new ChatGptPlanLimitError());
+      let caught: unknown = null;
+      try {
+        await judgeEvalChainPerItem({
+          turnIds: ["turn-1"],
+          scenario,
+          roomLog: [],
+          items: sampleItems,
+          votes: 3,
+          concurrency: 1,
+          storeOnTurn: false,
+          requireLocalJudge: true,
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SokoBotJudgeFailure);
+      expect(isFatalJudgeError(caught)).toBe(true);
+      // 1 prime vote + 1 failed queued vote; remaining 4 queued votes never admitted.
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(2);
+
+      // Refuses Vercel even for chatgpt-plan.
+      vi.mocked(getEnv).mockReturnValue({
+        ...realEnv,
+        SOKO_BOT_JUDGE_RUNNER: "chatgpt-plan",
+        VERCEL_ENV: "production",
+      });
+      vi.mocked(runChatGptPlanJudge).mockClear();
+      await expect(
+        judgeEvalChainPerItem({
+          turnIds: ["turn-1"],
+          scenario,
+          roomLog: [],
+          items: [sampleItems[0]!],
+          votes: 1,
+          storeOnTurn: false,
+          requireLocalJudge: true,
+        }),
+      ).rejects.toThrow("does not run on Vercel");
+      expect(runChatGptPlanJudge).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("halts sibling journeys and queued votes immediately across concurrent rejudge workers on quota exhaustion", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...realEnv,
+      SOKO_BOT_JUDGE_RUNNER: "gateway",
+    });
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "gpt-6.2-astra");
+
+    const journey: OwnerJourney = {
+      id: "owner-holdout-concurrent-quota",
+      bot: "soko-bot",
+      level: "easy",
+      title: "Concurrent quota stop",
+      intent: "Verify run-wide fatal stop across sibling journeys.",
+      rubric: "Check both items.",
+      steps: [{ kind: "owner", message: "Check accounts." }],
+    };
+    const splitsDir = mkdtempSync(join(tmpdir(), "concurrent-quota-splits-"));
+    const splitsPath = join(splitsDir, "splits.json");
+    writeFileSync(
+      splitsPath,
+      JSON.stringify({
+        [journey.id]: {
+          rubricHash: rubricHash(journey.rubric),
+          items: sampleItems,
+        },
+      }),
+    );
+
+    const staleItems = [
+      {
+        id: "old_item",
+        kind: "requirement",
+        passCount: 3,
+        voteCount: 3,
+        majorityPass: true,
+        votes: [{ pass: true, reason: "stale" }],
+      },
+    ];
+    const makeRow = (id: string, repeat: number) => ({
+      id,
+      caseId: journey.id,
+      repeat,
+      status: "PASSED",
+      turnId: `turn-${repeat}`,
+      checks: [{ label: "1. ok", pass: true, actual: "ok" }],
+      judge: VALID_VERDICT,
+      judgeModel: "claude-code:claude-opus-5-5",
+      output: {
+        jev: "real",
+        judgeMode: "per-item",
+        judgeItems: staleItems,
+        steps: [
+          {
+            index: 0,
+            kind: "owner",
+            label: "ask",
+            turnIds: [`turn-${repeat}`],
+          },
+        ],
+      },
+      error: null,
+      durationMs: 100,
+    });
+
+    let callCount = 0;
+    let bothInFlightResolve!: () => void;
+    const bothInFlight = new Promise<void>((resolve) => {
+      bothInFlightResolve = resolve;
+    });
+    let releaseSiblingVote!: () => void;
+    const siblingVoteGate = new Promise<void>((resolve) => {
+      releaseSiblingVote = resolve;
+    });
+    let fatalFiredResolve!: () => void;
+    const fatalFired = new Promise<void>((resolve) => {
+      fatalFiredResolve = resolve;
+    });
+
+    vi.mocked(runChatGptPlanJudge).mockImplementation(async () => {
+      callCount += 1;
+      const myCall = callCount;
+      if (myCall === 2) bothInFlightResolve();
+      if (myCall === 1) {
+        // Wait until sibling journey 2's first vote is in flight, then hit quota.
+        await bothInFlight;
+        throw new ChatGptPlanLimitError();
+      }
+      if (myCall === 2) {
+        // Hold sibling journey 2's in-flight first vote until after onFatalError fires.
+        await siblingVoteGate;
+        return {
+          output: { pass: true, reason: "In-flight sibling vote settled." },
+          usage: { inputTokens: 500, outputTokens: 20, cacheReadTokens: 0 },
+        };
+      }
+      throw new Error(
+        `Unexpected judge call #${myCall} admitted after quota stop`,
+      );
+    });
+
+    const onFatalError = vi.fn((_error: unknown) => {
+      fatalFiredResolve();
+    });
+
+    try {
+      const rejudgePromise = rejudgeEvalRunReport({
+        report: {
+          run: {
+            id: "run-concurrent-quota",
+            environment: "local-chatgpt-plan-real-jev",
+          },
+          cases: [
+            {
+              caseId: journey.id,
+              states: ["PASSED", "PASSED", "PASSED"],
+              passRate: 1,
+              results: [makeRow("r1", 1), makeRow("r2", 2), makeRow("r3", 3)],
+            },
+          ],
+        },
+        journeys: [journey],
+        privateSplitsPath: splitsPath,
+        // Default concurrency = 2 concurrent journeys; r3 stays queued.
+        onFatalError,
+      });
+
+      await fatalFired;
+      // Release journey 2's in-flight first vote AFTER run-wide stop has fired.
+      releaseSiblingVote();
+
+      const rescored = await rejudgePromise;
+
+      // Exactly 2 calls total (journey 1's failing vote + journey 2's already-in-flight vote).
+      // Zero of journey 2's 5 remaining votes and zero votes for queued journey 3 started.
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(2);
+      expect(onFatalError).toHaveBeenCalledTimes(1);
+      expect(isFatalJudgeError(onFatalError.mock.calls[0]?.[0])).toBe(true);
+      expect(rescored.cases[0]?.states).toEqual(["ERROR", "ERROR", "ERROR"]);
+      for (const row of rescored.cases[0]?.results ?? []) {
+        expect(row.status).toBe("ERROR");
+        expect(row.judge).toBeNull();
+        expect(row.judgeModel).toBeNull();
+        expect(
+          (row.output as Record<string, unknown>).judgeItems,
+        ).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("skips retries in askStructuredJudge when a shared stopSignal fires while an attempt is in flight", async () => {
+    vi.mocked(getEnv).mockReturnValue({
+      ...realEnv,
+      SOKO_BOT_JUDGE_RUNNER: "gateway",
+    });
+    vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", "chatgpt-plan");
+    vi.stubEnv("SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL", "gpt-6.2-astra");
+
+    let fatalError: unknown = null;
+    const stopSignal: JudgeRunStopSignal = {
+      get fatalError() {
+        return fatalError;
+      },
+      stop(error: unknown) {
+        fatalError ??= error;
+      },
+    };
+    vi.mocked(runChatGptPlanJudge).mockImplementation(async () => {
+      // Simulate a sibling hitting quota while this vote's attempt 0 fails transiently.
+      stopSignal.stop(new ChatGptPlanLimitError());
+      throw new Error("Transient parse glitch");
+    });
+
+    try {
+      let caught: unknown = null;
+      try {
+        await judgeEvalChainPerItem({
+          turnIds: ["turn-1"],
+          scenario,
+          roomLog: [],
+          items: [sampleItems[0]!],
+          votes: 1,
+          storeOnTurn: false,
+          requireLocalJudge: true,
+          stopSignal,
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(isFatalJudgeError(caught)).toBe(true);
+      // Attempt 0 ran once; retry attempt 1 was suppressed by stopSignal.
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllEnvs();
     }

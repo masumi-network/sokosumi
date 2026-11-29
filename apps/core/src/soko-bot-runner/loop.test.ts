@@ -1078,6 +1078,50 @@ describe("the done check (planLoop)", () => {
     expect(result).toEqual({ text: "", finishReason: "error" });
   });
 
+  it("tracks a deferred write invoked via call_tool in plan.changeTools", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV3({
+      doStream: async () => {
+        calls += 1;
+        if (calls === 1)
+          return streamOf({
+            content: [{ type: "text", text: "The note still needs saving." }],
+            finishReason: { unified: "stop", raw: "stop" },
+            warnings: [],
+            usage,
+          });
+        if (calls === 2)
+          return streamOf({
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_deferred",
+                toolName: "call_tool",
+                input: JSON.stringify({ name: "work", input: {} }),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            warnings: [],
+            usage,
+          });
+        throw new Error("provider down");
+      },
+    });
+    const deferredTool = {
+      call_tool: tool({
+        inputSchema: z.object({
+          name: z.string(),
+          input: z.record(z.string(), z.unknown()).optional(),
+        }),
+        execute: async () => "saved",
+      }),
+    };
+    const result = await runTurnLoop(
+      loopInput(model, goBack, { tools: deferredTool }),
+    );
+    expect(result).toEqual({ text: "", finishReason: "error" });
+  });
+
   it("keeps the reply when only a read ran and the wrap-up failed too", async () => {
     const result = await runTurnLoop(
       loopInput(
@@ -1289,5 +1333,32 @@ describe("the done check (planLoop)", () => {
     expect(report?.lastUser).toBe(
       `${TIME_UP_PROMPT}\n\nOpen steps in your plan (revision 2):\n- s2 [pending] Rows 13 to 30`,
     );
+  });
+
+  it("checks completion without a plan when checkWithoutPlan is set, at most once, without asking openSteps", async () => {
+    const { model, seen } = answeringModel();
+    let doneCalls = 0;
+    let openCalls = 0;
+    const result = await runTurnLoop(
+      loopInput(model, {
+        inherited: false,
+        checkWithoutPlan: true,
+        doneCheck: async () => {
+          doneCalls += 1;
+          return "Before you finish: complete the remaining work.";
+        },
+        openSteps: async () => {
+          openCalls += 1;
+          return "- s1";
+        },
+      }),
+    );
+    expect(doneCalls).toBe(1);
+    expect(openCalls).toBe(0);
+    expect(seen).toEqual([
+      "Do the three things.",
+      "Before you finish: complete the remaining work.",
+    ]);
+    expect(result.text).toBe("Answer 2.");
   });
 });

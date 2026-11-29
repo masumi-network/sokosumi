@@ -40,7 +40,6 @@ const {
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
-    agent: { findFirst: agentFindFirst },
     evalResult: { findMany: evalResultFindMany },
     sokoBotTurn: { findUnique: turnFindUnique, findMany: turnFindMany },
     sokoBotDelegation: { findMany: delegationFindMany },
@@ -72,6 +71,7 @@ vi.mock("@/lib/evlog", () => ({
   recordCoreWarning: vi.fn(),
 }));
 
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { getContext } from "@/services/soko-bot-runtime/context";
 import { jevRoute } from "@/test/jev-routes";
 import { JevTurnClassifier } from "./classifier";
@@ -109,7 +109,10 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     });
 
     agentFindFirst.mockResolvedValueOnce({ id: "agent_override_1" });
-    expect(await hasHireableMarketplaceAgent()).toBe(true);
+    const networkScope = {
+      networkDb: { agent: { findFirst: agentFindFirst } },
+    } as unknown as NetworkScope;
+    expect(await hasHireableMarketplaceAgent(networkScope)).toBe(true);
     expect(agentFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

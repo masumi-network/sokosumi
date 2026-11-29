@@ -19,6 +19,9 @@ const TRANSIENT_RUNTIME_EVENT_TYPES = new Set([
   // Persisted on SokoBotRuntimeEvent for replay/evals; kept out of owner SokoBotEvent UI timeline.
   DECISION_RECEIPT_EVENT,
   DECISION_OUTCOME_EVENT,
+  // Experiment E3 receipt: stays in SokoBotRuntimeEvent for replay/telemetry,
+  // never projects into owner-facing SokoBotEvent timelines.
+  "completion_decider.decided",
 ]);
 
 export function shouldPersistSokoBotRuntimeEvent(type: string): boolean {

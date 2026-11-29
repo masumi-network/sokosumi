@@ -6,7 +6,6 @@ import {
 } from "@sokosumi/database";
 import { err, ok } from "neverthrow";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CARDANO_V2_RAIL_READINESS_KEY } from "@/helpers/agent";
 import { REDACTED_SECRET } from "@/lib/secret-redaction";
 import {
   causeMessage,
@@ -14,6 +13,7 @@ import {
   expectCoreLog,
   expectCoreLogWhys,
 } from "@/test/core-log";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { READINESS_BUDGET } from "./agent-sync.readiness.js";
 
 const {
@@ -102,26 +102,8 @@ vi.mock("@/config/env", () => ({
   }),
 }));
 
-vi.mock("@/clients/masumi-registry.client", () => ({
-  registryClient: {
-    getAgentsDiff: getAgentsDiffMock,
-  },
-}));
-
-vi.mock("@/clients/masumi-payment.client", () => ({
-  paymentClient: () => ({
-    getCardanoV2RailReadiness: getCardanoV2RailReadinessMock,
-  }),
-}));
-
-vi.mock("@/clients/openrouter.client", () => ({
-  openrouterClient: {
-    generateAgentSummary: openrouterGenerateAgentSummaryMock,
-  },
-}));
-
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
     tag: {
       upsert: tagUpsertMock,
     },
@@ -162,15 +144,54 @@ vi.mock("@/lib/db/prisma", () => ({
     $transaction: transactionMock,
     $executeRaw: executeRawMock,
     $queryRaw: queryRawMock,
-  },
-}));
+  };
+  return { default: client, networkPrisma: () => client };
+});
 
 async function getAgentSyncService() {
   const module = await import("./agent-sync.service");
-  return module.agentSyncService;
+  const scope = testNetworkScope();
+  const { syncRegistryAgents, syncAgentSummaries } = module.agentSyncService;
+  const lease = {
+    stamp: async () => {},
+    write: <T>(work: (db: typeof scope.networkDb) => Promise<T>) =>
+      work(scope.networkDb),
+    writeShared: <T>(work: (db: typeof scope.sharedDb) => Promise<T>) =>
+      work(scope.sharedDb),
+    writeCursor: async (
+      name: string,
+      cursor: Parameters<
+        Parameters<typeof syncRegistryAgents>[3]["lease"]["writeCursor"]
+      >[1],
+    ) => {
+      if (cursor === null) resetCursorMock(name);
+      else advanceCursorMock(name, cursor);
+    },
+  };
+  return {
+    ...module.agentSyncService,
+    syncRegistryAgents: (
+      name: string,
+      options: Omit<Parameters<typeof syncRegistryAgents>[3], "lease">,
+    ) =>
+      syncRegistryAgents(
+        scope,
+        { network: scope.network, getAgentsDiff: getAgentsDiffMock },
+        name,
+        { ...options, lease },
+      ),
+    syncAgentSummaries: (options: SyncExecutionOptions) =>
+      syncAgentSummaries(
+        scope,
+        { generateAgentSummary: openrouterGenerateAgentSummaryMock },
+        { ...options, write: lease.write },
+      ),
+  };
 }
 
 const AGENTS_SYNC_METADATA_KEY = "agents-sync-metadata";
+const advanceCursorMock = vi.fn();
+const resetCursorMock = vi.fn();
 
 interface SyncExecutionOptions {
   abortSignal: AbortSignal;
@@ -286,7 +307,7 @@ function createCardanoV2PaymentSource(
   return {
     sourceIndex: 0,
     chain: "Cardano",
-    network: "Preprod",
+    network: "Mainnet",
     paymentSourceType: "Web3CardanoV2",
     address: "addr_test1_contract",
     payTo: "addr_test1_seller",
@@ -356,9 +377,9 @@ describe("agentSyncService.syncRegistryAgents", () => {
     syncMetadataFindUniqueMock.mockImplementation(
       ({ where }: { where: { key: string } }) =>
         Promise.resolve(
-          where.key === CARDANO_V2_RAIL_READINESS_KEY
+          where.key === "cardano-v2-rail-readiness"
             ? {
-                key: CARDANO_V2_RAIL_READINESS_KEY,
+                key: "cardano-v2-rail-readiness",
                 lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
                 cursorId: JSON.stringify([
                   {
@@ -374,7 +395,6 @@ describe("agentSyncService.syncRegistryAgents", () => {
               },
         ),
     );
-    syncMetadataDeleteManyMock.mockResolvedValue({ count: 0 });
     tagUpsertMock.mockResolvedValue(undefined);
     agentFindFirstMock.mockResolvedValue(null);
     // Curated-twin lookup for newly discovered registry entries.
@@ -400,11 +420,36 @@ describe("agentSyncService.syncRegistryAgents", () => {
     agentPaymentSourceDeleteManyMock.mockResolvedValue({ count: 0 });
     exampleOutputDeleteManyMock.mockResolvedValue({ count: 0 });
     jobUpdateManyMock.mockResolvedValue({ count: 0 });
-    syncMetadataUpsertMock.mockResolvedValue(undefined);
     transactionMock.mockImplementation(
       async (callback: (tx: unknown) => Promise<unknown>) =>
         callback(createTransactionClientMock()),
     );
+  });
+
+  it("waits for the readiness answer before sending the rate read", async () => {
+    const service = await getAgentSyncService();
+    const sent = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<null>();
+    syncMetadataFindUniqueMock
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(() => {
+        sent.resolve();
+        return reply.promise;
+      });
+    getAgentsDiffMock.mockResolvedValue(ok([]));
+    const run = service.syncRegistryAgents(
+      AGENTS_SYNC_METADATA_KEY,
+      createSyncExecutionOptions(),
+    );
+    try {
+      await sent.promise;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(creditCostFindManyMock).not.toHaveBeenCalled();
+    } finally {
+      reply.resolve(null);
+      await run;
+    }
+    expect(creditCostFindManyMock).toHaveBeenCalledOnce();
   });
 
   it("does not update metadata when diff has no entries", async () => {
@@ -416,10 +461,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
       createSyncExecutionOptions(),
     );
 
-    expect(syncMetadataDeleteManyMock).not.toHaveBeenCalled();
+    expect(resetCursorMock).not.toHaveBeenCalled();
     expect(tagUpsertMock).not.toHaveBeenCalled();
     expect(agentCreateMock).not.toHaveBeenCalled();
-    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+    expect(advanceCursorMock).not.toHaveBeenCalled();
   });
 
   it("continues to the next batch when the diff returns a full page", async () => {
@@ -451,11 +496,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
       expect.anything(),
     );
     // The cursor advanced after each batch, ending on the short page.
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(2);
-    expect(syncMetadataUpsertMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({ cursorId: "page2-0" }),
-      }),
+    expect(advanceCursorMock).toHaveBeenCalledTimes(2);
+    expect(advanceCursorMock).toHaveBeenLastCalledWith(
+      AGENTS_SYNC_METADATA_KEY,
+      expect.objectContaining({ cursorId: "page2-0" }),
     );
     expect(agentCreateMock).toHaveBeenCalledTimes(51);
   });
@@ -866,7 +910,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(agentCreateMock).not.toHaveBeenCalled();
     expect(agentUpdateMock).not.toHaveBeenCalled();
     // …and the cursor still advances past the skipped entry.
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
     expect(collisions[0]?.event).toMatchObject({
       operation: "agent_registry_sync",
       agent: { identifier: V2_AGENT_ROOT },
@@ -949,7 +993,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(getAgentsDiffMock).not.toHaveBeenCalled();
     expect(tagUpsertMock).not.toHaveBeenCalled();
     expect(agentCreateMock).not.toHaveBeenCalled();
-    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+    expect(advanceCursorMock).not.toHaveBeenCalled();
   });
 
   it("passes abort signal to registry diff request", async () => {
@@ -982,7 +1026,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
 
     expect(tagUpsertMock).not.toHaveBeenCalled();
     expect(agentCreateMock).not.toHaveBeenCalled();
-    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+    expect(advanceCursorMock).not.toHaveBeenCalled();
     expect(causeMessage(errors[0]?.cause)).toBe("registry unavailable");
     expect(errors[0]).toMatchObject({
       why: "The registry did not return the agent diff",
@@ -1041,7 +1085,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
 
     expect(tagUpsertMock).not.toHaveBeenCalled();
     expect(agentCreateMock).not.toHaveBeenCalled();
-    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+    expect(advanceCursorMock).not.toHaveBeenCalled();
   });
 
   it("clears the cursor before reading it when resetCursor is set", async () => {
@@ -1053,10 +1097,8 @@ describe("agentSyncService.syncRegistryAgents", () => {
       resetCursor: true,
     });
 
-    expect(syncMetadataDeleteManyMock).toHaveBeenCalledWith({
-      where: { key: "agents-sync-metadata" },
-    });
-    expect(syncMetadataDeleteManyMock.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(resetCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY);
+    expect(resetCursorMock.mock.invocationCallOrder[0]).toBeLessThan(
       syncMetadataFindUniqueMock.mock.invocationCallOrder[0] ?? Infinity,
     );
   });
@@ -1167,19 +1209,9 @@ describe("agentSyncService.syncRegistryAgents", () => {
       PricingType.UNKNOWN,
     );
 
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
-      where: {
-        key: "agents-sync-metadata",
-      },
-      create: {
-        key: "agents-sync-metadata",
-        cursorId: "entry-3",
-        lastSyncedAt: new Date(lastStatusUpdatedAt),
-      },
-      update: {
-        cursorId: "entry-3",
-        lastSyncedAt: new Date(lastStatusUpdatedAt),
-      },
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-3",
+      lastSyncedAt: new Date(lastStatusUpdatedAt),
     });
     expect(warnings[0]?.event).toMatchObject({
       agent: { identifier: "identifier-entry-3" },
@@ -1282,7 +1314,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
         {
           sourceIndex: 0,
           chain: "Cardano",
-          network: "Preprod",
+          network: "Mainnet",
           paymentSourceType: "Web3CardanoV2",
           address: "addr_test1_contract",
           payTo: "addr_test1_seller",
@@ -1300,14 +1332,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
         },
       ],
     });
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-v2",
-          lastSyncedAt: new Date("2026-02-24T13:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-v2",
+      lastSyncedAt: new Date("2026-02-24T13:00:00.000Z"),
+    });
   });
 
   it("projects pricing only from a source ready for the agent policy", async () => {
@@ -1955,7 +1983,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(agentCreateMock).not.toHaveBeenCalled();
     expect(transactionMock).not.toHaveBeenCalled();
     expect(agentUpdateMock).not.toHaveBeenCalled();
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
   });
 
   it("stores unknown registry status and entry type as unavailable", async () => {
@@ -2089,7 +2117,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(agentCreateMock.mock.calls[0]?.[0].data.blockchainIdentifier).toBe(
       "v1agent",
     );
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
   });
 
   it("stores V2 entries without a matching-network source with UNKNOWN pricing", async () => {
@@ -2099,7 +2127,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
         paymentType: "Web3CardanoV2",
         AgentPricing: null,
         SupportedPaymentSources: [
-          createCardanoV2PaymentSource({ network: "Mainnet" }),
+          createCardanoV2PaymentSource({ network: "Preprod" }),
         ],
       }),
     ];
@@ -2121,7 +2149,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     // The mismatched source is still mirrored for later reconciliation.
     expect(createCall.data.paymentSources.create).toHaveLength(1);
     expect(createCall.data.paymentSources.create[0]).toMatchObject({
-      network: "Mainnet",
+      network: "Preprod",
       pricingType: PricingType.FIXED,
     });
   });
@@ -2203,7 +2231,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
         },
       ],
     });
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
   });
 
   it("preserves dynamic X402 source pricing for runtime quotes", async () => {
@@ -2267,14 +2295,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
     const noUrlCall = agentCreateMock.mock.calls[0]?.[0];
     expect(noUrlCall.data.blockchainIdentifier).toBe("identifier-entry-no-url");
     expect(noUrlCall.data.apiBaseUrl).toBeNull();
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-valid",
-          lastSyncedAt: new Date("2026-02-24T14:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-valid",
+      lastSyncedAt: new Date("2026-02-24T14:00:00.000Z"),
+    });
   });
 
   it("stores entries with null AgentPricing as UNKNOWN pricing without warning", async () => {
@@ -2297,7 +2321,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
       PricingType.UNKNOWN,
     );
     expect(createCall.data.paymentType).toBe(PaymentType.WEB3_CARDANO_V1);
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
     // Null pricing is legitimate for V2/pointer entries — no warning.
   });
 
@@ -2333,7 +2357,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(warnings[0]?.event).toMatchObject({
       agent: { identifier: "identifier-entry-bad-amount" },
     });
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
   });
 
   it("records an audit entry when a registry sync reprices a live agent", async () => {
@@ -2479,7 +2503,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
           {
             sourceIndex: 0,
             chain: "Cardano",
-            network: "Preprod",
+            network: "Mainnet",
             paymentSourceType: "Web3CardanoV1",
             address: "addr_test1_v1_contract",
             payTo: null,
@@ -2499,7 +2523,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
     );
 
     expect(agentCreateMock).not.toHaveBeenCalled();
-    expect(transactionMock).toHaveBeenCalledTimes(1);
+    expect(transactionMock).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Function),
+      { timeout: 20_000 },
+    );
 
     // Pricing is replaced in place: old fixed pricing rows are removed and the
     // new fixed pricing is attached to the same AgentPricing row.
@@ -2562,7 +2589,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
         {
           sourceIndex: 0,
           chain: "Cardano",
-          network: "Preprod",
+          network: "Mainnet",
           paymentSourceType: "Web3CardanoV1",
           address: "addr_test1_v1_contract",
           payTo: null,
@@ -2572,7 +2599,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
         },
       ],
     });
-    expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
+    expect(advanceCursorMock).toHaveBeenCalledTimes(1);
   });
 
   it("does not recreate fixed pricing rows when the existing pricing was not fixed", async () => {
@@ -2808,14 +2835,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
       "identifier-entry-valid",
     );
     expect(captureMessageMock).toHaveBeenCalledTimes(3);
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-valid",
-          lastSyncedAt: new Date("2026-02-24T16:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-valid",
+      lastSyncedAt: new Date("2026-02-24T16:00:00.000Z"),
+    });
   });
 
   it("validates malformed entries before the rollback fence", async () => {
@@ -2846,14 +2869,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
       "The registry entry has a value Core cannot store",
     );
     expect(unquarantined[0]?.event.registryIssue).toEqual(expect.any(String));
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-missing-identifier",
-          lastSyncedAt: new Date("2026-02-24T12:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-missing-identifier",
+      lastSyncedAt: new Date("2026-02-24T12:00:00.000Z"),
+    });
   });
 
   it("parks at invalid cursor data after advancing a valid prefix", async () => {
@@ -2883,14 +2902,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
       "Registry entry has invalid cursor fields",
       expect.anything(),
     );
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-valid-prefix",
-          lastSyncedAt: new Date("2026-02-24T16:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-valid-prefix",
+      lastSyncedAt: new Date("2026-02-24T16:00:00.000Z"),
+    });
   });
 
   it("ingests entries from a registry that predates the V2 surface", async () => {
@@ -2945,14 +2960,10 @@ describe("agentSyncService.syncRegistryAgents", () => {
 
     expect(agentUpdateManyMock).toHaveBeenCalledTimes(1);
     expect(agentCreateMock).toHaveBeenCalledTimes(1);
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: {
-          cursorId: "entry-after-null-source",
-          lastSyncedAt: new Date("2026-02-24T17:00:00.000Z"),
-        },
-      }),
-    );
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-after-null-source",
+      lastSyncedAt: new Date("2026-02-24T17:00:00.000Z"),
+    });
     expect(quarantines[0]?.event).toMatchObject({
       operation: "agent_registry_sync",
       agent: { identifier: "identifier-entry-null-source" },
@@ -3027,7 +3038,7 @@ describe("agentSyncService.syncRegistryAgents", () => {
     expect(agentCreateMock).toHaveBeenCalledTimes(1);
     const createCall = agentCreateMock.mock.calls[0]?.[0];
     expect(createCall.data.blockchainIdentifier).toBe("identifier-entry-1");
-    expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
+    expect(advanceCursorMock).not.toHaveBeenCalled();
     // The failure that ends the run sits on the run's own event.
     expect(upsertErrors[0]?.event).toMatchObject({
       operation: "agent_registry_sync",
@@ -3062,19 +3073,9 @@ describe("agentSyncService.syncRegistryAgents", () => {
     );
 
     expect(agentCreateMock).toHaveBeenCalledTimes(2);
-    expect(syncMetadataUpsertMock).toHaveBeenCalledWith({
-      where: {
-        key: "agents-sync-metadata",
-      },
-      create: {
-        key: "agents-sync-metadata",
-        cursorId: "entry-1",
-        lastSyncedAt: new Date("2026-02-24T15:00:00.000Z"),
-      },
-      update: {
-        cursorId: "entry-1",
-        lastSyncedAt: new Date("2026-02-24T15:00:00.000Z"),
-      },
+    expect(advanceCursorMock).toHaveBeenCalledWith(AGENTS_SYNC_METADATA_KEY, {
+      cursorId: "entry-1",
+      lastSyncedAt: new Date("2026-02-24T15:00:00.000Z"),
     });
     expect(upsertErrors[0]?.event).toMatchObject({
       agent: { identifier: "identifier-entry-2" },
@@ -3359,6 +3360,12 @@ describe("agentSyncService.syncAgentSummaries", () => {
   });
 });
 
+let scope: ReturnType<typeof testNetworkScope>;
+const node = {
+  network: "mainnet" as const,
+  getCardanoV2RailReadiness: getCardanoV2RailReadinessMock,
+};
+
 describe("agentSyncService.syncCardanoV2RailReadiness", () => {
   const readySources = [
     {
@@ -3372,6 +3379,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
   const noSleep = async () => undefined;
 
   beforeEach(() => {
+    scope = testNetworkScope();
     vi.clearAllMocks();
     syncMetadataCreateManyMock.mockResolvedValue({ count: 1 });
     syncMetadataDeleteManyMock.mockResolvedValue({ count: 0 });
@@ -3385,7 +3393,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(ok(readySources));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(true);
 
     expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
@@ -3415,7 +3425,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(ok(readySources));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(false);
   });
 
@@ -3432,7 +3444,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(ok(readySources));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(false);
   });
 
@@ -3445,7 +3459,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     const agentSyncService = await getAgentSyncService();
     getCardanoV2RailReadinessMock.mockResolvedValue(ok([]));
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(syncMetadataUpsertMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -3465,11 +3481,11 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // page again every five minutes for as long as it stays empty.
     captureMessageMock.mockClear();
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: "[]",
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
-    await agentSyncService.syncCardanoV2RailReadiness();
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node);
     expect(captureMessageMock).not.toHaveBeenCalled();
     expect(emptyWarnings[0]?.event).toMatchObject({
       level: "warn",
@@ -3486,7 +3502,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("payment node unavailable"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
     expect(syncMetadataCreateManyMock).toHaveBeenCalledWith({
@@ -3515,7 +3533,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataCreateManyMock.mockRejectedValue(new Error("database down"));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(false);
 
     expect(captureExceptionMock).not.toHaveBeenCalled();
@@ -3537,7 +3557,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataFindUniqueMock.mockRejectedValue(new Error("database down"));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(false);
 
     expect(syncMetadataUpsertMock).not.toHaveBeenCalled();
@@ -3554,7 +3576,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataUpsertMock.mockRejectedValue(new Error("database down"));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(false);
 
     expect(syncMetadataDeleteManyMock).not.toHaveBeenCalled();
@@ -3571,7 +3595,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataDeleteManyMock.mockRejectedValue(new Error("database down"));
 
     await expect(
-      agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep }),
+      agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+        sleep: noSleep,
+      }),
     ).resolves.toBe(true);
 
     expect(syncMetadataUpsertMock).toHaveBeenCalledTimes(1);
@@ -3583,7 +3609,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(ok(readySources));
     const controller = new AbortController();
 
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       signal: controller.signal,
       sleep: noSleep,
     });
@@ -3610,7 +3636,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       .mockResolvedValueOnce(err("rail-readiness unknown: ECONNREFUSED"))
       .mockResolvedValueOnce(ok(readySources));
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(getCardanoV2RailReadinessMock).toHaveBeenCalledTimes(3);
     // The log names the attempt that FAILED, not the one about to start.
@@ -3635,7 +3663,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("rail-readiness unknown: ECONNREFUSED"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(getCardanoV2RailReadinessMock).toHaveBeenCalledTimes(4);
     // Retries are not extra alerts. The whole cycle is still one failure.
@@ -3655,7 +3685,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(
       err("rail-readiness unknown: ECONNREFUSED"),
     );
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(getCardanoV2RailReadinessMock).toHaveBeenCalledTimes(4);
 
     // With an abort raised during the first attempt, the loop stops there.
@@ -3668,7 +3700,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       return err("rail-readiness unknown: AbortError");
     });
 
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       signal: controller.signal,
       sleep: noSleep,
     });
@@ -3689,7 +3721,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("rail-readiness unknown: ECONNREFUSED"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       sleep: async (ms) => {
         waits.push(ms);
       },
@@ -3713,7 +3745,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       },
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     // Reusing one signal across attempts would hand attempt two a timeout
     // that already fired, so every retry would return instantly without
@@ -3750,7 +3784,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("rail-readiness unknown: ECONNREFUSED"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       sleep: async (ms) => {
         waits.push(ms);
       },
@@ -3782,7 +3816,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     );
 
     const waits: number[] = [];
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       sleep: async (ms) => {
         waits.push(ms);
       },
@@ -3819,7 +3853,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       .mockResolvedValueOnce(err("rail-readiness unknown: ECONNREFUSED"))
       .mockResolvedValue(err("rail-readiness unknown: AbortError"));
 
-    await agentSyncService.syncCardanoV2RailReadiness({
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
       signal: controller.signal,
       // The backoff is where a short budget usually runs out: the node has
       // already answered, so nothing else is watching the deadline.
@@ -3849,7 +3883,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     const firstBackoffMs = READINESS_BUDGET.backoffMs[0] ?? 0;
 
     const startedAt = Date.now();
-    await agentSyncService.syncCardanoV2RailReadiness();
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node);
     const elapsedMs = Date.now() - startedAt;
 
     // Every other test in this block injects a sleep, so this is the only one
@@ -3868,14 +3902,16 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // Warm: readiness HAS been recorded, so readers keep serving the last
     // known value and a failed check costs nothing user-visible. One page.
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: JSON.stringify(readySources),
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
     getCardanoV2RailReadinessMock.mockResolvedValue(
       err("payment node unavailable"),
     );
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     expect(captureExceptionMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -3892,7 +3928,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
 
     // A different process loses the atomic insert race and also dedupes.
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
   });
 
@@ -3912,7 +3950,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("payment node unavailable"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     expect(captureExceptionMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -3930,7 +3970,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // anyway: it produced no page of its own to fall back on, and silence is
     // indistinguishable from a healthy deployment with no V2 agents.
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(2);
     // Sustained error-level paging IS the bypass. A repeat that quietly
     // dropped to a warning would satisfy the count above and defeat it.
@@ -3954,7 +3996,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // whole time while every purchase against them fails at the node. Half an
     // hour of that is an outage, not a blip.
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: JSON.stringify(readySources),
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
@@ -3965,7 +4007,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
     syncMetadataUpdateManyMock.mockResolvedValue({ count: 1 });
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     expect(captureExceptionMock).toHaveBeenLastCalledWith(
@@ -4003,7 +4047,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     const agentSyncService = await getAgentSyncService();
 
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: JSON.stringify(readySources),
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
@@ -4015,7 +4059,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
     syncMetadataUpdateManyMock.mockResolvedValue({ count: 0 });
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     // One timed-out attempt inside a five-minute cron must stay silent. That
     // silence is the whole point of this branch, and the escalation above
@@ -4029,7 +4075,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     const agentSyncService = await getAgentSyncService();
 
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: JSON.stringify(readySources),
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
@@ -4039,7 +4085,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
     syncMetadataUpdateManyMock.mockResolvedValue({ count: 1 });
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
 
     // The row now reads "escalated", so the same conditional update matches
@@ -4047,8 +4095,12 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // page every five minutes for the rest of the outage, which is exactly
     // the alarm flood the latch exists to prevent.
     syncMetadataUpdateManyMock.mockResolvedValue({ count: 0 });
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
   });
 
@@ -4058,7 +4110,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     const agentSyncService = await getAgentSyncService();
 
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: JSON.stringify(readySources),
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
@@ -4070,7 +4122,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // a wasted round trip on a path that already alerts.
     syncMetadataCreateManyMock.mockResolvedValue({ count: 1 });
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
 
     expect(syncMetadataUpdateManyMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).toHaveBeenLastCalledWith(
@@ -4094,7 +4148,7 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // existence would call that "warm" and downgrade a live outage to a
     // warning.
     syncMetadataFindUniqueMock.mockResolvedValue({
-      key: CARDANO_V2_RAIL_READINESS_KEY,
+      key: "cardano-v2-rail-readiness",
       cursorId: "[]",
       lastSyncedAt: new Date("2026-02-24T00:00:00.000Z"),
     });
@@ -4102,7 +4156,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
       err("payment node unavailable"),
     );
 
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     expect(captureExceptionMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -4120,7 +4176,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     // Bypassing the latch here too would page every five minutes for the
     // length of the outage, which is noise this change exists to cut.
     syncMetadataCreateManyMock.mockResolvedValue({ count: 0 });
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
   });
 
@@ -4132,11 +4190,15 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(
       err("payment node unavailable"),
     );
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
 
     getCardanoV2RailReadinessMock.mockResolvedValue(ok(readySources));
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(syncMetadataDeleteManyMock).toHaveBeenCalledWith({
       where: { key: "cardano-v2-rail-readiness-failure" },
     });
@@ -4145,7 +4207,9 @@ describe("agentSyncService.syncCardanoV2RailReadiness", () => {
     getCardanoV2RailReadinessMock.mockResolvedValue(
       err("payment node unavailable"),
     );
-    await agentSyncService.syncCardanoV2RailReadiness({ sleep: noSleep });
+    await agentSyncService.syncCardanoV2RailReadiness(scope, node, {
+      sleep: noSleep,
+    });
     expect(captureExceptionMock).toHaveBeenCalledTimes(2);
   });
 });

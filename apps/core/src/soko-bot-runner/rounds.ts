@@ -1,3 +1,5 @@
+import { unwrapDeferredToolCall } from "../lib/soko-bot/deferred-tools";
+
 /**
  * A background run keeps working until it says it is done. Cheaper models end
  * the loop with a progress note after the first batch ("this is only a
@@ -73,9 +75,10 @@ function waitsOnly(call: RoundToolCall): boolean {
  * work is back.
  */
 export function isIdleRound(calls: readonly RoundToolCall[]): boolean {
-  return calls.every(
-    (call) => READ_TOOL.test(call.toolName) || waitsOnly(call),
-  );
+  return calls.every((call) => {
+    const actual = unwrapDeferredToolCall(call);
+    return READ_TOOL.test(actual.toolName) || waitsOnly(actual);
+  });
 }
 
 /**

@@ -28,6 +28,13 @@ export interface SokoBotVersion {
    * Omit to run every turn on `model`.
    */
   strongModel?: string;
+  /**
+   * CMO only (R11-C): run direct owner/member CHAT turns on `strongModel`
+   * instead of waiting for Jev to classify them as complex. Routines, presets,
+   * background runs, assistant hops, and non-CMO versions stay unchanged.
+   * Omitted on all live versions until measured.
+   */
+  strongOwnerChat?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**
@@ -43,6 +50,28 @@ export interface SokoBotVersion {
    * Omitted: update_plan is the sandbox's own turn-local list, as before.
    */
   planLoop?: true;
+  /**
+   * Before a foreground turn answers, Jev picks finish / continue / ask_owner
+   * from Core's receipts, the plan (when any), and the draft; continue sends
+   * the turn back once (experiment E3, standalone or combined with planLoop).
+   * Omitted: only planLoop's deterministic done check runs, as before.
+   */
+  completionDecider?: true;
+  /**
+   * Keeps a small core set of tools loaded directly and defers the long tail
+   * behind a compact system-prompt index plus stable `find_tool` and
+   * `call_tool` meta-tools (permissions and receipts unchanged).
+   * Omitted: every offered capability is sent with its full schema, as before.
+   */
+  deferredTools?: true;
+  /**
+   * Core attaches result cards automatically from committed write receipts at
+   * turn end, so skills and tool descriptions drop the write-time
+   * `preview_result` requirement (`preview_result` stays for showing an
+   * existing item on request or a `project_selection` picker).
+   * Omitted: model-driven `preview_result` calls and legacy fallback, as before.
+   */
+  autoResultCards?: true;
   /**
    * Record structured Jev decision receipts (route, focus, completion) and
    * settled outcomes on `SokoBotRuntimeEvent` for offline replay and evals.

@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/soko-bot-lab-judge.service", () => ({
+  isLocalJudgeRunner: (runner: string) =>
+    runner === "claude-code" || runner === "chatgpt-plan",
   judgeEvalChain: vi.fn(),
   judgeEvalChainPerItem: vi.fn(),
   sokoBotJudgeRunner: vi.fn(() => "claude-code"),
@@ -422,7 +424,7 @@ describe("rejudgeEvalRunReport", () => {
     });
   });
 
-  it("refuses default re-judging when the active judge runner is gateway, and enforces requireClaudeCode on claude-code", async () => {
+  it("refuses default re-judging on gateway, and accepts both claude-code and chatgpt-plan with requireLocalJudge", async () => {
     const baseReport = {
       run: { id: "run-gw" },
       cases: [
@@ -470,11 +472,254 @@ describe("rejudgeEvalRunReport", () => {
       report: baseReport,
       journeys: [devJourney],
     });
-    expect(judgeEvalChainPerItem).toHaveBeenCalledWith(
+    expect(judgeEvalChainPerItem).toHaveBeenLastCalledWith(
       expect.objectContaining({
         storeOnTurn: false,
-        requireClaudeCode: true,
+        requireLocalJudge: true,
       }),
     );
+
+    vi.mocked(sokoBotJudgeRunner).mockReturnValueOnce("chatgpt-plan");
+    vi.mocked(judgeEvalChainPerItem).mockResolvedValueOnce({
+      verdict: PASS_VERDICT,
+      model: "chatgpt-plan:gpt-6.2-sol",
+      items: [],
+    });
+    const rescoredPlan = await rejudgeEvalRunReport({
+      report: baseReport,
+      journeys: [devJourney],
+    });
+    expect(rescoredPlan.cases[0]?.results[0]?.judgeModel).toBe(
+      "chatgpt-plan:gpt-6.2-sol",
+    );
+    expect(judgeEvalChainPerItem).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        storeOnTurn: false,
+        requireLocalJudge: true,
+      }),
+    );
+  });
+
+  it("rescues judge-unavailable ERROR results and backfills missing totals/jev while keeping real ERRORs untouched", async () => {
+    const backfillMetadata = vi.fn(async () => ({
+      jev: "real",
+      totals: { inputTokensPerTurn: 1500, tokenTurns: 2 },
+    }));
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: { id: "run-b5", environment: "local-chatgpt-plan-real-jev" },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["ERROR", "ERROR"],
+            passRate: null,
+            results: [
+              {
+                id: "r-judge-err",
+                caseId: devJourney.id,
+                repeat: 1,
+                status: "ERROR",
+                turnId: "t-rescued",
+                checks: [{ label: "1. ok", pass: true, actual: "ok" }],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  journey: devJourney.id,
+                  score: { stepsPassed: 1, stepsTotal: 1, reached: 1 },
+                  steps: [
+                    {
+                      index: 0,
+                      kind: "owner",
+                      label: "ask",
+                      turnIds: ["t-rescued"],
+                    },
+                  ],
+                },
+                error:
+                  "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
+                durationMs: 400,
+              },
+              {
+                id: "r-routing-err",
+                caseId: devJourney.id,
+                repeat: 2,
+                status: "ERROR",
+                turnId: "t-bad",
+                checks: [],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  steps: [
+                    {
+                      index: 0,
+                      kind: "owner",
+                      label: "ask",
+                      turnIds: ["t-bad"],
+                    },
+                  ],
+                },
+                error:
+                  "Routing was unavailable: 1 of 1 classifier call(s) failed",
+                durationMs: 200,
+              },
+            ],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      judgeFn: async () => ({
+        verdict: PASS_VERDICT,
+        model: "chatgpt-plan:gpt-6.2-sol",
+        items: [],
+      }),
+      backfillMetadata,
+    });
+
+    expect(backfillMetadata).toHaveBeenCalledTimes(1);
+    expect(rescored.cases[0]?.results[0]).toMatchObject({
+      status: "PASSED",
+      error: null,
+      judgeModel: "chatgpt-plan:gpt-6.2-sol",
+      output: {
+        jev: "real",
+        judgeMode: "per-item",
+        totals: { inputTokensPerTurn: 1500, tokenTurns: 2 },
+      },
+    });
+    expect(rescored.cases[0]?.results[1]).toMatchObject({
+      status: "ERROR",
+      error: "Routing was unavailable: 1 of 1 classifier call(s) failed",
+    });
+    expect(rescored.cases[0]?.states).toEqual(["PASSED", "ERROR"]);
+  });
+
+  it("stops admitting queued journeys on quota exhaustion and strips stale prior judgeItems on failed replacements", async () => {
+    const staleItems = [
+      {
+        id: "old_item",
+        kind: "requirement",
+        passCount: 3,
+        voteCount: 3,
+        majorityPass: true,
+        votes: [{ pass: true, reason: "old claude reason" }],
+      },
+    ];
+    const makeRow = (id: string, repeat: number) => ({
+      id,
+      caseId: devJourney.id,
+      repeat,
+      status: "PASSED",
+      turnId: `t-${repeat}`,
+      checks: [{ label: "1. ok", pass: true, actual: "ok" }],
+      judge: PASS_VERDICT,
+      judgeModel: "claude-code:claude-opus-5-5",
+      output: {
+        jev: "real",
+        judgeMode: "per-item",
+        judgeItems: staleItems,
+        steps: [
+          { index: 0, kind: "owner", label: "ask", turnIds: [`t-${repeat}`] },
+        ],
+      },
+      error: null,
+      durationMs: 100,
+    });
+    const limitErr = new Error("ChatGPT plan usage limit reached.");
+    limitErr.name = "ChatGptPlanLimitError";
+    const wrapped = new Error(limitErr.message, { cause: limitErr });
+    const judgeFn = vi.fn(async () => {
+      throw wrapped;
+    });
+    const onFatalError = vi.fn();
+
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: { id: "run-quota", environment: "local-chatgpt-plan-real-jev" },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["PASSED", "PASSED", "PASSED"],
+            passRate: 1,
+            results: [makeRow("r1", 1), makeRow("r2", 2), makeRow("r3", 3)],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      concurrency: 1,
+      judgeFn,
+      onFatalError,
+    });
+
+    // Stopped immediately on row 1; rows 2 and 3 never called judgeFn.
+    expect(judgeFn).toHaveBeenCalledTimes(1);
+    expect(onFatalError).toHaveBeenCalledTimes(1);
+    expect(rescored.cases[0]?.states).toEqual(["ERROR", "ERROR", "ERROR"]);
+    for (const row of rescored.cases[0]?.results ?? []) {
+      expect(row.status).toBe("ERROR");
+      expect(row.judge).toBeNull();
+      expect(row.judgeModel).toBeNull();
+      expect(
+        (row.output as Record<string, unknown>).judgeItems,
+      ).toBeUndefined();
+    }
+    expect(rescored.cases[0]?.results[0]?.error).toContain(
+      "ChatGPT plan usage limit reached",
+    );
+    expect(rescored.cases[0]?.results[1]?.error).toContain(
+      "Re-judging stopped early",
+    );
+  });
+
+  it("strips stale judgeMode and judgeItems when rewriting a zero-turn deterministic row", async () => {
+    const judgeFn = vi.fn();
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: {
+          id: "run-zero-turn",
+          environment: "local-chatgpt-plan-real-jev",
+        },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["FAILED"],
+            passRate: 0,
+            results: [
+              {
+                id: "r-zero",
+                caseId: devJourney.id,
+                repeat: 1,
+                status: "FAILED",
+                turnId: null,
+                checks: [{ label: "1. Step could start", pass: false }],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  jev: "real",
+                  judgeMode: "per-item",
+                  judgeItems: [{ id: "stale" }],
+                  totals: { turns: 0, tokenTurns: 0 },
+                  steps: [
+                    { index: 0, kind: "owner", label: "ask", turnIds: [] },
+                  ],
+                },
+                error: null,
+                durationMs: 10,
+              },
+            ],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      judgeFn,
+    });
+
+    expect(judgeFn).not.toHaveBeenCalled();
+    const row = rescored.cases[0]?.results[0];
+    expect(row?.status).toBe("FAILED");
+    expect(row?.judge).toBeNull();
+    expect(row?.judgeModel).toBeNull();
+    const out = row?.output as Record<string, unknown>;
+    expect(out.judgeMode).toBeUndefined();
+    expect(out.judgeItems).toBeUndefined();
   });
 });
