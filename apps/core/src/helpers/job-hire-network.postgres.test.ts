@@ -43,6 +43,16 @@ const outside = vi.hoisted(() => ({
     /** Runs inside the seller's call, before it answers. */
     during: undefined as undefined | (() => Promise<void>),
   },
+  /**
+   * Runs once, before Core's pool sends the first statement `when` accepts:
+   * an operator's action at an exact point of a hire.
+   */
+  gate: undefined as
+    | undefined
+    | {
+        when: (sql: string, values: unknown[]) => boolean;
+        run: () => Promise<void>;
+      },
 }));
 
 vi.unmock("@/lib/db/prisma");
@@ -54,6 +64,23 @@ vi.mock("@vercel/functions", async (load) => {
     attachDatabasePool: (pool: Pool) => {
       outside.pools.push(pool);
       observePool(pool);
+      // After the observer's, so a gated statement is sent (and logged)
+      // after the gate's action.
+      pool.on("connect", (client) => {
+        const query = client.query.bind(client) as (...a: unknown[]) => unknown;
+        (client as { query: unknown }).query = (...args: unknown[]) => {
+          const [first, second] = args;
+          const { text, values } =
+            typeof first === "string"
+              ? { text: first, values: second }
+              : (first as { text: string; values?: unknown });
+          const gate = outside.gate;
+          if (!gate?.when(text, Array.isArray(values) ? values : []))
+            return query(...args);
+          outside.gate = undefined;
+          return gate.run().then(() => query(...args));
+        };
+      });
     },
   };
 });
@@ -410,6 +437,7 @@ if (enabled) {
     // the same body and gets the same id.
     node.purchaseId = ({ identifierFromPurchaser }) =>
       `node-purchase-${identifierFromPurchaser}`;
+    await recordCatalogReads();
   }, SETUP_TIMEOUT);
   afterAll(async () => {
     try {
@@ -501,6 +529,74 @@ type One = { sql: string; values: unknown[] };
 type Sent = One & { after: number[] };
 type Phase = { transaction: One[] } | { autocommit: Sent[] };
 
+/** A statement's text on one line, as the phases keep it. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * The statements the hire's catalog lookup (`requireAgentForHire`) sends on
+ * each Network, as it sends them by itself, for the free and the paid Agent.
+ */
+const catalogReads = {
+  mainnet: new Set<string>(),
+  preprod: new Set<string>(),
+};
+/**
+ * Of those, the Agent read's own (the Agent and its relation loads, in one
+ * batch): Prisma sends the relation loads in an order of its own, at once or
+ * one by one, whatever the code awaits. The reads before the batch are not.
+ */
+const agentReads = new Set<string>();
+
+async function recordCatalogReads() {
+  const { requireAgentForHire } = await import("@/lib/agent-catalog/hire");
+  const { getCardanoV2ReadySources, getCreditCostsOrThrow } = await import(
+    "@/lib/agent-catalog/availability"
+  );
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const texts = (log: Awaited<ReturnType<typeof observing>>["log"]) =>
+    log.map(({ text }) => oneLine(text));
+  for (const network of onSplitLayout
+    ? (["mainnet", "preprod"] as const)
+    : (["mainnet"] as const)) {
+    const scope = createNetworkScope(network);
+    const before = texts(
+      (
+        await observing(async () => {
+          await getCreditCostsOrThrow(scope.networkDb.creditCost);
+          await getCardanoV2ReadySources(scope.sharedDb, network);
+        })
+      ).log,
+    );
+    for (const agent of [ids.free, ids.paid]) {
+      const { log } = await observing(() =>
+        requireAgentForHire(scope, agent, null),
+      );
+      for (const sql of texts(log)) {
+        catalogReads[network].add(sql);
+        if (!before.includes(sql)) agentReads.add(sql);
+      }
+    }
+  }
+}
+
+/**
+ * The Networks whose catalog a request read: those where it sent a statement
+ * of that Network's lookup that the other Network's lookup does not send
+ * (the shared readiness read is both Networks').
+ */
+function catalogReadOn(observed: Observed): string[] {
+  const all = (observed.statements as Phase[]).flatMap((phase) =>
+    "autocommit" in phase ? phase.autocommit : phase.transaction,
+  );
+  return (["mainnet", "preprod"] as const).filter((network) =>
+    all.some(
+      ({ sql }) =>
+        catalogReads[network].has(sql) &&
+        !catalogReads[network === "mainnet" ? "preprod" : "mainnet"].has(sql),
+    ),
+  );
+}
+
 /**
  * The statements in the order sent, in phases: each transaction whole, in
  * its own order from BEGIN to COMMIT or ROLLBACK, and the autocommit
@@ -520,7 +616,7 @@ function sent(log: Awaited<ReturnType<typeof observing>>["log"]): Phase[] {
     group = [];
   };
   for (const { connection, text, values, sent: at, answered } of log) {
-    const one = { sql: text.replace(/\s+/g, " ").trim(), values };
+    const one = { sql: oneLine(text), values };
     const transaction = open.get(connection);
     if (/^BEGIN\b/i.test(one.sql)) {
       flush();
@@ -542,10 +638,11 @@ function sent(log: Awaited<ReturnType<typeof observing>>["log"]): Phase[] {
 }
 
 /**
- * `observed`'s phases in `base`'s order where only the pool's order differs:
- * two autocommit statements may change places when one of the two runs had
- * both in flight at once (sent before the other's answer). Any other change of order, text
- * or value is left as observed, and `after` (a timing) is dropped from both.
+ * `observed`'s phases in `base`'s order where only Prisma's order differs:
+ * two autocommit statements may change places when both are the catalog's
+ * Agent read's own (`agentReads`). Any other change of order, text or value,
+ * a write's included, sent at once or not, is left as observed, and `after`
+ * (a timing) is dropped from both.
  */
 function inBaseOrder(observed: Phase[], base: Phase[]) {
   const strip = (phases: Phase[]) =>
@@ -582,12 +679,10 @@ function inBaseOrder(observed: Phase[], base: Phase[]) {
       return phase;
     for (const [i, x] of phase.autocommit.entries())
       for (let j = 0; j < i; j += 1) {
-        const [pi, pj] = [place[i] ?? -1, place[j] ?? -1];
-        if (pj < pi) continue;
-        // Swapped: refused when each run sent the later one only after the
-        // earlier one's answer. Code that awaits one before the other never
-        // has both in flight; the pool's order has them in flight in a run.
-        if (x.after.includes(j) && there.autocommit[pj]?.after.includes(pi))
+        const y = phase.autocommit[j];
+        if ((place[j] ?? -1) < (place[i] ?? -1)) continue;
+        // Swapped: only two of the Agent read's own may.
+        if (!y || !agentReads.has(x.sql) || !agentReads.has(y.sql))
           return phase;
       }
     return {
@@ -745,6 +840,10 @@ function expectOwnPurchase(
 ) {
   expect(observed.status).toBe(201);
   expect(observed.sentry).toEqual([]);
+  expect(
+    catalogReadOn(observed),
+    "the hire read its Network's catalog",
+  ).toEqual([network]);
   const jobId = (JSON.parse(observed.body as string) as { data: Row }).data.id;
   const rows = observed.rows as Record<string, NetworkRows | undefined>;
   const here = rows[network];
@@ -1146,32 +1245,115 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
   // Ticket 25's one change on today's layout: the route hands the hire the
   // request's scope, which refuses Preprod while Preprod is off (as every Job
   // route since #8598). origin/main hired on Mainnet here (its recording).
-  it.skipIf(onSplitLayout)(
-    "refuses an explicit Preprod header while Preprod is off, before any Network read",
-    async () => {
-      const observed = await observe(() =>
+  // The Task route refuses the same way; only the shared reads of signing in
+  // and of the Task's authorization are sent, no Network's catalog.
+  for (const [route, request] of [
+    [
+      "Agent",
+      () =>
         hire(ids.paid, {
           ...bearer(ids.owner),
           "X-Sokosumi-Network": "preprod",
         }),
-      );
-      if (recording) {
-        expectAsOnMain(
-          "main only: Preprod header while Preprod is off",
-          observed,
+    ],
+    [
+      "Task",
+      () =>
+        app.request(`https://example.com/v1/tasks/${ids.botTask}/jobs`, {
+          method: "POST",
+          headers: {
+            ...json,
+            ...bearer(botToken),
+            "X-Sokosumi-Network": "preprod",
+          },
+          body: JSON.stringify({ ...JSON.parse(body()), agentId: ids.paid }),
+        }),
+    ],
+  ] as const) {
+    it.skipIf(onSplitLayout)(
+      `refuses an explicit Preprod header on the ${route} route while Preprod is off, before any Network read`,
+      async () => {
+        const observed = await observe(request);
+        if (recording) {
+          if (route === "Agent")
+            expectAsOnMain(
+              "main only: Preprod header while Preprod is off",
+              observed,
+            );
+          return;
+        }
+        expect(observed.status).toBe(403);
+        expect(JSON.parse(observed.body as string)).toEqual(
+          expect.objectContaining({ error: "Forbidden", kind: "preprod_off" }),
         );
-        return;
-      }
-      expect(observed.status).toBe(403);
-      expect(JSON.parse(observed.body as string)).toEqual(
-        expect.objectContaining({ error: "Forbidden", kind: "preprod_off" }),
+        expect(observed.outside).toEqual([]);
+        expect(observed.node).toEqual([]);
+        expect(catalogReadOn(observed)).toEqual([]);
+        const before = recorded()["route answers an unknown Network header"];
+        // Renamed: the Task route's statements name other ids first.
+        expect(renamed(observed.rows)).toEqual(renamed(before?.rows));
+      },
+      CASE_TIMEOUT,
+    );
+  }
+
+  it.skipIf(onSplitLayout || recording)(
+    "lets only the catalog's reads change places in the comparison",
+    () => {
+      const base = recorded()["free hire, no header"]?.statements as Phase[];
+      const first = base[0];
+      if (!first || !("autocommit" in first)) throw new Error("No group");
+      const group = first.autocommit;
+      /** The base with statements i and i + 1 swapped, sent at once or not. */
+      const swapped = (i: number, inFlight: boolean): Phase[] => {
+        const [a, b] = [group[i], group[i + 1]];
+        if (!a || !b) throw new Error("No pair");
+        const changed = structuredClone(group);
+        changed.splice(
+          i,
+          2,
+          { ...b, after: b.after.filter((at) => at !== i) },
+          { ...a, after: inFlight ? a.after : [...a.after, i] },
+        );
+        return [{ autocommit: changed }, ...base.slice(1)];
+      };
+      const same = (observed: Phase[]) => {
+        const [here, there] = inBaseOrder(observed, base);
+        return JSON.stringify(here) === JSON.stringify(there);
+      };
+      // The API key's read and its update, awaited in order on main: no
+      // catalog read.
+      expect(group[1]?.after).toEqual([0]);
+      expect(
+        [group[0], group[1]].some(
+          (one) => one && catalogReads.mainnet.has(one.sql),
+        ),
+      ).toBe(false);
+      expect(same(swapped(0, true)), "a write sent at once").toBe(false);
+      expect(same(swapped(0, false)), "a write awaited").toBe(false);
+      // The catalog's two reads before the Agent's, awaited in order.
+      const costs = group.findIndex(
+        (one, i) =>
+          catalogReads.mainnet.has(one.sql) &&
+          !agentReads.has(one.sql) &&
+          !agentReads.has(group[i + 1]?.sql ?? "") &&
+          catalogReads.mainnet.has(group[i + 1]?.sql ?? ""),
       );
-      expect(observed.outside).toEqual([]);
-      expect(observed.node).toEqual([]);
-      const before = recorded()["route answers an unknown Network header"];
-      expect(observed.rows).toEqual(before?.rows);
+      expect(costs).toBeGreaterThan(-1);
+      expect(same(swapped(costs, true)), "catalog reads awaited").toBe(false);
+      // Two relation loads of the Agent read.
+      const pair = group.findIndex(
+        (one, i) =>
+          agentReads.has(one.sql) &&
+          agentReads.has(group[i + 1]?.sql ?? "") &&
+          one.sql !== group[i + 1]?.sql,
+      );
+      expect(pair).toBeGreaterThan(-1);
+      expect(same(swapped(pair, true)), "the Agent's reads at once").toBe(true);
+      expect(same(swapped(pair, false)), "the Agent's reads one by one").toBe(
+        true,
+      );
     },
-    CASE_TIMEOUT,
   );
 });
 
@@ -1411,6 +1593,116 @@ describe.runIf(enabled && onSplitLayout)(
         CASE_TIMEOUT,
       );
     }
+
+    /** The real operator actions (`helpers/preprod-control.ts`). */
+    const operator = async () => {
+      const { setPreprodPaused, raisePreprodGeneration } = await import(
+        "@/helpers/preprod-control"
+      );
+      const switchTo = async (paused: boolean) => {
+        await setPreprodPaused({
+          paused,
+          operatorId: ids.owner,
+          reason: "Hire fixture maintenance",
+        });
+      };
+      return {
+        pause: () => switchTo(true),
+        open: () => switchTo(false),
+        raise: async () => {
+          await raisePreprodGeneration();
+        },
+      };
+    };
+    const PAUSE_KEY = "network-pause:preprod";
+    const GENERATION_KEY = "network-generation:preprod";
+
+    it(
+      "refuses a Preprod hire whose first read of the generation meets a pause and a reset, before the seller",
+      async () => {
+        const { pause, open, raise } = await operator();
+        const before = await bothNetworks();
+        // Paused and reset just before the hire first reads the generation;
+        // opened again while the seller works, if the seller is called.
+        outside.gate = {
+          when: (_sql, values) => values.includes(GENERATION_KEY),
+          run: async () => {
+            await pause();
+            await raise();
+          },
+        };
+        outside.seller.during = open;
+        try {
+          const observed = await observe(() =>
+            hire(ids.paid, onPreprod(ids.owner)),
+          );
+          expect(observed.status).toBe(503);
+          expect(JSON.parse(observed.body as string)).toEqual(
+            expect.objectContaining({ kind: "preprod_paused" }),
+          );
+          expect({ outside: observed.outside, node: observed.node }).toEqual({
+            outside: [],
+            node: [],
+          });
+          expect(await bothNetworks()).toEqual(before);
+        } finally {
+          outside.gate = undefined;
+          outside.seller.during = undefined;
+          await setPreprodOpen(true);
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "refuses a Preprod hire whose catalog was read before a reset and a new endpoint, before the seller",
+      async () => {
+        const { pause, open, raise } = await operator();
+        const endpoint = (url: string) =>
+          direct(async (client) => {
+            await client.query(
+              `UPDATE "${preprodSchema}"."Agent" SET "apiBaseUrl" = $1 WHERE id = $2`,
+              [url, ids.paid],
+            );
+          });
+        const before = await bothNetworks();
+        // After the catalog was read, before the next read of the pause:
+        // paused, reset, the Agent moved to a new endpoint, opened again.
+        let catalogSent = false;
+        outside.gate = {
+          when: (sql, values) => {
+            catalogSent ||= catalogReads.preprod.has(oneLine(sql));
+            return catalogSent && values.includes(PAUSE_KEY);
+          },
+          run: async () => {
+            await pause();
+            await raise();
+            await endpoint("https://new-preprod-agent.example.test");
+            await open();
+          },
+        };
+        try {
+          const observed = await observe(() =>
+            hire(ids.paid, onPreprod(ids.owner)),
+          );
+          await endpoint(PREPROD_AGENT);
+          expect(observed.status).toBe(409);
+          expect(JSON.parse(observed.body as string)).toEqual(
+            expect.objectContaining({ kind: "concurrency_conflict" }),
+          );
+          expect({ outside: observed.outside, node: observed.node }).toEqual({
+            outside: [],
+            node: [],
+          });
+          expect(await bothNetworks()).toEqual(before);
+        } finally {
+          outside.gate = undefined;
+          await endpoint(PREPROD_AGENT);
+          await setPreprodOpen(true);
+        }
+      },
+      CASE_TIMEOUT,
+    );
 
     it(
       "hires on Preprod under a generation raised before the hire",

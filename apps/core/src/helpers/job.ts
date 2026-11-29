@@ -70,7 +70,7 @@ import {
   notFound,
   unprocessableEntity,
 } from "./error";
-import { networkStamp } from "./preprod-control";
+import { networkStamp, requireOpenPreprod } from "./preprod-control";
 import {
   buildCoworkerJobParentTaskSql,
   buildCoworkerJobParentTaskWhere,
@@ -344,6 +344,11 @@ async function createFreeJob(
   return job;
 }
 
+const resetDuringHire = () =>
+  conflict("Preprod was reset during the hire. Please hire again.", {
+    kind: CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT,
+  });
+
 type NewJob = Parameters<typeof createFreeJob>[0] & {
   creditProjectId?: string | null;
 };
@@ -378,11 +383,7 @@ async function writeJobOnNetwork(
   // 503; an operator's pause or raise waits for this commit, or this one
   // retries and reads it. A Mainnet hire reads nothing.
   const { preprodGeneration } = await networkStamp(scope.network, tx);
-  if (preprodGeneration !== admittedGeneration) {
-    throw conflict("Preprod was reset during the hire. Please hire again.", {
-      kind: CORE_API_ERROR_KINDS.CONCURRENCY_CONFLICT,
-    });
-  }
+  if (preprodGeneration !== admittedGeneration) throw resetDuringHire();
   if (!start.response) {
     throw unprocessableEntity(
       start.kind === "free"
@@ -661,6 +662,11 @@ export async function createAgentJobForUser(
       ? convertCreditsToCents(agentInput.maxCredits)
       : null);
 
+  // A Preprod hire is admitted while Preprod is open, before its catalog is
+  // read, so the generation it is admitted under covers the Agent, endpoint
+  // and price it buys (503 while paused). Mainnet reads nothing.
+  const admittedGeneration =
+    scope.network === "preprod" ? await requireOpenPreprod() : undefined;
   const hire = await requireAgentForHire(scope, agentInput.agentId, maxCents);
   const { agent, cardanoV2ReadySources, preparedV2Sources } = hire;
   let cost = hire.cost;
@@ -731,12 +737,14 @@ export async function createAgentJobForUser(
       "Balance preflight conflicted with a concurrent credit update. Please retry.",
     );
   }
-  // A Preprod hire needs Preprod open before the seller (503 while paused);
-  // the write checks the same generation again. Mainnet reads nothing.
-  const { preprodGeneration } = await networkStamp(
-    scope.network,
-    scope.sharedDb,
-  );
+  // Again right before the seller: still open (503) and not reset since
+  // admission (409: the catalog read is stale). The write checks once more.
+  if (
+    admittedGeneration !== undefined &&
+    (await requireOpenPreprod()) !== admittedGeneration
+  ) {
+    throw resetDuringHire();
+  }
 
   let paidJobResult: StartPaidJobResponseSchemaType | null = null;
   let freeJobResult: StartFreeJobResponseSchemaType | null = null;
@@ -1025,7 +1033,7 @@ export async function createAgentJobForUser(
               purchaseAmounts: expectedPurchaseAmounts,
               purchaseAmountMatchRequired: purchaseRequestAmounts !== null,
             },
-        preprodGeneration,
+        admittedGeneration,
       );
     } else if (agent.pricing.pricingType === PricingType.FREE) {
       if (!freeJobResult) {
