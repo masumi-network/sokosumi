@@ -25,6 +25,7 @@ import {
   isSocialWriteCapability,
   resolveSocialWriteOrigin,
   resolveTurnOwnerAuthority,
+  TAINTED_SOCIAL_UNSENT_DETAIL,
   TAINTED_SOCIAL_UPDATE_DETAIL,
 } from "@/lib/soko-bot/owner-authority";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
@@ -158,12 +159,24 @@ const TAINTED_EDITABLE_POST_STATUSES: ReadonlySet<string> = new Set([
   "NEEDS_APPROVAL",
 ]);
 
+/**
+ * R11-B opt-in (`SokoBotVersion.taintedOwnerPostOps`): statuses eligible for
+ * direct top-level owner CHAT updates, reschedules, and cancellations under
+ * web taint. Published, publishing, failed, missed, and canceled posts remain
+ * locked.
+ */
+const TAINTED_UNSENT_POST_STATUSES: ReadonlySet<string> = new Set([
+  "DRAFT",
+  "NEEDS_APPROVAL",
+  "SCHEDULED",
+]);
+
 async function enforceSocialWriteAuthority(
   authorized: AuthorizedSokoBotRuntime,
   capability: SokoBotCapability,
   rawInput: unknown,
   tx?: Prisma.TransactionClient,
-): Promise<{ requireUnapprovedDraft: boolean }> {
+): Promise<{ requireUnapprovedDraft: boolean; requireUnsentPost: boolean }> {
   const { isTainted, SokoBotTaintedActionError } = await import(
     "@/lib/soko-bot/turn-loop"
   );
@@ -179,6 +192,12 @@ async function enforceSocialWriteAuthority(
       workspaceId: authorized.turn.workspaceId,
       versionId: authorized.turn.versionId,
       source: origin.source,
+      parentTurnId: resolved
+        ? resolved.turn.parentTurnId
+        : authorized.turn.parentTurnId,
+      chainDepth: resolved
+        ? resolved.turn.chainDepth
+        : authorized.turn.chainDepth,
       actingUserId: authorized.turn.actingUserId,
       askedByKind: authorized.askedByKind,
       sharedBot: Boolean(authorized.reader?.sharedScope),
@@ -196,12 +215,17 @@ async function enforceSocialWriteAuthority(
     }
     throw new SokoBotRuntimeValidationError(decision.detail);
   }
-  return { requireUnapprovedDraft: decision.requireUnapprovedDraft };
+  return {
+    requireUnapprovedDraft: decision.requireUnapprovedDraft,
+    requireUnsentPost: decision.requireUnsentPost === true,
+  };
 }
 
-async function requireEditableSocialPostStatus(
+async function requireTaintedSocialPostStatus(
   authorized: AuthorizedSokoBotRuntime,
+  capability: SokoBotCapability,
   post: { projectId: string; postId: string },
+  mode: "unapproved_draft" | "unsent",
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
   const { SokoBotTaintedActionError } = await import(
@@ -211,10 +235,29 @@ async function requireEditableSocialPostStatus(
     { ...post, workspaceId: authorized.turn.workspaceId },
     tx,
   );
-  if (!TAINTED_EDITABLE_POST_STATUSES.has(existing.status)) {
+  if (mode === "unapproved_draft") {
+    if (!TAINTED_EDITABLE_POST_STATUSES.has(existing.status)) {
+      throw new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_UPDATE_DETAIL,
+      );
+    }
+    return;
+  }
+  const hasPublishedPart = (existing.threadParts ?? []).some(
+    (part) => part.publishedAt != null || part.externalPostId != null,
+  );
+  if (
+    !TAINTED_UNSENT_POST_STATUSES.has(existing.status) ||
+    existing.publishedAt != null ||
+    existing.publishedExternalId != null ||
+    existing.publishingThreadPartPosition != null ||
+    existing.partiallyPublished === true ||
+    hasPublishedPart
+  ) {
     throw new SokoBotTaintedActionError(
-      "update_social_post",
-      TAINTED_SOCIAL_UPDATE_DETAIL,
+      capability,
+      TAINTED_SOCIAL_UNSENT_DETAIL,
     );
   }
 }
@@ -575,16 +618,19 @@ export async function executeSocialTool(
     case "schedule_social_post":
     case "cancel_social_post": {
       if (
-        input.capability === "update_social_post" &&
-        writeAuthority?.requireUnapprovedDraft
+        input.capability !== "create_social_post" &&
+        (writeAuthority?.requireUnapprovedDraft ||
+          writeAuthority?.requireUnsentPost)
       ) {
-        const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
+        const params = SOKO_BOT_TOOL_INPUT_SCHEMAS[input.capability].parse(
           input.input,
         );
-        await requireEditableSocialPostStatus(authorized, {
-          projectId: params.projectId,
-          postId: params.postId,
-        });
+        await requireTaintedSocialPostStatus(
+          authorized,
+          input.capability,
+          { projectId: params.projectId, postId: params.postId },
+          writeAuthority.requireUnapprovedDraft ? "unapproved_draft" : "unsent",
+        );
       }
       const { answersQuestionId, answeringTurnId } =
         input.capability === "create_social_post"
@@ -741,10 +787,17 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
                     input.input,
                   );
-                if (txWriteAuthority.requireUnapprovedDraft) {
-                  await requireEditableSocialPostStatus(
+                if (
+                  txWriteAuthority.requireUnapprovedDraft ||
+                  txWriteAuthority.requireUnsentPost
+                ) {
+                  await requireTaintedSocialPostStatus(
                     authorized,
+                    "update_social_post",
                     { projectId: params.projectId, postId: params.postId },
+                    txWriteAuthority.requireUnapprovedDraft
+                      ? "unapproved_draft"
+                      : "unsent",
                     tx,
                   );
                 }
@@ -774,6 +827,15 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.schedule_social_post.parse(
                     input.input,
                   );
+                if (txWriteAuthority.requireUnsentPost) {
+                  await requireTaintedSocialPostStatus(
+                    authorized,
+                    "schedule_social_post",
+                    { projectId: params.projectId, postId: params.postId },
+                    "unsent",
+                    tx,
+                  );
+                }
                 await requireMonthPostPicture(tx, {
                   postId: params.postId,
                   workspaceId,
@@ -793,6 +855,15 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.cancel_social_post.parse(
                     input.input,
                   );
+                if (txWriteAuthority.requireUnsentPost) {
+                  await requireTaintedSocialPostStatus(
+                    authorized,
+                    "cancel_social_post",
+                    { projectId: params.projectId, postId: params.postId },
+                    "unsent",
+                    tx,
+                  );
+                }
                 return cancelSocialPost({ ...params, ...scope }, tx);
               }
               default:

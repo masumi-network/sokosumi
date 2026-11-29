@@ -24,12 +24,14 @@ import {
   SOKO_BOT_CMO_READ_CAPABILITIES,
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES,
   SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   type SokoBotCapability,
   type SokoBotFollowUpAllows,
   sameOwnerAuthorityTargetScope,
+  sokoBotAllowsTaintedOwnerPostOps,
   sokoBotFollowUpAllowsSchema,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
@@ -389,6 +391,13 @@ export interface LiveExecutionContext {
   webTainted?: boolean;
   /** Whether untrusted content was carried into this wake from an earlier step. */
   carriedUntrustedContent?: boolean;
+  /**
+   * True ONLY for a direct top-level CHAT turn (`source === "CHAT"`,
+   * `parentTurnId === null`, `chainDepth === 0`, and `turn.id === rootTurnId`).
+   * Background children, watches, schedules, events, and unknown parents must
+   * leave this false/omitted (fail closed).
+   */
+  directTopLevelChat?: boolean;
   /** Orthogonal room-privacy check (`ownerPrivateRoom`): only owner + bot. */
   ownerPrivateRoom?: boolean;
   offeredCapabilities: readonly SokoBotCapability[];
@@ -400,6 +409,13 @@ export interface EffectiveOwnerAuthority {
   effective: boolean;
   denialReason: OwnerAuthorityDenialReason | null;
   tainted: boolean;
+  /**
+   * True when R11-B (`SokoBotVersion.taintedOwnerPostOps`) permits this
+   * tainted direct top-level owner CHAT turn to mutate unsent posts (`DRAFT`,
+   * `NEEDS_APPROVAL`, `SCHEDULED`), while keeping `publish_social_post`,
+   * ad spend, and external sends blocked.
+   */
+  taintedUnsentPostOps?: boolean;
   /**
    * Explicitly orthogonal to workspace/write authority: true ONLY when live
    * room privacy holds and the current actor is the owner in a 1:1 personal
@@ -418,6 +434,15 @@ const TAINTED_OUTWARD = new Set<string>(
 const TAINTED_OWN_POST = new Set<string>(
   SOKO_BOT_TAINTED_OWN_POST_CAPABILITIES,
 );
+const TAINTED_OWNER_UNSENT_POST = new Set<string>(
+  SOKO_BOT_TAINTED_OWNER_UNSENT_POST_CAPABILITIES,
+);
+const TAINTED_EXISTING_POST_MUTATION = new Set<string>([
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
 const DRAFT_AND_WORKSPACE_EXCLUDED = new Set<string>([
   ...SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES,
   "hire_agent",
@@ -555,7 +580,7 @@ export function isToolCallAllowedByAuthority(
     Boolean((rawInput as { scheduledAt?: unknown }).scheduledAt)
   ) {
     return (
-      !effective.tainted &&
+      (!effective.tainted || effective.taintedUnsentPostOps === true) &&
       (effective.authority.socialMode === "schedule_posts" ||
         effective.authority.socialMode === "full")
     );
@@ -563,10 +588,33 @@ export function isToolCallAllowedByAuthority(
   return true;
 }
 
+function allowsTaintedOwnerUnsentPostOps(
+  carried: OwnerAuthority,
+  live: Pick<
+    LiveExecutionContext,
+    | "versionId"
+    | "source"
+    | "directTopLevelChat"
+    | "webTainted"
+    | "carriedUntrustedContent"
+  >,
+): boolean {
+  return (
+    live.webTainted === true &&
+    live.carriedUntrustedContent !== true &&
+    carried.origin === "owner_chat" &&
+    carried.scheduleId === undefined &&
+    live.source === "CHAT" &&
+    live.directTopLevelChat === true &&
+    sokoBotAllowsTaintedOwnerPostOps(getSokoBotVersion(live.versionId))
+  );
+}
+
 function capabilityAllowed(
   capability: SokoBotCapability,
   authority: OwnerAuthority,
   tainted: boolean,
+  allowTaintedUnsentPosts = false,
 ): boolean {
   if (
     tainted &&
@@ -612,6 +660,17 @@ function capabilityAllowed(
     const ownerOriginated = authority.origin !== "system";
     if (!ownerOriginated) {
       if (TAINTED_BLOCKED.has(capability)) return false;
+    } else if (
+      allowTaintedUnsentPosts &&
+      TAINTED_OWNER_UNSENT_POST.has(capability)
+    ) {
+      if (authority.socialMode === "none") return false;
+      if (
+        authority.socialMode === "draft_only" &&
+        capability !== "create_social_post"
+      ) {
+        return false;
+      }
     } else if (TAINTED_OWN_POST.has(capability)) {
       if (authority.socialMode === "none") return false;
       if (
@@ -781,10 +840,18 @@ export function intersectOwnerAuthority(
       "draft_only",
     );
   }
+  const allowTaintedUnsentPosts = allowsTaintedOwnerUnsentPostOps(
+    carried,
+    live,
+  );
   if (live.webTainted === true) {
     effectiveSocialMode = minOwnerAuthoritySocialMode(
       effectiveSocialMode,
-      carried.origin === "system" ? "none" : "edit_drafts",
+      carried.origin === "system"
+        ? "none"
+        : allowTaintedUnsentPosts
+          ? "full"
+          : "edit_drafts",
     );
   }
 
@@ -807,9 +874,15 @@ export function intersectOwnerAuthority(
     effective: true,
     denialReason: null,
     tainted,
+    ...(allowTaintedUnsentPosts ? { taintedUnsentPostOps: true } : {}),
     privateChannelAllowed,
     allowedCapabilities: live.offeredCapabilities.filter((capability) =>
-      capabilityAllowed(capability, authority, tainted),
+      capabilityAllowed(
+        capability,
+        authority,
+        tainted,
+        allowTaintedUnsentPosts,
+      ),
     ),
   };
 }
@@ -1036,6 +1109,9 @@ export const TAINTED_SOCIAL_SCHEDULE_DETAIL =
 export const TAINTED_SOCIAL_UPDATE_DETAIL =
   "update_social_post can only edit unapproved drafts (DRAFT or NEEDS_APPROVAL) after this turn read the web or ran a command; scheduled or already-approved posts stay locked. Say what you would change and ask the owner in chat; their reply starts a new turn that can update them.";
 
+export const TAINTED_SOCIAL_UNSENT_DETAIL =
+  "Only unsent social posts (DRAFT, NEEDS_APPROVAL, or SCHEDULED, never published, publishing, or sent) may be updated, rescheduled, or canceled after this turn read the web or ran a command. Say what you would change and ask the owner in chat; their reply starts a new turn.";
+
 export function isSocialWriteCapability(
   capability: SokoBotCapability,
 ): boolean {
@@ -1081,6 +1157,11 @@ export function evaluateTurnWebTaint(
 ): { blocked: boolean; detail?: string } {
   const { turn, authority } = resolved;
   const actor = turnActorFromNode(turn);
+  const directTopLevelChat =
+    turn.source === "CHAT" &&
+    turn.parentTurnId === null &&
+    turn.chainDepth === 0 &&
+    turn.id === authority.rootTurnId;
   const effective = intersectOwnerAuthority(authority, {
     sokoBotId: turn.sokoBotId,
     workspaceId: turn.workspaceId,
@@ -1092,6 +1173,7 @@ export function evaluateTurnWebTaint(
     hasWorkspaceAccess: true,
     botAlive: true,
     webTainted: true,
+    directTopLevelChat,
     offeredCapabilities: [capability],
   });
   if (isToolCallAllowedByAuthority(effective, capability, rawInput)) {
@@ -1513,6 +1595,8 @@ export interface SocialWriteAuthorityInput {
     workspaceId: string;
     versionId: string | null;
     source: string | null;
+    parentTurnId?: string | null;
+    chainDepth?: number;
     clientTurnId?: string | null;
     actingUserId: string | null;
     askedByKind?: OwnerAuthorityAskedByKind;
@@ -1528,7 +1612,11 @@ export interface SocialWriteAuthorityInput {
 }
 
 export type SocialWriteAuthorityDecision =
-  | { allowed: true; requireUnapprovedDraft: boolean }
+  | {
+      allowed: true;
+      requireUnapprovedDraft: boolean;
+      requireUnsentPost?: true;
+    }
   | {
       allowed: false;
       kind: "delegation_event_draft_only";
@@ -1616,11 +1704,17 @@ export function evaluateSocialWriteAuthority(
   }
   const isCmo = getSokoBotVersion(turn.versionId).profile === "cmo";
   let requireUnapprovedDraft = false;
+  let requireUnsentPost = false;
 
   if (tainted) {
     if (!input.turnAuthority) {
       return { allowed: false, kind: "tainted" };
     }
+    const directTopLevelChat =
+      turn.source === "CHAT" &&
+      turn.parentTurnId === null &&
+      (turn.chainDepth ?? 0) === 0 &&
+      turn.id === input.turnAuthority.rootTurnId;
     const effective = intersectOwnerAuthority(input.turnAuthority, {
       sokoBotId: turn.sokoBotId,
       workspaceId: turn.workspaceId,
@@ -1632,6 +1726,7 @@ export function evaluateSocialWriteAuthority(
       hasWorkspaceAccess: true,
       botAlive: true,
       webTainted: true,
+      directTopLevelChat,
       offeredCapabilities: [capability],
       now: input.now,
     });
@@ -1651,6 +1746,9 @@ export function evaluateSocialWriteAuthority(
     requireUnapprovedDraft =
       SOCIAL_EDIT.has(capability) &&
       effective.authority.socialMode === "edit_drafts";
+    requireUnsentPost =
+      effective.taintedUnsentPostOps === true &&
+      TAINTED_EXISTING_POST_MUTATION.has(capability);
   }
 
   if (input.watchAuthority && input.watchAuthority.kind !== "none") {
@@ -1839,7 +1937,11 @@ export function evaluateSocialWriteAuthority(
     }
   }
 
-  return { allowed: true, requireUnapprovedDraft };
+  return {
+    allowed: true,
+    requireUnapprovedDraft,
+    ...(requireUnsentPost ? { requireUnsentPost: true as const } : {}),
+  };
 }
 
 const ADMIN_RETRY_TURN_KIND = "admin-retry";

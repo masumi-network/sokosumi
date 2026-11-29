@@ -269,6 +269,13 @@ export function sokoBotToolDescription(
   }, base);
 }
 
+/** Whether a version opts into R11-B tainted direct-owner unsent post ops. */
+export function sokoBotAllowsTaintedOwnerPostOps(
+  version: Pick<SokoBotVersion, "taintedOwnerPostOps">,
+): boolean {
+  return version.taintedOwnerPostOps === true;
+}
+
 /** Who the bot is told it is, ahead of its operating instructions. */
 export function sokoBotIdentity(
   version: Pick<SokoBotVersion, "texts">,
