@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -27,7 +28,11 @@ vi.mock("@/components/ui/document-viewer", () => ({
     open ? <div data-testid="opened" data-viewer={`document-${kind}`} /> : null,
 }));
 
-function openFile(name: string, sizeBytes: number | null = 2048) {
+function openFile(
+  name: string,
+  sizeBytes: number | null = 2048,
+  mediaFooter?: ReactNode,
+) {
   const fileUrl = `https://store.public.blob.vercel-storage.com/drive/users/u/${name}`;
   render(
     <DriveFilePreview
@@ -35,6 +40,7 @@ function openFile(name: string, sizeBytes: number | null = 2048) {
       fileUrl={fileUrl}
       sizeBytes={sizeBytes}
       detailsHref="/drive/files/res-1"
+      mediaFooter={mediaFooter}
     >
       {({ activate, nameEl, viewers }) => (
         <DriveItemCard viewMode="list" {...driveItemActivation(activate, name)}>
@@ -95,6 +101,13 @@ describe("DriveFilePreview opens every file", () => {
     expect(screen.getByRole("link", { name: "viewerDetails" })).toHaveAttribute(
       "href",
       "/drive/files/res-1",
+    );
+  });
+
+  it("shows what goes under the player, such as the transcript", () => {
+    openFile("call.m4a", 2048, <p>transcript panel</p>);
+    expect(screen.getByTestId("drive-file-viewer")).toHaveTextContent(
+      "transcript panel",
     );
   });
 

@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "Mit dem Erstellen eines Kontos stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu."
+      "text": "Mit dem Erstellen eines Kontos stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu.",
+      "signIn": "Wenn du fortfährst, stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Zurück zu Sokosumi",
@@ -6143,7 +6144,7 @@
           "workingNow": "Arbeitet gerade",
           "activeAgo": "Aktiv {time}",
           "ready": "Bereit",
-          "team": "Soko Bots deines Teams"
+          "team": "Alle Soko Bots"
         }
       },
       "show": "Seitenleiste einblenden",
@@ -11000,6 +11001,7 @@
         "bulkDelete": "Löschen",
         "bulkMove": "Verschieben",
         "bulkCombinePdf": "PDFs zusammenführen",
+        "bulkTranscribe": "Transkribieren",
         "bulkShare": "Teilen",
         "bulkDeleteTitle": "{count, plural, one {# Datei} other {# Dateien}} löschen?",
         "bulkDeleteDescription": "Sie werden für alle in diesem Dateibereich entfernt. Das kann nicht rückgängig gemacht werden.",
@@ -11373,6 +11375,29 @@
         "tooLarge": "Bilder über 25 MB lassen sich hier noch nicht zuschneiden. Lade das Bild herunter und schneide es auf deinem Gerät zu.",
         "positionX": "Ausschnitt, von links nach rechts",
         "positionY": "Ausschnitt, von oben nach unten"
+      },
+      "Transcript": {
+        "make": "Transkribieren",
+        "pending": "Wird transkribiert…",
+        "hint": "Speichert das Gesprochene als Textdatei neben dieser Aufnahme. Bis zu {max} MB.",
+        "saved": "{name} neben dieser Aufnahme gespeichert.",
+        "taken": "In diesem Ordner gibt es schon eine Datei oder einen Ordner mit dem Namen des Transkripts. Benenne sie um und versuche es erneut.",
+        "tooLarge": "Diese Aufnahme ist größer als {max} MB, das Maximum für Transkripte. Kürze sie oder speichere sie in geringerer Qualität.",
+        "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
+        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es gleich noch einmal.",
+        "title": "Transkript",
+        "empty": "Noch kein Transkript",
+        "copy": "Kopieren",
+        "copied": "Transkript kopiert.",
+        "copyFailed": "Das Transkript konnte nicht kopiert werden. Markiere den Text und kopiere ihn so.",
+        "openInFiles": "In Dateien öffnen",
+        "text": "Text des Transkripts",
+        "loadFailed": "Das Transkript kann hier nicht angezeigt werden. Öffne es in Dateien, um es zu lesen.",
+        "tooLong": "Dieses Transkript ist zu lang für diese Ansicht. Öffne es in Dateien, um es zu lesen.",
+        "exists": "{name} liegt bereits in diesem Ordner.",
+        "lookupFailed": "Es konnte nicht geprüft werden, ob es ein Transkript dieser Aufnahme gibt.",
+        "retry": "Erneut versuchen",
+        "pendingHint": "Das dauert bis zu einer Minute. Du kannst weiter zuhören; der Text erscheint hier."
       }
     },
     "SokoBot": {
@@ -11396,6 +11421,8 @@
         "avatarLabel": "Bild",
         "spendNotice": "Verbraucht deine Credits. Ein Tageslimit setzt du in den Einstellungen.",
         "spendNoticeOrganization": "Verbraucht die Credits deiner Organisation. Ein Tageslimit setzt du in den Einstellungen.",
+        "pictureSpendNotice": "{name} verbraucht bei der Arbeit deine Credits. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
+        "pictureSpendNoticeOrganization": "{name} verbraucht bei der Arbeit die Credits deiner Organisation. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
         "stepName": "Name",
         "stepPicture": "Bild",
         "stepConnect": "Verbinden",

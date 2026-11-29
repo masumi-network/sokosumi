@@ -32,6 +32,12 @@ vi.mock("@/app/drive/components/crop-for-social", () => ({
   ),
 }));
 
+vi.mock("@/app/drive/components/drive-make-transcript", () => ({
+  DriveMakeTranscript: ({ pathname }: { pathname: string }) => (
+    <button type="button">{`transcribe:${pathname}`}</button>
+  ),
+}));
+
 vi.mock("@/components/spreadsheet/spreadsheet-view", () => ({
   SpreadsheetFileView: () => <div data-testid="spreadsheet-view" />,
 }));
@@ -185,5 +191,34 @@ describe("DriveFileViewer", () => {
       <DriveFileViewer file={null} store={store} onClose={noop} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps a side gutter around the player at tablet width", () => {
+    open("call.m4a", "audio/m4a");
+    // `sm:max-w-3xl` alone is the full 768px of a tablet: no gutter.
+    expect(screen.getByTestId("drive-file-viewer").className).toContain(
+      "sm:max-w-[min(48rem,calc(100%-3rem))]",
+    );
+  });
+
+  it("puts Transcribe under a recording only when it knows the Drive pathname", () => {
+    const { unmount } = open("call.m4a", "audio/m4a");
+    expect(screen.queryByRole("button", { name: /^transcribe:/ })).toBeNull();
+    unmount();
+    render(
+      <DriveFileViewer
+        file={{
+          id: "res-1",
+          displayName: "call.m4a",
+          mimeType: "audio/m4a",
+          pathname: "drive/users/u/call.m4a",
+        }}
+        store={store}
+        onClose={noop}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "transcribe:drive/users/u/call.m4a" }),
+    ).toBeVisible();
   });
 });

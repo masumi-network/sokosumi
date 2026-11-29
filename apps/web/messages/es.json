@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "Al crear una cuenta, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>."
+      "text": "Al crear una cuenta, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>.",
+      "signIn": "Al continuar, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Volver a Sokosumi",
@@ -6143,7 +6144,7 @@
           "workingNow": "Trabajando ahora",
           "activeAgo": "Activo {time}",
           "ready": "Listo",
-          "team": "Los Soko Bots de tu equipo"
+          "team": "Todos los Soko Bots"
         }
       },
       "show": "Mostrar barra lateral",
@@ -11000,6 +11001,7 @@
         "bulkDelete": "Eliminar",
         "bulkMove": "Mover",
         "bulkCombinePdf": "Combinar PDF",
+        "bulkTranscribe": "Transcribir",
         "bulkShare": "Compartir",
         "bulkDeleteTitle": "¿Eliminar {count, plural, one {# archivo} other {# archivos}}?",
         "bulkDeleteDescription": "Se eliminan para todos en este espacio de archivos. No se puede deshacer.",
@@ -11373,6 +11375,29 @@
         "tooLarge": "Las imágenes de más de 25 MB aún no se pueden recortar aquí. Descárgala y recórtala en tu dispositivo.",
         "positionX": "Posición del recorte, de izquierda a derecha",
         "positionY": "Posición del recorte, de arriba abajo"
+      },
+      "Transcript": {
+        "make": "Transcribir",
+        "pending": "Transcribiendo…",
+        "hint": "Guarda lo que se dijo como archivo de texto junto a esta grabación. Hasta {max} MB.",
+        "saved": "{name} guardado junto a esta grabación.",
+        "taken": "Ya hay un archivo o una carpeta con el nombre de la transcripción en esta carpeta. Cámbiale el nombre y vuelve a intentarlo.",
+        "tooLarge": "Esta grabación supera los {max} MB, el máximo que se puede transcribir. Acórtala o guárdala con menor calidad.",
+        "noSpeech": "No se encontró voz en esta grabación.",
+        "failed": "No se pudo transcribir esta grabación. Inténtalo de nuevo en un momento.",
+        "title": "Transcripción",
+        "empty": "Aún no hay transcripción",
+        "copy": "Copiar",
+        "copied": "Transcripción copiada.",
+        "copyFailed": "No se pudo copiar la transcripción. Selecciona el texto y cópialo.",
+        "openInFiles": "Abrir en Archivos",
+        "text": "Texto de la transcripción",
+        "loadFailed": "No se puede mostrar la transcripción aquí. Ábrela en Archivos para leerla.",
+        "tooLong": "Esta transcripción es demasiado larga para mostrarla aquí. Ábrela en Archivos para leerla.",
+        "exists": "{name} ya está en esta carpeta.",
+        "lookupFailed": "No se pudo comprobar si hay una transcripción de esta grabación.",
+        "retry": "Reintentar",
+        "pendingHint": "Tarda hasta un minuto. Puedes seguir escuchando; el texto aparecerá aquí."
       }
     },
     "SokoBot": {
@@ -11396,6 +11421,8 @@
         "avatarLabel": "Imagen",
         "spendNotice": "Usa tus créditos. Fija un límite diario en sus ajustes.",
         "spendNoticeOrganization": "Usa los créditos de tu organización. Fija un límite diario en sus ajustes.",
+        "pictureSpendNotice": "{name} usa tus créditos mientras trabaja. Puedes fijar un límite diario en los ajustes de {name}.",
+        "pictureSpendNoticeOrganization": "{name} usa los créditos de tu organización mientras trabaja. Puedes fijar un límite diario en los ajustes de {name}.",
         "stepName": "Nombre",
         "stepPicture": "Imagen",
         "stepConnect": "Conectar",

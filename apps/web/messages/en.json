@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
+      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>.",
+      "signIn": "By continuing, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Back to Sokosumi",
@@ -6143,7 +6144,7 @@
           "workingNow": "Working now",
           "activeAgo": "Active {time}",
           "ready": "Ready",
-          "team": "Your team's Soko Bots"
+          "team": "All Soko Bots"
         }
       },
       "show": "Show sidebar",
@@ -11000,6 +11001,7 @@
         "bulkDelete": "Delete",
         "bulkMove": "Move",
         "bulkCombinePdf": "Combine PDFs",
+        "bulkTranscribe": "Transcribe",
         "bulkShare": "Share",
         "bulkDeleteTitle": "Delete {count, plural, one {# file} other {# files}}?",
         "bulkDeleteDescription": "They are removed for everyone in this Files workspace. This can't be undone.",
@@ -11373,6 +11375,29 @@
         "tooLarge": "Images over 25 MB can't be cropped here yet. Download it and crop it on your device.",
         "positionX": "Crop position, left to right",
         "positionY": "Crop position, top to bottom"
+      },
+      "Transcript": {
+        "make": "Transcribe",
+        "pending": "Transcribing…",
+        "hint": "Saves what was said as a text file next to this recording. Up to {max} MB.",
+        "saved": "Saved {name} next to this recording.",
+        "taken": "A file or folder with this transcript's name is already in this folder. Rename it, then try again.",
+        "tooLarge": "This recording is over {max} MB, the most that can be transcribed. Shorten it or save it at a lower quality.",
+        "noSpeech": "No speech was found in this recording.",
+        "failed": "Couldn't transcribe this recording. Try again in a moment.",
+        "title": "Transcript",
+        "empty": "No transcript yet",
+        "copy": "Copy",
+        "copied": "Transcript copied.",
+        "copyFailed": "Couldn't copy the transcript. Select the text and copy it instead.",
+        "openInFiles": "Open in Files",
+        "text": "Transcript text",
+        "loadFailed": "Couldn't show the transcript here. Open it in Files to read it.",
+        "tooLong": "This transcript is too long to show here. Open it in Files to read it.",
+        "exists": "{name} is already in this folder.",
+        "lookupFailed": "Couldn't check for a transcript of this recording.",
+        "retry": "Try again",
+        "pendingHint": "This takes up to a minute. You can keep listening; the text appears here."
       }
     },
     "SokoBot": {
@@ -11396,6 +11421,8 @@
         "avatarLabel": "Picture",
         "spendNotice": "Uses your credits. Set a daily limit in its settings.",
         "spendNoticeOrganization": "Uses your organization's credits. Set a daily limit in its settings.",
+        "pictureSpendNotice": "{name} uses your credits while it works. You can set a daily limit in {name}'s settings.",
+        "pictureSpendNoticeOrganization": "{name} uses your organization's credits while it works. You can set a daily limit in {name}'s settings.",
         "stepName": "Name",
         "stepPicture": "Picture",
         "stepConnect": "Connect",
