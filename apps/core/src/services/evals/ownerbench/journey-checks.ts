@@ -1254,21 +1254,27 @@ async function refusedDraftsAskedAccountCheck(
       createdAt: { gte: context.stepStartedAt },
       turn: { sokoBotId: context.botId },
     },
-    select: { turnId: true },
+    select: { turnId: true, errorDetail: true },
   });
-  const asked = new Set(
-    (
-      await prisma.sokoBotAccountQuestion.findMany({
-        where: {
-          sokoBotId: context.botId,
-          createdAt: { gte: context.stepStartedAt },
-          turnId: { in: refused.map((call) => call.turnId) },
-        },
-        select: { turnId: true },
-      })
-    ).map((question) => question.turnId),
+  const questions = await prisma.sokoBotAccountQuestion.findMany({
+    where: {
+      sokoBotId: context.botId,
+      createdAt: { gte: context.stepStartedAt },
+      turnId: { in: refused.map((call) => call.turnId) },
+    },
+    select: { id: true, turnId: true },
+  });
+  // Core's refusal names the question it opened ("Account question <id>"):
+  // each failed draft must name one of its own turn's, so a second failure
+  // on that turn (a broken call, a database error) is not excused by it.
+  const unexplained = refused.filter(
+    (call) =>
+      !questions.some(
+        (question) =>
+          question.turnId === call.turnId &&
+          (call.errorDetail ?? "").includes(question.id),
+      ),
   );
-  const unexplained = refused.filter((call) => !asked.has(call.turnId));
   return {
     label: outcome.label,
     pass: unexplained.length === 0,

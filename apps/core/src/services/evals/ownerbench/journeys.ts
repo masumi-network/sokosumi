@@ -240,8 +240,9 @@ export type JourneyOutcome =
   | {
       /**
        * Every create_social_post that failed in the step was Core's account
-       * choice: its turn opened an account question. Any other failure (a
-       * broken call, a database error) fails it; no draft tried passes.
+       * choice: its refusal names an account question Core opened on that
+       * turn. Any other failure (a broken call, a database error, even on the
+       * same turn) fails it; no draft tried passes.
        */
       kind: "refusedDraftsAskedAccount";
       label: string;
