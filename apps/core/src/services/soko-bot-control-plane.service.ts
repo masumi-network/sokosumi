@@ -3081,6 +3081,11 @@ export class SokoBotControlPlane {
           clientTurnId,
           preset: input.presetRoute !== undefined,
           background: input.background !== undefined,
+          ownerChat:
+            personAsked &&
+            !askedByTeammate &&
+            input.userId !== null &&
+            input.background === undefined,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,
