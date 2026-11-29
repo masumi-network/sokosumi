@@ -35,7 +35,11 @@ const CELL =
   "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring flex size-8 shrink-0 items-center justify-center rounded-md border transition-[color,background-color,border-color,scale] ease-out outline-none";
 /** Press feedback applies only to cells that save a preference. */
 const CELL_PRESS = "motion-safe:active:scale-95";
-const CELL_ON = "border-foreground bg-primary text-primary-foreground";
+/**
+ * Ink, not Iris: a page of these held a dozen Iris squares, and Iris is the
+ * view's one accent. Fill against outline tells on from off without colour.
+ */
+const CELL_ON = "border-foreground bg-foreground text-background";
 const CELL_OFF =
   "text-muted-foreground border-control-border hover:bg-accent hover:text-accent-foreground";
 /**
