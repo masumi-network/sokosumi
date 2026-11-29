@@ -119,44 +119,25 @@ export async function readPreprodControl(
 }
 
 /**
- * Preprod's control and whether `turnId` is an admitted Preprod turn (its
- * `soko_bot_turn` row exists: only an admission writes one), one statement.
- * A failed read is `unavailable`, and recorded.
+ * Preprod's control, and whether `turnId` is an admitted Preprod turn: its
+ * `soko_bot_turn` row exists, and only an admission writes one. One
+ * statement. A failed read is `unavailable`, and recorded.
  */
 export async function readAdmittedPreprodControl(
   turnId: string,
   db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
 ): Promise<PreprodControl & { admitted?: boolean }> {
   try {
-    const [row] = await db.$queryRaw<
-      {
-        pause: string | null;
-        hasPause: boolean;
-        generation: string | null;
-        hasGeneration: boolean;
-        admitted: boolean;
-      }[]
+    const rows = await db.$queryRaw<
+      { key: string; cursorId: string | null; admitted: boolean }[]
     >`
-      SELECT
-        EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
-          WHERE "key" = ${PREPROD_PAUSE_KEY}) AS "hasPause",
-        (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
-          WHERE "key" = ${PREPROD_PAUSE_KEY}) AS pause,
-        EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
-          WHERE "key" = ${PREPROD_GENERATION_KEY}) AS "hasGeneration",
-        (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
-          WHERE "key" = ${PREPROD_GENERATION_KEY}) AS generation,
-        EXISTS (SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
-          WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod') AS admitted`;
-    const control = controlOf([
-      ...(row?.hasPause
-        ? [{ key: PREPROD_PAUSE_KEY, cursorId: row.pause }]
-        : []),
-      ...(row?.hasGeneration
-        ? [{ key: PREPROD_GENERATION_KEY, cursorId: row.generation }]
-        : []),
-    ]);
-    return { ...control, admitted: row?.admitted === true };
+      SELECT m."key", m."cursorId", EXISTS (
+          SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
+          WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod'
+        ) AS admitted
+      FROM ${sharedTable("sync_metadata")} m
+      WHERE m."key" IN (${PREPROD_PAUSE_KEY}, ${PREPROD_GENERATION_KEY})`;
+    return { ...controlOf(rows), admitted: rows[0]?.admitted === true };
   } catch (error) {
     if (isPrismaTransactionConflict(error)) throw error;
     reportUnavailable(error);
@@ -226,20 +207,10 @@ interface MayProceedRow {
  * no turn row and no lease exist. Once admitted a turn runs to the end; only
  * its generation is checked again. Throws the refusal, returns the
  * generation. One statement, on `db`.
- *
- * Mainnet gets `undefined` at once, not a promise: no statement.
  */
-export function requirePreprodTurnMayProceed(
-  turn: { network: string | null } & (SavedPreprodTurn | PreprodTurnSubject),
-  options: { db?: Pick<Prisma.TransactionClient, "$queryRaw"> } = {},
-): Promise<number> | undefined {
-  if (turn.network !== "preprod") return undefined;
-  return preprodTurnMayProceed(turn, options);
-}
-
-async function preprodTurnMayProceed(
+export async function requirePreprodTurnMayProceed(
   turn: SavedPreprodTurn | PreprodTurnSubject,
-  { db = prisma }: { db?: Pick<Prisma.TransactionClient, "$queryRaw"> },
+  { db = prisma }: { db?: Pick<Prisma.TransactionClient, "$queryRaw"> } = {},
 ): Promise<number> {
   if (!isPreprodOn()) {
     throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
@@ -420,30 +391,25 @@ export async function networkStamp(
       WHERE "key" = ${PREPROD_PAUSE_KEY}
       FOR SHARE`;
     const turnId = typeof input === "string" ? undefined : input.admittedTurnId;
-    let generation: { key: string; cursorId: string | null }[];
-    if (turnId === undefined) {
-      generation = await tx.$queryRaw<
-        { key: string; cursorId: string | null }[]
-      >`
-        SELECT "key", "cursorId" FROM ${sharedTable("sync_metadata")}
-        WHERE "key" = ${PREPROD_GENERATION_KEY}`;
-    } else {
-      const [read] = await tx.$queryRaw<
-        { present: boolean; cursorId: string | null; admitted: boolean }[]
-      >`
-        SELECT EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
-            WHERE "key" = ${PREPROD_GENERATION_KEY}) AS present,
-          (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
-            WHERE "key" = ${PREPROD_GENERATION_KEY}) AS "cursorId",
-          EXISTS (SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
-            WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod'
-              AND t."preprodGeneration" = ${expected ?? null}::int) AS admitted`;
-      generation = read?.present
-        ? [{ key: PREPROD_GENERATION_KEY, cursorId: read.cursorId }]
-        : [];
-      admitted = read?.admitted === true;
-    }
-    control = controlOf([...pause, ...generation]);
+    const generation = await (turnId === undefined
+      ? tx.$queryRaw<{ key: string; cursorId: string | null }[]>`
+          SELECT "key", "cursorId" FROM ${sharedTable("sync_metadata")}
+          WHERE "key" = ${PREPROD_GENERATION_KEY}`
+      : tx.$queryRaw<
+          { key: string; cursorId: string | null; admitted: boolean }[]
+        >`
+          SELECT m."key", m."cursorId", EXISTS (
+              SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
+              WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod'
+            ) AS admitted
+          FROM (SELECT 1) AS one
+          LEFT JOIN ${sharedTable("sync_metadata")} m
+            ON m."key" = ${PREPROD_GENERATION_KEY}`);
+    admitted = generation.some((row) => "admitted" in row && row.admitted);
+    control = controlOf([
+      ...pause,
+      ...generation.filter((row) => row.key !== null),
+    ]);
   } catch (error) {
     if (isPrismaTransactionConflict(error)) throw error;
     reportUnavailable(error);

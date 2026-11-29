@@ -836,7 +836,6 @@ async function reservePreprodTurn(params: {
       // start takes the generation this read observes.
       const admittedGeneration = await requirePreprodTurnMayProceed(
         {
-          network: "preprod",
           sokoBotId,
           workspaceId: params.workspaceId,
           askerId: input.chat?.askedByUserId ?? input.userId,
@@ -930,10 +929,7 @@ async function takeOverPreprodReservation(
     });
     if (count === 0) return null;
     try {
-      await requirePreprodTurnMayProceed(
-        { id: turn.id, network: "preprod" },
-        { db: tx },
-      );
+      await requirePreprodTurnMayProceed({ id: turn.id }, { db: tx });
     } catch (error) {
       if (!(error instanceof DetachedNetworkRefusal)) throw error;
       refusal = error;
@@ -1769,15 +1765,6 @@ export class SokoBotControlPlane {
           leaseToken,
           safeRuntimeDiagnostic(error.message),
         );
-      } else if (error instanceof DetachedNetworkRefusal) {
-        // Refused before the runtime started: nothing ran, nothing is charged.
-        await this.settleTurn({
-          turnId: turn.id,
-          status: "FAILED",
-          refusedKind: error.kind,
-          clearSession: true,
-          leaseToken,
-        });
       } else {
         await this.failStartedTurn(turn.id, error, leaseToken);
       }
@@ -2026,18 +2013,13 @@ export class SokoBotControlPlane {
     };
   }
 
-  /** Ends work of another generation, or whose asker lost Preprod access. */
-  async finishStaleTurn(
-    turnId: string,
-    refusal?: DetachedNetworkRefusal,
-  ): Promise<boolean> {
+  async finishStaleTurn(turnId: string): Promise<boolean> {
     return this.settleTurn({
       turnId,
       status: "FAILED",
       errorKind: CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
       clearSession: true,
       staleNetwork: true,
-      ...(refusal ? { refusedKind: refusal.kind } : {}),
     });
   }
 
@@ -2051,8 +2033,6 @@ export class SokoBotControlPlane {
     providerCompletedAt?: Date;
     requireMissingEveSession?: boolean;
     staleNetwork?: true;
-    /** A Preprod refusal before the runtime ran: settled like a stale turn. */
-    refusedKind?: string;
   }): Promise<boolean> {
     const billingScope = createNetworkScope("mainnet");
     // Set inside the transaction and read after it commits, because the
@@ -2127,13 +2107,8 @@ export class SokoBotControlPlane {
       if (input.leaseToken && turn.leaseToken !== input.leaseToken)
         return false;
 
-      // Refused: settled without a charge, a delivery or an answer.
-      let refusedKind =
-        input.refusedKind ??
-        (input.staleNetwork
-          ? CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE
-          : undefined);
-      let canCharge = refusedKind === undefined;
+      let staleNetwork = input.staleNetwork === true;
+      let canCharge = !staleNetwork;
       let resumedScope: NetworkScope | undefined;
       // An admitted Preprod turn decides its charge and its reply here, in
       // this one transaction: its generation current, it is charged once and
@@ -2148,11 +2123,10 @@ export class SokoBotControlPlane {
         } catch (error) {
           if (!(error instanceof DetachedNetworkRefusal)) throw error;
           canCharge = false;
-          if (error.final) refusedKind = error.kind;
+          staleNetwork = error.final;
           resumedScope = createRefusedNetworkScope(error);
         }
       }
-      const staleNetwork = refusedKind !== undefined;
       const usageCharge = !canCharge
         ? null
         : await recordSokoBotTurnUsage(
@@ -2209,7 +2183,7 @@ export class SokoBotControlPlane {
           message: input.errorDetail,
         }) === AI_BUDGET_EXCEEDED;
       const errorKind = staleNetwork
-        ? refusedKind
+        ? CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE
         : budgetExceeded
           ? AI_BUDGET_EXCEEDED
           : usageCharge?.shortfall
@@ -4016,15 +3990,6 @@ export class SokoBotControlPlane {
             ? safeRuntimeDiagnostic(error.message)
             : "Eve acceptance response was lost",
         );
-      } else if (error instanceof DetachedNetworkRefusal) {
-        // Refused before the runtime started: nothing ran, nothing is charged.
-        await this.settleTurn({
-          turnId: turn.id,
-          status: "FAILED",
-          refusedKind: error.kind,
-          clearSession: true,
-          leaseToken,
-        });
       } else {
         await this.failStartedTurn(turn.id, error, leaseToken);
       }

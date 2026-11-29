@@ -1174,13 +1174,8 @@ describe("SokoBotControlPlane lifecycle", () => {
     // The settlement's one read of the admitted Preprod turn's control: its
     // generation current (a pause would pass).
     transactionQueryRawMock.mockResolvedValueOnce([
-      {
-        hasPause: true,
-        pause: "open",
-        hasGeneration: true,
-        generation: "7",
-        admitted: true,
-      },
+      { key: "network-pause:preprod", cursorId: "open", admitted: true },
+      { key: "network-generation:preprod", cursorId: "7", admitted: true },
     ]);
     await new SokoBotControlPlane()["settleTurn"]({
       turnId: "turn_1",

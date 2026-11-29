@@ -124,7 +124,7 @@ export async function authorize(
       const { sokoBotControlPlane } = await import(
         "../soko-bot-control-plane.service"
       );
-      await sokoBotControlPlane.finishStaleTurn(turn.id, error);
+      await sokoBotControlPlane.finishStaleTurn(turn.id);
     }
     throw error;
   });
