@@ -1654,6 +1654,38 @@ describe.skipIf(!enabled)(
         await expect(approval.receipts()).resolves.toBe(0);
       });
 
+      // Carbon, #8659 (finding 6): a hire resolved inside its own turn has
+      // nobody to answer it later; refused by the seller guard, it ends.
+      it("ends a Preprod hire its own turn resolves while no scoped seller may take it", async () => {
+        const { prepareDecision } = await import(
+          "./soko-bot-runtime/decision-claim"
+        );
+        await writeControl("open", "3");
+        const fixture = await seed();
+        const { turn, decision } = await seedHireApproval(fixture);
+        await prisma.sokoBotPendingDecision.update({
+          where: { id: decision.id },
+          data: { status: "PENDING" },
+        });
+        await expect(
+          prepareDecision(
+            runtime["operations"],
+            fixture.userId,
+            decision.id,
+            true,
+            false,
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+        await expect(
+          prisma.sokoBotPendingDecision.findUnique({
+            where: { id: decision.id },
+          }),
+        ).resolves.toMatchObject({ status: "EXPIRED" });
+        await expect(
+          prisma.sokoBotToolCall.count({ where: { turnId: turn.id } }),
+        ).resolves.toBe(0);
+      });
+
       it.each([
         ["paused", "paused", "3"],
         ["unavailable", "open", "not a count"],
