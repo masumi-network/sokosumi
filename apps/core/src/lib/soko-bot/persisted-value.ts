@@ -69,6 +69,37 @@ export function sanitizePersistedValue(
   return result;
 }
 
+/**
+ * Strips NUL bytes and lone UTF-16 surrogates from every string in a JSON
+ * payload so Postgres `jsonb` accepts it, without clipping arrays or truncating
+ * long fields (unlike `sanitizePersistedValue`).
+ */
+export function storableJsonValue(
+  value: unknown,
+  seen = new WeakSet<object>(),
+): RuntimeJsonValue {
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") return storableText(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "bigint") return value.toString();
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value !== "object") return String(value);
+  if (seen.has(value)) return "[Circular]";
+  seen.add(value);
+  if (Array.isArray(value)) {
+    const items = value.map((item) => storableJsonValue(item, seen));
+    seen.delete(value);
+    return items;
+  }
+  const result: Record<string, RuntimeJsonValue> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry === undefined) continue;
+    result[storableText(key)] = storableJsonValue(entry, seen);
+  }
+  seen.delete(value);
+  return result;
+}
+
 /** The longest prefix of `value` within `maxBytes` of UTF-8. */
 export function truncateUtf8(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
@@ -81,6 +112,17 @@ export function truncateUtf8(value: string, maxBytes: number): string {
     } else {
       high = middle - 1;
     }
+  }
+  // Back up before a split surrogate pair instead of replacing with U+FFFD.
+  if (
+    low > 0 &&
+    low < value.length &&
+    value.charCodeAt(low - 1) >= 0xd800 &&
+    value.charCodeAt(low - 1) <= 0xdbff &&
+    value.charCodeAt(low) >= 0xdc00 &&
+    value.charCodeAt(low) <= 0xdfff
+  ) {
+    low -= 1;
   }
   // A cut inside a surrogate pair leaves half of it; Postgres refuses that.
   return value.slice(0, low).toWellFormed();
@@ -124,7 +166,8 @@ function compactCalendarReferences(value: unknown) {
 const ELLIPSIS_BYTES = Buffer.byteLength("…", "utf8");
 const STRATEGY_RECEIPT_BUDGET_BYTES = 6_400;
 const STRATEGY_ID_LIST_CAP = 20;
-const STRATEGY_ID_LIST_MAX_BYTES = 900;
+const STRATEGY_ID_LIST_MAX_BYTES = 1_200;
+const STRATEGY_VERSION_ID_MAX_BYTES = 256;
 const STRATEGY_NEXT_MAX_BYTES = 1_800;
 
 /**
@@ -136,7 +179,13 @@ function compactReceiptLine(item: string, maxBytes: number): string {
   if (Buffer.byteLength(item, "utf8") <= maxBytes) return item;
   if (maxBytes <= ELLIPSIS_BYTES) return truncateUtf8(item, maxBytes);
   const open = item.indexOf('"');
-  const close = open >= 0 ? item.lastIndexOf('"') : -1;
+  const closeBeforeMeta = open >= 0 ? item.indexOf('" (', open + 1) : -1;
+  const close =
+    closeBeforeMeta > open
+      ? closeBeforeMeta
+      : open >= 0
+        ? item.lastIndexOf('"')
+        : -1;
   if (open >= 0 && close > open) {
     const prefix = item.slice(0, open + 1);
     const title = item.slice(open + 1, close);
@@ -219,14 +268,14 @@ function compactIdArray(
       omitted += 1;
       continue;
     }
-    const id = truncateUtf8(rawId, 120);
-    const encodedBytes = Buffer.byteLength(JSON.stringify(id), "utf8") + 1;
+    // Never slice an ID mid-string: keep whole lookup keys or omit and count.
+    const encodedBytes = Buffer.byteLength(JSON.stringify(rawId), "utf8") + 1;
     if (bytes + encodedBytes > maxBytes) {
       omitted += 1;
       continue;
     }
     bytes += encodedBytes;
-    ids.push(id);
+    ids.push(rawId);
   }
   return { ids, omitted };
 }
@@ -286,6 +335,15 @@ function compactStrategySaveReceipts(value: unknown): Record<string, unknown> {
   const clippedEntryIdsMore =
     positiveInt(record.clippedEntryIdsMore) + clippedEntries.omitted;
 
+  const versionId =
+    typeof record.versionId === "string" &&
+    Buffer.byteLength(record.versionId, "utf8") <= STRATEGY_VERSION_ID_MAX_BYTES
+      ? record.versionId
+      : undefined;
+  const calendarReadCall = versionId
+    ? `read_calendar({ versionId: ${JSON.stringify(versionId)} })`
+    : "read_calendar";
+
   const extraNotes: string[] = [];
   if (
     outsideFromList.ids.length > 0 &&
@@ -297,9 +355,19 @@ function compactStrategySaveReceipts(value: unknown): Record<string, unknown> {
         : "Full outsidePlanPosts excerpts were omitted from this stored copy; inspect outsidePlanPostIds with get_social_post or list_social_posts.",
     );
   }
+  if (clippedEntries.omitted > 0) {
+    extraNotes.push(
+      `Some clipped plan-only entry IDs were omitted from this stored copy (${clippedEntryIdsMore} remaining); call ${calendarReadCall} to inspect them.`,
+    );
+  }
+  if (clippedPosts.omitted > 0) {
+    extraNotes.push(
+      `Some clipped Social post IDs were omitted from this stored copy (${clippedPostIdsMore} remaining); call list_social_posts to inspect them.`,
+    );
+  }
   if (postsChangedMore > 0 || postsNotChangedMore > 0) {
     extraNotes.push(
-      `Additional post-change receipts were omitted from this stored copy (${postsChangedMore} changed, ${postsNotChangedMore} refused); call read_calendar or list_social_posts to verify the rest.`,
+      `Additional post-change receipts were omitted from this stored copy (${postsChangedMore} changed, ${postsNotChangedMore} refused); call ${calendarReadCall} or list_social_posts to verify the rest.`,
     );
   }
   const rawNext = typeof record.next === "string" ? record.next : "";
@@ -313,9 +381,7 @@ function compactStrategySaveReceipts(value: unknown): Record<string, unknown> {
 
   return {
     ...(typeof record.written === "boolean" ? { written: record.written } : {}),
-    ...(typeof record.versionId === "string"
-      ? { versionId: truncateUtf8(record.versionId, 120) }
-      : {}),
+    ...(versionId ? { versionId } : {}),
     ...(typeof record.approved === "boolean"
       ? { approved: record.approved }
       : {}),

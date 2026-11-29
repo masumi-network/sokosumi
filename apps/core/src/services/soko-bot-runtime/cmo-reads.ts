@@ -9,6 +9,7 @@ import { parseBrandBrain } from "@/services/brand-brain.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { listCmoReports } from "@/services/cmo-reports.service";
 import {
+  cmoStrategyVersionForProject,
   cmoTurnExecutesPlan,
   cmoWorkingStrategy,
 } from "@/services/cmo-strategy.service";
@@ -99,14 +100,29 @@ async function turnSeesThePlan(turnId: string): Promise<boolean> {
   return packet?.workspace?.marketing != null;
 }
 
-/** The strategy version this turn works on: the approved one while it executes. */
+/** The strategy version this turn works on: explicit project-scoped versionId, or approved while executing. */
 async function workingPlan(
   authorized: AuthorizedSokoBotRuntime,
   projectId: string,
+  versionId?: string,
 ): Promise<{
+  versionId: string | null;
   plan: MarketingStrategyPlan | null;
   approved: boolean;
 }> {
+  if (versionId) {
+    const version = await cmoStrategyVersionForProject(projectId, versionId);
+    if (!version) {
+      throw new SokoBotRuntimeValidationError(
+        "No strategy version with this id exists for this project.",
+      );
+    }
+    return {
+      versionId: version.id,
+      plan: await readMarketingPlan(version),
+      approved: version.approvedAt != null,
+    };
+  }
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: authorized.turn.id },
     select: { source: true, clientTurnId: true },
@@ -116,9 +132,67 @@ async function workingPlan(
     turn ? cmoTurnExecutesPlan(turn) : false,
   );
   return {
+    versionId: version?.id ?? null,
     plan: await readMarketingPlan(version),
     approved: version?.approvedAt != null,
   };
+}
+
+/** Room reserved for JSON envelope fields around one chunked calendar entry. */
+const SINGLE_ENTRY_CHUNK_OVERHEAD_BYTES = 1_536;
+
+/**
+ * Slices a contiguous chunk of `raw` starting at `start` whose JSON-encoded
+ * form fits within `maxEncodedBytes`, never splitting a UTF-16 surrogate pair
+ * so concatenating successive chunks reproduces `raw` verbatim.
+ */
+function sliceJsonChunkWithinBytes(
+  raw: string,
+  start: number,
+  maxEncodedBytes: number,
+): string {
+  if (start >= raw.length) return "";
+  let low = start;
+  let high = raw.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (
+      Buffer.byteLength(JSON.stringify(raw.slice(start, mid)), "utf8") <=
+      maxEncodedBytes
+    ) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  if (
+    low > start &&
+    low < raw.length &&
+    raw.charCodeAt(low - 1) >= 0xd800 &&
+    raw.charCodeAt(low - 1) <= 0xdbff &&
+    raw.charCodeAt(low) >= 0xdc00 &&
+    raw.charCodeAt(low) <= 0xdfff
+  ) {
+    low -= 1;
+  }
+  return raw.slice(start, low);
+}
+
+function projectCalendarEntry(
+  entry: MarketingStrategyPlan["calendar"][number],
+  fields: readonly string[] | undefined,
+): Record<string, unknown> {
+  if (!fields || fields.length === 0) {
+    return entry as unknown as Record<string, unknown>;
+  }
+  const source = entry as unknown as Record<string, unknown>;
+  const picked: Record<string, unknown> = { id: entry.id };
+  for (const field of fields) {
+    if (field in source && source[field] !== undefined) {
+      picked[field] = source[field];
+    }
+  }
+  return picked;
 }
 
 function isoDay(value: Date): string {
@@ -153,7 +227,11 @@ export async function executeCmoRead(
         throw new SokoBotRuntimeValidationError(
           `Read at most ${MAX_CALENDAR_DAYS} days at once, with to on or after from.`,
         );
-      const { plan, approved } = await workingPlan(authorized, cuso.projectId);
+      const {
+        versionId: resolvedVersionId,
+        plan,
+        approved,
+      } = await workingPlan(authorized, cuso.projectId, query.versionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
       const matching = plan.calendar.filter(
@@ -166,16 +244,81 @@ export async function executeCmoRead(
           (!query.pillar || same(entry.pillar, query.pillar)) &&
           (!query.status || same(entry.status, query.status)),
       );
-      const { items, more } = capped(matching);
+      const projected = matching.map((entry) =>
+        projectCalendarEntry(entry, query.fields),
+      );
+      const strategyMeta = {
+        ...(resolvedVersionId ? { versionId: resolvedVersionId } : {}),
+        month: plan.month,
+        approved,
+      };
+      const { items, more } =
+        query.offset === undefined
+          ? capped(projected)
+          : { items: [], more: projected.length };
+      if (items.length === 0 && projected.length > 0) {
+        const target = projected[0]!;
+        const fullTarget = matching[0]!;
+        const raw = JSON.stringify(target);
+        const requestedOffset = query.offset ?? 0;
+        const start =
+          requestedOffset > 0 &&
+          requestedOffset < raw.length &&
+          raw.charCodeAt(requestedOffset) >= 0xdc00 &&
+          raw.charCodeAt(requestedOffset) <= 0xdfff
+            ? requestedOffset - 1
+            : Math.min(requestedOffset, raw.length);
+        const chunkBudget =
+          CMO_READ_CAP_BYTES - SINGLE_ENTRY_CHUNK_OVERHEAD_BYTES;
+        const chunk = sliceJsonChunkWithinBytes(raw, start, chunkBudget);
+        const nextOffset =
+          start + chunk.length < raw.length ? start + chunk.length : null;
+        const remainingPieces = projected.length - 1;
+        const versionArg = resolvedVersionId
+          ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
+          : "";
+        const fieldsArg = query.fields
+          ? `, fields: ${JSON.stringify(query.fields)}`
+          : "";
+        return {
+          strategy: strategyMeta,
+          ...(ids ? { ids: [...ids] } : { from, to }),
+          pieces: [
+            {
+              id: fullTarget.id,
+              partial: true,
+              offset: start,
+              nextOffset,
+              totalLength: raw.length,
+              chunk,
+              availableFields: Object.keys(fullTarget),
+            },
+          ],
+          matched: matching.length,
+          ...(remainingPieces > 0 ? { more: remainingPieces } : {}),
+          note:
+            nextOffset !== null
+              ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.`
+              : remainingPieces > 0
+                ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}.`
+                : `Reached the end of entry ${fullTarget.id}.`,
+        };
+      }
+      const remainingIds =
+        ids && more > 0 ? matching.slice(items.length).map((e) => e.id) : [];
       return {
-        strategy: { month: plan.month, approved },
+        strategy: strategyMeta,
         ...(ids ? { ids: [...ids] } : { from, to }),
         pieces: items,
         matched: matching.length,
         ...(more > 0
           ? {
               more,
-              note: `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
+              ...(remainingIds.length > 0 ? { remainingIds } : {}),
+              note:
+                remainingIds.length > 0
+                  ? `${more} more matched ${more === 1 ? "piece did" : "pieces did"} not fit in one read: call read_calendar with ids: ${JSON.stringify(remainingIds)}${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""} (or narrow with fields).`
+                  : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
             }
           : {}),
         ...(matching.length === 0

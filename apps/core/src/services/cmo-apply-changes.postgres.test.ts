@@ -63,6 +63,10 @@ import {
   updateSocialPost,
 } from "@/services/social-posts.service";
 import {
+  CMO_READ_CAP_BYTES,
+  executeCmoRead,
+} from "@/services/soko-bot-runtime/cmo-reads";
+import {
   cmoStrategyStepAnswer,
   listOutsidePlanUpcomingPosts,
   replayWriteStrategyResult,
@@ -3838,5 +3842,335 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     );
     expect(replayed.outsidePlanPostsMore).toBe(1);
     expect(replayed.clippedEntryIds).toEqual(["plan-only-1"]);
+  });
+
+  it("persists cmo.strategy_step.ended to PG jsonb cleanly when an outside post has an emoji across the 240-char excerpt boundary", async () => {
+    const world = await seed();
+    const emojiCaption = `${"A".repeat(238)}🚀 trailing text with old $29/mo`;
+    const standalone = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        socialConnectionId: null,
+        text: emojiCaption,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T10:00:00.000Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+
+    const nextPlan = plan(
+      BASE.map((item) =>
+        item.id === "drop"
+          ? { ...item, brief: "Updated brief: Starter is now $39/mo." }
+          : item,
+      ),
+    );
+    const cand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(nextPlan) },
+      select: { id: true },
+    });
+    const outcome = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+    });
+    expect(outcome.applied).toBe(true);
+
+    const surfaced = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: cand.id,
+      planIds: new Set(nextPlan.calendar.map((item) => item.id)),
+    });
+    const matched = surfaced.items.find((item) => item.id === standalone.id);
+    expect(matched).toBeDefined();
+    expect(matched?.copyClipped).toBe(true);
+    expect(matched?.copy.isWellFormed()).toBe(true);
+
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const sessionId = randomUUID();
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage: "Update Starter pricing.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+
+    const stepEnd = {
+      state: "saved" as const,
+      versionId: cand.id,
+      toOwner: "Updated pricing.",
+      fixed: 0,
+      left: [],
+      apply: outcome,
+      outsidePlanPosts: surfaced.items,
+      ...(surfaced.more > 0 ? { outsidePlanPostsMore: surfaced.more } : {}),
+    };
+    const log = new RuntimeEventLog(turn.id, sessionId);
+    await expect(
+      log.append(
+        runtimeEvent("cmo.strategy_step.ended", {
+          ...stepEnd,
+          step: 1,
+        } as never),
+      ),
+    ).resolves.toBeUndefined();
+
+    const storedEvents = await prisma.sokoBotRuntimeEvent.findMany({
+      where: { turnId: turn.id, type: "cmo.strategy_step.ended" },
+      select: { id: true, data: true },
+    });
+    expect(storedEvents).toHaveLength(1);
+    const storedAnswer = persistedToolResult(
+      {
+        ...cmoStrategyStepAnswer(stepEnd, false, false),
+        blob: "字".repeat(8_000),
+      },
+      "write_strategy",
+    );
+    const replayed = (await replayWriteStrategyResult(
+      turn.id,
+      storedAnswer,
+    )) as Record<string, unknown>;
+    expect(replayed.versionId).toBe(cand.id);
+    expect(
+      (replayed.outsidePlanPosts as { id: string; copy: string }[]).find(
+        (item) => item.id === standalone.id,
+      )?.copy,
+    ).toBe(matched?.copy);
+  });
+
+  it("reads an exact >24 KiB multilingual carousel from a project-scoped approved versionId even after a newer pending proposal exists", async () => {
+    const world = await seed();
+    const hanId = `${"计划条目".repeat(13)}一二三`;
+    expect(hanId.length).toBe(55);
+    const largeEntry: CmoCalendarEntry = {
+      ...entry(hanId, 6, "instagram"),
+      title: "多语言十页轮播",
+      format: "carousel",
+      status: "idea",
+      brief: `Approved strategy brief: Starter is $29/mo. ${"详细产品方案说明".repeat(220)}`,
+      visual: `Visual direction: ${"多语言视觉设计细节".repeat(200)}`,
+      draft: `Carousel caption: ${"完整多语言说明文案".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(40)}${i === 9 ? " 批准版本旧价$29" : ""}`,
+      ),
+    };
+    expect(
+      Buffer.byteLength(JSON.stringify(largeEntry), "utf8"),
+    ).toBeGreaterThan(CMO_READ_CAP_BYTES);
+
+    const approvedPlan = plan([...BASE, largeEntry]);
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { approvedAt: null, approvedByUserId: null },
+    });
+    const approvedVersion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(approvedPlan),
+        approvedAt: new Date(),
+        approvedByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+
+    // A newer unapproved proposal modifies the same entry ID with a different price.
+    const pendingProposalPlan = plan([
+      ...BASE,
+      {
+        ...largeEntry,
+        brief: "Pending proposal brief: Starter is $99/mo.",
+        visual: "Pending visual",
+        draft: "Pending draft $99",
+        slides: ["Pending proposal slide $99"],
+      },
+    ]);
+    const pendingVersion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(pendingProposalPlan),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+
+    // Another project's strategy must never be readable across project boundaries.
+    const otherProject = await prisma.project.create({
+      data: {
+        name: "Other Project",
+        workspaceId: world.workspaceId,
+      },
+      select: { id: true },
+    });
+    const otherVersion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: otherProject.id,
+        plan: jsonInput(plan(BASE)),
+        approvedAt: new Date(),
+        approvedByUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage: "Check the carousel.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+      },
+      askedByKind: "OWNER" as const,
+    };
+
+    // Without versionId on a chat turn, read_calendar reads the newest (pending) strategy.
+    const withoutVersion = (await executeCmoRead(
+      {
+        turnId: turn.id,
+        sessionId: randomUUID(),
+        toolCallId: "rc-pending",
+        capability: "read_calendar",
+        input: { ids: [hanId] },
+      } as never,
+      authorized as never,
+    )) as {
+      strategy: { versionId?: string; approved: boolean };
+      pieces: { brief: string }[];
+    };
+    expect(withoutVersion.strategy.versionId).toBe(pendingVersion.id);
+    expect(withoutVersion.strategy.approved).toBe(false);
+    expect(withoutVersion.pieces[0]?.brief).toContain("$99/mo");
+
+    // With versionId pinned to the approved strategy, exact-ID read streams the full >24 KiB carousel.
+    const chunks: string[] = [];
+    let offset: number | undefined;
+    let reads = 0;
+    while (reads < 10) {
+      reads += 1;
+      const page = (await executeCmoRead(
+        {
+          turnId: turn.id,
+          sessionId: randomUUID(),
+          toolCallId: `rc-approved-${reads}`,
+          capability: "read_calendar",
+          input: {
+            versionId: approvedVersion.id,
+            ids: [hanId],
+            ...(offset !== undefined ? { offset } : {}),
+          },
+        } as never,
+        authorized as never,
+      )) as {
+        strategy: { versionId?: string; approved: boolean };
+        pieces: {
+          id: string;
+          partial: boolean;
+          offset: number;
+          nextOffset: number | null;
+          chunk: string;
+        }[];
+        matched: number;
+      };
+      expect(page.strategy.versionId).toBe(approvedVersion.id);
+      expect(page.strategy.approved).toBe(true);
+      expect(page.matched).toBe(1);
+      expect(page.pieces).toHaveLength(1);
+      expect(
+        Buffer.byteLength(JSON.stringify(page.pieces), "utf8"),
+      ).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
+      const part = page.pieces[0]!;
+      expect(part.id).toBe(hanId);
+      expect(part.partial).toBe(true);
+      expect(part.chunk.isWellFormed()).toBe(true);
+      chunks.push(part.chunk);
+      if (part.nextOffset === null) break;
+      offset = part.nextOffset;
+    }
+    expect(reads).toBeGreaterThan(1);
+    const full = JSON.parse(chunks.join("")) as {
+      id: string;
+      brief: string;
+      slides: string[];
+    };
+    expect(full.id).toBe(hanId);
+    expect(full.brief).toContain("$29/mo");
+    expect(full.slides).toHaveLength(10);
+    expect(full.slides[9]).toContain("批准版本旧价$29");
+
+    // Cross-project versionId is strictly refused.
+    await expect(
+      executeCmoRead(
+        {
+          turnId: turn.id,
+          sessionId: randomUUID(),
+          toolCallId: "rc-other-project",
+          capability: "read_calendar",
+          input: { versionId: otherVersion.id, ids: [hanId] },
+        } as never,
+        authorized as never,
+      ),
+    ).rejects.toThrow(/No strategy version with this id exists/);
   });
 });

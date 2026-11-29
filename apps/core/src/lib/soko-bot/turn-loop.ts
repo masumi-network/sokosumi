@@ -22,6 +22,7 @@ import {
   sokoBotToolDescription,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -37,7 +38,10 @@ import {
   type OwnerAuthorityTurnClient,
   resolveTurnOwnerAuthority,
 } from "@/lib/soko-bot/owner-authority";
-import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
+import {
+  sanitizePersistedValue,
+  storableJsonValue,
+} from "@/lib/soko-bot/persisted-value";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   turnReasoningEffortOptions,
@@ -232,7 +236,7 @@ export class RuntimeEventLog {
           startIndex: latest ? latest.startIndex + 1 : 0,
           eventId: event.meta.id,
           type: event.type,
-          data: { ...event.data },
+          data: jsonInput(storableJsonValue({ ...event.data })),
           createdAt: await databaseNow(tx),
           occurredAt: new Date(event.meta.at),
         },

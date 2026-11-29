@@ -145,6 +145,17 @@ export async function cmoWorkingStrategy(
   );
 }
 
+/** Resolves a specific strategy version strictly within the authorized Project. */
+export async function cmoStrategyVersionForProject(
+  projectId: string,
+  versionId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<MarketingStrategy | null> {
+  return db.marketingStrategy.findFirst({
+    where: { id: versionId, projectId },
+  });
+}
+
 const DAY_MS = 86_400_000;
 
 /** The four weeks a new plan covers: tomorrow through 27 days later. */

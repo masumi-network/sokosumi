@@ -1348,7 +1348,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     });
     expect(planOnlyAnswer).not.toHaveProperty("clippedPostIds");
     expect(String(planOnlyAnswer.next)).toContain(
-      "read_calendar({ ids: clippedEntryIds })",
+      'read_calendar({ versionId: "v2", ids: clippedEntryIds })',
     );
     expect(String(planOnlyAnswer.next)).not.toContain("read_strategy");
     expect(String(planOnlyAnswer.next)).not.toContain(
@@ -1398,8 +1398,25 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     });
     expect(String(mixedAnswer.next)).toContain("get_social_post");
     expect(String(mixedAnswer.next)).toContain(
-      "read_calendar({ ids: clippedEntryIds })",
+      'read_calendar({ versionId: "v2", ids: clippedEntryIds })',
     );
+
+    // Unicode-safe clipping: emojis crossing 280/140/220 boundaries never produce lone UTF-16 surrogates.
+    const emojiBrief = buildCmoStrategyChangeBrief("Acme", "Update pricing", [
+      {
+        entry: {
+          ...entry("emoji-1", "Launch"),
+          socialPostId: "social-emoji-1",
+          status: "scheduled",
+          draft: `${"A".repeat(278)}🚀 after emoji`,
+          brief: `${"B".repeat(218)}🎉 brief tail`,
+        },
+        firstComment: `${"C".repeat(138)}🔥 comment tail\u0000`,
+      },
+    ]);
+    expect(emojiBrief.calendarDetailsTruncated).toBe(true);
+    expect(emojiBrief.brief.isWellFormed()).toBe(true);
+    expect(emojiBrief.brief).not.toContain("\u0000");
 
     // Clipped outsidePlanPosts item also propagates calendarDetailsTruncated + clippedPostIds; pending omits all.
     const outsideClipped = cmoStrategyStepAnswer(

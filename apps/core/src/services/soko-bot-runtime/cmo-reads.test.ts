@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   findCuso: vi.fn(),
   reports: vi.fn(),
   workingStrategy: vi.fn(),
+  strategyVersionForProject: vi.fn(),
   readPlan: vi.fn(),
   moves: vi.fn(),
   snapshotFind: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("@/services/cmo-reports.service", () => ({
   listCmoReports: mocks.reports,
 }));
 vi.mock("@/services/cmo-strategy.service", () => ({
+  cmoStrategyVersionForProject: mocks.strategyVersionForProject,
   cmoWorkingStrategy: mocks.workingStrategy,
   cmoTurnExecutesPlan: (turn: { clientTurnId: string | null }) =>
     turn.clientTurnId?.startsWith("cmo:production:") ?? false,
@@ -306,5 +308,140 @@ describe("executeCmoRead", () => {
     await expect(
       executeCmoRead(call("read_report", { id: "nope" }), authorized(), NOW),
     ).rejects.toThrow(/No report has this id/);
+  });
+
+  it("streams a single >24 KiB multilingual carousel entry via offset chunks and supports fields projection", async () => {
+    const versionId = "01960001-0001-7001-8001-000000000111";
+    const largeCarousel = {
+      id: "carousel-zh-big",
+      date: "2026-12-08",
+      channel: "instagram",
+      format: "carousel",
+      title: "大型多语言轮播",
+      status: "idea",
+      brief: "重点介绍产品特性与定价详情",
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"多语言内容详情".repeat(130)} ${i === 9 ? "尾页旧价$19" : ""}`,
+      ),
+    };
+    expect(
+      Buffer.byteLength(JSON.stringify(largeCarousel), "utf8"),
+    ).toBeGreaterThan(CMO_READ_CAP_BYTES);
+    mocks.workingStrategy.mockResolvedValue({ id: versionId, approvedAt: NOW });
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [largeCarousel],
+    });
+
+    // Narrowing with fields returns structured fields directly when under 24 KiB.
+    const projected = (await executeCmoRead(
+      call("read_calendar", {
+        ids: ["carousel-zh-big"],
+        fields: ["title", "brief"],
+      }),
+      authorized(),
+      NOW,
+    )) as { pieces: Record<string, unknown>[]; matched: number };
+    expect(projected.matched).toBe(1);
+    expect(projected.pieces).toEqual([
+      {
+        id: "carousel-zh-big",
+        title: "大型多语言轮播",
+        brief: "重点介绍产品特性与定价详情",
+      },
+    ]);
+
+    // Exact-ID full read never returns pieces: []; chunked offset reads reconstruct the full entry.
+    const chunks: string[] = [];
+    let offset: number | undefined;
+    let steps = 0;
+    while (steps < 10) {
+      steps += 1;
+      const page = (await executeCmoRead(
+        call("read_calendar", {
+          ids: ["carousel-zh-big"],
+          ...(offset !== undefined ? { offset } : {}),
+        }),
+        authorized(),
+        NOW,
+      )) as {
+        pieces: {
+          id: string;
+          partial: boolean;
+          offset: number;
+          nextOffset: number | null;
+          chunk: string;
+          availableFields: string[];
+        }[];
+        matched: number;
+        note: string;
+      };
+      expect(page.matched).toBe(1);
+      expect(page.pieces).toHaveLength(1);
+      expect(
+        Buffer.byteLength(JSON.stringify(page.pieces), "utf8"),
+      ).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
+      const part = page.pieces[0]!;
+      expect(part.id).toBe("carousel-zh-big");
+      expect(part.partial).toBe(true);
+      expect(part.chunk.isWellFormed()).toBe(true);
+      expect(part.availableFields).toContain("slides");
+      chunks.push(part.chunk);
+      if (part.nextOffset === null) break;
+      expect(part.nextOffset).toBeGreaterThan(part.offset);
+      expect(page.note).toContain(`offset: ${part.nextOffset}`);
+      offset = part.nextOffset;
+    }
+    expect(steps).toBeGreaterThan(1);
+    const reconstructed = JSON.parse(chunks.join("")) as typeof largeCarousel;
+    expect(reconstructed).toEqual(largeCarousel);
+    expect(reconstructed.slides[9]).toContain("尾页旧价$19");
+  });
+
+  it("resolves project-scoped versionId on read_calendar and rejects unknown/cross-project versionId", async () => {
+    const approvedId = "01960001-0001-7001-8001-000000000222";
+    const otherProjectVersionId = "01960001-0001-7001-8001-000000000333";
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, versionId: string) =>
+        projectId === "project-1" && versionId === approvedId
+          ? { id: approvedId, approvedAt: NOW }
+          : null,
+    );
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [{ ...piece(1, 5), brief: "Approved price $29/mo" }],
+    });
+
+    const result = (await executeCmoRead(
+      call("read_calendar", { versionId: approvedId, ids: ["piece-1"] }),
+      authorized(),
+      NOW,
+    )) as {
+      strategy: { versionId?: string; approved: boolean };
+      pieces: { brief: string }[];
+    };
+    expect(mocks.strategyVersionForProject).toHaveBeenCalledWith(
+      "project-1",
+      approvedId,
+    );
+    expect(mocks.workingStrategy).not.toHaveBeenCalled();
+    expect(result.strategy).toMatchObject({
+      versionId: approvedId,
+      approved: true,
+    });
+    expect(result.pieces[0]?.brief).toBe("Approved price $29/mo");
+
+    await expect(
+      executeCmoRead(
+        call("read_calendar", {
+          versionId: otherProjectVersionId,
+          ids: ["piece-1"],
+        }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/No strategy version with this id exists/);
   });
 });

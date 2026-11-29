@@ -206,17 +206,28 @@ const BRIEF_EXCERPT_CHARS = 220;
 const OUTSIDE_PLAN_POST_CAP = 20;
 const OUTSIDE_PLAN_COPY_CHARS = 240;
 const CLIPPED_POST_ID_CAP = 20;
+const EXCERPT_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 function compactExcerptWithFlag(
   value: string | null | undefined,
   max: number,
 ): { text: string; clipped: boolean } {
-  const normalized = (value ?? "").replace(/\s+/g, " ").trim();
+  const normalized = (value ?? "")
+    .replaceAll("\u0000", "")
+    .toWellFormed()
+    .replace(/\s+/g, " ")
+    .trim();
   if (!normalized || normalized.length <= max) {
     return { text: normalized, clipped: false };
   }
+  const budget = Math.max(0, max - 1);
+  let prefix = "";
+  for (const { segment } of EXCERPT_GRAPHEMES.segment(normalized)) {
+    if (prefix.length + segment.length > budget) break;
+    prefix += segment;
+  }
   return {
-    text: `${normalized.slice(0, max - 1).trimEnd()}…`,
+    text: `${prefix.trimEnd()}…`,
     clipped: true,
   };
 }
@@ -1217,14 +1228,15 @@ export function cmoStrategyStepAnswer(
       outsidePosts.length > 0
         ? ` outsidePlanPosts lists upcoming unsent posts Core did not rewrite or whose existing first comment Core kept (standalone posts, older-version posts, linked video copies, and planned posts carrying a plannedEntryId + firstComment). Check both copy and firstComment on each item and update affected posts directly via update_social_post using their id before saying nothing else matched.${moreNote}`
         : moreNote;
+    const versionArg = JSON.stringify(end.versionId);
     const clippedNote = detailsTruncated
       ? clippedPostIds.length > 0 && clippedEntryIds.length > 0
-        ? " Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds), and read full plan-only calendar entries with read_calendar({ ids: clippedEntryIds }) before telling the owner nothing else matched."
+        ? ` Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds), and read full plan-only calendar entries with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
         : clippedPostIds.length > 0
           ? " Some upcoming posts had clipped copy, clipped first comments, or omitted calendar details (calendarDetailsTruncated: true). Read their full text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds) before telling the owner nothing else matched."
           : clippedEntryIds.length > 0
-            ? " Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Read their full details with read_calendar({ ids: clippedEntryIds }) before telling the owner nothing else matched."
-            : " Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full entries with read_calendar or inspect upcoming posts with list_social_posts before telling the owner nothing else matched."
+            ? ` Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Read their full details with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
+            : ` Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full entries with read_calendar({ versionId: ${versionArg} }) or inspect upcoming posts with list_social_posts before telling the owner nothing else matched.`
       : "";
     const incompleteNote = outsideIncomplete
       ? " Core could not inspect other upcoming posts, planned first comments, or linked video copies (outsidePlanPostsIncomplete: true). Call list_social_posts to check standalone posts, older-version posts, linked video copies, and planned posts' firstComment before telling the owner nothing else matched."

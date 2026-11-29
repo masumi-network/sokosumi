@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { citationsIn } from "./citations";
-import { persistedToolResult } from "./persisted-value";
+import {
+  persistedToolResult,
+  storableJsonValue,
+  truncateUtf8,
+} from "./persisted-value";
 import { RECORDED_SAVES } from "./turn-loop";
 
 describe("persistedToolResult", () => {
@@ -206,5 +210,101 @@ describe("persistedToolResult", () => {
       versionId,
       postsChanged: ["Updated post 1"],
     });
+  });
+
+  it("keeps 55-char Han entry IDs intact when compacting and counts omitted overflow without slicing IDs", () => {
+    const versionId = "01960001-0001-7001-8001-000000000099";
+    const hanId = `${"计划条目".repeat(13)}一二三`; // 55 Han chars = 165 UTF-8 bytes
+    expect(hanId.length).toBe(55);
+    expect(Buffer.byteLength(hanId, "utf8")).toBe(165);
+
+    const singleOverflow = persistedToolResult(
+      {
+        written: true,
+        versionId,
+        approved: true,
+        postsChanged: [],
+        clippedEntryIds: [hanId],
+        outsidePlanPosts: Array.from({ length: 20 }, (_, i) => ({
+          id: `post-${i}`,
+          copy: "测".repeat(240),
+          firstComment: "评".repeat(140),
+        })),
+        next: `Read with read_calendar({ versionId: "${versionId}", ids: clippedEntryIds }).`,
+      },
+      "write_strategy",
+    ) as Record<string, unknown>;
+    expect(singleOverflow.clippedEntryIds).toEqual([hanId]);
+    expect(singleOverflow).not.toHaveProperty("clippedEntryIdsMore");
+
+    // 10 distinct 55-char Han IDs exceed the 1,200-byte ID list budget:
+    // every retained ID stays exact, overflow is counted, and recovery names versionId.
+    const manyHanIds = Array.from(
+      { length: 10 },
+      (_, index) =>
+        `${"计划条目".repeat(13)}第${String(index).padStart(2, "0")}`,
+    );
+    const manyOverflow = persistedToolResult(
+      {
+        written: true,
+        versionId,
+        approved: true,
+        postsChanged: [],
+        clippedEntryIds: manyHanIds,
+        outsidePlanPosts: Array.from({ length: 20 }, (_, i) => ({
+          id: `post-${i}`,
+          copy: "测".repeat(240),
+          firstComment: "评".repeat(140),
+        })),
+        next: "Inspect clippedEntryIds.",
+      },
+      "write_strategy",
+    ) as Record<string, unknown>;
+    const keptIds = manyOverflow.clippedEntryIds as string[];
+    expect(keptIds.length).toBeGreaterThan(0);
+    expect(keptIds.length).toBeLessThan(10);
+    for (const kept of keptIds) {
+      expect(manyHanIds).toContain(kept);
+    }
+    expect(manyOverflow.clippedEntryIdsMore).toBe(10 - keptIds.length);
+    expect(String(manyOverflow.next)).toContain(
+      `read_calendar({ versionId: "${versionId}" })`,
+    );
+
+    // Quoted refusal reasons keep the post ID and dates intact in compactReceiptLine.
+    const quotedRefusal = `Moved the x post "${"测".repeat(90)}" (post post-q1) from Mon, Dec 1, 09:00 AM to Thu, Dec 4, 09:00 AM: not done, conflict on "scheduledAt"`;
+    const storedRefusal = persistedToolResult(
+      {
+        written: true,
+        versionId,
+        approved: true,
+        postsChanged: [],
+        postsNotChanged: [quotedRefusal],
+        blob: "字".repeat(8_000),
+      },
+      "write_strategy",
+    ) as Record<string, unknown>;
+    const keptRefusal = (storedRefusal.postsNotChanged as string[])[0] ?? "";
+    expect(keptRefusal).toContain("(post post-q1)");
+    expect(keptRefusal).toContain("to Thu, Dec 4, 09:00 AM");
+  });
+
+  it("strips NUL and lone surrogates in storableJsonValue without clipping arrays, and truncateUtf8 never splits surrogate pairs", () => {
+    const emoji = "🚀";
+    const cut = truncateUtf8(`a${emoji}b`, 3); // "a" (1B) + 2B leaves emoji (4B) unsplit
+    expect(cut).toBe("a");
+    expect(cut.isWellFormed()).toBe(true);
+
+    const payload = {
+      receipts: Array.from({ length: 120 }, (_, i) => `r-${i}`),
+      broken: `ok\u0000${emoji.slice(0, 1)}end`,
+    };
+    const cleaned = storableJsonValue(payload) as {
+      receipts: string[];
+      broken: string;
+    };
+    expect(cleaned.receipts).toHaveLength(120);
+    expect(cleaned.broken).not.toContain("\u0000");
+    expect(cleaned.broken.isWellFormed()).toBe(true);
   });
 });
