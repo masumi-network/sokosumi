@@ -55898,7 +55898,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -55909,7 +55909,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
@@ -55919,15 +55919,7 @@
             ]
           },
           {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
-            ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 7>",
               "<time>",
@@ -55938,21 +55930,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 8>",
               "<time>",
               "5000000000",
               "<id 2>",
               "<id 7>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 7>",
-              "1",
-              "0"
             ]
           },
           {
@@ -56418,7 +56402,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -56429,7 +56413,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
@@ -56439,15 +56423,7 @@
             ]
           },
           {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
-            ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 7>",
               "<time>",
@@ -56458,21 +56434,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 8>",
               "<time>",
               "5000000000",
               "<id 2>",
               "<id 7>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 7>",
-              "1",
-              "0"
             ]
           },
           {
@@ -59144,7 +59112,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -59155,7 +59123,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
@@ -59165,15 +59133,7 @@
             ]
           },
           {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
-            ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 7>",
               "<time>",
@@ -59184,21 +59144,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 8>",
               "<time>",
               "5000000000",
               "<id 2>",
               "<id 7>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 7>",
-              "1",
-              "0"
             ]
           },
           {
@@ -59664,7 +59616,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -59675,7 +59627,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
@@ -59685,15 +59637,7 @@
             ]
           },
           {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
-            ]
-          },
-          {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 7>",
               "<time>",
@@ -59704,21 +59648,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 8>",
               "<time>",
               "5000000000",
               "<id 2>",
               "<id 7>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 7>",
-              "1",
-              "0"
             ]
           },
           {
@@ -61326,11 +61262,7 @@
           "answer": "<id 1>"
         },
         "second": {
-          "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2021",
-            "message": "The table `shared.Transaction` does not exist in the current database."
-          }
+          "answer": "committed"
         },
         "waiter": "UPDATE \"shared\".\"soko_bot\" SET \"archivedAt\" = $1, \"status\" =",
         "waiterWentOnDuringTheHold": false
@@ -61587,7 +61519,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"shared\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -61598,7 +61530,27 @@
             ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "10000000000",
+              "<id 2>",
+              "<id 5>"
+            ]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"archivedAt\" = $1, \"status\" = CAST($2::text AS \"shared\".\"SokoBotStatus\"), \"eveSessionId\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"soko_bot\".\"id\" = $5 AND 1=1) RETURNING \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"createdAt\", \"shared\".\"soko_bot\".\"updatedAt\", \"shared\".\"soko_bot\".\"archivedAt\", \"shared\".\"soko_bot\".\"deletedAt\", \"shared\".\"soko_bot\".\"userId\", \"shared\".\"soko_bot\".\"projectId\", \"shared\".\"soko_bot\".\"createdByUserId\", \"shared\".\"soko_bot\".\"sharedRoomId\", \"shared\".\"soko_bot\".\"workspaceId\", \"shared\".\"soko_bot\".\"ingestTimezone\", \"shared\".\"soko_bot\".\"sandboxSetupCommands\", \"shared\".\"soko_bot\".\"followWholeBoard\", \"shared\".\"soko_bot\".\"joinsTeamStandup\", \"shared\".\"soko_bot\".\"leftTeamStandupAt\", \"shared\".\"soko_bot\".\"proactivePaused\", \"shared\".\"soko_bot\".\"proactiveDailyLimit\", \"shared\".\"soko_bot\".\"mailAutoRead\", \"shared\".\"soko_bot\".\"lastBriefingAt\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"avatarCode\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"personalityTone\", \"shared\".\"soko_bot\".\"personalityDetail\", \"shared\".\"soko_bot\".\"personalityStyle\", \"shared\".\"soko_bot\".\"status\"::text, \"shared\".\"soko_bot\".\"adminPausedAt\", \"shared\".\"soko_bot\".\"eveSessionId\", \"shared\".\"soko_bot\".\"runtimeVersion\", \"shared\".\"soko_bot\".\"runtimeDeployment\", \"shared\".\"soko_bot\".\"lastSandboxId\", \"shared\".\"soko_bot\".\"lastSandboxStatus\", \"shared\".\"soko_bot\".\"memoryVersion\", \"shared\".\"soko_bot\".\"memoryHash\", \"shared\".\"soko_bot\".\"lastActivityAt\", \"shared\".\"soko_bot\".\"lastTurnAt\", \"shared\".\"soko_bot\".\"lastSucceededAt\", \"shared\".\"soko_bot\".\"lastFailedAt\", \"shared\".\"soko_bot\".\"consecutiveTurnFailures\", \"shared\".\"soko_bot\".\"lastPolledAt\", \"shared\".\"soko_bot\".\"lastInboxMessageAt\", \"shared\".\"soko_bot\".\"lastSeenInboxAt\", \"shared\".\"soko_bot\".\"consecutivePollErrors\"",
+            "values": [
+              "<time>",
+              "PAUSED",
+              null,
+              "<time>",
+              "<Organization's Cuso>"
+            ]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -61644,6 +61596,14 @@
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "10000000000",
+          "userId": null,
+          "organizationId": "<Organization>"
+        },
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-10000000000",
           "userId": null,
           "organizationId": "<Organization>"
         }
@@ -61712,18 +61672,25 @@
       ],
       "consumptions": [
         {
-          "id": "<id 6>",
+          "id": "<id 7>",
           "createdAt": "<time>",
           "amount": "10000000000",
           "bucketId": "<bucket Project of Organization>",
           "transactionId": "<charge of Organization>"
         },
         {
-          "id": "<id 7>",
+          "id": "<id 8>",
           "createdAt": "<time>",
           "amount": "10000000000",
           "bucketId": "<bucket pool of Organization>",
           "transactionId": "<charge of Organization>"
+        },
+        {
+          "id": "<id 6>",
+          "createdAt": "<time>",
+          "amount": "10000000000",
+          "bucketId": "<id 2>",
+          "transactionId": "<id 5>"
         }
       ],
       "jobs": [],
@@ -61734,7 +61701,7 @@
         {
           "id": "<Organization's Cuso>",
           "updatedAt": "<time>",
-          "archivedAt": null
+          "archivedAt": "<time>"
         }
       ]
     },
@@ -61753,12 +61720,23 @@
           "updatedAtIsCreatedAt": true
         },
         {
+          "row": "transaction <id 5>",
+          "during": "the call",
+          "afterTheCharge": true,
+          "updatedAtIsCreatedAt": true
+        },
+        {
           "row": "bucket <id 2>",
           "during": "the call",
           "atItsTransaction": true
         },
         {
           "row": "bucket <id 4>",
+          "during": "the call",
+          "atItsTransaction": true
+        },
+        {
+          "row": "consumption <id 6>",
           "during": "the call",
           "atItsTransaction": true
         },
@@ -61773,6 +61751,15 @@
         "payer": "<Organization>",
         "window": "during the call",
         "page": [
+          {
+            "id": "<id 5>",
+            "agentId": null,
+            "kind": "unattributed",
+            "amount": "-10000000000",
+            "projectId": "<Organization's Project>",
+            "refundSource": null,
+            "refundX402Kind": null
+          },
           {
             "id": "<id 3>",
             "agentId": null,
@@ -61792,16 +61779,16 @@
             "refundX402Kind": null
           }
         ],
-        "count": 2,
+        "count": 3,
         "total": {
-          "credits": -2,
-          "count": 2,
+          "credits": -1,
+          "count": 3,
           "network": "mainnet"
         },
         "csvTotals": [
-          ",total,Spent,0",
+          ",total,Spent,-1",
           ",total,Top ups,2",
-          ",total,Net,2"
+          ",total,Net,1"
         ]
       },
       {
@@ -62446,7 +62433,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -62457,21 +62444,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
               "10000000000",
               "<id 2>",
               "<id 5>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
             ]
           },
           {
@@ -63235,11 +63214,7 @@
           "answer": "<id 1>"
         },
         "second": {
-          "threw": {
-            "name": "PrismaClientKnownRequestError",
-            "code": "P2021",
-            "message": "The table `shared.Transaction` does not exist in the current database."
-          }
+          "answer": "committed"
         },
         "waiter": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\"",
         "waiterWentOnDuringTheHold": false
@@ -63494,7 +63469,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"shared\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"shared\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -63505,7 +63480,25 @@
             ]
           },
           {
-            "sql": "ROLLBACK",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
+            "values": [
+              "<id 6>",
+              "<time>",
+              "10000000000",
+              "<id 2>",
+              "<id 5>"
+            ]
+          },
+          {
+            "sql": "UPDATE \"shared\".\"soko_bot\" SET \"versionId\" = $1, \"updatedAt\" = $2 WHERE (\"shared\".\"soko_bot\".\"id\" = $3 AND \"shared\".\"soko_bot\".\"archivedAt\" IS NULL)",
+            "values": [
+              "v34",
+              "<time>",
+              "<Organization's Cuso>"
+            ]
+          },
+          {
+            "sql": "COMMIT",
             "values": []
           }
         ]
@@ -63551,6 +63544,14 @@
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "10000000000",
+          "userId": null,
+          "organizationId": "<Organization>"
+        },
+        {
+          "id": "<id 5>",
+          "createdAt": "<time>",
+          "updatedAt": "<time>",
+          "amount": "-10000000000",
           "userId": null,
           "organizationId": "<Organization>"
         }
@@ -63619,18 +63620,25 @@
       ],
       "consumptions": [
         {
-          "id": "<id 6>",
+          "id": "<id 7>",
           "createdAt": "<time>",
           "amount": "10000000000",
           "bucketId": "<bucket Project of Organization>",
           "transactionId": "<charge of Organization>"
         },
         {
-          "id": "<id 7>",
+          "id": "<id 8>",
           "createdAt": "<time>",
           "amount": "10000000000",
           "bucketId": "<bucket pool of Organization>",
           "transactionId": "<charge of Organization>"
+        },
+        {
+          "id": "<id 6>",
+          "createdAt": "<time>",
+          "amount": "10000000000",
+          "bucketId": "<id 2>",
+          "transactionId": "<id 5>"
         }
       ],
       "jobs": [],
@@ -63660,12 +63668,23 @@
           "updatedAtIsCreatedAt": true
         },
         {
+          "row": "transaction <id 5>",
+          "during": "the call",
+          "afterTheCharge": true,
+          "updatedAtIsCreatedAt": true
+        },
+        {
           "row": "bucket <id 2>",
           "during": "the call",
           "atItsTransaction": true
         },
         {
           "row": "bucket <id 4>",
+          "during": "the call",
+          "atItsTransaction": true
+        },
+        {
+          "row": "consumption <id 6>",
           "during": "the call",
           "atItsTransaction": true
         },
@@ -63680,6 +63699,15 @@
         "payer": "<Organization>",
         "window": "during the call",
         "page": [
+          {
+            "id": "<id 5>",
+            "agentId": null,
+            "kind": "unattributed",
+            "amount": "-10000000000",
+            "projectId": "<Organization's Project>",
+            "refundSource": null,
+            "refundX402Kind": null
+          },
           {
             "id": "<id 3>",
             "agentId": null,
@@ -63699,16 +63727,16 @@
             "refundX402Kind": null
           }
         ],
-        "count": 2,
+        "count": 3,
         "total": {
-          "credits": -2,
-          "count": 2,
+          "credits": -1,
+          "count": 3,
           "network": "mainnet"
         },
         "csvTotals": [
-          ",total,Spent,0",
+          ",total,Spent,-1",
           ",total,Top ups,2",
-          ",total,Net,2"
+          ",total,Net,1"
         ]
       },
       {
@@ -64349,7 +64377,7 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
             "values": [
               "<id 5>",
               "<time>",
@@ -64360,21 +64388,13 @@
             ]
           },
           {
-            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (\"id\",\"createdAt\",\"amount\",\"bucketId\",\"transactionId\") VALUES ($1,$2,$3,$4,$5) RETURNING \"mainnet\".\"credit_consumption\".\"id\"",
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") VALUES ( $1, $2, $3, $4, $5 )",
             "values": [
               "<id 6>",
               "<time>",
               "10000000000",
               "<id 2>",
               "<id 5>"
-            ]
-          },
-          {
-            "sql": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"createdAt\", \"mainnet\".\"Transaction\".\"updatedAt\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
-            "values": [
-              "<id 5>",
-              "1",
-              "0"
             ]
           },
           {
