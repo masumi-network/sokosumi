@@ -1114,6 +1114,8 @@ const cmoApplyCopyPriorSchema = z.object({
   scheduledByUserId: z.string().max(64).nullable(),
   scheduledByCoworkerId: z.string().max(64).nullable(),
   nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable().optional(),
+  needsAttentionReason: z.string().max(400).nullable().optional(),
   revision: z.number().int(),
 });
 
@@ -1121,6 +1123,21 @@ const cmoApplyCopyPriorSchema = z.object({
 const cmoApplyCopyAfterSchema = z.object({
   postId: z.string().max(64),
   prior: cmoApplyCopyPriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** A dependent quoting post moved when its quoted post shifted later. */
+const cmoApplyQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  scheduledAt: z.string().max(40).nullable(),
+  targetScheduledAt: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyQuotePriorSchema.omit({ postId: true }),
   revision: z.number().int(),
 });
 
@@ -1135,6 +1152,15 @@ const cmoApplyUndoneSchema = z.object({
       }),
     )
     .max(20)
+    .optional(),
+  quotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(50)
     .optional(),
 });
 
@@ -1151,6 +1177,8 @@ export const cmoApplyOpSchema = z.object({
   targetScheduledAt: z.string().max(40).nullable().optional(),
   /** For update ops: snapshots of videoOf copies before planSocialPost runs (crash-recovery safe). */
   copyPriors: z.array(cmoApplyCopyPriorSchema).max(20).optional(),
+  /** For move ops: snapshots of dependent quoting posts that cascade-move with this post. */
+  quotePriors: z.array(cmoApplyQuotePriorSchema).max(50).optional(),
   state: z.enum(CMO_APPLY_OP_STATES),
   reason: z.string().max(400).optional(),
   after: z
@@ -1163,6 +1191,8 @@ export const cmoApplyOpSchema = z.object({
       createdRevision: z.number().int().nullable().optional(),
       /** Video copies planSocialPost modified, with their exact prior state and post-write revision. */
       copies: z.array(cmoApplyCopyAfterSchema).max(20).optional(),
+      /** Dependent quoting posts cascade-moved with this post, with prior state and post-write revision. */
+      quotes: z.array(cmoApplyQuoteAfterSchema).max(50).optional(),
     })
     .optional(),
   undone: cmoApplyUndoneSchema.optional(),

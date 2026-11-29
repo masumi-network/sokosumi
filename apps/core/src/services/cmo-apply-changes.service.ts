@@ -8,6 +8,10 @@ import {
 } from "@sokosumi/soko-bot";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
+import {
+  type MovedQuoteAudit,
+  previewDependentQuotesToMove,
+} from "@/helpers/social-post-quote";
 import prisma from "@/lib/db/prisma";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
@@ -34,6 +38,7 @@ import {
 import {
   cancelSocialPost,
   createPlannedSocialPost,
+  EDITABLE_SOCIAL_POST_STATUSES,
   planSocialPost,
   restoreCanceledSocialPost,
   scheduleSocialPost,
@@ -74,6 +79,7 @@ export interface CmoApplyPost {
   id: string;
   status: string;
   provider: string;
+  publishedExternalId?: string | null;
   scheduledAt: Date | null;
   timezone?: string | null;
   text: string;
@@ -83,6 +89,8 @@ export interface CmoApplyPost {
   scheduledByUserId?: string | null;
   scheduledByCoworkerId?: string | null;
   nextAttemptAt?: Date | null;
+  lastError?: string | null;
+  needsAttentionReason?: string | null;
   revision: number;
 }
 
@@ -90,6 +98,7 @@ const APPLY_POST_SELECT = {
   id: true,
   status: true,
   provider: true,
+  publishedExternalId: true,
   scheduledAt: true,
   timezone: true,
   text: true,
@@ -99,6 +108,8 @@ const APPLY_POST_SELECT = {
   scheduledByUserId: true,
   scheduledByCoworkerId: true,
   nextAttemptAt: true,
+  lastError: true,
+  needsAttentionReason: true,
   revision: true,
 } as const;
 
@@ -260,6 +271,8 @@ function copyPriorOf(
     scheduledByUserId: copy.scheduledByUserId ?? null,
     scheduledByCoworkerId: copy.scheduledByCoworkerId ?? null,
     nextAttemptAt: copy.nextAttemptAt?.toISOString() ?? null,
+    lastError: copy.lastError ?? null,
+    needsAttentionReason: copy.needsAttentionReason ?? null,
     revision: copy.revision,
   };
 }
@@ -370,6 +383,7 @@ async function runOp(
   opId: string,
   timeZone: string,
   expectedCopyRevisions?: Readonly<Record<string, number>>,
+  expectedQuoteRevisions?: Readonly<Record<string, number>>,
 ): Promise<CmoApplyOp["after"]> {
   const { projectId, workspaceId, userId, organizationId } = scope;
   const base = { projectId, workspaceId, userId };
@@ -403,6 +417,13 @@ async function runOp(
       return { revision: post.revision, postId: null };
     }
     case "move": {
+      const movedQuotes: MovedQuoteAudit[] = [];
+      const moveQuoteOptions = {
+        expectedQuoteRevisions: expectedQuoteRevisions ?? {},
+        onMovedQuotes: (audits: MovedQuoteAudit[]) => {
+          movedQuotes.push(...audits);
+        },
+      };
       const post =
         op.post.status === "SCHEDULED"
           ? await scheduleSocialPost({
@@ -412,6 +433,7 @@ async function runOp(
               scheduledAt: op.scheduledAt,
               revision: op.post.revision,
               applyOpId: opId,
+              ...moveQuoteOptions,
             })
           : await updateSocialPost({
               ...base,
@@ -420,8 +442,27 @@ async function runOp(
               scheduledAt: op.scheduledAt,
               revision: op.post.revision,
               applyOpId: opId,
+              ...moveQuoteOptions,
             });
-      return { revision: post.revision, postId: null };
+      return {
+        revision: post.revision,
+        postId: null,
+        ...(movedQuotes.length > 0
+          ? {
+              quotes: movedQuotes.map((quote) => ({
+                postId: quote.postId,
+                prior: {
+                  scheduledAt: quote.prior.scheduledAt?.toISOString() ?? null,
+                  targetScheduledAt: quote.targetScheduledAt.toISOString(),
+                  nextAttemptAt:
+                    quote.prior.nextAttemptAt?.toISOString() ?? null,
+                  revision: quote.prior.revision,
+                },
+                revision: quote.revision,
+              })),
+            }
+          : {}),
+      };
     }
     case "update": {
       const post = await planSocialPost({
@@ -432,7 +473,7 @@ async function runOp(
         planning: entryPlanning(op.entry, op.post.planning),
         applyOpId: opId,
         rewrite: true,
-        ...(expectedCopyRevisions ? { expectedCopyRevisions } : {}),
+        expectedCopyRevisions: expectedCopyRevisions ?? {},
       });
       return {
         revision: post.revision,
@@ -452,6 +493,8 @@ async function runOp(
                   scheduledByCoworkerId: copy.prior.scheduledByCoworkerId,
                   nextAttemptAt:
                     copy.prior.nextAttemptAt?.toISOString() ?? null,
+                  lastError: copy.prior.lastError,
+                  needsAttentionReason: copy.prior.needsAttentionReason,
                   revision: copy.prior.revision,
                 },
                 revision: copy.revision,
@@ -560,6 +603,18 @@ function seedChainedFromUndone(
       });
     }
   }
+  for (const quote of op.undone.quotes ?? []) {
+    const priorRev =
+      op.after?.quotes?.find((item) => item.postId === quote.postId)?.prior
+        .revision ??
+      op.quotePriors?.find((item) => item.postId === quote.postId)?.revision;
+    if (priorRev !== undefined) {
+      chained.set(quote.postId, {
+        fromPrior: priorRev,
+        current: quote.revision,
+      });
+    }
+  }
 }
 
 function planningApplyOpId(planning: unknown): string | null {
@@ -577,6 +632,8 @@ async function restoreCopyState(
     scheduledByUserId: string | null;
     scheduledByCoworkerId: string | null;
     nextAttemptAt: string | null;
+    lastError?: string | null;
+    needsAttentionReason?: string | null;
     revision: number;
   },
   requireOpId: string | null,
@@ -592,7 +649,12 @@ async function restoreCopyState(
   const updated = await tx.socialPost.updateMany({
     where: { id: postId, revision: current.revision },
     data: {
-      status: priorState.status as "DRAFT" | "NEEDS_APPROVAL" | "SCHEDULED",
+      status: priorState.status as
+        | "DRAFT"
+        | "NEEDS_APPROVAL"
+        | "SCHEDULED"
+        | "FAILED"
+        | "MISSED",
       media: jsonInput(JSON.parse(priorState.media)),
       planning:
         priorState.planning !== null
@@ -600,6 +662,50 @@ async function restoreCopyState(
           : Prisma.DbNull,
       scheduledByUserId: priorState.scheduledByUserId,
       scheduledByCoworkerId: priorState.scheduledByCoworkerId,
+      nextAttemptAt: priorState.nextAttemptAt
+        ? new Date(priorState.nextAttemptAt)
+        : null,
+      ...(priorState.lastError !== undefined
+        ? { lastError: priorState.lastError }
+        : {}),
+      ...(priorState.needsAttentionReason !== undefined
+        ? { needsAttentionReason: priorState.needsAttentionReason }
+        : {}),
+      revision: { increment: 1 },
+    },
+  });
+  return updated.count === 1 ? current.revision + 1 : null;
+}
+
+async function restoreQuoteState(
+  tx: Prisma.TransactionClient,
+  postId: string,
+  expectedRevision: number,
+  priorState: {
+    scheduledAt: string | null;
+    targetScheduledAt: string;
+    nextAttemptAt: string | null;
+    revision: number;
+  },
+  requireTargetTime: boolean,
+): Promise<number | null> {
+  const current = await tx.socialPost.findUnique({
+    where: { id: postId },
+    select: { revision: true, scheduledAt: true },
+  });
+  if (!current || current.revision !== expectedRevision) return null;
+  if (
+    requireTargetTime &&
+    current.scheduledAt?.toISOString() !== priorState.targetScheduledAt
+  ) {
+    return null;
+  }
+  const updated = await tx.socialPost.updateMany({
+    where: { id: postId, revision: current.revision },
+    data: {
+      scheduledAt: priorState.scheduledAt
+        ? new Date(priorState.scheduledAt)
+        : null,
       nextAttemptAt: priorState.nextAttemptAt
         ? new Date(priorState.nextAttemptAt)
         : null,
@@ -622,6 +728,12 @@ async function undoOp(
   chained: ReadonlyMap<string, ChainedRevision>,
 ): Promise<NonNullable<CmoApplyOp["undone"]>> {
   const undoneCopies: { postId: string; revision: number }[] = [];
+  const undoneQuotes: { postId: string; revision: number }[] = [];
+  const buildUndone = (revision: number | null) => ({
+    revision,
+    ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
+    ...(undoneQuotes.length > 0 ? { quotes: undoneQuotes } : {}),
+  });
 
   // 1. Cancel any created replacement/new draft (resolved by after.postId or durable applyCreateOpId),
   //    strictly at its initial created revision so a later owner edit is never canceled.
@@ -712,12 +824,72 @@ async function undoOp(
     }
   }
 
+  const restoreMovedQuotes = async (
+    parentScheduledAt: Date | null,
+  ): Promise<void> => {
+    if (op.kind !== "move") return;
+    if (op.after?.quotes?.length) {
+      for (const quote of op.after.quotes) {
+        if (
+          parentScheduledAt &&
+          quote.prior.scheduledAt &&
+          new Date(quote.prior.scheduledAt) <= parentScheduledAt
+        ) {
+          continue;
+        }
+        const expectedQuoteRev = expectedLiveRevision(
+          quote.postId,
+          quote.revision,
+          chained,
+        );
+        const restoredQuoteRev = await restoreQuoteState(
+          tx,
+          quote.postId,
+          expectedQuoteRev,
+          quote.prior,
+          false,
+        );
+        if (restoredQuoteRev !== null) {
+          undoneQuotes.push({
+            postId: quote.postId,
+            revision: restoredQuoteRev,
+          });
+        }
+      }
+    } else if (!op.after && op.quotePriors?.length) {
+      for (const quotePrior of op.quotePriors) {
+        if (
+          parentScheduledAt &&
+          quotePrior.scheduledAt &&
+          new Date(quotePrior.scheduledAt) <= parentScheduledAt
+        ) {
+          continue;
+        }
+        const expectedQuoteRev = expectedLiveRevision(
+          quotePrior.postId,
+          quotePrior.revision + 1,
+          chained,
+        );
+        const restoredQuoteRev = await restoreQuoteState(
+          tx,
+          quotePrior.postId,
+          expectedQuoteRev,
+          quotePrior,
+          true,
+        );
+        if (restoredQuoteRev !== null) {
+          undoneQuotes.push({
+            postId: quotePrior.postId,
+            revision: restoredQuoteRev,
+          });
+        }
+      }
+    }
+  };
+
   // 3. Restore the main post if this op touched one and nothing external wrote it since.
   if (!op.postId || !op.prior) {
-    return {
-      revision: null,
-      ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-    };
+    return buildUndone(null);
   }
   const current = await tx.socialPost.findUnique({
     where: { id: op.postId },
@@ -730,20 +902,25 @@ async function undoOp(
     },
   });
   if (!current || current.revision === op.prior.revision) {
-    return {
-      revision: null,
-      ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-    };
+    return buildUndone(null);
   }
 
   const written = op.after?.revision ?? null;
   if (written !== null) {
     const expectedRev = expectedLiveRevision(op.postId, written, chained);
     if (current.revision !== expectedRev) {
-      return {
-        revision: null,
-        ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-      };
+      await restoreMovedQuotes(current.scheduledAt);
+      return buildUndone(null);
+    }
+    // Defense-in-depth for C3: never un-cancel a post whose cancellation was not
+    // stamped by this op.
+    if (
+      (op.kind === "cancel" || op.kind === "swap") &&
+      current.status === "CANCELED" &&
+      op.prior.planning !== null &&
+      planningApplyOpId(current.planning) !== op.opId
+    ) {
+      return buildUndone(null);
     }
   } else {
     // Unsettled "intent" crash: every forward op stamps planning.applyOpId = op.opId
@@ -758,10 +935,7 @@ async function undoOp(
       current.revision !== expectedIntentRev ||
       planningApplyOpId(current.planning) !== op.opId
     ) {
-      return {
-        revision: null,
-        ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-      };
+      return buildUndone(null);
     }
   }
 
@@ -776,6 +950,7 @@ async function undoOp(
         | "DRAFT"
         | "NEEDS_APPROVAL"
         | "SCHEDULED";
+      let restoredAsScheduled = false;
       if (priorStatus === "SCHEDULED") {
         await tx.$executeRaw`SAVEPOINT cmo_undo_restore`;
         try {
@@ -797,6 +972,7 @@ async function undoOp(
           );
           await tx.$executeRaw`RELEASE SAVEPOINT cmo_undo_restore`;
           restoredRevision = restored.revision;
+          restoredAsScheduled = true;
         } catch (error) {
           // If a scheduled slot passed (400) or a connection disconnected (409/422) while
           // crashed, roll back to the savepoint and restore as a DRAFT instead of leaving
@@ -843,11 +1019,31 @@ async function undoOp(
         restoredRevision = restored.revision;
       }
       // Restore exact pre-cancel planning (clearing the cancel op's applyOpId stamp)
+      // plus original scheduler & retry metadata (when scheduled restore succeeded)
       // in the same transaction without bumping revision again.
       if (restoredRevision !== null) {
         await tx.socialPost.update({
           where: { id: op.postId },
-          data: { planning: priorPlanningData },
+          data: {
+            planning: priorPlanningData,
+            ...(restoredAsScheduled
+              ? {
+                  ...(op.prior.scheduledByUserId !== undefined
+                    ? { scheduledByUserId: op.prior.scheduledByUserId }
+                    : {}),
+                  ...(op.prior.scheduledByCoworkerId !== undefined
+                    ? { scheduledByCoworkerId: op.prior.scheduledByCoworkerId }
+                    : {}),
+                  ...(op.prior.nextAttemptAt !== undefined
+                    ? {
+                        nextAttemptAt: op.prior.nextAttemptAt
+                          ? new Date(op.prior.nextAttemptAt)
+                          : null,
+                      }
+                    : {}),
+                }
+              : {}),
+          },
         });
       }
     } else {
@@ -916,10 +1112,16 @@ async function undoOp(
     if (updated.count === 1) restoredRevision = current.revision + 1;
   }
 
-  return {
-    revision: restoredRevision,
-    ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-  };
+  // 4. Restore dependent quoting posts cascade-moved with this post.
+  const effectiveParentTime =
+    restoredRevision !== null
+      ? op.prior.scheduledAt
+        ? new Date(op.prior.scheduledAt)
+        : null
+      : current.scheduledAt;
+  await restoreMovedQuotes(effectiveParentTime);
+
+  return buildUndone(restoredRevision);
 }
 
 async function rollBack(
@@ -966,11 +1168,17 @@ async function rollBack(
 
 function plannedOpKey(op: CmoPlannedOp): string {
   const postId = "post" in op ? op.post.id : "";
+  const revision = "post" in op ? String(op.post.revision) : "";
   const scheduledAt = op.kind === "move" ? op.scheduledAt.toISOString() : "";
   const provider = "provider" in op ? op.provider : "";
   const format = "entry" in op ? op.entry.format : "";
-  return `${op.kind}|${op.entryId}|${postId}|${scheduledAt}|${provider}|${format}`;
+  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}`;
 }
+
+export type CmoSummaryFieldDiff = {
+  from: string;
+  to: string;
+};
 
 export type CmoCandidateChangesSummary = {
   postOps: string[];
@@ -980,8 +1188,9 @@ export type CmoCandidateChangesSummary = {
     modified: string[];
   };
   strategyFieldsChanged: string[];
-  strategyFieldUpdates: Record<string, string>;
+  strategyFieldUpdates: Record<string, CmoSummaryFieldDiff>;
   declaredChanges: string[];
+  truncated: boolean;
 };
 
 const IGNORED_STRATEGY_DIFF_KEYS = new Set([
@@ -992,18 +1201,72 @@ const IGNORED_STRATEGY_DIFF_KEYS = new Set([
   "fitted",
 ]);
 
+const MAX_SUMMARY_VALUE_CHARS = 2_000;
+const MAX_SUMMARY_ITEMS = 50;
+const MAX_SUMMARY_OPS = 100;
+const MAX_SUMMARY_DECLARED_CHANGES = 20;
+const MAX_CANDIDATE_SUMMARY_CHARS = 28_000;
+
+function serializeSummaryValue(
+  value: unknown,
+  state: { truncated: boolean },
+  maxChars: number = MAX_SUMMARY_VALUE_CHARS,
+): string {
+  const serialized = value === undefined ? "unset" : JSON.stringify(value);
+  if (serialized.length <= maxChars) return serialized;
+  state.truncated = true;
+  return `${serialized.slice(0, maxChars)}…(truncated)`;
+}
+
+function formatEntryDiffs(
+  oldEntry: CmoCalendarEntry | undefined,
+  nextEntry: CmoCalendarEntry,
+  state: { truncated: boolean },
+): string {
+  if (!oldEntry) return serializeSummaryValue(nextEntry, state);
+  const changedKeys = [
+    ...new Set([...Object.keys(oldEntry), ...Object.keys(nextEntry)]),
+  ].filter(
+    (key) =>
+      JSON.stringify((oldEntry as Record<string, unknown>)[key]) !==
+      JSON.stringify((nextEntry as Record<string, unknown>)[key]),
+  );
+  return changedKeys
+    .map(
+      (key) =>
+        `${key}: ${serializeSummaryValue((oldEntry as Record<string, unknown>)[key], state)} -> ${serializeSummaryValue((nextEntry as Record<string, unknown>)[key], state)}`,
+    )
+    .join("; ");
+}
+
+function formatEntrySnapshot(
+  entry: CmoCalendarEntry,
+  state: { truncated: boolean },
+): string {
+  const content: Record<string, unknown> = {};
+  for (const field of WORDED_FIELDS) {
+    if (entry[field] !== undefined) content[field] = entry[field];
+  }
+  if (entry.alsoOn !== undefined) content.alsoOn = entry.alsoOn;
+  if (entry.status !== undefined) content.status = entry.status;
+  return serializeSummaryValue(content, state);
+}
+
 /**
  * Deterministic summary of every concrete change the candidate makes against
- * its approved base, including every post op Core would execute. Used to
- * verify the actual saved candidate against the owner's full request before
- * auto-approving.
+ * its approved base, including exact changed field values and every post op
+ * Core would execute. Sets `truncated: true` if any value or list exceeds the
+ * verifier budget so `ownerChatAuthorizesCandidate` fails closed instead of
+ * approving changes the verifier could not inspect.
  */
 export function summarizeCandidateChanges(input: {
   basePlan: MarketingStrategyPlan;
   candidatePlan: MarketingStrategyPlan;
   ops: readonly CmoPlannedOp[];
   timeZone: string;
+  movedQuotesByPostId?: ReadonlyMap<string, readonly MovedQuoteAudit[]>;
 }): CmoCandidateChangesSummary {
+  const state = { truncated: false };
   const baseById = new Map(
     input.basePlan.calendar.map((entry) => [entry.id, entry] as const),
   );
@@ -1018,23 +1281,18 @@ export function summarizeCandidateChanges(input: {
   for (const [id, old] of baseById) {
     const next = nextById.get(id);
     if (!next || (next.status === "skipped" && old.status !== "skipped")) {
-      removedOrSkipped.push(label(old));
+      removedOrSkipped.push(
+        `${label(old)} [${formatEntrySnapshot(old, state)}]`,
+      );
       continue;
     }
     if (JSON.stringify(old) !== JSON.stringify(next)) {
-      const changedKeys = [
-        ...new Set([...Object.keys(old), ...Object.keys(next)]),
-      ].filter(
-        (key) =>
-          JSON.stringify((old as Record<string, unknown>)[key]) !==
-          JSON.stringify((next as Record<string, unknown>)[key]),
-      );
-      modified.push(`${label(next)} [changed: ${changedKeys.join(", ")}]`);
+      modified.push(`${label(next)} [${formatEntryDiffs(old, next, state)}]`);
     }
   }
   for (const [id, next] of nextById) {
     if (!baseById.has(id) && next.status !== "skipped") {
-      added.push(label(next));
+      added.push(`${label(next)} [${formatEntrySnapshot(next, state)}]`);
     }
   }
   const allTopKeys = [
@@ -1048,29 +1306,98 @@ export function summarizeCandidateChanges(input: {
       JSON.stringify((input.basePlan as Record<string, unknown>)[key]) !==
       JSON.stringify((input.candidatePlan as Record<string, unknown>)[key]),
   );
-  const strategyFieldUpdates = Object.fromEntries(
-    strategyFieldsChanged.map((key) => {
-      const value = (input.candidatePlan as Record<string, unknown>)[key];
-      const serialized = JSON.stringify(value) ?? "";
-      return [
+  const strategyFieldUpdates: Record<string, CmoSummaryFieldDiff> =
+    Object.fromEntries(
+      strategyFieldsChanged.map((key) => [
         key,
-        serialized.length <= 600
-          ? serialized
-          : `${serialized.slice(0, 600)}…(truncated)`,
-      ];
-    }),
-  );
-  return {
-    postOps: input.ops.map((op) => cmoApplyReceipt(op, input.timeZone)),
+        {
+          from: serializeSummaryValue(
+            (input.basePlan as Record<string, unknown>)[key],
+            state,
+          ),
+          to: serializeSummaryValue(
+            (input.candidatePlan as Record<string, unknown>)[key],
+            state,
+          ),
+        },
+      ]),
+    );
+  const postOps = input.ops.map((op) => {
+    const receipt = cmoApplyReceipt(op, input.timeZone);
+    switch (op.kind) {
+      case "cancel":
+        return receipt;
+      case "move": {
+        const quotes = input.movedQuotesByPostId?.get(op.post.id) ?? [];
+        if (quotes.length === 0) return receipt;
+        const quoteList = quotes
+          .map(
+            (quote) =>
+              `${quote.postId} (${dayOf(quote.prior.scheduledAt, input.timeZone)} -> ${dayOf(quote.targetScheduledAt, input.timeZone)})`,
+          )
+          .join(", ");
+        return `${receipt} [also moves dependent quotes: ${quoteList}]`;
+      }
+      case "update":
+        return `${receipt} [${formatEntryDiffs(baseById.get(op.entryId), op.entry, state)}]`;
+      case "create":
+      case "swap":
+        return `${receipt} [${formatEntrySnapshot(op.entry, state)}]`;
+    }
+  });
+  const declared = input.candidatePlan.changes ?? [];
+  if (
+    postOps.length > MAX_SUMMARY_OPS ||
+    added.length > MAX_SUMMARY_ITEMS ||
+    removedOrSkipped.length > MAX_SUMMARY_ITEMS ||
+    modified.length > MAX_SUMMARY_ITEMS ||
+    declared.length > MAX_SUMMARY_DECLARED_CHANGES
+  ) {
+    state.truncated = true;
+  }
+  const summary: CmoCandidateChangesSummary = {
+    postOps: postOps.slice(0, MAX_SUMMARY_OPS),
     calendarChanges: {
-      added: added.slice(0, 50),
-      removedOrSkipped: removedOrSkipped.slice(0, 50),
-      modified: modified.slice(0, 50),
+      added: added.slice(0, MAX_SUMMARY_ITEMS),
+      removedOrSkipped: removedOrSkipped.slice(0, MAX_SUMMARY_ITEMS),
+      modified: modified.slice(0, MAX_SUMMARY_ITEMS),
     },
     strategyFieldsChanged,
     strategyFieldUpdates,
-    declaredChanges: (input.candidatePlan.changes ?? []).slice(0, 20),
+    declaredChanges: declared.slice(0, MAX_SUMMARY_DECLARED_CHANGES),
+    truncated: state.truncated,
   };
+  if (JSON.stringify(summary).length > MAX_CANDIDATE_SUMMARY_CHARS) {
+    summary.truncated = true;
+  }
+  return summary;
+}
+
+function revisionMapsEqual(
+  expected: ReadonlyMap<string, number> | undefined,
+  actual: ReadonlyMap<string, number>,
+): boolean {
+  if (!expected || expected.size !== actual.size) return false;
+  for (const [id, rev] of expected) {
+    if (actual.get(id) !== rev) return false;
+  }
+  return true;
+}
+
+async function loadEditableVideoCopies(
+  marketingStrategyId: string,
+  entryId: string,
+): Promise<CmoApplyPost[]> {
+  return prisma.socialPost.findMany({
+    where: {
+      marketingStrategyId,
+      planning: { path: ["videoOf"], equals: entryId },
+      status: { in: [...EDITABLE_SOCIAL_POST_STATUSES] },
+      leaseToken: null,
+    },
+    orderBy: [{ id: "asc" }],
+    select: APPLY_POST_SELECT,
+  });
 }
 
 /**
@@ -1140,6 +1467,9 @@ export async function applyCmoChange(input: {
   const candidateDigest = candidatePlanDigest(nextPlan);
   let authorizationCostUsd = 0;
   let authorizedOpKeys: Set<string> | null = null;
+  let verifiedPostRevisions: Map<string, number> | null = null;
+  let verifiedCopyRevisions: Map<string, Map<string, number>> | null = null;
+  let verifiedQuoteRevisions: Map<string, Map<string, number>> | null = null;
   if (input.ownerAuthorization) {
     const previewPosts = await prisma.socialPost.findMany({
       where: {
@@ -1158,11 +1488,59 @@ export async function applyCmoChange(input: {
       timeZone,
       now,
     });
+    verifiedPostRevisions = new Map(
+      previewPosts.map((post) => [post.id, post.revision] as const),
+    );
+    verifiedCopyRevisions = new Map();
+    verifiedQuoteRevisions = new Map();
+    const previewMovedQuotes = new Map<string, MovedQuoteAudit[]>();
+    for (const previewOp of previewOps) {
+      if (previewOp.kind === "update") {
+        const copies = await loadEditableVideoCopies(
+          base.id,
+          previewOp.entryId,
+        );
+        const copyMap = new Map(
+          copies.map((copy) => [copy.id, copy.revision] as const),
+        );
+        verifiedCopyRevisions.set(previewOp.entryId, copyMap);
+        for (const [copyId, copyRev] of copyMap) {
+          verifiedPostRevisions.set(copyId, copyRev);
+        }
+      } else if (previewOp.kind === "move") {
+        const quotes = await previewDependentQuotesToMove(
+          {
+            id: previewOp.post.id,
+            projectId: candidate.projectId,
+            workspaceId: workspace.id,
+            publishedExternalId: previewOp.post.publishedExternalId,
+            scheduledAt: previewOp.post.scheduledAt,
+          },
+          {
+            provider: previewOp.post.provider,
+            scheduledAt: previewOp.scheduledAt,
+          },
+          prisma,
+        );
+        const moveKey = `${previewOp.post.id}|${previewOp.scheduledAt.toISOString()}`;
+        const quoteMap = new Map(
+          quotes.map((quote) => [quote.postId, quote.prior.revision] as const),
+        );
+        verifiedQuoteRevisions.set(moveKey, quoteMap);
+        if (quotes.length > 0) {
+          previewMovedQuotes.set(previewOp.post.id, quotes);
+        }
+        for (const [quoteId, quoteRev] of quoteMap) {
+          verifiedPostRevisions.set(quoteId, quoteRev);
+        }
+      }
+    }
     const summary = summarizeCandidateChanges({
       basePlan,
       candidatePlan: nextPlan,
       ops: previewOps,
       timeZone,
+      movedQuotesByPostId: previewMovedQuotes,
     });
     const verdict = await (
       input.ownerAuthorization.verify ?? ownerChatAuthorizesCandidate
@@ -1232,12 +1610,72 @@ export async function applyCmoChange(input: {
         "upcoming posts changed while verifying the owner's request",
       );
     }
-    // Carry forward the exact revision produced by each op so a chained rewrite
-    // (e.g. move -> update) refuses with 409 if an owner edited the post or its
-    // linked video copy in between, instead of adopting the newer revision.
+    if (verifiedCopyRevisions || verifiedQuoteRevisions) {
+      for (const planned of ops) {
+        if (planned.kind === "update" && verifiedCopyRevisions) {
+          const copies = await loadEditableVideoCopies(
+            base.id,
+            planned.entryId,
+          );
+          const actualCopies = new Map(
+            copies.map((copy) => [copy.id, copy.revision] as const),
+          );
+          if (
+            !revisionMapsEqual(
+              verifiedCopyRevisions.get(planned.entryId),
+              actualCopies,
+            )
+          ) {
+            throw new Error(
+              "upcoming posts changed while verifying the owner's request",
+            );
+          }
+        } else if (planned.kind === "move" && verifiedQuoteRevisions) {
+          const quotes = await previewDependentQuotesToMove(
+            {
+              id: planned.post.id,
+              projectId: scope.projectId,
+              workspaceId: scope.workspaceId,
+              publishedExternalId: planned.post.publishedExternalId,
+              scheduledAt: planned.post.scheduledAt,
+            },
+            {
+              provider: planned.post.provider,
+              scheduledAt: planned.scheduledAt,
+            },
+            prisma,
+          );
+          const actualQuotes = new Map(
+            quotes.map(
+              (quote) => [quote.postId, quote.prior.revision] as const,
+            ),
+          );
+          const moveKey = `${planned.post.id}|${planned.scheduledAt.toISOString()}`;
+          if (
+            !revisionMapsEqual(
+              verifiedQuoteRevisions.get(moveKey),
+              actualQuotes,
+            )
+          ) {
+            throw new Error(
+              "upcoming posts changed while verifying the owner's request",
+            );
+          }
+        }
+      }
+    }
+    // Carry forward the exact revision verified and produced by each op so
+    // neither async verification nor chained rewrites (e.g. move -> update)
+    // ever adopt a newer intervening owner edit on a main post, video copy,
+    // or dependent quote.
     const expectedPostRevisions = new Map<string, number>(
-      posts.map((post) => [post.id, post.revision] as const),
+      verifiedPostRevisions ?? [],
     );
+    for (const post of posts) {
+      if (!expectedPostRevisions.has(post.id)) {
+        expectedPostRevisions.set(post.id, post.revision);
+      }
+    }
     // If a swap op is refused (e.g. disconnected target network), never cancel
     // its linked videoOf copies either.
     const refusedSwapEntryIds = new Set<string>();
@@ -1274,23 +1712,46 @@ export async function applyCmoChange(input: {
       }
       const copyRows =
         op.kind === "update"
-          ? await prisma.socialPost.findMany({
-              where: {
-                marketingStrategyId: base.id,
-                planning: { path: ["videoOf"], equals: op.entryId },
-                status: { in: [...UNPUBLISHED_POST_STATUSES] },
-                leaseToken: null,
-              },
-              select: APPLY_POST_SELECT,
-            })
+          ? await loadEditableVideoCopies(base.id, op.entryId)
           : [];
       const copyPriors = copyRows.map(copyPriorOf);
       const expectedCopyRevisions =
-        copyRows.length > 0
+        op.kind === "update"
           ? Object.fromEntries(
               copyRows.map((copy) => [
                 copy.id,
                 expectedPostRevisions.get(copy.id) ?? copy.revision,
+              ]),
+            )
+          : undefined;
+      const quotePreviews =
+        op.kind === "move"
+          ? await previewDependentQuotesToMove(
+              {
+                id: op.post.id,
+                projectId: scope.projectId,
+                workspaceId: scope.workspaceId,
+                publishedExternalId: op.post.publishedExternalId,
+                scheduledAt: op.post.scheduledAt,
+              },
+              { provider: op.post.provider, scheduledAt: op.scheduledAt },
+              prisma,
+            )
+          : [];
+      const quotePriors: NonNullable<CmoApplyOp["quotePriors"]> =
+        quotePreviews.map((quote) => ({
+          postId: quote.postId,
+          scheduledAt: quote.prior.scheduledAt?.toISOString() ?? null,
+          targetScheduledAt: quote.targetScheduledAt.toISOString(),
+          nextAttemptAt: quote.prior.nextAttemptAt?.toISOString() ?? null,
+          revision: quote.prior.revision,
+        }));
+      const expectedQuoteRevisions =
+        op.kind === "move"
+          ? Object.fromEntries(
+              quotePreviews.map((quote) => [
+                quote.postId,
+                expectedPostRevisions.get(quote.postId) ?? quote.prior.revision,
               ]),
             )
           : undefined;
@@ -1304,6 +1765,7 @@ export async function applyCmoChange(input: {
           ? { targetScheduledAt: op.scheduledAt.toISOString() }
           : {}),
         ...(copyPriors.length > 0 ? { copyPriors } : {}),
+        ...(quotePriors.length > 0 ? { quotePriors } : {}),
         state: "intent",
       };
       await recordCmoApplyOp(input.candidateId, logged);
@@ -1315,12 +1777,16 @@ export async function applyCmoChange(input: {
           logged.opId,
           timeZone,
           expectedCopyRevisions,
+          expectedQuoteRevisions,
         );
         if ("post" in op && after?.revision != null) {
           expectedPostRevisions.set(op.post.id, after.revision);
         }
         for (const copy of after?.copies ?? []) {
           expectedPostRevisions.set(copy.postId, copy.revision);
+        }
+        for (const quote of after?.quotes ?? []) {
+          expectedPostRevisions.set(quote.postId, quote.revision);
         }
         await recordCmoApplyOp(input.candidateId, {
           ...logged,
@@ -1493,6 +1959,10 @@ export async function ownerChatApproves(turn: {
 
 const MIN_OWNER_CHANGE_CONFIDENCE = 0.8;
 const OWNER_CHANGE_JEV_TIMEOUT_MS = 4_000;
+/** Matches `startTurn` CHAT message limit so no valid owner constraint is ever silently dropped. */
+const MAX_OWNER_CHAT_MESSAGE_CHARS = 20_000;
+const MAX_PROPOSED_CHANGE_CHARS = 4_000;
+const MAX_PREVIOUS_ASSISTANT_REPLY_CHARS = 12_000;
 
 const OWNER_CHANGE_QUESTIONS = {
   asksToApplyChange: {
@@ -1523,14 +1993,15 @@ export interface OwnerChangeIntentResult {
  * Confirms fail-closed that the owner's actual chat message explicitly asked
  * to apply a change now AND that the model's `proposedChange` matches it.
  * Asking for options, advice, or a proposal to review stays pending; any
- * Jev failure or low confidence fails closed and leaves the change pending.
+ * Jev failure, oversized untruncatable input, or low confidence fails closed
+ * and leaves the change pending.
  */
 export async function ownerChatRequestsChange(
   input: OwnerChangeIntentInput,
   evaluate: typeof evaluateWithJev = evaluateWithJev,
 ): Promise<OwnerChangeIntentResult> {
-  const ownerMessage = input.ownerMessage.trim().slice(0, 8_000);
-  const proposedChange = input.proposedChange.trim().slice(0, 2_000);
+  const ownerMessage = input.ownerMessage.trim();
+  const proposedChange = input.proposedChange.trim();
   if (!ownerMessage || !proposedChange) {
     return {
       approved: false,
@@ -1538,8 +2009,21 @@ export async function ownerChatRequestsChange(
       reason: "the owner's message did not ask to apply a change",
     };
   }
+  if (
+    ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS ||
+    proposedChange.length > MAX_PROPOSED_CHANGE_CHARS
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the owner's change request is too long to verify automatically; it waits for their approval",
+    };
+  }
   const previousAssistantReply =
-    input.previousAssistantReply?.trim().slice(0, 2_000) || null;
+    input.previousAssistantReply
+      ?.trim()
+      .slice(0, MAX_PREVIOUS_ASSISTANT_REPLY_CHARS) || null;
   try {
     const { answers, costUsd } = await evaluate({
       state: {
@@ -1582,7 +2066,7 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Read the full ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions), calendar diff, and strategy field change Core is about to apply and approve. Answer yes ONLY if EVERY operation and change in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, or wider changes. Answer no if candidateSummary cancels, modifies, adds, or drops anything the owner did not ask to change.",
+      "Read the complete ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions, and dependent quote moves), exact calendar field diffs (old -> new values), and exact strategy field diffs Core is about to apply and approve. Answer yes ONLY if EVERY operation AND EVERY concrete changed value (dates, times, prices, offers, hooks, copy, claims, cadences, channels) in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, altered values, or wider changes. Answer no if candidateSummary changes any value differently from what the owner asked, or cancels, modifies, adds, or drops anything the owner did not ask to change.",
   },
 };
 
@@ -1594,15 +2078,16 @@ export interface OwnerCandidateAuthInput {
 
 /**
  * Post-generation, pre-apply fail-closed verification of the ACTUAL saved
- * candidate and concrete post operations against the owner's full chat
- * message. Any extra cancellation, unrequested edit, or Jev failure leaves
- * the candidate pending for explicit approval.
+ * candidate and concrete post operations (with exact changed values) against
+ * the owner's complete chat message. Any truncation, extra cancellation,
+ * unrequested or mismatched value edit, or Jev failure leaves the candidate
+ * pending for explicit approval.
  */
 export async function ownerChatAuthorizesCandidate(
   input: OwnerCandidateAuthInput,
   evaluate: typeof evaluateWithJev = evaluateWithJev,
 ): Promise<OwnerChangeIntentResult> {
-  const ownerMessage = input.ownerMessage.trim().slice(0, 8_000);
+  const ownerMessage = input.ownerMessage.trim();
   if (!ownerMessage) {
     return {
       approved: false,
@@ -1610,8 +2095,26 @@ export async function ownerChatAuthorizesCandidate(
       reason: "the owner's message did not authorize applying this candidate",
     };
   }
+  if (ownerMessage.length > MAX_OWNER_CHAT_MESSAGE_CHARS) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the owner's message is too long to verify automatically; it waits for their approval",
+    };
+  }
+  if (input.candidateSummary.truncated) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the saved candidate changes are too large to verify automatically; it waits for their approval",
+    };
+  }
   const previousAssistantReply =
-    input.previousAssistantReply?.trim().slice(0, 2_000) || null;
+    input.previousAssistantReply
+      ?.trim()
+      .slice(0, MAX_PREVIOUS_ASSISTANT_REPLY_CHARS) || null;
   try {
     const { answers, costUsd } = await evaluate({
       state: {

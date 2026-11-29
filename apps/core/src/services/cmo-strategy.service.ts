@@ -1,4 +1,5 @@
 import { type MarketingStrategy, Prisma } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type BrandBrain,
   CMO_PRODUCTION_TURN_PREFIX,
@@ -40,6 +41,7 @@ import {
   withdrawBrandBrainFix,
 } from "@/services/brand-brain.service";
 import { isCmoProjectUnpaid } from "@/services/cmo-billing.service";
+import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import {
   CmoConflictError,
   CmoNotFoundError,
@@ -1944,22 +1946,52 @@ export async function saveCmoStrategy(
   if (await asksBeforeAds(cuso.sokoBotId, db))
     stored = withoutUnaskedAds(stored);
   const planJson = jsonInput(stored);
+  const createData = {
+    projectId: cuso.projectId,
+    plan: planJson,
+    authorTurnId: options.turnId ?? null,
+    ...("sokoBotId" in where
+      ? { authorSokoBotId: cuso.sokoBotId }
+      : { authorUserId: where.userId }),
+  };
   if (own) {
-    return db.marketingStrategy.update({
-      where: { id: own.id },
-      data: { plan: planJson },
-    });
+    const updateCandidate = async (
+      tx: Prisma.TransactionClient,
+    ): Promise<MarketingStrategy> => {
+      if (typeof tx.$executeRaw === "function") {
+        await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${own.id}::uuid FOR UPDATE`;
+      }
+      const fresh =
+        typeof tx.marketingStrategy.findUnique === "function"
+          ? await tx.marketingStrategy.findUnique({
+              where: { id: own.id },
+              select: { approvedAt: true, plan: true },
+            })
+          : { approvedAt: own.approvedAt, plan: own.plan };
+      const liveLog = cmoApplyLogOf(fresh?.plan);
+      if (
+        liveLog &&
+        (liveLog.state === "applying" || liveLog.state === "undoing")
+      ) {
+        throw new CmoConflictError(
+          "Cannot overwrite this strategy version while its changes are being applied or undone",
+        );
+      }
+      // Never overwrite a row that was approved or already ran an apply log in place.
+      if (!fresh || fresh.approvedAt || liveLog) {
+        return tx.marketingStrategy.create({ data: createData });
+      }
+      return tx.marketingStrategy.update({
+        where: { id: own.id },
+        data: { plan: planJson },
+      });
+    };
+    if (db === prisma && typeof prisma.$transaction === "function") {
+      return prisma.$transaction((tx) => updateCandidate(tx));
+    }
+    return updateCandidate(db);
   }
-  return db.marketingStrategy.create({
-    data: {
-      projectId: cuso.projectId,
-      plan: planJson,
-      authorTurnId: options.turnId ?? null,
-      ...("sokoBotId" in where
-        ? { authorSokoBotId: cuso.sokoBotId }
-        : { authorUserId: where.userId }),
-    },
-  });
+  return db.marketingStrategy.create({ data: createData });
 }
 
 /**

@@ -124,12 +124,16 @@ export function hasRejectedCandidateDecision(
   );
 }
 
-/** The approved version a change was written on, unchanged since. */
+/** The approved version a change was written on, locked FOR UPDATE and unchanged since. */
 async function baseStillApproved(
   tx: Prisma.TransactionClient,
   projectId: string,
   base: { id: string; updatedAt: string },
 ): Promise<{ plan: MarketingStrategyPlan | null } | null> {
+  // Lock the base strategy row (after project + candidate) so a concurrent
+  // answerMarketingStrategyQuestion on the base cannot commit between this
+  // freshness check and the demotion update.
+  await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${base.id}::uuid FOR UPDATE`;
   const approved = await tx.marketingStrategy.findFirst({
     where: { projectId, approvedAt: { not: null } },
     select: { id: true, updatedAt: true, plan: true },
@@ -337,10 +341,15 @@ export async function commitCmoChangeApply(input: {
       candidatePlanDigest(candidate.plan) !== log.candidateDigest
     )
       return "candidate_changed";
-    await tx.marketingStrategy.update({
-      where: { id: log.baseVersionId },
+    const demoted = await tx.marketingStrategy.updateMany({
+      where: {
+        id: log.baseVersionId,
+        approvedAt: { not: null },
+        updatedAt: new Date(log.baseUpdatedAt),
+      },
       data: { approvedAt: null, approvedByUserId: null },
     });
+    if (demoted.count !== 1) return "base_changed";
     await writeLog(
       tx,
       candidate,

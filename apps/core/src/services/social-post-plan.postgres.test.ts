@@ -460,6 +460,8 @@ describe.runIf(enabled)("an owner's change on Social posts", () => {
           scheduledByUserId: world.scope.userId,
           scheduledByCoworkerId: null,
           nextAttemptAt: before.nextAttemptAt,
+          lastError: null,
+          needsAttentionReason: null,
           revision: before.revision,
         },
         revision: after.revision,

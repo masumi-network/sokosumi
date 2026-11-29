@@ -1,5 +1,6 @@
 import type { Prisma, SocialPostStatus } from "@sokosumi/database";
-import { badRequest } from "@/helpers/error";
+import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
+import { badRequest, conflict } from "@/helpers/error";
 import {
   socialPostConnectionSelect,
   socialPostConnectionSummary,
@@ -137,6 +138,93 @@ export interface MovedSocialPostQuote {
   scheduledAt: Date;
 }
 
+export interface MovedQuoteAudit {
+  postId: string;
+  prior: {
+    scheduledAt: Date | null;
+    nextAttemptAt: Date | null;
+    revision: number;
+  };
+  targetScheduledAt: Date;
+  revision: number;
+}
+
+/**
+ * Computes every dependent quoting post that `moveSocialPostQuotes` would shift
+ * when `post` moves later, without writing anything. Used by CMO change apply
+ * to log prior states and pin revisions before calling Social.
+ */
+export async function previewDependentQuotesToMove(
+  post: {
+    id: string;
+    projectId: string;
+    workspaceId: string;
+    publishedExternalId?: string | null;
+    scheduledAt: Date | null;
+  },
+  change: { provider: string; scheduledAt: Date | null },
+  tx: Prisma.TransactionClient,
+): Promise<MovedQuoteAudit[]> {
+  if (post.publishedExternalId || change.provider !== "x") return [];
+  if (
+    !change.scheduledAt ||
+    (post.scheduledAt && change.scheduledAt <= post.scheduledAt)
+  ) {
+    return [];
+  }
+  const planned: MovedQuoteAudit[] = [];
+  const pending = [
+    { id: post.id, oldTime: post.scheduledAt, newTime: change.scheduledAt },
+  ];
+  const visited = new Set([post.id]);
+  for (let index = 0; index < pending.length; index++) {
+    const parent = pending[index];
+    const quotes = await tx.socialPost.findMany({
+      where: {
+        quotedPostId: parent.id,
+        projectId: post.projectId,
+        workspaceId: post.workspaceId,
+        publishedExternalId: null,
+        status: { notIn: ["PUBLISHED", "CANCELED"] },
+        scheduledAt: { lte: parent.newTime },
+      },
+      select: {
+        id: true,
+        scheduledAt: true,
+        nextAttemptAt: true,
+        revision: true,
+      },
+      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+    });
+    for (const quote of quotes) {
+      if (visited.has(quote.id) || !quote.scheduledAt) continue;
+      visited.add(quote.id);
+      const gap = parent.oldTime
+        ? quote.scheduledAt.getTime() - parent.oldTime.getTime()
+        : 0;
+      const scheduledAt = new Date(
+        parent.newTime.getTime() + (gap > 0 ? gap : 60_000),
+      );
+      planned.push({
+        postId: quote.id,
+        prior: {
+          scheduledAt: quote.scheduledAt,
+          nextAttemptAt: quote.nextAttemptAt,
+          revision: quote.revision,
+        },
+        targetScheduledAt: scheduledAt,
+        revision: quote.revision + 1,
+      });
+      pending.push({
+        id: quote.id,
+        oldTime: quote.scheduledAt,
+        newTime: scheduledAt,
+      });
+    }
+  }
+  return planned;
+}
+
 /** Move dependent schedules in the same transaction, leaving approval and ownership intact. */
 export async function moveSocialPostQuotes(
   post: {
@@ -148,6 +236,10 @@ export async function moveSocialPostQuotes(
   },
   change: { provider: string; scheduledAt: Date | null },
   tx: Prisma.TransactionClient,
+  options?: {
+    expectedQuoteRevisions?: Readonly<Record<string, number>>;
+    onMoved?: (audit: MovedQuoteAudit) => void;
+  },
 ): Promise<MovedSocialPostQuote[]> {
   if (post.publishedExternalId) return [];
   if (change.provider !== "x") {
@@ -186,23 +278,59 @@ export async function moveSocialPostQuotes(
         status: { notIn: ["PUBLISHED", "CANCELED"] },
         scheduledAt: { lte: parent.newTime },
       },
-      select: { id: true, scheduledAt: true },
+      select: {
+        id: true,
+        scheduledAt: true,
+        nextAttemptAt: true,
+        revision: true,
+      },
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     });
     for (const quote of quotes) {
       if (visited.has(quote.id) || !quote.scheduledAt) continue;
       visited.add(quote.id);
+      if (options?.expectedQuoteRevisions) {
+        const expectedRev = options.expectedQuoteRevisions[quote.id];
+        if (expectedRev === undefined || quote.revision !== expectedRev) {
+          throw conflict(
+            "Dependent quoting post changed; reload before updating",
+            {
+              kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+            },
+          );
+        }
+      }
       const gap = parent.oldTime
         ? quote.scheduledAt.getTime() - parent.oldTime.getTime()
         : 0;
       const scheduledAt = new Date(
         parent.newTime.getTime() + (gap > 0 ? gap : 60_000),
       );
-      await tx.socialPost.updateMany({
-        where: { id: quote.id },
+      const written = await tx.socialPost.updateMany({
+        where: options?.expectedQuoteRevisions
+          ? { id: quote.id, revision: quote.revision }
+          : { id: quote.id },
         data: { scheduledAt, nextAttemptAt: null, revision: { increment: 1 } },
       });
+      if (options?.expectedQuoteRevisions && written.count !== 1) {
+        throw conflict(
+          "Dependent quoting post changed; reload before updating",
+          {
+            kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+          },
+        );
+      }
       moved.push({ id: quote.id, scheduledAt });
+      options?.onMoved?.({
+        postId: quote.id,
+        prior: {
+          scheduledAt: quote.scheduledAt,
+          nextAttemptAt: quote.nextAttemptAt,
+          revision: quote.revision,
+        },
+        targetScheduledAt: scheduledAt,
+        revision: quote.revision + 1,
+      });
       pending.push({
         id: quote.id,
         oldTime: quote.scheduledAt,

@@ -466,4 +466,153 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       ),
     ).toMatchObject({ approved: false, costUsd: 0 });
   });
+
+  it("includes exact changed field values ($19 vs $99) and full 20,000-char owner constraints, failing closed on truncation (C1)", async () => {
+    const pricedBase = marketingStrategyPlanSchema.parse({
+      ...basePlan,
+      calendar: [
+        entry("price", "2026-12-04", "x", { hook: "Start at $29 today" }),
+      ],
+    });
+    const offer19 = marketingStrategyPlanSchema.parse({
+      ...pricedBase,
+      summary: "December $19 offer",
+      calendar: [
+        entry("price", "2026-12-04", "x", { hook: "Start at $19 today" }),
+      ],
+    });
+    const offer99 = marketingStrategyPlanSchema.parse({
+      ...pricedBase,
+      summary: "December $99 offer",
+      calendar: [
+        entry("price", "2026-12-04", "x", { hook: "Start at $99 today" }),
+      ],
+    });
+    const pricePost = post("p-price", "price", "2026-12-04T09:00:00Z", {
+      provider: "x",
+    });
+
+    const summary19 = summarizeCandidateChanges({
+      basePlan: pricedBase,
+      candidatePlan: offer19,
+      ops: cmoChangeOps({
+        base: pricedBase.calendar,
+        candidate: offer19.calendar,
+        posts: [pricePost],
+        timeZone: "UTC",
+        now: NOW,
+      }),
+      timeZone: "UTC",
+    });
+    const summary99 = summarizeCandidateChanges({
+      basePlan: pricedBase,
+      candidatePlan: offer99,
+      ops: cmoChangeOps({
+        base: pricedBase.calendar,
+        candidate: offer99.calendar,
+        posts: [pricePost],
+        timeZone: "UTC",
+        now: NOW,
+      }),
+      timeZone: "UTC",
+    });
+
+    expect(summary19.truncated).toBe(false);
+    expect(summary99.truncated).toBe(false);
+    expect(summary19.postOps[0]).toContain("$19 today");
+    expect(summary19.postOps[0]).toContain("$29 today");
+    expect(summary99.postOps[0]).toContain("$99 today");
+    expect(summary19.postOps[0]).not.toEqual(summary99.postOps[0]);
+    expect(summary19.calendarChanges.modified[0]).toContain("$19 today");
+    expect(summary99.calendarChanges.modified[0]).toContain("$99 today");
+    expect(summary19.calendarChanges.modified[0]).not.toEqual(
+      summary99.calendarChanges.modified[0],
+    );
+    expect(summary19.strategyFieldUpdates.summary).toEqual({
+      from: '"The month"',
+      to: '"December $19 offer"',
+    });
+
+    // Full 15,000-character owner message (valid under 20,000 startTurn limit)
+    // reaches BOTH consent verifiers intact without silent 8,000-char slicing.
+    const lateConstraint = "ONLY change the hook to $19; never touch LinkedIn.";
+    const longValidMessage = `${"Brand context. ".repeat(1_000)}${lateConstraint}`;
+    expect(longValidMessage.length).toBeGreaterThan(15_000);
+    expect(longValidMessage.length).toBeLessThan(20_000);
+
+    const requestEval = vi.fn(async () => ({
+      answers: new Map([
+        ["asksToApplyChange", { type: "boolean" as const, probability: 0.95 }],
+        [
+          "matchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const reqResult = await ownerChatRequestsChange(
+      {
+        ownerMessage: longValidMessage,
+        proposedChange: "Update X hook to $19",
+      },
+      requestEval as never,
+    );
+    expect(reqResult.approved).toBe(true);
+    expect(requestEval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({ ownerMessage: longValidMessage }),
+      }),
+    );
+
+    const authEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const authResult = await ownerChatAuthorizesCandidate(
+      { ownerMessage: longValidMessage, candidateSummary: summary19 },
+      authEval as never,
+    );
+    expect(authResult.approved).toBe(true);
+    expect(authEval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({ ownerMessage: longValidMessage }),
+      }),
+    );
+
+    // Messages over 20,000 chars and truncated candidate summaries fail closed
+    // immediately without calling Jev.
+    const neverCalled = vi.fn();
+    const tooLongMessage = "a".repeat(20_001);
+    expect(
+      await ownerChatRequestsChange(
+        { ownerMessage: tooLongMessage, proposedChange: "Update hook" },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        { ownerMessage: tooLongMessage, candidateSummary: summary19 },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Update everything",
+          candidateSummary: { ...summary19, truncated: true },
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({
+      approved: false,
+      costUsd: 0,
+      reason: expect.stringContaining("too large to verify"),
+    });
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
 });

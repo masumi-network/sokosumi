@@ -62,6 +62,7 @@ import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import {
   flagSocialPostQuotes,
   isSocialPostWaitingForQuote,
+  type MovedQuoteAudit,
   type MovedSocialPostQuote,
   mapSocialPostQuote,
   moveSocialPostQuotes,
@@ -108,13 +109,14 @@ const CONNECTION_REQUIRED_MESSAGE =
 const PROJECT_CLOSED_MESSAGE =
   "Cannot schedule or approve Social posts in a closing or closed Project";
 
-const EDITABLE_STATUSES: readonly SocialPostStatus[] = [
+export const EDITABLE_SOCIAL_POST_STATUSES: readonly SocialPostStatus[] = [
   "DRAFT",
   "NEEDS_APPROVAL",
   "SCHEDULED",
   "FAILED",
   "MISSED",
 ];
+const EDITABLE_STATUSES = EDITABLE_SOCIAL_POST_STATUSES;
 const SCHEDULABLE_STATUSES: readonly SocialPostStatus[] = [
   "DRAFT",
   "NEEDS_APPROVAL",
@@ -334,6 +336,10 @@ export interface UpdateSocialPostInput
   linkInPost?: boolean;
   /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
   applyOpId?: string;
+  /** Optional revision map binding every dependent quote shifted by moveSocialPostQuotes. */
+  expectedQuoteRevisions?: Readonly<Record<string, number>>;
+  /** Delivered after commit with prior/new revisions of every dependent quote moved. */
+  onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -351,6 +357,10 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   revision: number;
   /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
   applyOpId?: string;
+  /** Optional revision map binding every dependent quote shifted by moveSocialPostQuotes. */
+  expectedQuoteRevisions?: Readonly<Record<string, number>>;
+  /** Delivered after commit with prior/new revisions of every dependent quote moved. */
+  onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -1745,10 +1755,20 @@ export async function updateSocialPost(
       input.media !== undefined || input.threadParts !== undefined
         ? await getSocialPost(input).catch(() => undefined)
         : undefined;
-    const post = await serializableTransaction(
-      (tx) => updateSocialPost(input, tx),
-      "Project changed while editing a Social post",
-    );
+    let quoteAudits: MovedQuoteAudit[] = [];
+    const post = await serializableTransaction(async (innerTx) => {
+      quoteAudits = [];
+      return updateSocialPost(
+        {
+          ...input,
+          onMovedQuotes: (audits) => {
+            quoteAudits = audits;
+          },
+        },
+        innerTx,
+      );
+    }, "Project changed while editing a Social post");
+    if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
     if (previous) {
       await recordSocialStudioAdEvents({
         ...input,
@@ -1999,6 +2019,7 @@ export async function updateSocialPost(
     data.lastError = null;
   }
   let movedQuotes: MovedSocialPostQuote[] = [];
+  const quoteAudits: MovedQuoteAudit[] = [];
   if (providerChanged || data.scheduledAt instanceof Date) {
     movedQuotes = await moveSocialPostQuotes(
       post,
@@ -2010,8 +2031,15 @@ export async function updateSocialPost(
             : post.scheduledAt,
       },
       tx,
+      input.expectedQuoteRevisions || input.onMovedQuotes
+        ? {
+            expectedQuoteRevisions: input.expectedQuoteRevisions,
+            onMoved: (audit) => quoteAudits.push(audit),
+          }
+        : undefined,
     );
   }
+  if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
 
   const updated = await writeWithRevision(
     input,
@@ -2045,10 +2073,20 @@ export async function scheduleSocialPost(
       input.media !== undefined
         ? await getSocialPost(input).catch(() => undefined)
         : undefined;
-    const post = await serializableTransaction(
-      (tx) => scheduleSocialPost(input, tx),
-      "Project changed while scheduling a Social post",
-    );
+    let quoteAudits: MovedQuoteAudit[] = [];
+    const post = await serializableTransaction(async (innerTx) => {
+      quoteAudits = [];
+      return scheduleSocialPost(
+        {
+          ...input,
+          onMovedQuotes: (audits) => {
+            quoteAudits = audits;
+          },
+        },
+        innerTx,
+      );
+    }, "Project changed while scheduling a Social post");
+    if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
     if (previous) {
       await recordSocialStudioAdEvents({
         ...input,
@@ -2133,11 +2171,19 @@ export async function scheduleSocialPost(
       },
       tx,
     );
+  const quoteAudits: MovedQuoteAudit[] = [];
   const movedQuotes = await moveSocialPostQuotes(
     post,
     { provider, scheduledAt: input.scheduledAt },
     tx,
+    input.expectedQuoteRevisions || input.onMovedQuotes
+      ? {
+          expectedQuoteRevisions: input.expectedQuoteRevisions,
+          onMoved: (audit) => quoteAudits.push(audit),
+        }
+      : undefined,
   );
+  if (quoteAudits.length > 0) input.onMovedQuotes?.(quoteAudits);
 
   return {
     ...mapSocialPost(
@@ -2220,6 +2266,13 @@ export async function cancelSocialPost(
   await requireScopedProject(input, { client: tx });
   const post = await requireScopedPost(input, tx);
   if (post.status === "CANCELED") {
+    if (
+      input.applyOpId &&
+      socialPostPlanningSchema.safeParse(post.planning).data?.applyOpId !==
+        input.applyOpId
+    ) {
+      throw conflict("This post was already canceled");
+    }
     return mapSocialPost(post);
   }
   if (!CANCELABLE_STATUSES.includes(post.status)) {
@@ -2555,6 +2608,8 @@ export interface ChangedSocialPostCopy {
     scheduledByUserId: string | null;
     scheduledByCoworkerId: string | null;
     nextAttemptAt: Date | null;
+    lastError: string | null;
+    needsAttentionReason: string | null;
     revision: number;
   };
   revision: number;
@@ -2592,17 +2647,25 @@ async function respeakCopies(
       scheduledByUserId: true,
       scheduledByCoworkerId: true,
       nextAttemptAt: true,
+      lastError: true,
+      needsAttentionReason: true,
       revision: true,
     },
   });
   const changed: ChangedSocialPostCopy[] = [];
   for (const copy of copies) {
-    const expectedRevision = expectedCopyRevisions?.[copy.id];
-    if (expectedRevision !== undefined && copy.revision !== expectedRevision) {
-      throw conflict(REVISION_CONFLICT_MESSAGE, {
-        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
-      });
+    if (expectedCopyRevisions !== undefined) {
+      const expectedRevision = expectedCopyRevisions[copy.id];
+      if (
+        expectedRevision === undefined ||
+        copy.revision !== expectedRevision
+      ) {
+        throw conflict(REVISION_CONFLICT_MESSAGE, {
+          kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+        });
+      }
     }
+    const expectedRevision = expectedCopyRevisions?.[copy.id];
     const planning = socialPostPlanningSchema.safeParse(copy.planning).data;
     const recorded = parseSocialPostMedia(copy.media, copy.id).length > 0;
     const written = await tx.socialPost.updateMany({
@@ -2620,7 +2683,7 @@ async function respeakCopies(
       },
     });
     if (written.count === 0) {
-      if (expectedRevision !== undefined) {
+      if (expectedCopyRevisions !== undefined) {
         throw conflict(REVISION_CONFLICT_MESSAGE, {
           kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
         });
