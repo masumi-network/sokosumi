@@ -205,8 +205,16 @@ export function TaskStatusPicker({
       ) : (
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       )}
-      <PopoverContent align={align} className="w-64 p-0">
-        <Command onKeyDown={handleListKeyDown}>
+      <PopoverContent
+        align={align}
+        className="w-64 p-0"
+        aria-label={labels.ariaLabel}
+      >
+        <Command
+          onKeyDown={handleListKeyDown}
+          label={labels.searchPlaceholder}
+          defaultValue={value}
+        >
           <div className="relative">
             <CommandInput
               autoFocus

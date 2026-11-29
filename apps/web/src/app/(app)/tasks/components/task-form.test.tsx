@@ -502,7 +502,7 @@ async function setRunAt(
   localValue = RUN_AT_LOCAL,
 ) {
   await user.click(screen.getByRole("button", { name: /^Set start time/ }));
-  fireEvent.change(screen.getByLabelText("label"), {
+  fireEvent.change(screen.getByLabelText("label", { selector: "input" }), {
     target: { value: localValue },
   });
   await user.click(screen.getByRole("button", { name: "apply" }));
@@ -1849,10 +1849,9 @@ describe("TaskForm", () => {
     await user.click(trigger);
 
     expect(screen.getByRole("dialog")).toHaveTextContent("title");
-    expect(screen.getByLabelText("label")).toHaveAttribute(
-      "type",
-      "datetime-local",
-    );
+    expect(
+      screen.getByLabelText("label", { selector: "input" }),
+    ).toHaveAttribute("type", "datetime-local");
   });
 
   it("creates a Queued Task with its Run at", async () => {
@@ -4702,7 +4701,7 @@ describe("TaskForm composer", () => {
     await user.click(screen.getByRole("combobox", { name: /^title:/ }));
     await user.click(screen.getByRole("option", { name: "levels.HIGH" }));
     await user.click(screen.getByRole("button", { name: "set" }));
-    fireEvent.change(screen.getByLabelText("label"), {
+    fireEvent.change(screen.getByLabelText("label", { selector: "input" }), {
       target: { value: "2026-12-04" },
     });
     await user.click(screen.getByRole("button", { name: "save" }));

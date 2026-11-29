@@ -103,7 +103,7 @@ export function TaskMetadataDueField({
       <span id={hintId} className="sr-only">
         {current ? t("change") : t("set")}
       </span>
-      <PopoverContent align="start" className="w-64">
+      <PopoverContent align="start" className="w-64" aria-label={t("label")}>
         <form onSubmit={handleSubmit} className="space-y-3">
           <label htmlFor={inputId} className="text-sm font-medium">
             {t("label")}

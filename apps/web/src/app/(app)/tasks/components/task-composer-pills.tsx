@@ -68,8 +68,12 @@ export function PriorityPill({
           {isSet ? t(`levels.${value}`) : t("title")}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-56 p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        className="w-56 p-0"
+        aria-label={t("title")}
+      >
+        <Command label={t("change")} defaultValue={value}>
           <CommandInput autoFocus hideIcon placeholder={t("change")} />
           <CommandList className="p-1">
             <CommandEmpty>{t("noResults")}</CommandEmpty>
@@ -147,7 +151,7 @@ export function DueDatePill({
           {shown ?? t("label")}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64">
+      <PopoverContent align="start" className="w-64" aria-label={t("label")}>
         <form onSubmit={handleSubmit} className="space-y-3">
           <label htmlFor={inputId} className="text-sm font-medium">
             {t("label")}
@@ -309,7 +313,12 @@ export function TemplatePill({
             {t("templatesFrom", { name: assignee.name })}
           </TooltipContent>
         </Tooltip>
-        <PopoverContent align="start" side="top" className="w-80 p-1">
+        <PopoverContent
+          align="start"
+          side="top"
+          className="w-80 p-1"
+          aria-label={t("templatesFrom", { name: assignee.name })}
+        >
           <p className="text-muted-foreground px-2 pt-1.5 pb-1 text-xs font-medium">
             {t("templatesFrom", { name: assignee.name })}
           </p>

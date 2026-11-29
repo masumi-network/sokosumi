@@ -21,36 +21,36 @@ export function WorkspaceTagSuggestions({
   if (!suggestions.length) return null;
   return (
     <div className="flex flex-wrap gap-1">
-        {suggestions.map((tag) => (
-          <div key={tag.id} className="flex items-center gap-0.5">
+      {suggestions.map((tag) => (
+        <div key={tag.id} className="flex items-center gap-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onAdd(tag)}
+            aria-label={t("acceptSuggestion", { name: tag.displayName })}
+            className="h-7 gap-1 px-2 text-xs"
+          >
+            <TaskTagDot {...tag} />
+            <span className="truncate">{tag.displayName}</span>
+            <Plus aria-hidden className="size-3" />
+          </Button>
+          {onDismiss && (
             <Button
               type="button"
-              size="sm"
-              variant="outline"
+              size="icon"
+              variant="ghost"
               disabled={disabled}
-              onClick={() => onAdd(tag)}
-              aria-label={t("acceptSuggestion", { name: tag.displayName })}
-              className="h-7 gap-1 px-2 text-xs"
+              onClick={() => onDismiss(tag)}
+              className="size-10 md:size-8"
+              aria-label={t("dismissSuggestion", { name: tag.displayName })}
             >
-              <TaskTagDot {...tag} />
-              <span className="truncate">{tag.displayName}</span>
-              <Plus aria-hidden className="size-3" />
+              <X aria-hidden className="size-3" />
             </Button>
-            {onDismiss && (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                disabled={disabled}
-                onClick={() => onDismiss(tag)}
-                className="size-10 md:size-8"
-                aria-label={t("dismissSuggestion", { name: tag.displayName })}
-              >
-                <X aria-hidden className="size-3" />
-              </Button>
-            )}
-          </div>
-        ))}
+          )}
+        </div>
+      ))}
     </div>
   );
 }

@@ -235,8 +235,12 @@ export function TaskAssigneePicker({
         align={align}
         container={portalContainer}
         className="w-72 p-0"
+        aria-label={labels.ariaLabel}
       >
-        <Command>
+        <Command
+          label={labels.searchPlaceholder}
+          defaultValue={selectedOption?.id ?? UNASSIGNED_VALUE}
+        >
           <CommandInput
             autoFocus
             hideIcon

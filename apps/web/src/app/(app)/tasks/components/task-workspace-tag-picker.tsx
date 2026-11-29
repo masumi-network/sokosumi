@@ -172,6 +172,7 @@ function TagPicker(props: TaskWorkspaceTagPickerProps) {
               data-task-form-portal=""
               align="start"
               className="w-72 space-y-2"
+              aria-label={t("label")}
             >
               {open && (
                 <TagChoices

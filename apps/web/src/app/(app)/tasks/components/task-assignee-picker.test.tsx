@@ -60,6 +60,23 @@ describe("TaskAssigneePicker", () => {
     HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
+  it("names its dialog and search box and starts on the current assignee", async () => {
+    const user = userEvent.setup();
+    renderPicker();
+
+    await user.click(screen.getByRole("combobox", { name: "Coworker: Soko" }));
+
+    expect(screen.getByRole("dialog", { name: "Coworker" })).toBeVisible();
+    expect(
+      screen.getByRole("combobox", { name: "Search assignees…" }),
+    ).toHaveFocus();
+    expect(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: /Soko/,
+      }),
+    ).toHaveAttribute("aria-selected", "true");
+  });
+
   it("opens and lists unassigned plus grouped options", async () => {
     const user = userEvent.setup();
     renderPicker();
