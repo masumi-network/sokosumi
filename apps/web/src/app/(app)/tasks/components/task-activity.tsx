@@ -277,16 +277,22 @@ function TaskActivityContent({
     null;
 
   // Marks the comment and moves focus to it, so keyboard and screen-reader
-  // readers land where the eye does.
+  // readers land where the eye does. The focus ring follows how the reader
+  // got here: a link reached by keyboard shows it, a click or fresh load does
+  // not (the landing mark already shows where they are).
   function landOnComment(eventId: string): boolean {
     if (!highlightListMessage(TASK_ACTIVITY_MESSAGE_LIST, eventId)) {
       return false;
     }
+    const cameByKeyboard =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body &&
+      document.activeElement.matches(":focus-visible");
     document
       .querySelector<HTMLElement>(
         `[${CHAT_MESSAGE_LIST_ATTRIBUTE}="${TASK_ACTIVITY_MESSAGE_LIST}"] [data-message-id="${CSS.escape(eventId)}"]`,
       )
-      ?.focus({ preventScroll: true });
+      ?.focus({ preventScroll: true, focusVisible: cameByKeyboard });
     return true;
   }
 

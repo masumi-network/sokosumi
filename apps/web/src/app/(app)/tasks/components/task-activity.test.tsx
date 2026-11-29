@@ -2108,6 +2108,64 @@ describe("TaskActivitySection", () => {
       expect(row?.className).toMatch(/\bisolate\b/);
     });
 
+    it("shows no focus ring after a click or fresh load lands on a comment", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1#comment-c2");
+      highlightListMessageMock.mockReturnValue(true);
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c1", "c2", "c3"])}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(focus).toHaveBeenCalledWith({
+          preventScroll: true,
+          focusVisible: false,
+        });
+      });
+    });
+
+    it("keeps the focus ring when the reader followed the link by keyboard", async () => {
+      window.history.replaceState(null, "", "/tasks/SOK-1");
+      highlightListMessageMock.mockReturnValue(true);
+      render(
+        <TaskActivitySection
+          {...baseProps}
+          events={comments(["c1", "c2", "c3"])}
+        />,
+      );
+      const link = document.createElement("a");
+      link.href = "#comment-c2";
+      document.body.append(link);
+      link.focus();
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function (
+        this: Element,
+        selector: string,
+      ) {
+        return selector === ":focus-visible"
+          ? this === link
+          : matches.call(this, selector);
+      });
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+
+      act(() => {
+        window.history.replaceState(null, "", "/tasks/SOK-1#comment-c2");
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      });
+
+      await waitFor(() => {
+        expect(focus).toHaveBeenCalledWith({
+          preventScroll: true,
+          focusVisible: true,
+        });
+      });
+      link.remove();
+    });
+
     it("unfolds a loaded comment without asking Core for older ones", async () => {
       window.history.replaceState(null, "", "/tasks/SOK-1#comment-c0");
       highlightListMessageMock.mockReturnValueOnce(false).mockReturnValue(true);
