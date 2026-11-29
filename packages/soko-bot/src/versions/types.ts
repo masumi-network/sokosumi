@@ -51,6 +51,13 @@ export interface SokoBotVersion {
    */
   completionDecider?: true;
   /**
+   * Keeps a small core set of tools loaded directly and defers the long tail
+   * behind a compact system-prompt index plus stable `find_tool` and
+   * `call_tool` meta-tools (permissions and receipts unchanged).
+   * Omitted: every offered capability is sent with its full schema, as before.
+   */
+  deferredTools?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification
