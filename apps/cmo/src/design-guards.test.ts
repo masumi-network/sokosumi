@@ -718,3 +718,23 @@ describe("hire screen on a phone", () => {
     expect(rule).toMatch(/right:\s*calc\(16px - \(100vw - 200px\) \/ 2\)/);
   });
 });
+
+describe("Subscribe layout", () => {
+  it("gives the three pricing cards a 920px column, 20px gap, 24px padding and a hairline before deliverables", () => {
+    const css =
+      FILES.find((file) => file.rel === "components/onboarding/onboarding.css")
+        ?.text ?? "";
+    const rule = (selector: string) =>
+      css.match(
+        new RegExp(
+          `\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`,
+        ),
+      )?.[1] ?? "";
+    expect(rule(".ob-main > .ob-checkout")).toContain("--ob-col: 920px");
+    expect(rule(".ob-checkout > .ob-plan-options")).toContain("gap: 20px");
+    expect(rule(".ob-plan-option")).toContain("padding: 24px");
+    expect(rule(".ob-plan-includes")).toContain(
+      "border-top: 1px solid var(--border)",
+    );
+  });
+});
