@@ -31,6 +31,14 @@ import {
 import { readNotificationRowJson } from "@/helpers/notification-row-json";
 import { hasAppInFront } from "@/lib/ably/channel-occupancy";
 import prisma from "@/lib/db/prisma";
+import {
+  isEvalOrganizationNow,
+  isEvalWorkspaceNow,
+} from "@/lib/evals/eval-guard";
+import {
+  evalWorldWorkspace,
+  runInEvalWorld,
+} from "@/lib/evals/eval-world-context";
 
 /**
  * Email the reader who is not looking (SOK-1090).
@@ -299,12 +307,51 @@ export async function dispatchNotificationEmail(
   );
 }
 
+/**
+ * Whether a notification belongs to a registered eval lane, checked against
+ * the lane table right before its email would be sent (never by address):
+ * inside a lane turn's eval-world mark, by its workspace or organization,
+ * or, for a chat row that has neither (a room guest's), by its room's
+ * organization. Any other notification is unchanged.
+ */
+async function isEvalLaneNotification(
+  notification: Notification,
+): Promise<boolean> {
+  if (evalWorldWorkspace()) return true;
+  if (notification.workspaceId)
+    return isEvalWorkspaceNow(prisma, notification.workspaceId);
+  if (notification.organizationId)
+    return isEvalOrganizationNow(notification.organizationId);
+  if (notification.kind !== NotificationKind.CHAT || !notification.referenceId)
+    return false;
+  const room = await prisma.chatRoom.findUnique({
+    where: { id: notification.referenceId },
+    select: { organizationId: true },
+  });
+  return room?.organizationId
+    ? isEvalOrganizationNow(room.organizationId)
+    : false;
+}
+
+/** Runs a Resend call in the eval world for a lane notification. */
+function inEvalLane<T>(simulated: boolean, run: () => Promise<T>): Promise<T> {
+  return simulated && !evalWorldWorkspace()
+    ? runInEvalWorld(EVAL_NOTIFICATION_LANE, run)
+    : run();
+}
+
+/** The mark's label for a lane notification's email outside a turn. */
+const EVAL_NOTIFICATION_LANE = "eval-lane-notification";
+
 async function dispatchNotificationEmailRevision(
   notification: Notification,
   options: DispatchNotificationEmailOptions,
   remainingRefreshes: number,
 ): Promise<void> {
   let unpersistedScheduledEmailId: string | null = null;
+  // Decided right before the send: a registered eval lane's email is
+  // simulated, and leaves no provider schedule behind for anything to cancel.
+  let simulated = false;
   let refresh: Notification | null = null;
   try {
     if (
@@ -511,7 +558,9 @@ async function dispatchNotificationEmailRevision(
               }
             : {}),
         },
-        data: { emailId, emailScheduledAt: scheduledAt },
+        // A simulated email keeps its id (the row counts as emailed) but no
+        // schedule: no later read, replacement or cancel can reach Resend.
+        data: { emailId, emailScheduledAt: simulated ? null : scheduledAt },
       });
 
       if (
@@ -564,30 +613,34 @@ async function dispatchNotificationEmailRevision(
       // across that call expires Prisma's default 5s interactive transaction
       // (SOKOSUMI-CORE-4C). The fence still serializes the access check and
       // the email-id write with membership removal.
-      const { id: emailId } = await sendEmail({
-        ...email,
-        ...(scheduledAt !== null
-          ? { scheduledAt: scheduledAt.toISOString() }
-          : {}),
-        // One key per row and per tally, so a second run for one row never
-        // sends a second email. A reader who is away repeats the same
-        // payload, which Resend answers with the first send's id for a day.
-        // A reader in front carries a later `scheduledAt`, which Resend
-        // refuses with a 409 that is reported rather than sent.
-        //
-        // The tally is in the key because a room's email is sent again when
-        // another message joins the row it stands for: that send is a
-        // different email about a different number of messages, and the
-        // first send's key would have Resend replay the old one (SOK-1142).
-        //
-        // The source is in the key because a row that carries no preview
-        // keeps its bytes when its message is deleted: the revision would
-        // match the first send's, and the room's email is a different
-        // payload under it, which Resend refuses rather than replaces.
-        idempotencyKey: `notification-email/${notification.id}/${roomUnreadCountOf(messageParams) ?? 1}${notification.kind === NotificationKind.CHAT ? `/${notificationEmailContentRevision(notification)}` : ""}${source === "room" ? "/room" : ""}`,
-      });
+      simulated = await isEvalLaneNotification(notification);
+      const { id: emailId } = await inEvalLane(simulated, () =>
+        sendEmail({
+          ...email,
+          ...(scheduledAt !== null
+            ? { scheduledAt: scheduledAt.toISOString() }
+            : {}),
+          // One key per row and per tally, so a second run for one row never
+          // sends a second email. A reader who is away repeats the same
+          // payload, which Resend answers with the first send's id for a day.
+          // A reader in front carries a later `scheduledAt`, which Resend
+          // refuses with a 409 that is reported rather than sent.
+          //
+          // The tally is in the key because a room's email is sent again when
+          // another message joins the row it stands for: that send is a
+          // different email about a different number of messages, and the
+          // first send's key would have Resend replay the old one (SOK-1142).
+          //
+          // The source is in the key because a row that carries no preview
+          // keeps its bytes when its message is deleted: the revision would
+          // match the first send's, and the room's email is a different
+          // payload under it, which Resend refuses rather than replaces.
+          idempotencyKey: `notification-email/${notification.id}/${roomUnreadCountOf(messageParams) ?? 1}${notification.kind === NotificationKind.CHAT ? `/${notificationEmailContentRevision(notification)}` : ""}${source === "room" ? "/room" : ""}`,
+        }),
+      );
 
-      if (scheduledAt !== null) unpersistedScheduledEmailId = emailId;
+      if (scheduledAt !== null && !simulated)
+        unpersistedScheduledEmailId = emailId;
 
       // Persist re-takes the fence so the email-id write serializes with
       // membership removal. The lock was released for Resend, so removal
@@ -607,13 +660,20 @@ async function dispatchNotificationEmailRevision(
     // nothing, when its budget is spent or the row cannot send any more:
     // then the row is left quiet rather than with an email about a message
     // that is gone or a count that is wrong, until its next arrival.
-    if (sent !== null && sent.count === 0 && scheduledAt !== null) {
+    if (
+      sent !== null &&
+      sent.count === 0 &&
+      scheduledAt !== null &&
+      !simulated
+    ) {
       await withResendGap(() => cancelEmail(sent.emailId));
     }
     unpersistedScheduledEmailId = null;
     if (sent?.replaced) {
       const replaced = sent.replaced;
-      await withResendGap(() => cancelEmail(replaced));
+      await withResendGap(() =>
+        inEvalLane(simulated, () => cancelEmail(replaced)),
+      );
     }
     if (
       refresh &&
