@@ -146,7 +146,10 @@ describe("TaskLinkTaskPickerDialog", () => {
       await screen.findByRole("option", { name: "Alpha task" }),
     ).toBeInTheDocument();
 
-    await user.type(screen.getByRole("combobox"), "Beta");
+    await user.type(
+      screen.getByRole("combobox", { name: "taskPickerSearchPlaceholder" }),
+      "Beta",
+    );
 
     expect(await screen.findByText("taskPickerLoading")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Alpha task" })).toBeNull();

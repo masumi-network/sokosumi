@@ -152,7 +152,6 @@ export function useTaskFormWorkspaceTags(
       : undefined,
     expectedWorkspaceTagIds: changed ? [...initialIds] : undefined,
     workspaceTags: selected,
-    liveAutomaticIds: new Set(automatic.map((tag) => tag.id)),
     suggestions: remaining.filter((tag) => !tag.autoApply),
     workspaceTagIds: changed ? chosen.map((tag) => tag.id) : undefined,
     dismissedWorkspaceTagIds: dismissed.size ? [...dismissed] : undefined,
