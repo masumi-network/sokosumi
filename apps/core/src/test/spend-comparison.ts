@@ -452,6 +452,39 @@ function withTheDebitAsWrittenNow(transaction: Statement[]): Statement[] {
   ];
 }
 
+/**
+ * A `rewrite` for payers that create a Workspace. `origin/main` inserted the
+ * automatic Serviceplan grant without `grantedOnWorkspaceCreate`; Core now
+ * records it as `true`. Drops that column and its value from the insert so
+ * every other statement compares as recorded, and fails unless the value it
+ * drops is `true`. The base's own insert, which lacks the column, passes
+ * through unchanged.
+ */
+export function vendorGrantAsOnBase(
+  transactions: Statement[][],
+): Statement[][] {
+  return transactions.map((transaction) =>
+    transaction.map((statement) => {
+      if (
+        !/^INSERT INTO "[^"]+"\."vendor_grant" /.test(statement.sql) ||
+        !statement.sql.includes('"grantedOnWorkspaceCreate"')
+      ) {
+        return statement;
+      }
+      const values = [...statement.values];
+      expect(values.pop(), "a grant made with its Workspace").toBe(true);
+      return {
+        ...statement,
+        sql: statement.sql
+          .replace(',"grantedOnWorkspaceCreate")', ")")
+          .replace(`,$${statement.values.length})`, ")")
+          .replace(/, "[^"]+"\."vendor_grant"\."grantedOnWorkspaceCreate"/, ""),
+        values,
+      };
+    }),
+  );
+}
+
 interface Observed {
   statements: { transactions: Statement[][] };
 }
