@@ -333,4 +333,44 @@ describe("carryOverMadePieces", () => {
       skipDuplicates: true,
     });
   });
+
+  it("carries PUBLISHING rows without bumping revision even when titles differ", async () => {
+    const tx = {
+      socialPost: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "post-pub",
+            status: "PUBLISHING",
+            planning: { id: "yt-1", title: "Edited title", format: "video" },
+          },
+          {
+            id: "post-draft",
+            status: "DRAFT",
+            planning: { id: "x-1", title: "Same post", format: "post" },
+          },
+        ]),
+        updateMany: vi.fn(),
+      },
+      marketingStrategyFile: {
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: vi.fn(),
+      },
+    };
+    await carryOverMadePieces(tx as never, {
+      from: { id: "v2", plan: null },
+      toId: "v1",
+      entries: [
+        { id: "yt-1", title: "Original title" },
+        { id: "x-1", title: "Same post" },
+      ],
+    });
+    expect(tx.socialPost.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["post-draft"] } },
+      data: { marketingStrategyId: "v1", revision: { increment: 1 } },
+    });
+    expect(tx.socialPost.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["post-pub"] } },
+      data: { marketingStrategyId: "v1" },
+    });
+  });
 });

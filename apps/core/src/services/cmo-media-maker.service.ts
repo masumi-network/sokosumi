@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import { ProjectImageJobStatus } from "@sokosumi/database";
+import { type Prisma, ProjectImageJobStatus } from "@sokosumi/database";
+import { sharedTable } from "@sokosumi/database/sql-tables";
 import {
   CMO_PICKED_PRODUCTION_SKILL,
   CMO_SCENE_PRODUCTION_SKILL,
@@ -10,6 +11,7 @@ import {
   CMO_VARIED_PRODUCTION_SKILL,
   type CmoCalendarEntry,
   getSokoBotVersion,
+  marketingStrategyPlanSchema,
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_KINDS,
@@ -656,14 +658,18 @@ export function cmoVisualKey(
     | "languageCode"
   >,
 ): string {
-  // A short is cut from its scene picture, its script, kind, hook line, voice and language.
-  if (piece.shortFormat)
+  // A short is cut from its scene picture, its script, kind, and the voice/hook/language Studio actually uses.
+  if (piece.shortFormat) {
+    const spoken = !SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat);
+    const shortVoice = spoken ? pieceVoice(piece) : "";
+    const shortHookLine = spoken ? (piece.hookLine ?? "") : "";
     return createHash("sha256")
       .update(
-        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}|${pieceVoice(piece)}|${pieceLanguageCode(piece)}`,
+        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${shortHookLine}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}|${shortVoice}|${pieceLanguageCode(piece)}`,
       )
       .digest("hex")
       .slice(0, 10);
+  }
   // A talking video is made from its script, who speaks it, and its language.
   if (piece.script?.trim())
     return createHash("sha256")
@@ -694,34 +700,37 @@ function legacyCmoVisualKeys(
   piece: Parameters<typeof cmoVisualKey>[0],
 ): string[] {
   if (piece.shortFormat) {
-    return [
+    const script = piece.script?.trim() ?? "";
+    const visual = piece.visual ?? "";
+    const files = (piece.visualFileIds ?? []).join(",");
+    const hooks = new Set<string>([piece.hookLine ?? ""]);
+    if (SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat)) {
+      hooks.add("");
+    }
+    return [...hooks].map((hookLine) =>
       createHash("sha256")
         .update(
-          `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}`,
+          `short|${piece.shortFormat}|${script}|${hookLine}|${visual}|${files}`,
         )
         .digest("hex")
         .slice(0, 10),
-    ];
+    );
   }
   if (piece.script?.trim()) {
+    const script = piece.script.trim();
+    const presenter = piece.presenter ?? "";
     const rawVoice = piece.voice ?? "";
-    const keys = [
+    const voiceSpellings = new Set<string>([rawVoice]);
+    if (pieceVoice(piece) === DEFAULT_TALKING_VIDEO_VOICE) {
+      voiceSpellings.add("");
+      voiceSpellings.add(DEFAULT_TALKING_VIDEO_VOICE);
+    }
+    return [...voiceSpellings].map((voice) =>
       createHash("sha256")
-        .update(
-          `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${rawVoice}`,
-        )
+        .update(`talking|${script}|${presenter}|${voice}`)
         .digest("hex")
         .slice(0, 10),
-    ];
-    if (rawVoice && pieceVoice(piece) === DEFAULT_TALKING_VIDEO_VOICE) {
-      keys.push(
-        createHash("sha256")
-          .update(`talking|${piece.script.trim()}|${piece.presenter ?? ""}|`)
-          .digest("hex")
-          .slice(0, 10),
-      );
-    }
-    return keys;
+    );
   }
   return [];
 }
@@ -1987,6 +1996,66 @@ export function cmoPictureOutdated(
 }
 
 /**
+ * Atomically updates a file-backed piece's `MarketingStrategyFile.mediaFileIds`
+ * only when the strategy is still approved, the live calendar entry's visual
+ * brief still matches `piece`, and the observed file media/timestamp still match.
+ */
+async function updateGuardedStrategyFileMedia(input: {
+  projectId: string;
+  versionId: string;
+  piece: CmoMediaPiece;
+  expectedMediaFileIds: string[];
+  nextMediaFileIds: string[];
+  nextUpdatedAt?: Date;
+  excludeFileId?: string;
+}): Promise<boolean> {
+  const run = async (tx: Prisma.TransactionClient): Promise<boolean> => {
+    if (typeof tx.$executeRaw === "function") {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${input.versionId}::uuid FOR UPDATE`;
+    }
+    const strategy = await tx.marketingStrategy.findUnique({
+      where: { id: input.versionId },
+      select: { approvedAt: true, plan: true },
+    });
+    if (!strategy?.approvedAt) return false;
+    const liveEntry = marketingStrategyPlanSchema
+      .safeParse(strategy.plan)
+      .data?.calendar.find((entry) => entry.id === input.piece.id);
+    if (
+      !liveEntry ||
+      liveEntry.status === "skipped" ||
+      liveEntry.status === "published" ||
+      liveEntry.channel !== input.piece.channel ||
+      liveEntry.format !== input.piece.format ||
+      mediaInputsChanged(liveEntry, input.piece)
+    ) {
+      return false;
+    }
+    const updated = await tx.marketingStrategyFile.updateMany({
+      where: {
+        marketingStrategyId: input.versionId,
+        marketingStrategy: { approvedAt: { not: null } },
+        entryId: input.piece.id,
+        mediaFileIds: { equals: input.expectedMediaFileIds },
+        ...(input.piece.fileUpdatedAt
+          ? { updatedAt: input.piece.fileUpdatedAt }
+          : {}),
+        ...(input.excludeFileId
+          ? { NOT: { mediaFileIds: { has: input.excludeFileId } } }
+          : {}),
+      },
+      data: {
+        mediaFileIds: input.nextMediaFileIds,
+        ...(input.nextUpdatedAt ? { updatedAt: input.nextUpdatedAt } : {}),
+      },
+    });
+    return updated.count === 1;
+  };
+  return prisma.$transaction(run);
+}
+
+/**
  * Takes each outdated picture off its piece, so the next pass makes it
  * again: the post goes back to a draft at its time and is scheduled once
  * the new picture is on.
@@ -2050,20 +2119,15 @@ async function withoutOutdatedPictures(
     const nextUpdatedAt = piece.fileUpdatedAt
       ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
       : undefined;
-    const dropped = await prisma.marketingStrategyFile.updateMany({
-      where: {
-        marketingStrategyId: context.versionId,
-        marketingStrategy: { approvedAt: { not: null } },
-        entryId: piece.id,
-        mediaFileIds: { equals: expectedMediaFileIds },
-        ...(piece.fileUpdatedAt ? { updatedAt: piece.fileUpdatedAt } : {}),
-      },
-      data: {
-        mediaFileIds: [],
-        ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}),
-      },
+    const dropped = await updateGuardedStrategyFileMedia({
+      projectId: context.cuso.projectId,
+      versionId: context.versionId,
+      piece,
+      expectedMediaFileIds,
+      nextMediaFileIds: [],
+      nextUpdatedAt,
     });
-    if (dropped.count === 1) {
+    if (dropped) {
       outdated.add(piece.id);
       if (nextUpdatedAt) nextFileUpdatedAt.set(piece.id, nextUpdatedAt);
     } else {
@@ -2394,21 +2458,16 @@ async function attachFile(
     const nextUpdatedAt = piece.fileUpdatedAt
       ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
       : undefined;
-    const attached = await prisma.marketingStrategyFile.updateMany({
-      where: {
-        marketingStrategyId: context.versionId,
-        marketingStrategy: { approvedAt: { not: null } },
-        entryId: piece.id,
-        mediaFileIds: { equals: expectedMediaFileIds },
-        ...(piece.fileUpdatedAt ? { updatedAt: piece.fileUpdatedAt } : {}),
-        NOT: { mediaFileIds: { has: file.id } },
-      },
-      data: {
-        mediaFileIds: nextMediaFileIds,
-        ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}),
-      },
+    const attached = await updateGuardedStrategyFileMedia({
+      projectId: context.cuso.projectId,
+      versionId: context.versionId,
+      piece,
+      expectedMediaFileIds,
+      nextMediaFileIds,
+      nextUpdatedAt,
+      excludeFileId: file.id,
     });
-    if (attached.count !== 1) return false;
+    if (!attached) return false;
     onFileAttached?.(nextMediaFileIds, nextUpdatedAt);
     return true;
   }

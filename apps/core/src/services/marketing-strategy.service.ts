@@ -326,26 +326,63 @@ export async function approveMarketingStrategy(
     });
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
-    const entries = (parseMarketingPlan(version.plan)?.calendar ?? []).filter(
+    const parsedVersionPlan = parseMarketingPlan(version.plan);
+    const entries = (parsedVersionPlan?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
+    const publishedEntryIds = new Set<string>();
     if (replaced) {
+      await tx.$executeRaw`SELECT "id" FROM ${sharedTable("social_post")} WHERE "marketingStrategyId" = ${replaced.id}::uuid ORDER BY "id" ASC FOR UPDATE`;
       await carryOverMadePieces(tx, {
         from: replaced,
         toId: version.id,
         entries,
       });
+      const publishedReplaced = await tx.socialPost.findMany({
+        where: { marketingStrategyId: replaced.id, status: "PUBLISHED" },
+        select: { planning: true },
+      });
+      for (const row of publishedReplaced) {
+        const planning = parseSocialPostPlanning(row.planning);
+        if (planning && !planning.videoOf) {
+          publishedEntryIds.add(planning.id);
+        }
+      }
     }
+    const planToApprove =
+      parsedVersionPlan &&
+      publishedEntryIds.size > 0 &&
+      parsedVersionPlan.calendar.some(
+        (entry) =>
+          publishedEntryIds.has(entry.id) && entry.status !== "published",
+      )
+        ? jsonInput({
+            ...parsedVersionPlan,
+            calendar: parsedVersionPlan.calendar.map((entry) =>
+              publishedEntryIds.has(entry.id)
+                ? { ...entry, status: "published" as const }
+                : entry,
+            ),
+          })
+        : undefined;
+    const entriesToPlan =
+      publishedEntryIds.size > 0
+        ? entries.filter((entry) => !publishedEntryIds.has(entry.id))
+        : entries;
     await tx.marketingStrategy.updateMany({
       where: { projectId: input.projectId, approvedAt: { not: null } },
       data: { approvedAt: null, approvedByUserId: null },
     });
     const approved = await tx.marketingStrategy.update({
       where: { id: version.id },
-      data: { approvedAt: now, approvedByUserId: input.userId },
+      data: {
+        approvedAt: now,
+        approvedByUserId: input.userId,
+        ...(planToApprove ? { plan: planToApprove } : {}),
+      },
     });
     // Two plans never publish side by side: a revert too cancels the
     // replaced version's posts that have not gone out.
@@ -358,9 +395,9 @@ export async function approveMarketingStrategy(
       data: canceledPost(now),
     });
     await planMarketingStrategyPosts(tx, {
-      version,
+      version: approved,
       workspaceId: input.workspaceId,
-      entries,
+      entries: entriesToPlan,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
@@ -383,7 +420,7 @@ export async function carryOverMadePieces(
     entries: Pick<CmoCalendarEntry, "id" | "title">[];
   },
 ): Promise<void> {
-  if (input.from.id === input.toId || input.entries.length === 0) return;
+  if (input.from.id === input.toId) return;
   const titles = new Map(input.entries.map((entry) => [entry.id, entry.title]));
   const same = (entryId: string, title: string | undefined) => {
     const kept = titles.get(entryId);
@@ -392,26 +429,47 @@ export async function carryOverMadePieces(
   const posts = await tx.socialPost.findMany({
     where: {
       marketingStrategyId: input.from.id,
-      status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      status: {
+        in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING", "FAILED", "MISSED"],
+      },
     },
-    select: { id: true, planning: true },
+    select: { id: true, status: true, planning: true },
   });
-  const moved = posts
-    .filter((post) => {
-      const planning = parseSocialPostPlanning(post.planning);
-      // A talking video's post on another network moves with its entry.
-      return same(
-        planning?.videoOf ?? planning?.id ?? post.id,
-        planning?.title,
-      );
-    })
-    .map((post) => post.id);
-  if (moved.length > 0) {
+  const movedUnpublished: string[] = [];
+  const movedInFlightOrSettled: string[] = [];
+  for (const post of posts) {
+    const planning = parseSocialPostPlanning(post.planning);
+    const rootEntryId = planning?.videoOf ?? planning?.id ?? post.id;
+    if (post.status === "PUBLISHING") {
+      // An actively leased post cannot be canceled; carry it to the live
+      // approved version without touching its lease, status, or revision.
+      movedInFlightOrSettled.push(post.id);
+      continue;
+    }
+    if (post.status === "FAILED" || post.status === "MISSED") {
+      if (titles.has(rootEntryId)) {
+        movedInFlightOrSettled.push(post.id);
+      }
+      continue;
+    }
+    // A talking video's post on another network moves with its entry.
+    if (same(rootEntryId, planning?.title)) {
+      movedUnpublished.push(post.id);
+    }
+  }
+  if (movedUnpublished.length > 0) {
     await tx.socialPost.updateMany({
-      where: { id: { in: moved } },
+      where: { id: { in: movedUnpublished } },
       data: { marketingStrategyId: input.toId, revision: { increment: 1 } },
     });
   }
+  if (movedInFlightOrSettled.length > 0) {
+    await tx.socialPost.updateMany({
+      where: { id: { in: movedInFlightOrSettled } },
+      data: { marketingStrategyId: input.toId },
+    });
+  }
+  if (input.entries.length === 0) return;
   const before = new Map(
     (parseMarketingPlan(input.from.plan)?.calendar ?? []).map((entry) => [
       entry.id,
@@ -715,17 +773,65 @@ export async function planMarketingStrategyPosts(
   });
   const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
-  // An entry is found by its post's id or by the plan's entry id; the
-  // newest post of an entry wins.
-  const byEntry = new Map<string, (typeof posts)[number]>();
+  // Separate exact UUIDs, standalone entries (no `videoOf`), and derived
+  // `videoOf` copies so a derived copy can never hijack an independent
+  // standalone post sharing its planning id, and a CANCELED row never shadows
+  // an active non-CANCELED row for the same key.
+  type PlannedPostRow = (typeof posts)[number];
+  const byPostId = new Map<string, PlannedPostRow>();
+  const byStandaloneEntry = new Map<string, PlannedPostRow>();
+  const byVideoCopy = new Map<string, PlannedPostRow>();
+  const byAnyCopyId = new Map<string, PlannedPostRow>();
+  const setPreferred = (
+    map: Map<string, PlannedPostRow>,
+    key: string,
+    post: PlannedPostRow,
+  ) => {
+    const existing = map.get(key);
+    if (
+      !existing ||
+      existing.status === "CANCELED" ||
+      post.status !== "CANCELED"
+    ) {
+      map.set(key, post);
+    }
+  };
   for (const post of posts) {
-    byEntry.set(post.id, post);
-    const entryId = parseSocialPostPlanning(post.planning)?.id;
-    if (entryId) byEntry.set(entryId, post);
+    byPostId.set(post.id, post);
+    const postPlanning = parseSocialPostPlanning(post.planning);
+    if (!postPlanning?.id) continue;
+    if (postPlanning.videoOf) {
+      setPreferred(
+        byVideoCopy,
+        `${postPlanning.videoOf}\0${postPlanning.id}`,
+        post,
+      );
+      setPreferred(byAnyCopyId, postPlanning.id, post);
+    } else {
+      setPreferred(byStandaloneEntry, postPlanning.id, post);
+    }
   }
+  const resolveTargetPost = (
+    entry: CmoCalendarEntry,
+    isDerivedCopy: boolean,
+  ): PlannedPostRow | undefined => {
+    if (isDerivedCopy) {
+      return entry.videoOf
+        ? byVideoCopy.get(`${entry.videoOf}\0${entry.id}`)
+        : undefined;
+    }
+    return (
+      byPostId.get(entry.id) ??
+      (entry.videoOf
+        ? byVideoCopy.get(`${entry.videoOf}\0${entry.id}`)
+        : undefined) ??
+      byStandaloneEntry.get(entry.id) ??
+      byAnyCopyId.get(entry.id)
+    );
+  };
   const expectedRevisionFor = (
     entryId: string,
-    post: (typeof posts)[number] | undefined,
+    post: PlannedPostRow | undefined,
     stored: ReturnType<typeof parseSocialPostPlanning>,
   ): number | undefined => {
     if (!input.expectedPostRevisions) return undefined;
@@ -737,7 +843,7 @@ export async function planMarketingStrategyPosts(
   };
   const unchangedSinceFor = (
     entryId: string,
-    post: (typeof posts)[number] | undefined,
+    post: PlannedPostRow | undefined,
     stored: ReturnType<typeof parseSocialPostPlanning>,
   ): Date | undefined => {
     if (!input.expectedPostUnchangedSince) return undefined;
@@ -749,43 +855,51 @@ export async function planMarketingStrategyPosts(
       input.expectedPostUnchangedSince.defaultAt
     );
   };
-  if (
+  const hasRevisionGuards = Boolean(
     input.expectedPostRevisions ||
-    input.expectedPostUnchangedSince ||
-    input.forbidUnexpectedExistingPosts
-  ) {
+      input.expectedPostUnchangedSince ||
+      input.forbidUnexpectedExistingPosts,
+  );
+  const assertPostObserved = (
+    labelId: string,
+    post: PlannedPostRow | undefined,
+    stored: ReturnType<typeof parseSocialPostPlanning>,
+  ) => {
+    if (!hasRevisionGuards) return;
+    const expected = expectedRevisionFor(labelId, post, stored);
+    if (expected !== undefined && (!post || post.revision !== expected)) {
+      throw new CmoConflictError(
+        `Post ${labelId} changed while pieces were being written; reread the latest month before saving pieces`,
+      );
+    }
+    if (
+      input.forbidUnexpectedExistingPosts &&
+      post &&
+      input.expectedPostRevisions?.[post.id] === undefined
+    ) {
+      throw new CmoConflictError(
+        `Post ${labelId} changed while pieces were being written; reread the latest month before saving pieces`,
+      );
+    }
+    const unchangedSince = unchangedSinceFor(labelId, post, stored);
+    if (
+      expected === undefined &&
+      unchangedSince &&
+      post?.updatedAt &&
+      post.updatedAt.getTime() > unchangedSince.getTime()
+    ) {
+      throw new CmoConflictError(
+        `Post ${labelId} changed while pieces were being written; reread the latest month before saving pieces`,
+      );
+    }
+  };
+  if (hasRevisionGuards) {
     const touchedParentIds = new Set<string>();
     for (const entry of input.entries) {
       if (!socialPostProvider(entry.channel)) continue;
-      const post = byEntry.get(entry.id);
+      const post = resolveTargetPost(entry, false);
       const stored = parseSocialPostPlanning(post?.planning);
-      const expected = expectedRevisionFor(entry.id, post, stored);
-      if (expected !== undefined && (!post || post.revision !== expected)) {
-        throw new CmoConflictError(
-          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
-      if (
-        input.forbidUnexpectedExistingPosts &&
-        post &&
-        post.status !== "CANCELED" &&
-        input.expectedPostRevisions?.[post.id] === undefined
-      ) {
-        throw new CmoConflictError(
-          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
-      const unchangedSince = unchangedSinceFor(entry.id, post, stored);
-      if (
-        expected === undefined &&
-        unchangedSince &&
-        post?.updatedAt &&
-        post.updatedAt.getTime() > unchangedSince.getTime()
-      ) {
-        throw new CmoConflictError(
-          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
+      assertPostObserved(entry.id, post, stored);
       if (!stored?.videoOf) {
         touchedParentIds.add(stored?.id ?? entry.id);
       }
@@ -798,36 +912,7 @@ export async function planMarketingStrategyPosts(
       ) {
         continue;
       }
-      const expected = expectedRevisionFor(copyPlanning.id, post, copyPlanning);
-      if (expected !== undefined && post.revision !== expected) {
-        throw new CmoConflictError(
-          `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
-      if (
-        input.forbidUnexpectedExistingPosts &&
-        post.status !== "CANCELED" &&
-        input.expectedPostRevisions?.[post.id] === undefined
-      ) {
-        throw new CmoConflictError(
-          `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
-      const unchangedSince = unchangedSinceFor(
-        copyPlanning.id,
-        post,
-        copyPlanning,
-      );
-      if (
-        expected === undefined &&
-        unchangedSince &&
-        post.updatedAt &&
-        post.updatedAt.getTime() > unchangedSince.getTime()
-      ) {
-        throw new CmoConflictError(
-          `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
-        );
-      }
+      assertPostObserved(post.id, post, copyPlanning);
     }
   }
   const now = new Date();
@@ -855,8 +940,12 @@ export async function planMarketingStrategyPosts(
   for (const entry of entries) {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
-    const post = byEntry.get(entry.id);
+    const isDerivedCopy = copies.has(entry);
+    const post = resolveTargetPost(entry, isDerivedCopy);
     const stored = parseSocialPostPlanning(post?.planning);
+    if (post && !updatedInBatch.has(post.id)) {
+      assertPostObserved(isDerivedCopy ? post.id : entry.id, post, stored);
+    }
     // A video's other shape stands only on the post Core made for it, found
     // by its post id or plan id; anywhere else it is held to the plan's
     // formats, as a plan save is.
@@ -1113,13 +1202,21 @@ export async function planMarketingStrategyPosts(
         select: { id: true, revision: true, planning: true },
       });
       for (const created of createdRows) {
-        const createdEntryId = parseSocialPostPlanning(created.planning)?.id;
-        recordWritten(created.id, created.revision, createdEntryId);
+        const createdPlanning = parseSocialPostPlanning(created.planning);
+        recordWritten(
+          created.id,
+          created.revision,
+          createdPlanning?.videoOf ? undefined : createdPlanning?.id,
+        );
       }
       for (const draft of drafts) {
-        const draftEntryId = parseSocialPostPlanning(draft.planning)?.id;
-        if (draftEntryId && writtenRevisions[draftEntryId] === undefined) {
-          writtenRevisions[draftEntryId] = 0;
+        const draftPlanning = parseSocialPostPlanning(draft.planning);
+        if (
+          draftPlanning?.id &&
+          !draftPlanning.videoOf &&
+          writtenRevisions[draftPlanning.id] === undefined
+        ) {
+          writtenRevisions[draftPlanning.id] = 0;
         }
       }
     }

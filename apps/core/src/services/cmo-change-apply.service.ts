@@ -407,6 +407,18 @@ export async function commitCmoChangeApply(input: {
       data: { approvedAt: null, approvedByUserId: null },
     });
     if (demoted.count !== 1) return "base_changed";
+    // Lock base strategy posts in deterministic id order before classifying
+    // delivery state so any concurrent publisher settlement commits first.
+    await tx.$executeRaw`SELECT "id" FROM ${sharedTable("social_post")} WHERE "marketingStrategyId" = ${log.baseVersionId}::uuid ORDER BY "id" ASC FOR UPDATE`;
+    await tx.socialPost.updateMany({
+      where: {
+        marketingStrategyId: log.baseVersionId,
+        status: {
+          in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING", "FAILED", "MISSED"],
+        },
+      },
+      data: { marketingStrategyId: input.candidateId },
+    });
     const publishedBasePosts = await tx.socialPost.findMany({
       where: {
         marketingStrategyId: log.baseVersionId,
@@ -450,13 +462,6 @@ export async function commitCmoChangeApply(input: {
       now,
       { approvedAt: now, approvedByUserId: input.approverUserId },
     );
-    await tx.socialPost.updateMany({
-      where: {
-        marketingStrategyId: log.baseVersionId,
-        status: { in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING"] },
-      },
-      data: { marketingStrategyId: input.candidateId },
-    });
     const entries = candidate.plan.calendar.map((entry) => entry.id);
     const files = await tx.marketingStrategyFile.findMany({
       where: {

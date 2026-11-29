@@ -9,6 +9,7 @@ const {
   postFindUnique,
   postUpdateMany,
   fileUpdateMany,
+  strategyFindUnique,
   createImageJob,
   createVideoJob,
   createTalkingVideoJob,
@@ -31,6 +32,7 @@ const {
   postFindUnique: vi.fn(),
   postUpdateMany: vi.fn(),
   fileUpdateMany: vi.fn(),
+  strategyFindUnique: vi.fn(),
   createImageJob: vi.fn(),
   createVideoJob: vi.fn(),
   createTalkingVideoJob: vi.fn(),
@@ -62,8 +64,9 @@ const {
   pickBest: vi.fn(),
 }));
 
-vi.mock("@/lib/db/prisma", () => ({
-  default: {
+vi.mock("@/lib/db/prisma", () => {
+  const client = {
+    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(client),
     project: { findUnique: async () => null },
     projectImageJob: { findMany: jobFindMany, count: jobCount, ...jobs },
     projectImageAsset: {
@@ -73,10 +76,12 @@ vi.mock("@/lib/db/prisma", () => ({
       }),
     },
     socialPost: { findUnique: postFindUnique, updateMany: postUpdateMany },
+    marketingStrategy: { findUnique: strategyFindUnique },
     marketingStrategyFile: { updateMany: fileUpdateMany },
     cmoPicturePick: picks,
-  },
-}));
+  };
+  return { default: client };
+});
 vi.mock("@/services/cmo-picture-style.service", () => ({
   cmoPictureStyle: async () => ({ text: "Flat brand look.", costUsd: 0 }),
   referenceComposition: async () => ({
@@ -1055,6 +1060,32 @@ describe("advanceCmoMedia", () => {
       const updatedAd = { ...oldAd, headline: "New headline" };
 
       // Cleanup conflict: owner replaced mediaFileIds after sweep read -> updateMany matches 0 rows -> skip remake.
+      const strategyWithCalendar = (calendar: unknown[]) => ({
+        approvedAt: new Date("2026-12-01T00:00:00Z"),
+        plan: {
+          month: "2026-12",
+          summary: "Launch plan",
+          goals: ["Grow trials"],
+          pillars: ["Product"],
+          channels: [{ channel: "meta_ads", cadence: "2 a week" }],
+          calendar,
+        },
+      });
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-ad-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: "Launch ad",
+            status: "draft",
+            styleReferenceId: styleRef,
+            headline: "New headline",
+            visual: updatedAd.visual,
+          },
+        ]),
+      );
       jobFindMany.mockResolvedValueOnce([
         {
           id: "job-ad-old",
@@ -1125,6 +1156,20 @@ describe("advanceCmoMedia", () => {
         mimeType: "image/png",
       });
       fileUpdateMany.mockResolvedValueOnce({ count: 0 });
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-carousel-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "carousel_ad",
+            title: "Carousel ad",
+            status: "draft",
+            visual: "Product benefits carousel",
+            slides: ["Slide one", "Slide two"],
+          },
+        ]),
+      );
       await advanceCmoMedia(context, [carouselAd]);
       expect(fileUpdateMany).toHaveBeenCalledTimes(1);
       expect(fileUpdateMany).toHaveBeenCalledWith(
@@ -1181,6 +1226,35 @@ describe("advanceCmoMedia", () => {
       fileUpdateMany
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ count: 1 });
+      strategyFindUnique
+        .mockResolvedValueOnce(
+          strategyWithCalendar([
+            {
+              id: "meta-carousel-1",
+              date: "2026-12-05",
+              channel: "meta_ads",
+              format: "carousel_ad",
+              title: "Carousel ad",
+              status: "draft",
+              visual: "Product benefits carousel",
+              slides: ["Slide one", "Slide two"],
+            },
+          ]),
+        )
+        .mockResolvedValueOnce(
+          strategyWithCalendar([
+            {
+              id: "meta-carousel-1",
+              date: "2026-12-05",
+              channel: "meta_ads",
+              format: "carousel_ad",
+              title: "Carousel ad",
+              status: "draft",
+              visual: "Product benefits carousel",
+              slides: ["Slide one", "Slide two"],
+            },
+          ]),
+        );
       await advanceCmoMedia(context, [carouselAd]);
       expect(fileUpdateMany).toHaveBeenCalledTimes(2);
       const firstNextUpdatedAt = fileUpdateMany.mock.calls[0]?.[0].data
@@ -1199,6 +1273,131 @@ describe("advanceCmoMedia", () => {
         },
         data: { mediaFileIds: ["file-slide-1", "file-slide-2"] },
       });
+
+      // Live plan visual brief changed (blue cover -> red cover) while MarketingStrategyFile
+      // kept identical mediaFileIds and updatedAt -> stale blue render MUST NOT attach.
+      fileUpdateMany.mockClear();
+      const blueAd = piece({
+        id: "meta-ad-brief",
+        socialPostId: undefined,
+        channel: "meta_ads",
+        format: "image_ad",
+        visual: "Blue geometric cover",
+        media: [],
+        fileMediaFileIds: [],
+        fileUpdatedAt: observedAt,
+      });
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-blue-ad",
+          idempotencyKey: `cmo-media:version-1:meta-ad-brief:0:image:${cmoVisualKey(blueAd)}:1`,
+          status: "SUCCEEDED",
+          prompt: "Blue geometric cover",
+          error: null,
+          asset: { id: "asset-blue-ad" },
+          createdAt: new Date(0),
+        },
+      ]);
+      ensureDriveFile.mockResolvedValueOnce({
+        id: "file-blue-1",
+        pathname: "drive/blue-1.png",
+        name: "blue-1.png",
+        size: 100,
+        mimeType: "image/png",
+      });
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-ad-brief",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: "Meta ad",
+            status: "draft",
+            visual: "Red geometric cover",
+          },
+        ]),
+      );
+      await advanceCmoMedia(context, [blueAd]);
+      expect(fileUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it("reuses a legacy Sarah talking job when voice is omitted, and ignores voice-only edits on text-only slideshows", async () => {
+      // 6a: Omitted voice defaults to Sarah and must reuse a running legacy job keyed explicitly with "Sarah".
+      const omittedVoiceTalking = piece({
+        id: "tv-default-voice",
+        socialPostId: "post-tv-default-voice",
+        channel: "instagram",
+        format: "talking_video",
+        visual: undefined,
+        script: "Three quick ways to speed up onboarding.",
+        presenter: "maya",
+        voice: undefined,
+        languageCode: "en",
+      });
+      const legacyExplicitSarahKey = createHash("sha256")
+        .update(`talking|${omittedVoiceTalking.script}|maya|Sarah`)
+        .digest("hex")
+        .slice(0, 10);
+      expect(legacyExplicitSarahKey).not.toBe(
+        cmoVisualKey(omittedVoiceTalking),
+      );
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-legacy-sarah-running",
+          idempotencyKey: `cmo-media:version-1:video:0:talking:${legacyExplicitSarahKey}:1`,
+          status: "RUNNING",
+          prompt: omittedVoiceTalking.script,
+          settings: { voice: "Sarah", languageCode: "en" },
+          error: null,
+          asset: null,
+          createdAt: new Date(0),
+        },
+      ]);
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [omittedVoiceTalking]);
+      expect(createTalkingVideoJob).not.toHaveBeenCalled();
+
+      // 6b: Text-only slideshow ignores voice in Studio; changing only voice keeps the exact same
+      // cmoVisualKey and reuses existing still + short jobs without dispatching duplicates.
+      const slideshowSarah = piece({
+        id: "slide-short-1",
+        socialPostId: "post-slide-short-1",
+        channel: "tiktok",
+        format: "video",
+        shortFormat: "slideshow",
+        visual: "Clean workspace desk",
+        script: "Fast setup\nClear metrics\nZero guesswork",
+        voice: "Sarah",
+        languageCode: "en",
+      });
+      const slideshowRoger = { ...slideshowSarah, voice: "Roger" };
+      expect(cmoVisualKey(slideshowRoger)).toBe(cmoVisualKey(slideshowSarah));
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-slide-still",
+          idempotencyKey: `cmo-media:version-1:slide-short-1:0:still:${cmoVisualKey(slideshowSarah)}:1`,
+          status: "SUCCEEDED",
+          prompt: "Clean workspace desk",
+          settings: { aspectRatio: "9:16" },
+          error: null,
+          asset: { id: "asset-slide-still" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-slide-short",
+          idempotencyKey: `cmo-media:version-1:slide-short-1:0:short:${cmoVisualKey(slideshowSarah)}:1`,
+          status: "RUNNING",
+          prompt: slideshowSarah.script,
+          settings: { voice: "", languageCode: "en" },
+          error: null,
+          asset: null,
+          createdAt: new Date(1),
+        },
+      ]);
+      await advanceCmoMedia(context, [slideshowRoger]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
     });
   });
 
