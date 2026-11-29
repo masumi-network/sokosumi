@@ -620,7 +620,9 @@ function TaskActivityContent({
                 // keyboard focus and stays after the landing mark fades.
                 tabIndex={-1}
                 className={cn(
-                  "focus-visible:ring-ring focus-visible:ring-offset-background rounded-lg pr-3 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                  // relative + isolate: the landing rail and wash draw inside
+                  // this row, not along the page's scroller.
+                  "focus-visible:ring-ring focus-visible:ring-offset-background relative isolate rounded-lg pr-3 pl-3 outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                   isCardEvent && "bg-card-background border-border border",
                 )}
               >

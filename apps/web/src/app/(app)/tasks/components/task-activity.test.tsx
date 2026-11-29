@@ -2103,6 +2103,9 @@ describe("TaskActivitySection", () => {
       const row = container.querySelector('[data-message-id="c1"]');
       expect(row).toHaveAttribute("tabindex", "-1");
       expect(row?.className).toContain("focus-visible:ring-2");
+      // The landing rail and wash are positioned against the row itself.
+      expect(row?.className).toMatch(/\brelative\b/);
+      expect(row?.className).toMatch(/\bisolate\b/);
     });
 
     it("unfolds a loaded comment without asking Core for older ones", async () => {
