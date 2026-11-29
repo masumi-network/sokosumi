@@ -44,7 +44,6 @@ const {
   deliverCalendarInvalidationsNowMock,
   processTaskPaymentClaimMock,
   createTaskPaymentClaimMock,
-  refuseTaskPaymentClaimOnOtherNetworkMock,
   createTaskEventTransactionMock,
   enqueueTaskOutputsFromMarkdownMock,
   cardanoV2ReadySourcesMock,
@@ -66,7 +65,6 @@ const {
   deliverCalendarInvalidationsNowMock: vi.fn(),
   processTaskPaymentClaimMock: vi.fn(),
   createTaskPaymentClaimMock: vi.fn(),
-  refuseTaskPaymentClaimOnOtherNetworkMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   enqueueTaskOutputsFromMarkdownMock: vi.fn().mockResolvedValue(undefined),
   cardanoV2ReadySourcesMock: vi.fn(),
@@ -197,8 +195,6 @@ vi.mock("@/helpers/agent-cost", async (importOriginal) => {
 vi.mock("@/services/task-payment-claim.service", () => ({
   createTaskPaymentClaim: createTaskPaymentClaimMock,
   processTaskPaymentClaim: processTaskPaymentClaimMock,
-  refuseTaskPaymentClaimOnOtherNetwork:
-    refuseTaskPaymentClaimOnOtherNetworkMock,
 }));
 
 vi.mock("@/services/project-memory.service", () => ({
