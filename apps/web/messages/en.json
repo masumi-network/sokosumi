@@ -14005,6 +14005,7 @@
         "problem": "{check}. Found: {found}",
         "copyFix": "Copy change",
         "copyInstructions": "Copy agent instructions",
+        "copyInstructionsFor": "Copy agent instructions: {title}",
         "copyPage": "Page",
         "copyTarget": "What to change",
         "copied": "Copied to the clipboard",
@@ -14743,22 +14744,16 @@
         "sortWorst": "{column}, worst first"
       },
       "planMessage": {
-        "handoffLead": "Use the selected audit to work through these steps in order. Check the current page before editing. For changes already implemented, verify the result before doing more work.",
         "title": "Your plan",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
-        "overview": "Audit overview & figures",
+        "overview": "Audit overview",
         "direction": "Direction:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
         "wording": "Suggested wording",
         "check": "How you will know it worked",
-        "stepDetails": "Details & how to verify",
-        "stepActions": "Actions for this step",
-        "supporting": "Plan scope and assumptions",
-        "later": "What I did not choose, and why",
-        "revisit": "What would change this plan",
         "window": "Target month: {month}",
         "rest": "{count, plural, one {# more action} other {# more actions}}",
         "more": "More detail",
@@ -14852,6 +14847,10 @@
           "searches": "{partial, select, yes {{total, plural, one {# search} other {# searches}} a month for {keywords, number} of {of, number} keywords} other {{total, plural, one {# search} other {# searches}} a month}}",
           "traffic": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
         },
+        "searchPerformance": "Search performance",
+        "searchThrough": "Google Search data through {day}",
+        "searchWindow": "Google Search window {from} to {to}",
+        "viewSearchTrend": "View search trend",
         "nothingNext": "Nothing is waiting. Google statistics load automatically for the selected pages and refresh when needed.",
         "steps": {
           "refresh": {
