@@ -223,12 +223,9 @@ export function TaskCreatedCelebration({
         ) : null}
       </motion.div>
 
-      <motion.div
-        className="flex w-full max-w-xs flex-col gap-2"
-        initial={reduceMotion ? false : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: reduceMotion ? 0 : 0.68, duration: 0.4 }}
-      >
+      {/* Not faded in: the first action takes focus on mount, so it and its
+          focus ring must be visible at once. */}
+      <div className="flex w-full max-w-xs flex-col gap-2">
         <Button
           ref={goToTaskRef}
           type="button"
@@ -253,7 +250,7 @@ export function TaskCreatedCelebration({
             {labels.createAnother}
           </Button>
         ) : null}
-      </motion.div>
+      </div>
     </div>
   );
 }

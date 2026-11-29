@@ -52,5 +52,9 @@ describe("TaskCreatedCelebration", () => {
     const next = screen.getByRole("button", { name: "Bring me to the task" });
     await waitFor(() => expect(next).toHaveFocus());
     expect(next).toHaveAccessibleDescription("Task created Draft hint");
+    // Focus is visible at once: no faded-in wrapper hides the action or ring.
+    for (let el: HTMLElement | null = next; el; el = el.parentElement) {
+      expect(el.style.opacity).not.toBe("0");
+    }
   });
 });

@@ -81,8 +81,16 @@ for (const { name: size, isMobile, ...viewport } of SIZES) {
       await page.waitForURL(`${BASE_URL}/`);
 
       await page.goto(`${BASE_URL}/tasks`);
-      await page.getByRole("region", { name: "Backlog" }).waitFor();
-      await page.keyboard.press("Alt+n");
+      // Phone: the floating Create task button. Tablet: open the sidebar first.
+      const fab = page.getByRole("button", { name: "Create task" });
+      const showSidebar = page.getByRole("button", { name: "Show sidebar" });
+      const newTaskButton = page.getByRole("button", { name: "New task" });
+      await fab.or(showSidebar).or(newTaskButton).first().waitFor();
+      if (await fab.isVisible()) await fab.click();
+      else {
+        if (await showSidebar.isVisible()) await showSidebar.click();
+        await newTaskButton.click();
+      }
       const dialog = page.getByRole("dialog", { name: "New task" });
       await waitForFocus(page, "Task name");
 
