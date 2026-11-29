@@ -124,6 +124,14 @@ function compare(a: Side, b: Side): Pick<ParityRow, "verdict" | "reason"> {
       };
 }
 
+/** Whether a run sent B8's wording variants or the original owner steps. */
+export function wordingMode(
+  report: ParityReport,
+): "wording variants" | "same words" {
+  const models = report.run?.models as { wordingVariants?: unknown } | null;
+  return models?.wordingVariants === true ? "wording variants" : "same words";
+}
+
 /** The owner journeys of two runs side by side: agree, divergent or unverified. */
 export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
   const byCase = (report: ParityReport) =>
@@ -135,9 +143,22 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
   const ids = [...new Set([...left.keys(), ...right.keys()])].filter((id) =>
     id.startsWith("owner-"),
   );
+  const wordingA = wordingMode(a);
+  const wordingB = wordingMode(b);
+  const wordingMismatch =
+    wordingA !== wordingB
+      ? `different wordings (${wordingA} vs ${wordingB})`
+      : null;
   return ids.map((caseId) => {
     const sideA = side(left.get(caseId) ?? []);
     const sideB = side(right.get(caseId) ?? []);
-    return { caseId, a: sideA, b: sideB, ...compare(sideA, sideB) };
+    return {
+      caseId,
+      a: sideA,
+      b: sideB,
+      ...(wordingMismatch
+        ? { verdict: "unverified" as const, reason: wordingMismatch }
+        : compare(sideA, sideB)),
+    };
   });
 }

@@ -10,8 +10,12 @@ type Repeat = {
   runtime?: typeof local | null;
 };
 
-function report(cases: Record<string, Repeat[]>): ParityReport {
+function report(
+  cases: Record<string, Repeat[]>,
+  run?: ParityReport["run"],
+): ParityReport {
   return {
+    ...(run ? { run } : {}),
     cases: Object.entries(cases).map(([caseId, repeats]) => ({
       caseId,
       results: repeats.map(({ status, failed = [], runtime }) => ({
@@ -103,5 +107,39 @@ describe("journeyParity", () => {
         cases: [],
       }),
     ).toEqual([]);
+  });
+
+  it("returns unverified when wording modes differ across runtimes, and agrees when both use variants", () => {
+    const threeLocal: Repeat[] = [
+      { status: "PASSED" },
+      { status: "PASSED" },
+      { status: "PASSED" },
+    ];
+    const threeDeployed: Repeat[] = [
+      { status: "PASSED", runtime: deployed },
+      { status: "PASSED", runtime: deployed },
+      { status: "PASSED", runtime: deployed },
+    ];
+    const mismatched = journeyParity(
+      report({ "owner-a": threeLocal }, { models: { wordingVariants: false } }),
+      report(
+        { "owner-a": threeDeployed },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(mismatched[0]).toMatchObject({
+      caseId: "owner-a",
+      verdict: "unverified",
+      reason: "different wordings (same words vs wording variants)",
+    });
+
+    const bothVariants = journeyParity(
+      report({ "owner-a": threeLocal }, { models: { wordingVariants: true } }),
+      report(
+        { "owner-a": threeDeployed },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(bothVariants[0]?.verdict).toBe("agree");
   });
 });

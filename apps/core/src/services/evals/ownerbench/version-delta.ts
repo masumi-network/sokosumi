@@ -7,7 +7,7 @@
  * (pass^k); its pass^1 share and mean steps count too.
  */
 import { HOLDOUT_PREFIX, HOLDOUT_REPEATS } from "./holdout";
-import type { ParityReport } from "./parity";
+import { type ParityReport, wordingMode } from "./parity";
 
 interface Side {
   /** PASSED when every repeat scored and passed (pass^k); INCOMPLETE when repeats are missing. */
@@ -300,11 +300,6 @@ export function environmentMismatch(
   if (wordingBefore !== wordingAfter)
     return `the runs use different wordings (${wordingBefore} vs ${wordingAfter}); compare a wording-variants run only with another`;
   return null;
-}
-
-function wordingMode(report: ParityReport): "wording variants" | "same words" {
-  const models = report.run?.models as { wordingVariants?: unknown } | null;
-  return models?.wordingVariants === true ? "wording variants" : "same words";
 }
 
 /** How many journeys measured their tokens on both sides, of how many. */
