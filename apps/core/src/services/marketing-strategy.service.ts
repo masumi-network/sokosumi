@@ -612,6 +612,15 @@ export function cmoAlsoOnProblem(
 
 const MAX_CALENDAR_ENTRY_ID_LENGTH = 64;
 
+function sliceSafeUtf16(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const sliced = value.slice(0, maxLength);
+  const lastCode = sliced.charCodeAt(sliced.length - 1);
+  return lastCode >= 0xd800 && lastCode <= 0xdbff
+    ? sliced.slice(0, -1)
+    : sliced;
+}
+
 /** Legacy truncated planning id format for existing linked copies. */
 function legacyVideoCopyId(entryId: string, network: string): string {
   return `${entryId.slice(0, MAX_CALENDAR_ENTRY_ID_LENGTH - 1 - network.length)}@${network}`;
@@ -633,7 +642,7 @@ function videoCopyId(entryId: string, network: string): string {
     .digest("hex")
     .slice(0, 8);
   const suffix = `-${hash}@${network}`;
-  return `${entryId.slice(0, MAX_CALENDAR_ENTRY_ID_LENGTH - suffix.length)}${suffix}`;
+  return `${sliceSafeUtf16(entryId, MAX_CALENDAR_ENTRY_ID_LENGTH - suffix.length)}${suffix}`;
 }
 
 /**
@@ -774,6 +783,26 @@ export async function planMarketingStrategyPosts(
   if (!input.entries.some((entry) => socialPostProvider(entry.channel))) {
     return;
   }
+  async function currentApprovedStrategyId(
+    client: Prisma.TransactionClient,
+  ): Promise<string | null | undefined> {
+    const findFirst = (
+      client as Partial<Pick<Prisma.TransactionClient, "marketingStrategy">>
+    ).marketingStrategy?.findFirst;
+    if (typeof findFirst !== "function") return undefined;
+    const row = await findFirst({
+      where: {
+        projectId: version.projectId,
+        approvedAt: { not: null },
+      },
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+  const initialApprovedId = await currentApprovedStrategyId(db);
+  if (initialApprovedId && initialApprovedId !== version.id) {
+    return;
+  }
   const posts = await db.socialPost.findMany({
     where: { marketingStrategyId: version.id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -861,24 +890,14 @@ export async function planMarketingStrategyPosts(
     return undefined;
   }
 
+  // Pass 1: stage and deduplicate every explicit entry across the whole batch
+  // before deriving parent video copies, so a source video and its explicit
+  // copy entry merge identically regardless of entry order or omitted videoOf.
   for (const entry of input.entries) {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
     const post = byEntry.get(entry.id);
-    const stored = parseSocialPostPlanning(post?.planning);
-    let key = post ? `post:${post.id}` : `new:${entry.id}`;
-    if (!post && entry.videoOf) {
-      for (const [candidateKey, candidate] of plannedByKey.entries()) {
-        if (
-          !candidate.post &&
-          candidate.derivedCopy?.id === entry.id &&
-          candidate.derivedCopy.videoOf === entry.videoOf
-        ) {
-          key = candidateKey;
-          break;
-        }
-      }
-    }
+    const key = post ? `post:${post.id}` : `new:${entry.id}`;
     const existingPlanned = plannedByKey.get(key);
     if (existingPlanned) {
       existingPlanned.explicit = existingPlanned.explicit
@@ -893,93 +912,149 @@ export async function planMarketingStrategyPosts(
     } else {
       plannedByKey.set(key, { post, explicit: entry, provider });
     }
-    const planning = buildPlannedPostPlanning(entry, provider, stored, false);
-    if (!planning.videoOf) {
-      const wanted = cmoVideoCopies(
-        {
-          channel: provider,
-          format: planning.format ?? entry.format,
-          alsoOn: planning.alsoOn,
-        },
-        planning.alsoOn?.length
-          ? (shapes ??= await cusoPostsVideoShapes(version.projectId, db))
-          : false,
+  }
+
+  // Pass 2: derive wanted video copies and removed-copy cancellations from
+  // non-copy parent entries, merging into any matching staged explicit entry.
+  const explicitItems = [...plannedByKey.values()];
+  for (const item of explicitItems) {
+    const entry = item.explicit;
+    if (!entry) continue;
+    const stored = parseSocialPostPlanning(item.post?.planning);
+    if (stored?.videoOf || entry.videoOf) continue;
+    const parentId = stored?.id ?? entry.id;
+    const hasAlsoOn =
+      Boolean(entry.alsoOn?.length) ||
+      Boolean(stored?.alsoOn?.length) ||
+      existingCopiesByParent.has(parentId);
+    if (!hasAlsoOn) continue;
+    const planning = buildPlannedPostPlanning(
+      entry,
+      item.provider,
+      stored,
+      false,
+    );
+    if (planning.videoOf) continue;
+    const wanted = cmoVideoCopies(
+      {
+        channel: item.provider,
+        format: planning.format ?? entry.format,
+        alsoOn: planning.alsoOn,
+      },
+      planning.alsoOn?.length
+        ? (shapes ??= await cusoPostsVideoShapes(version.projectId, db))
+        : false,
+    );
+    const parentCopies = existingCopiesByParent.get(planning.id) ?? [];
+    const matchedCopyPostIds = new Set<string>();
+    const {
+      applyOpId: _applyOpId,
+      applyCreateOpId: _applyCreateOpId,
+      textAuthored: _textAuthored,
+      ...copyPlanning
+    } = planning;
+    for (const target of wanted) {
+      const desiredId = videoCopyId(planning.id, target.name);
+      const legacyId = legacyVideoCopyId(planning.id, target.name);
+      const copyPost = findExistingCopy(
+        parentCopies,
+        matchedCopyPostIds,
+        desiredId,
+        legacyId,
+        target,
       );
-      const parentCopies = existingCopiesByParent.get(planning.id) ?? [];
-      const matchedCopyPostIds = new Set<string>();
-      const {
-        applyOpId: _applyOpId,
-        applyCreateOpId: _applyCreateOpId,
-        textAuthored: _textAuthored,
-        ...copyPlanning
-      } = planning;
-      for (const target of wanted) {
-        const desiredId = videoCopyId(planning.id, target.name);
-        const legacyId = legacyVideoCopyId(planning.id, target.name);
-        const copyPost = findExistingCopy(
-          parentCopies,
-          matchedCopyPostIds,
-          desiredId,
-          legacyId,
-          target,
-        );
-        if (copyPost) {
-          matchedCopyPostIds.add(copyPost.id);
-        }
-        const copyPostStored = parseSocialPostPlanning(copyPost?.planning);
-        const copy: CmoCalendarEntry = {
-          ...entry,
-          ...copyPlanning,
-          id:
-            copyPost && copyPost.status !== "CANCELED" && copyPostStored?.id
-              ? copyPostStored.id
-              : desiredId,
-          channel: target.channel,
-          format: target.format,
-          alsoOn: undefined,
-          videoOf: planning.id,
-          videoOfTalking: isCmoShapedVideoFormat(target.channel, target.format)
-            ? isCmoTalkingFormat(provider, planning.format ?? entry.format)
-            : undefined,
-          draft: undefined,
-          socialPostId: undefined,
-        };
-        const explicitNewKey = `new:${copy.id}`;
-        const explicitNew = !copyPost
-          ? plannedByKey.get(explicitNewKey)
-          : undefined;
-        const copyKey = copyPost
-          ? `post:${copyPost.id}`
-          : explicitNew &&
-              (!explicitNew.explicit?.videoOf ||
-                explicitNew.explicit.videoOf === planning.id)
-            ? explicitNewKey
-            : `new-copy:${planning.id}\0${target.name}`;
-        const existingCopy = plannedByKey.get(copyKey);
-        if (existingCopy) {
-          existingCopy.derivedCopy = copy;
-          existingCopy.provider = target.channel;
+      if (copyPost) {
+        matchedCopyPostIds.add(copyPost.id);
+      }
+      const copyPostStored = parseSocialPostPlanning(copyPost?.planning);
+      const copy: CmoCalendarEntry = {
+        ...entry,
+        ...copyPlanning,
+        id:
+          copyPost && copyPost.status !== "CANCELED" && copyPostStored?.id
+            ? copyPostStored.id
+            : desiredId,
+        channel: target.channel,
+        format: target.format,
+        alsoOn: undefined,
+        videoOf: planning.id,
+        videoOfTalking: isCmoShapedVideoFormat(target.channel, target.format)
+          ? isCmoTalkingFormat(item.provider, planning.format ?? entry.format)
+          : undefined,
+        draft: undefined,
+        socialPostId: undefined,
+      };
+      let copyKey: string;
+      if (copyPost) {
+        copyKey = `post:${copyPost.id}`;
+      } else {
+        const directKey = `new:${copy.id}`;
+        const directCandidate = plannedByKey.get(directKey);
+        const legacyKey = `new:${legacyId}`;
+        const legacyCandidate =
+          legacyId !== copy.id ? plannedByKey.get(legacyKey) : undefined;
+        const matchesCandidate = (
+          candidate: PlannedWrite | undefined,
+        ): boolean =>
+          Boolean(
+            candidate &&
+              !candidate.post &&
+              !candidate.derivedCopy &&
+              candidate.provider === target.channel &&
+              (!candidate.explicit?.videoOf ||
+                candidate.explicit.videoOf === planning.id),
+          );
+        if (matchesCandidate(directCandidate)) {
+          copyKey = directKey;
+        } else if (matchesCandidate(legacyCandidate)) {
+          copyKey = legacyKey;
         } else {
-          plannedByKey.set(copyKey, {
-            post: copyPost,
-            derivedCopy: copy,
-            provider: target.channel,
-          });
+          copyKey = `new-copy:${planning.id}\0${target.name}`;
         }
       }
-      // Cancel any unpublished copy of this parent that no wanted destination
-      // matched: a network can carry two (a Reel and a feed video), and taking
-      // one off the list cancels only that one.
-      for (const copy of parentCopies) {
-        if (!matchedCopyPostIds.has(copy.id) && unpublished(copy.status)) {
-          canceledCopies.set(copy.id, copy);
-        }
+      const existingCopy = plannedByKey.get(copyKey);
+      if (existingCopy) {
+        existingCopy.derivedCopy = copy;
+        existingCopy.provider = target.channel;
+      } else {
+        plannedByKey.set(copyKey, {
+          post: copyPost,
+          derivedCopy: copy,
+          provider: target.channel,
+        });
+      }
+    }
+    // Cancel any unpublished copy of this parent that no wanted destination
+    // matched: a network can carry two (a Reel and a feed video), and taking
+    // one off the list cancels only that one.
+    for (const copy of parentCopies) {
+      if (!matchedCopyPostIds.has(copy.id) && unpublished(copy.status)) {
+        canceledCopies.set(copy.id, copy);
       }
     }
   }
 
+  async function strategyStillCurrent(
+    client: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const currentApprovedId = await currentApprovedStrategyId(client);
+    if (currentApprovedId === undefined) return true;
+    if (currentApprovedId && currentApprovedId !== version.id) return false;
+    if (initialApprovedId === version.id && currentApprovedId !== version.id) {
+      return false;
+    }
+    return true;
+  }
+
+  if (!(await strategyStillCurrent(db))) {
+    return;
+  }
+
+  let strategyReplaced = false;
+
   for (const copy of canceledCopies.values()) {
     plannedByKey.delete(`post:${copy.id}`);
+    if (strategyReplaced) break;
     let current: PlannedPostRow = copy;
     let canceled = false;
     for (
@@ -1008,11 +1083,16 @@ export async function planMarketingStrategyPosts(
         where: { id: current.id },
         select: PLAN_POST_SELECT,
       });
-      if (
-        !fresh ||
-        fresh.marketingStrategyId !== version.id ||
-        !unpublished(fresh.status)
-      ) {
+      if (!fresh) {
+        canceled = true;
+        break;
+      }
+      if (fresh.marketingStrategyId !== version.id) {
+        strategyReplaced = true;
+        canceled = true;
+        break;
+      }
+      if (!unpublished(fresh.status)) {
         canceled = true;
         break;
       }
@@ -1026,6 +1106,7 @@ export async function planMarketingStrategyPosts(
   }
 
   for (const item of plannedByKey.values()) {
+    if (strategyReplaced) break;
     const isDerivedCopy = item.derivedCopy !== undefined;
     const entry =
       item.derivedCopy && item.explicit
@@ -1192,12 +1273,16 @@ export async function planMarketingStrategyPosts(
         where: { id: current.id },
         select: PLAN_POST_SELECT,
       });
-      if (
-        !fresh ||
-        fresh.marketingStrategyId !== version.id ||
-        fresh.status === "CANCELED" ||
-        !unpublished(fresh.status)
-      ) {
+      if (!fresh) {
+        updated = true;
+        break;
+      }
+      if (fresh.marketingStrategyId !== version.id) {
+        strategyReplaced = true;
+        updated = true;
+        break;
+      }
+      if (fresh.status === "CANCELED" || !unpublished(fresh.status)) {
         updated = true;
         break;
       }
@@ -1209,7 +1294,33 @@ export async function planMarketingStrategyPosts(
       );
     }
   }
-  if (drafts.length > 0) await db.socialPost.createMany({ data: drafts });
+  if (!strategyReplaced && drafts.length > 0) {
+    const insertDrafts = async (writeTx: Prisma.TransactionClient) => {
+      if (
+        typeof (
+          writeTx as Partial<Pick<Prisma.TransactionClient, "$executeRaw">>
+        ).$executeRaw === "function"
+      ) {
+        await writeTx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${version.projectId}::uuid FOR UPDATE`;
+      }
+      if (!(await strategyStillCurrent(writeTx))) {
+        return;
+      }
+      await writeTx.socialPost.createMany({ data: drafts });
+    };
+    const runTransaction = (
+      db as Partial<{
+        $transaction: <T>(
+          fn: (tx: Prisma.TransactionClient) => Promise<T>,
+        ) => Promise<T>;
+      }>
+    ).$transaction;
+    if (typeof runTransaction === "function") {
+      await runTransaction.call(db, insertDrafts);
+    } else {
+      await insertDrafts(db);
+    }
+  }
 }
 
 /** A version's Social post, as a calendar entry and the media it carries. */

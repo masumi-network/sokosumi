@@ -4478,4 +4478,161 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       "Replacement v2 brief.",
     );
   });
+
+  it("merges first-time source-first video + copy entries and blocks stale inserts when approval is replaced (C15)", async () => {
+    const world = await seed();
+    const liConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "linkedin",
+        externalAccountId: `li-c15-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_c15_li",
+        composioConnectedAccountId: `ca-li-c15-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `linkedin:c15:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    // 1. Source-first pieces save with a brand-new Instagram Reel (alsoOn: ["tiktok"])
+    //    followed by its explicit TikTok entry omitting videoOf creates exactly ONE linked TikTok draft.
+    const sourceVideo: CmoCalendarEntry = {
+      ...entry("c15-vid", 4, "instagram", "Parent reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Ship one clean calendar across every social channel.",
+      alsoOn: ["tiktok"],
+    };
+    const explicitTikTok: CmoCalendarEntry = {
+      ...entry("c15-vid@tiktok", 4, "tiktok", "Parent reel brief"),
+      format: "video",
+      draft: "Authored TikTok caption on first save.",
+      status: "draft",
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [sourceVideo, explicitTikTok],
+      creator: { userId: world.ownerId },
+    });
+    const tiktokDrafts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    expect(tiktokDrafts).toHaveLength(1);
+    expect(tiktokDrafts[0]?.text).toBe(
+      "Authored TikTok caption on first save.",
+    );
+    expect(tiktokDrafts[0]?.planning).toMatchObject({
+      id: "c15-vid@tiktok",
+      videoOf: "c15-vid",
+      textAuthored: true,
+    });
+
+    // 2. Mixed batch [existingPost, brandNewPost] when approval is replaced between initial read and write
+    //    leaves the transferred post untouched AND inserts ZERO new drafts onto superseded v1.
+    const existingPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Initial v1 brief.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c15-carry",
+          title: "Piece c15-carry",
+          format: "post",
+          brief: "Initial v1 brief.",
+        }),
+      },
+      select: { id: true },
+    });
+    const v2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            {
+              ...entry("c15-carry", 5, "linkedin", "Replacement v2 brief."),
+              draft: "Replacement v2 copy.",
+              status: "draft",
+            },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    let approvedMidBatch = false;
+    const dbReplaceAfterRead = new Proxy(prisma, {
+      get(target, prop) {
+        if (prop === "socialPost") {
+          return new Proxy(target.socialPost, {
+            get(spTarget, spProp) {
+              if (spProp === "findMany") {
+                return async (
+                  args: Parameters<typeof target.socialPost.findMany>[0],
+                ) => {
+                  const rows = await spTarget.findMany(args);
+                  if (!approvedMidBatch) {
+                    approvedMidBatch = true;
+                    await approveMarketingStrategy({
+                      projectId: world.projectId,
+                      workspaceId: world.workspaceId,
+                      userId: world.ownerId,
+                      strategyId: v2.id,
+                    });
+                  }
+                  return rows;
+                };
+              }
+              return Reflect.get(spTarget, spProp);
+            },
+          });
+        }
+        return Reflect.get(target, prop);
+      },
+    });
+
+    await planMarketingStrategyPosts(dbReplaceAfterRead, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        entry("c15-carry", 5, "linkedin", "Stale v1 brief overwrite."),
+        entry("c15-stale-new", 6, "linkedin", "Must not land on superseded v1"),
+      ],
+      creator: { userId: world.ownerId },
+    });
+
+    const carriedAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: existingPost.id },
+      select: { marketingStrategyId: true, text: true, planning: true },
+    });
+    expect(carriedAfter.marketingStrategyId).toBe(v2.id);
+    expect(carriedAfter.text).toBe("Replacement v2 copy.");
+    expect(planningMetaOf(carriedAfter.planning)?.brief).toBe(
+      "Replacement v2 brief.",
+    );
+
+    const staleNewOnV1 = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "c15-stale-new" },
+      },
+    });
+    expect(staleNewOnV1).toHaveLength(0);
+    const activeOnV1 = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: world.baseId,
+        status: { in: ["DRAFT", "NEEDS_APPROVAL", "SCHEDULED"] },
+      },
+    });
+    expect(activeOnV1).toHaveLength(0);
+  });
 });

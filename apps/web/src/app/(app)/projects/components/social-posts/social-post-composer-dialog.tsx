@@ -610,26 +610,23 @@ export function SocialPostComposerDialog({
   const editTextChanged =
     mode.kind === "edit" &&
     (textEdited || trimmedText !== mode.post.text.trim());
-  const editPlanning = mode.kind === "edit" ? mode.post.planning : null;
-  const editUntouchedPlaceholder =
-    mode.kind === "edit" &&
+  const existingPlanning = post?.planning ?? null;
+  const untouchedPlaceholder =
+    post !== null &&
     !editTextChanged &&
-    editPlanning !== null &&
-    editPlanning !== undefined &&
-    mode.post.text.trim() !== "" &&
+    existingPlanning !== null &&
+    post.text.trim() !== "" &&
     !isSocialPostWritten(
-      { text: mode.post.text, provider: mode.post.provider },
-      editPlanning,
+      { text: post.text, provider: post.provider },
+      existingPlanning,
     );
   const effectiveEditText = (
     targetProvider: SocialPost["provider"],
     rawText: string,
   ): string =>
-    editUntouchedPlaceholder &&
-    editPlanning &&
-    targetProvider !== mode.post.provider
+    untouchedPlaceholder && existingPlanning && targetProvider !== post.provider
       ? socialPostPlaceholderText(
-          { brief: editPlanning.brief, title: editPlanning.title },
+          { brief: existingPlanning.brief, title: existingPlanning.title },
           targetProvider,
         )
       : rawText;
@@ -658,13 +655,17 @@ export function SocialPostComposerDialog({
     candidate.limit < strictest.limit ? candidate : strictest,
   ).provider;
   const displayedProvider = previewConnection ? previewProvider : provider;
+  const effectiveDisplayedText = effectiveEditText(
+    displayedProvider,
+    displayedText,
+  );
   const displayedLimit = socialPostTextLimit(
     displayedProvider,
     previewConnection?.subscriptionType,
   );
   const displayedLength = socialPostTextLength(
     displayedProvider,
-    effectiveEditText(displayedProvider, displayedText),
+    effectiveDisplayedText,
   );
   const displayedOverLimit = displayedLength > displayedLimit;
   // Every part follows the main post's per-account X limit.
@@ -1890,7 +1891,7 @@ export function SocialPostComposerDialog({
                     onChange={(event) => setDisplayedText(event.target.value)}
                     placeholder={t("composer.textPlaceholder")}
                     ref={textareaRef}
-                    value={displayedText}
+                    value={effectiveDisplayedText}
                   />
                   {isThread && composerIssue ? (
                     <p
@@ -1904,8 +1905,8 @@ export function SocialPostComposerDialog({
                     media,
                     null,
                     renderCounter(
-                      displayedText,
-                      previewConnection ? previewProvider : provider,
+                      effectiveDisplayedText,
+                      displayedProvider,
                       previewConnection?.subscriptionType,
                       1,
                       tooLongId,
@@ -2542,7 +2543,11 @@ export function SocialPostComposerDialog({
                   threadParts={threadParts}
                   quotedPost={quotedPost}
                   provider={previewProvider}
-                  text={hasContent ? displayedText : t("composer.previewEmpty")}
+                  text={
+                    hasContent
+                      ? effectiveDisplayedText
+                      : t("composer.previewEmpty")
+                  }
                   timestamp={scheduledAtValid ? scheduledDate : null}
                 />
               </aside>

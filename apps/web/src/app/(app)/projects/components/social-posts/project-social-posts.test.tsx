@@ -10182,13 +10182,24 @@ describe("ProjectSocialPosts", () => {
       />,
     );
 
-    // 1. Untouched LinkedIn placeholder moved to Basic X keeps Save draft enabled and omits `text`.
+    // 1. Untouched LinkedIn placeholder moved to Basic X keeps Save draft enabled, shows 140 Han + 280 / 280 in editor/counter/preview, and omits `text`.
     await openRowMenu(user, placeholderDraft.id);
     await user.click(screen.getByRole("menuitem", { name: "Edit" }));
     const dialog1 = screen.getByRole("dialog");
     await user.click(
       within(dialog1).getByRole("button", { name: "X @sokosumi_x" }),
     );
+    const han140 = "汉".repeat(140);
+    expect(within(dialog1).getByLabelText("Text")).toHaveValue(han140);
+    expect(
+      within(dialog1).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("280 / 280");
+    expect(
+      within(dialog1).queryByText("Text length is over the limit."),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog1).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han140);
     const saveButton1 = within(dialog1).getByRole("button", {
       name: "Save draft",
     });
@@ -10237,5 +10248,144 @@ describe("ProjectSocialPosts", () => {
     expect(
       within(dialog3).getByRole("button", { name: "Save draft" }),
     ).toBeDisabled();
+  });
+
+  it("shows the full destination placeholder in editor, counter, and preview when switching an unwritten Basic X draft to LinkedIn", async () => {
+    const user = userEvent.setup();
+    const han140 = "汉".repeat(140);
+    const han141 = `${han140}尾`;
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const xPlaceholderDraft = buildPost({
+      id: "post-x-han-placeholder",
+      provider: "x",
+      status: "DRAFT",
+      text: han140,
+      revision: 1,
+      socialConnection: basicX,
+      canEdit: true,
+      planning: {
+        id: "entry-x-han-placeholder",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...xPlaceholderDraft,
+        provider: "linkedin",
+        text: han141,
+        socialConnection: linkedIn,
+        revision: 2,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX, linkedIn]}
+        posts={[xPlaceholderDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // Edit dialog: switching X -> LinkedIn shows the full 141-char LinkedIn placeholder
+    // in textarea, counter, and preview (including the trailing suffix) while omitting `text`.
+    await openRowMenu(user, xPlaceholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const editDialog = screen.getByRole("dialog");
+    expect(within(editDialog).getByLabelText("Text")).toHaveValue(han140);
+    await user.click(
+      within(editDialog).getByRole("button", { name: "LinkedIn Sokosumi" }),
+    );
+    expect(within(editDialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(editDialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+    expect(
+      within(editDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han141);
+
+    await user.click(
+      within(editDialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: xPlaceholderDraft.id,
+      socialConnectionId: linkedIn.id,
+      revision: 1,
+    });
+    expect(payload).not.toHaveProperty("text");
+  });
+
+  it("shows the full destination placeholder in schedule-only preview when switching an unwritten Basic X draft to LinkedIn", async () => {
+    const user = userEvent.setup();
+    const han140 = "汉".repeat(140);
+    const han141 = `${han140}尾`;
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const xPlaceholderDraft = buildPost({
+      id: "post-x-han-sched-only",
+      provider: "x",
+      status: "DRAFT",
+      text: han140,
+      revision: 1,
+      socialConnection: basicX,
+      canEdit: true,
+      planning: {
+        id: "entry-x-han-sched-only",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX, linkedIn]}
+        posts={[xPlaceholderDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, xPlaceholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Schedule" }));
+    const scheduleDialog = screen.getByRole("dialog");
+    expect(
+      within(scheduleDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han140);
+    await user.click(
+      within(scheduleDialog).getByRole("button", {
+        name: "LinkedIn Sokosumi",
+      }),
+    );
+    expect(
+      within(scheduleDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han141);
   });
 });

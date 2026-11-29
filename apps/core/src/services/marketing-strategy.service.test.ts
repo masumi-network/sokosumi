@@ -1158,4 +1158,284 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
       textAuthored: false,
     });
   });
+
+  it("merges a brand-new parent video and its explicit TikTok copy without videoOf in both source-first and copy-first order", async () => {
+    const runOrder = async (entries: unknown[]) => {
+      const created: {
+        provider: string;
+        text: string;
+        planning: { id: string; videoOf?: string; textAuthored?: boolean };
+      }[] = [];
+      const tx = {
+        socialPost: {
+          findMany: async () => [],
+          updateMany: async () => ({ count: 1 }),
+          createMany: async ({
+            data,
+          }: {
+            data: {
+              provider: string;
+              text: string;
+              planning: {
+                id: string;
+                videoOf?: string;
+                textAuthored?: boolean;
+              };
+            }[];
+          }) => {
+            created.push(...data);
+          },
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: entries as never[],
+      });
+      return created;
+    };
+
+    const source = {
+      id: "vid-first",
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Launch Reel",
+      brief: "Parent video planning brief",
+      alsoOn: ["tiktok"],
+      status: "idea",
+    };
+    const explicitCopy = {
+      id: "vid-first@tiktok",
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "tiktok",
+      format: "video",
+      title: "Launch Reel",
+      draft: "Authored TikTok caption",
+      status: "draft",
+    };
+
+    for (const batch of [
+      [source, explicitCopy],
+      [explicitCopy, source],
+    ]) {
+      const created = await runOrder(batch);
+      expect(created).toHaveLength(2);
+      const tiktokRows = created.filter((row) => row.provider === "tiktok");
+      expect(tiktokRows).toHaveLength(1);
+      expect(tiktokRows[0]).toMatchObject({
+        provider: "tiktok",
+        text: "Authored TikTok caption",
+        planning: expect.objectContaining({
+          id: "vid-first@tiktok",
+          videoOf: "vid-first",
+          textAuthored: true,
+        }),
+      });
+    }
+  });
+
+  it("aborts draft inserts when a reread sees a replaced strategy or approval was lost", async () => {
+    const createCalls: unknown[] = [];
+    const replacedTx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-transferred",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "linkedin",
+            text: "Old brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "entry-transferred",
+              title: "Launch note",
+              format: "post",
+              brief: "Old brief",
+            },
+          },
+        ],
+        updateMany: async () => ({ count: 0 }),
+        findUnique: async () => ({
+          id: "post-transferred",
+          marketingStrategyId: "version-2",
+          status: "DRAFT",
+          provider: "linkedin",
+          text: "Replacement version caption",
+          revision: 1,
+          socialConnectionId: null,
+          socialConnection: null,
+          media: [],
+          planning: {
+            id: "entry-transferred",
+            title: "Launch note",
+            format: "post",
+            brief: "Replacement version brief",
+          },
+        }),
+        createMany: async (input: unknown) => {
+          createCalls.push(input);
+        },
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(replacedTx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-transferred",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Launch note",
+          brief: "Stale v1 brief",
+          status: "idea",
+        } as never,
+        {
+          id: "entry-brand-new",
+          date: "2026-12-01",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "New piece",
+          brief: "Should never insert on superseded v1",
+          status: "idea",
+        } as never,
+      ],
+    });
+    expect(createCalls).toHaveLength(0);
+
+    // Also skips inserts on a new-only batch when approval is lost between read and insert.
+    let approvalChecks = 0;
+    const unapprovedTx = {
+      marketingStrategy: {
+        findFirst: async () => {
+          approvalChecks += 1;
+          return approvalChecks === 1 ? { id: "version-1" } : null;
+        },
+      },
+      socialPost: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async (input: unknown) => {
+          createCalls.push(input);
+        },
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(unapprovedTx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-new-only",
+          date: "2026-12-02",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "New only",
+          brief: "Must not insert when unapproved",
+          status: "idea",
+        } as never,
+      ],
+    });
+    expect(createCalls).toHaveLength(0);
+
+    // And skips immediately when another strategy is already approved.
+    const supersededTx = {
+      marketingStrategy: { findFirst: async () => ({ id: "version-2" }) },
+      socialPost: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async (input: unknown) => {
+          createCalls.push(input);
+        },
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(supersededTx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-superseded",
+          date: "2026-12-02",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Superseded",
+          brief: "Must not insert on superseded version",
+          status: "idea",
+        } as never,
+      ],
+    });
+    expect(createCalls).toHaveLength(0);
+  });
+
+  it("keeps truncated videoCopyId prefixes surrogate-safe when an emoji straddles the cut boundary", async () => {
+    const emojiParentId = `${"a".repeat(47)}🚀${"b".repeat(13)}`;
+    const created: { provider: string; planning: { id: string } }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async ({
+          data,
+        }: {
+          data: { provider: string; planning: { id: string } }[];
+        }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: emojiParentId,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Emoji reel",
+          brief: "Brief",
+          alsoOn: ["tiktok"],
+          status: "idea",
+        } as never,
+      ],
+    });
+
+    const ttCopy = created.find((row) => row.provider === "tiktok");
+    expect(ttCopy).toBeDefined();
+    const copyId = ttCopy!.planning.id;
+    expect(copyId.length).toBeLessThanOrEqual(64);
+    expect(copyId.isWellFormed()).toBe(true);
+  });
 });
