@@ -37,6 +37,7 @@ import {
   messageSafeErrorFields,
   type SafeErrorFields,
 } from "@/lib/safe-error-fields";
+import { wordingForRepeat } from "@/services/evals/ownerbench/journey-variants";
 import { sokoBotTurnsSyncService } from "@/services/soko-bot-turns-sync.service";
 import {
   isRunnableSokoBotVersionId,
@@ -105,6 +106,11 @@ export interface CreateEvalRunInput {
   cusoVersionId?: string | null;
   /** Only where Vercel does not say which commit runs (a local Core). */
   commit?: { sha?: string | null; message?: string | null };
+  /**
+   * B8: repeat r of an owner journey sends wording (r - 1) mod 3, its own
+   * words then its two frozen variants, instead of the same words each time.
+   */
+  wordingVariants?: boolean;
 }
 
 export async function createEvalRun(input: CreateEvalRunInput) {
@@ -171,9 +177,11 @@ export async function createEvalRun(input: CreateEvalRunInput) {
             ? "local, ChatGPT plan (approximate)"
             : null),
       startedByUserId: input.startedByUserId ?? null,
+      // The run's settings: versions, and B8's wording variants when on.
       models: {
         sokoBotVersionId: input.sokoBotVersionId ?? defaults.sokoBot,
         cusoVersionId: input.cusoVersionId ?? defaults.cuso,
+        ...(input.wordingVariants ? { wordingVariants: true } : {}),
       },
       results: {
         create: Array.from({ length: lanes }, (_, index) => index + 1).flatMap(
@@ -227,8 +235,10 @@ const runModelsSchema = (value: unknown) => {
   const models = (value ?? {}) as {
     sokoBotVersionId?: unknown;
     cusoVersionId?: unknown;
+    wordingVariants?: unknown;
   };
   return {
+    wordingVariants: models.wordingVariants === true,
     sokoBotVersionId:
       typeof models.sokoBotVersionId === "string"
         ? models.sokoBotVersionId
@@ -319,6 +329,7 @@ async function startNextRun() {
         sokoBotModel: sokoBotVersion.model,
         cusoVersionId: versions.cuso,
         cusoModel: cusoVersion.model,
+        ...(chosen.wordingVariants ? { wordingVariants: true } : {}),
       },
     },
   });
@@ -380,11 +391,17 @@ async function finish(
 }
 
 /** One step for one lane: score the running case, or start the next. */
+/** What every case of one lane in this run shares. */
+interface LaneOptions {
+  judgeModel: string | undefined;
+  wording: number;
+}
+
 async function advanceLane(
   runId: string,
   repeat: number,
   shouldContinue: () => boolean,
-  judgeModel: string | undefined,
+  options: LaneOptions,
 ) {
   const lane = await getEvalLane(repeat);
   const current = await prisma.evalResult.findFirst({
@@ -396,7 +413,7 @@ async function advanceLane(
       resultId: current.id,
       firstOfSuite: false,
       startedAt: current.startedAt ?? current.createdAt,
-      judgeModel,
+      ...options,
     };
     const polled = definition
       ? await pollEvalCase(
@@ -422,7 +439,7 @@ async function advanceLane(
   // not a reason to wait a minute for the next one.
   for (let step = 0; step < INSTANT_CASES_PER_TICK; step += 1) {
     if (!shouldContinue()) return;
-    if ((await startNextCase(runId, repeat, lane, judgeModel)) !== "settled")
+    if ((await startNextCase(runId, repeat, lane, options)) !== "settled")
       return;
   }
 }
@@ -431,7 +448,7 @@ async function startNextCase(
   runId: string,
   repeat: number,
   lane: Awaited<ReturnType<typeof getEvalLane>>,
-  judgeModel: string | undefined,
+  options: LaneOptions,
 ): Promise<"none" | "busy" | "started" | "settled"> {
   if (await stopPendingAfterBudgetError(runId, repeat)) return "none";
   const next = await prisma.evalResult.findFirst({
@@ -457,7 +474,7 @@ async function startNextCase(
     resultId: next.id,
     firstOfSuite: earlier === 0,
     startedAt,
-    judgeModel,
+    ...options,
   };
   const started = await startEvalCase(definition, lane, context).catch(
     (error: unknown) => ({
@@ -625,18 +642,20 @@ export async function tickEvalRuns(
   if (!run) return { runId: null, completed: false };
   const laneFailures: ({ lane: number } & SafeErrorFields)[] = [];
   const judgeModel = run.trigger === "DAILY" ? WEEKLY_JUDGE_MODEL : undefined;
+  const { wordingVariants } = runModelsSchema(run.models);
   await Promise.all(
     Array.from({ length: run.repeats }, (_, index) =>
-      advanceLane(run.id, index + 1, shouldContinue, judgeModel).catch(
-        (error: unknown) => {
-          // Only safe fields: a lane runs a Soko Bot turn, and its error can
-          // quote the prompt.
-          laneFailures.push({
-            lane: index + 1,
-            ...messageSafeErrorFields(error),
-          });
-        },
-      ),
+      advanceLane(run.id, index + 1, shouldContinue, {
+        judgeModel,
+        wording: wordingForRepeat(index + 1, wordingVariants),
+      }).catch((error: unknown) => {
+        // Only safe fields: a lane runs a Soko Bot turn, and its error can
+        // quote the prompt.
+        laneFailures.push({
+          lane: index + 1,
+          ...messageSafeErrorFields(error),
+        });
+      }),
     ),
   );
   let completion: Awaited<ReturnType<typeof completeIfDone>>;

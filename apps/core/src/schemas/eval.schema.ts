@@ -37,8 +37,8 @@ export const evalRunSchema = z
     environment: z.string(),
     label: z.string().nullable(),
     startedByUserId: z.string().nullable(),
-    /** Versions and models the lanes ran on. */
-    models: z.record(z.string(), z.string().nullable()),
+    /** Versions, models, and run flags (e.g. wordingVariants) the lanes ran on. */
+    models: z.record(z.string(), z.union([z.string(), z.boolean()]).nullable()),
   })
   .openapi("EvalRun");
 
