@@ -58,6 +58,8 @@ interface TaskCardProps {
    * shows the marker without the word. Unset outside a board column.
    */
   quietStatus?: TaskStatusType;
+  /** 2 where the card sits right under a page's h1, as in a chat message. */
+  headingLevel?: 2 | 3;
 }
 
 export function TaskCard({
@@ -66,7 +68,9 @@ export function TaskCard({
   compact = false,
   statusLabels,
   quietStatus,
+  headingLevel = 3,
 }: TaskCardProps) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
   const t = useTranslations("App.Tasks.Tags");
   const tTasks = useTranslations("App.Tasks");
   const hasName = task.name.trim().length > 0;
@@ -137,7 +141,7 @@ export function TaskCard({
             <TaskPrivateIndicator visibility={task.visibility} />
           </span>
         </div>
-        <h3
+        <Heading
           className={cn(
             "text-sm leading-5 font-medium",
             // A stand-in is quieter than a title someone wrote.
@@ -156,7 +160,7 @@ export function TaskCard({
               {name}
             </TaskDetailLink>
           )}
-        </h3>
+        </Heading>
         <TaskResultMatch excerpt={task.resultMatch} className="line-clamp-2" />
         {/* One line. A container, so the tag can leave a narrow card and the
             date can truncate there, and so the line's unwrapped width cannot
