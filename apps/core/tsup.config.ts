@@ -1,4 +1,26 @@
-import { defineConfig } from "tsup";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { defineConfig, type Options } from "tsup";
+
+type EsbuildPlugin = NonNullable<Options["esbuildPlugins"]>[number];
+
+/**
+ * `import text from "./file.js?raw"` as a string, as Vite (and so Vitest)
+ * reads it: the vendored UI shots kit is loaded into a page, not run here.
+ */
+const rawText: EsbuildPlugin = {
+  name: "raw-text",
+  setup(build) {
+    build.onResolve({ filter: /\?raw$/ }, (args) => ({
+      path: path.resolve(args.resolveDir, args.path.slice(0, -"?raw".length)),
+      namespace: "raw-text",
+    }));
+    build.onLoad({ filter: /.*/, namespace: "raw-text" }, async (args) => ({
+      contents: await readFile(args.path, "utf8"),
+      loader: "text",
+    }));
+  },
+};
 
 export default defineConfig([
   {
@@ -23,6 +45,7 @@ export default defineConfig([
     // loads. Code splitting can hoist a chunk that loads `@sokosumi/soko-bot`
     // first, leaving its schemas without `.openapi()` and crashing Core at boot.
     banner: { js: 'import "@hono/zod-openapi";' },
+    esbuildPlugins: [rawText],
     esbuildOptions(options) {
       options.alias = {
         "@": "./src",

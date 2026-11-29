@@ -24,7 +24,7 @@ import { waitUntil } from "@vercel/functions";
 import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 import { LIMITS } from "@/config/constants";
-import { getBetterAuthPublicBaseUrl } from "@/config/env";
+import { getBetterAuthPublicBaseUrl, getEnv } from "@/config/env";
 import { DriveFileDownloadError } from "@/helpers/drive-file-download";
 import {
   notFound,
@@ -38,11 +38,17 @@ import {
 } from "@/helpers/task-credits";
 import { getBalance } from "@/lib/credits/balance";
 import { DATA_ROOM_PEOPLE_KINDS } from "@/lib/data-room-visibility";
-import { createNetworkScope, type MainnetScope } from "@/lib/db/network-scope";
+import {
+  assertMainnetScope,
+  createNetworkScope,
+  type MainnetScope,
+  type NetworkScope,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { driveHead, driveReadUrl } from "@/lib/drive-blob";
 import { isEvalWorkspaceNow } from "@/lib/evals/eval-guard";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import {
   BENCHMARK_PAID_MEDIA_REFUSAL,
   EVAL_STUB_REQUEST_PREFIX,
@@ -157,6 +163,15 @@ import {
 import { layoutBlockMap } from "@/lib/reference-library/layout";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { speakVoiceover } from "@/lib/soko-bot/voiceover";
+import { uiShotsUrls } from "@/lib/ui-shots/capture";
+import { UiShotsError } from "@/lib/ui-shots/errors";
+import {
+  UI_SHOT_SHAPES,
+  UI_SHOT_STYLES,
+  UI_SHOTS_MAX_STILLS,
+  type UiShotsSpec,
+  uiShotsSeconds,
+} from "@/lib/ui-shots/presets";
 import {
   type ImageStudioRoute,
   readImageStudioRoute,
@@ -166,7 +181,10 @@ import {
 import type { StudioProductIdentity } from "@/schemas/studio-product.schema";
 import { enqueueAdEval } from "@/services/ad-eval.service";
 import { readAssetBytes } from "@/services/image-studio-assets.service";
-import { publishStudioAssetToFiles } from "@/services/image-studio-drive.service";
+import {
+  publishStudioAssetToFiles,
+  writeStudioDriveFile,
+} from "@/services/image-studio-drive.service";
 import { recordStudioAdEvent } from "@/services/image-studio-events.service";
 import { readReferenceImage } from "@/services/reference-library.service";
 import {
@@ -1617,6 +1635,318 @@ export async function createShortVideoJob(input: CreateShortVideoJobInput) {
   });
 }
 
+/** A UI shots job's row: Core films the page itself, no provider is asked. */
+export const UI_SHOTS_MODEL = "core:ui-shots";
+/** A job's whole run; past it the job fails, unstored and uncharged. */
+const UI_SHOTS_BUDGET_MS = 240_000;
+/** A run that has not settled by now died with its function. */
+const UI_SHOTS_STALE_MS = 10 * 60_000;
+/** Patrick sets the price (design note); free while the flag is off. */
+const UI_SHOTS_CREDITS = 0;
+
+interface UiShotsSettings extends VideoSettings {
+  uiShots: {
+    urls: string[];
+    spec: UiShotsSpec;
+    /** The stills in Files, once the job delivered. */
+    stillFileIds?: string[];
+  };
+}
+
+function readUiShotsSettings(value: Prisma.JsonValue): UiShotsSettings | null {
+  const raw =
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const uiShots = raw.uiShots as UiShotsSettings["uiShots"] | undefined;
+  if (!uiShots || !Array.isArray(uiShots.urls) || !uiShots.spec) return null;
+  return { ...readVideoSettings(value), uiShots };
+}
+
+export interface CreateUiShotsJobInput {
+  projectId: string;
+  workspaceId: string;
+  userId: string;
+  sessionId: string | null;
+  /** A public https page. */
+  url: string;
+  /** Up to two more pages of the same site. */
+  paths?: string[];
+  spec: UiShotsSpec;
+  idempotencyKey: string;
+}
+
+function invalidUiShots(message: string): HTTPException {
+  return unprocessableEntity(message, { kind: "invalid_video_settings" });
+}
+
+function requireUiShotsSpec(spec: UiShotsSpec): UiShotsSpec {
+  if (!UI_SHOT_SHAPES.includes(spec.shape))
+    throw invalidUiShots("Pick a shape: 16:9, 9:16 or 1:1.");
+  if (!UI_SHOT_STYLES.includes(spec.style))
+    throw invalidUiShots("Pick a style: pan, arc or macro.");
+  if (
+    !Number.isInteger(spec.stills) ||
+    spec.stills < 0 ||
+    spec.stills > UI_SHOTS_MAX_STILLS
+  )
+    throw invalidUiShots(`Ask for 0 to ${UI_SHOTS_MAX_STILLS} stills.`);
+  const focus = spec.focus?.trim();
+  if (focus && focus.length > 200)
+    throw invalidUiShots("The focus selector is too long.");
+  const endCard = spec.endCard && {
+    title: spec.endCard.title.trim().slice(0, 60),
+    url: spec.endCard.url.trim().slice(0, 80),
+  };
+  return {
+    shape: spec.shape,
+    style: spec.style,
+    stills: spec.stills,
+    ...(focus ? { focus } : {}),
+    ...(endCard?.title ? { endCard } : {}),
+  };
+}
+
+/** Whether this work belongs to an eval lane: the mark, else a fail-closed lookup. */
+async function inEvalLane(workspaceId: string): Promise<boolean> {
+  return (
+    evalWorldWorkspace() !== null ||
+    (await isEvalWorkspaceNow(prisma, workspaceId))
+  );
+}
+
+/**
+ * Create (or replay) a UI shots job: a public page filmed on a tilted 3D
+ * plane, a short mp4 and up to six stills, delivered to Content Studio and
+ * Files. The same row, lease and settlement as any studio video; it runs in
+ * this function (`waitUntil`) and is charged only on delivery.
+ */
+export async function createUiShotsJob(
+  scope: NetworkScope,
+  input: CreateUiShotsJobInput,
+) {
+  assertMainnetScope(scope);
+  if (!getEnv().UI_SHOTS_ENABLED)
+    throw unprocessableEntity("UI shots are not available yet.", {
+      kind: "ui_shots_disabled",
+    });
+  const spec = requireUiShotsSpec(input.spec);
+  const access = await requireProjectAccess({
+    projectId: input.projectId,
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+  });
+  requireStudioBlobToken();
+  let urls: string[];
+  try {
+    urls = uiShotsUrls(input.url, input.paths ?? [], {
+      evalLane: await inEvalLane(input.workspaceId),
+    });
+  } catch (error) {
+    if (error instanceof UiShotsError) throw invalidUiShots(error.message);
+    throw error;
+  }
+  const settings: UiShotsSettings = {
+    aspectRatio: spec.shape,
+    durationSeconds: Math.ceil(uiShotsSeconds(spec, urls.length)),
+    resolution: "1080p",
+    uiShots: { urls, spec },
+  };
+  return await reserveAndSend({
+    projectId: input.projectId,
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    prompt: `UI shots of ${urls[0]}`,
+    idempotencyKey: input.idempotencyKey,
+    kind: ProjectImageJobKind.TEXT_TO_VIDEO,
+    model: UI_SHOTS_MODEL,
+    settings,
+    referenceAssetIds: [],
+    parentAssetId: null,
+    organizationId: access.organizationId,
+    chargedCredits: UI_SHOTS_CREDITS,
+  });
+}
+
+/**
+ * Starts a claimed UI shots job: it runs after the response (`waitUntil`),
+ * and the row says RUNNING until it settles. With the flag off, or settings
+ * it cannot read, it fails unsent.
+ */
+async function startUiShotsJob(job: {
+  id: string;
+  workspaceId: string;
+  settings: Prisma.JsonValue;
+}) {
+  const settings = readUiShotsSettings(job.settings);
+  if (!settings || !getEnv().UI_SHOTS_ENABLED)
+    return await failBeforeSend(
+      job.id,
+      "request_not_supported",
+      new Error("UI shots are off or the job's settings are unreadable"),
+    );
+  const evalLane = await inEvalLane(job.workspaceId);
+  const running = await prisma.projectImageJob.update({
+    where: { id: job.id },
+    data: {
+      status: ProjectImageJobStatus.RUNNING,
+      submittedAt: new Date(),
+      submitLeaseAt: null,
+    },
+  });
+  waitUntil(
+    runAsBackgroundWork(() => runUiShotsJob(job.id, settings, evalLane)),
+  );
+  return running;
+}
+
+/** Fails a live UI shots job with the person's reason; nothing was stored. */
+async function failUiShotsJob(
+  jobId: string,
+  reason: ImageJobFailureReason,
+  message: string,
+): Promise<void> {
+  await prisma.projectImageJob.updateMany({
+    where: { id: jobId, status: { in: [...LIVE_STATUSES] } },
+    data: {
+      status: ProjectImageJobStatus.FAILED,
+      error: message,
+      failureReason: reason,
+      settledAt: new Date(),
+    },
+  });
+}
+
+/**
+ * Films the pages, then stores the stills in Files and settles the video
+ * like any studio video. Every failure before storage leaves nothing behind
+ * and charges nothing.
+ */
+async function runUiShotsJob(
+  jobId: string,
+  settings: UiShotsSettings,
+  evalLane: boolean,
+): Promise<void> {
+  const { makeUiShots } = await import("@/lib/ui-shots/make");
+  let made: Awaited<ReturnType<typeof makeUiShots>>;
+  try {
+    made = await makeUiShots({
+      urls: settings.uiShots.urls,
+      spec: settings.uiShots.spec,
+      evalLane,
+      budgetMs: UI_SHOTS_BUDGET_MS,
+    });
+  } catch (error) {
+    const known = error instanceof UiShotsError ? error : null;
+    if (known?.failure !== "refused")
+      recordCoreWarning(
+        {
+          operation: "ui_shots",
+          imageJobs: [
+            {
+              id: jobId,
+              failureReason: known?.failure ?? "failed",
+              failure: messageSafeErrorFields(error),
+            },
+          ],
+        },
+        {
+          message: "Could not make UI shots",
+          why:
+            known?.failure === "too_long"
+              ? "Capturing, rendering and encoding ran past the job's budget"
+              : "Capturing the page, rendering the stage or encoding threw",
+          fix: "The job is marked failed and nothing is stored or charged. If this repeats, check Core's Chromium and ffmpeg builds.",
+        },
+      );
+    await failUiShotsJob(
+      jobId,
+      known?.failure === "failed" || !known
+        ? "provider_error"
+        : "request_not_supported",
+      known?.message ?? "The UI shots could not be made.",
+    );
+    return;
+  }
+
+  const job = await prisma.projectImageJob.findUnique({
+    where: { id: jobId },
+    select: {
+      projectId: true,
+      workspaceId: true,
+      requestedByUserId: true,
+      settings: true,
+    },
+  });
+  if (!job) return;
+  let access: ProjectAccess;
+  try {
+    access = await requireProjectAccessForUser({
+      projectId: job.projectId,
+      userId: job.requestedByUserId,
+    });
+  } catch (error) {
+    if (!isAccessDenied(error)) throw error;
+    await failUiShotsJob(
+      jobId,
+      "access_revoked",
+      imageJobFailureMessage("access_revoked"),
+    );
+    return;
+  }
+  const stillFileIds: string[] = [];
+  for (const [index, bytes] of made.stills.entries()) {
+    const file = await writeStudioDriveFile({
+      workspaceId: job.workspaceId,
+      organizationId: access.organizationId,
+      userId: job.requestedByUserId,
+      name: `ui-shot-${jobId.replace(/-/g, "").slice(-8)}-${index + 1}.png`,
+      bytes,
+      contentType: "image/png",
+    });
+    if (file) stillFileIds.push(file.id);
+  }
+  await prisma.projectImageJob.update({
+    where: { id: jobId },
+    data: {
+      settings: jsonInput({
+        ...settings,
+        uiShots: { ...settings.uiShots, stillFileIds },
+      } satisfies UiShotsSettings),
+    },
+    select: { id: true },
+  });
+  await storeMedia(
+    createNetworkScope("mainnet"),
+    jobId,
+    { bytes: made.video, contentType: "video/mp4" },
+    { width: made.width, height: made.height },
+  );
+}
+
+/**
+ * UI shots runs whose function died before they settled: no provider will
+ * call back and no reconcile can ask one, so they fail here, uncharged.
+ */
+async function failStaleUiShots(now: Date = new Date()): Promise<number> {
+  const result = await prisma.projectImageJob.updateMany({
+    where: {
+      model: UI_SHOTS_MODEL,
+      falRequestId: null,
+      status: { in: [...LIVE_STATUSES] },
+      submittedAt: { lt: new Date(now.getTime() - UI_SHOTS_STALE_MS) },
+    },
+    data: {
+      status: ProjectImageJobStatus.FAILED,
+      error: "The UI shots stopped before they were finished.",
+      failureReason: "provider_error",
+      settledAt: now,
+    },
+  });
+  return result.count;
+}
+
 function isVideoKind(kind: ProjectImageJobKind): boolean {
   return (
     kind === ProjectImageJobKind.TEXT_TO_VIDEO ||
@@ -2182,6 +2512,9 @@ async function sendClaimedJob(jobId: string, organizationId: string | null) {
   const job = await prisma.projectImageJob.findUniqueOrThrow({
     where: { id: jobId },
   });
+  // Core films UI shots itself and buys nothing, in an eval lane too, where
+  // it films only the eval web world's pages.
+  if (job.model === UI_SHOTS_MODEL) return await startUiShotsJob(job);
   // A benchmark lane buys no media: the job goes to the in-process stub
   // before anything below could prepare or send a paid request.
   // Authoritative, not the cached lane list: a lane registered a moment ago
@@ -3203,7 +3536,8 @@ function loggableMediaType(contentType: string | null | undefined): string {
 async function storeMedia(
   scope: MainnetScope,
   jobId: string,
-  sourceUrl: string,
+  /** The provider's media URL, or media Core made itself (UI shots). */
+  source: string | { bytes: Uint8Array; contentType: string },
   /**
    * What the provider said the image measures, when it said anything.
    *
@@ -3220,6 +3554,8 @@ async function storeMedia(
     include: { asset: { select: { id: true } } },
   });
   if (!job || job.asset) return;
+  const made = typeof source === "string" ? null : source;
+  const sourceUrl = typeof source === "string" ? source : "";
   const video = isVideoKind(job.kind);
   // An uncertain job is still settleable. The callback that arrives after an
   // outage is exactly the case this has to accept, and it is the one the
@@ -3337,21 +3673,23 @@ async function storeMedia(
 
   let downloaded: Awaited<ReturnType<typeof downloadMedia>>;
   try {
-    downloaded = isEvalStubSource(sourceUrl)
-      ? video
-        ? await stubVideo()
-        : job.model === RECRAFT_VECTOR_ENDPOINT
-          ? stubVector(job.id)
-          : await stubImage(job.id)
-      : video
-        ? await downloadMedia(
-            clipUrl,
-            job.kind === ProjectImageJobKind.TALKING_VIDEO
-              ? LIMITS.IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES
-              : LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
-            short ? "audio/wav" : "video/mp4",
-          )
-        : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
+    downloaded = made
+      ? made
+      : isEvalStubSource(sourceUrl)
+        ? video
+          ? await stubVideo()
+          : job.model === RECRAFT_VECTOR_ENDPOINT
+            ? stubVector(job.id)
+            : await stubImage(job.id)
+        : video
+          ? await downloadMedia(
+              clipUrl,
+              job.kind === ProjectImageJobKind.TALKING_VIDEO
+                ? LIMITS.IMAGE_STUDIO_MAX_TALKING_VIDEO_BYTES
+                : LIMITS.IMAGE_STUDIO_MAX_VIDEO_BYTES,
+              short ? "audio/wav" : "video/mp4",
+            )
+          : await downloadMedia(sourceUrl, LIMITS.IMAGE_STUDIO_MAX_ASSET_BYTES);
     // A CDN that calls an mp4 `application/octet-stream` would make it
     // unplayable in the gallery and unattachable in Social.
     if (video && !short && !downloaded.contentType.startsWith("video/"))
@@ -4335,6 +4673,7 @@ export async function reconcileStaleJobs(options: {
   // Reservations whose process died before it reached fal. Provably unsent,
   // so finishing them costs nothing that was not already intended.
   const recovery = await recoverUnclaimedReservations();
+  const staleUiShots = await failStaleUiShots();
   const cancelled = await finaliseCancellations(options.scope, options.limit);
   const stale = await prisma.projectImageJob.findMany({
     where: {
@@ -4370,7 +4709,7 @@ export async function reconcileStaleJobs(options: {
     swept,
     reconciled,
     recovered: recovery.submitted,
-    abandoned: recovery.abandoned,
+    abandoned: recovery.abandoned + staleUiShots,
     cancelled,
   };
 }

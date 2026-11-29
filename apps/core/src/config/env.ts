@@ -305,6 +305,15 @@ const baseEnvSchema = z.object({
    * Unset, Core downloads its pinned linux-x64 build (Vercel).
    */
   FFMPEG_PATH: z.string().min(1).optional(),
+  /**
+   * UI shots: Core films a public page on a tilted 3D plane (the vendored
+   * ui-perspective-shots kit). Off by default; the kill switch for the job
+   * and every tool that starts one.
+   */
+  UI_SHOTS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
   /** Optional GitHub token for skill installs (raises the anonymous API rate limit). */
   GITHUB_TOKEN: z.string().min(1).optional(),
   /**

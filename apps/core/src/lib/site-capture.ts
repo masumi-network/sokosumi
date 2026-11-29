@@ -145,7 +145,10 @@ export async function withBrowser<T>(
  * Chrome's own network-idle signal: with requests intercepted it never came
  * for entry.fyi at desktop width, though every request had finished.
  */
-async function loadPage(page: Page, url: string): Promise<HTTPResponse | null> {
+export async function loadPage(
+  page: Page,
+  url: string,
+): Promise<HTTPResponse | null> {
   const response = await page
     .goto(url, { waitUntil: "load", timeout: NAVIGATION_TIMEOUT_MS })
     .catch(() => null);
@@ -303,7 +306,7 @@ export async function readPageText(
   }
 }
 
-async function guardRequest(
+export async function guardRequest(
   request: HTTPRequest,
   signal: AbortSignal,
 ): Promise<void> {
@@ -389,7 +392,7 @@ async function missingStyles(page: Page): Promise<boolean> {
 }
 
 /** Declines a cookie banner, or hides it when it offers no way to decline. */
-async function declineCookies(page: Page): Promise<void> {
+export async function declineCookies(page: Page): Promise<void> {
   await page
     .evaluate(() => {
       const decline =

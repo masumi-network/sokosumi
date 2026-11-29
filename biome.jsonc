@@ -28,7 +28,8 @@
       "!apps/web/public/**/*.svg",
       "!apps/web/next-env.d.ts",
       "!apps/apple/**",
-      "!apps/cmo-website/**"
+      "!apps/cmo-website/**",
+      "!**/ui-shots/kit/**"
     ]
   },
   "formatter": {
