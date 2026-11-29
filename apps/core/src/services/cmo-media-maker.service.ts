@@ -22,6 +22,7 @@ import {
   isCmoOwnerConfirmedChannel,
   isCmoShapedVideoFormat,
   isCmoTalkingFormat,
+  SHORT_VIDEO_TEXT_FORMATS,
   socialPostMediaKindForMime,
 } from "@sokosumi/utils";
 import { head } from "@vercel/blob";
@@ -579,6 +580,10 @@ export interface CmoMediaPiece
   media: readonly string[];
   /** Revision of the SocialPost read when this piece was loaded, for atomic stale-media cleanup. */
   socialPostRevision?: number;
+  /** Exact MarketingStrategyFile.mediaFileIds observed when loaded, for atomic file-backed media updates. */
+  fileMediaFileIds?: readonly string[];
+  /** Timestamp of MarketingStrategyFile observed when loaded, for atomic file-backed media updates. */
+  fileUpdatedAt?: Date;
 }
 
 /** One studio job Core started for a piece. */
@@ -591,6 +596,8 @@ export interface CmoMediaJob {
   status: ProjectImageJobStatus;
   assetId: string | null;
   prompt: string;
+  /** Recorded effective video inputs from ProjectImageJob.settings, for legacy-key job reuse. */
+  settings?: { voice?: string; languageCode?: string } | null;
   /** The style check turned the finished picture down: the next try starts. */
   rejected: boolean;
   /**
@@ -676,6 +683,69 @@ export function cmoVisualKey(
     )
     .digest("hex")
     .slice(0, 10);
+}
+
+/**
+ * Pre-upgrade visual keys for short and talking videos (before effective voice
+ * and language joined `cmoVisualKey`). Only matched when a job's recorded
+ * settings prove its voice and language match the current piece.
+ */
+function legacyCmoVisualKeys(
+  piece: Parameters<typeof cmoVisualKey>[0],
+): string[] {
+  if (piece.shortFormat) {
+    return [
+      createHash("sha256")
+        .update(
+          `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${piece.hookLine ?? ""}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}`,
+        )
+        .digest("hex")
+        .slice(0, 10),
+    ];
+  }
+  if (piece.script?.trim()) {
+    const rawVoice = piece.voice ?? "";
+    const keys = [
+      createHash("sha256")
+        .update(
+          `talking|${piece.script.trim()}|${piece.presenter ?? ""}|${rawVoice}`,
+        )
+        .digest("hex")
+        .slice(0, 10),
+    ];
+    if (rawVoice && pieceVoice(piece) === DEFAULT_TALKING_VIDEO_VOICE) {
+      keys.push(
+        createHash("sha256")
+          .update(`talking|${piece.script.trim()}|${piece.presenter ?? ""}|`)
+          .digest("hex")
+          .slice(0, 10),
+      );
+    }
+    return keys;
+  }
+  return [];
+}
+
+function legacyJobMatchesPiece(
+  piece: CmoMediaPiece,
+  job: CmoMediaJob,
+): boolean {
+  if (!legacyCmoVisualKeys(piece).includes(job.visualKey)) return false;
+  // A short's opening still photo has no voice or language settings.
+  if (piece.shortFormat && job.step === "still") return true;
+  const settings = job.settings;
+  if (!settings) return false;
+  const jobLanguage = settings.languageCode?.trim().toLowerCase() || "en";
+  if (jobLanguage !== pieceLanguageCode(piece)) return false;
+  if (piece.shortFormat && job.step === "short") {
+    const spoken = !SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat);
+    const expectedVoice = spoken ? pieceVoice(piece) : "";
+    return (settings.voice ?? "") === expectedVoice;
+  }
+  if (cmoPieceIsTalking(piece) && job.step === "talking") {
+    return (settings.voice ?? "") === pieceVoice(piece);
+  }
+  return false;
 }
 
 /** A styled picture gets one try per entry of the style models; any other, two. */
@@ -818,12 +888,16 @@ export function cmoFailedVisuals(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
 ): number {
+  const current = cmoVisualKey(piece);
   const byVisual = new Map<string, CmoMediaJob[]>();
   for (const job of jobs) {
     if (job.pieceId !== mediaPieceId(piece) || job.step === "talking") continue;
-    byVisual.set(job.visualKey, [...(byVisual.get(job.visualKey) ?? []), job]);
+    const bucket =
+      job.visualKey === current || legacyJobMatchesPiece(piece, job)
+        ? current
+        : job.visualKey;
+    byVisual.set(bucket, [...(byVisual.get(bucket) ?? []), job]);
   }
-  const current = cmoVisualKey(piece);
   let failed = 0;
   for (const [key, tried] of byVisual) {
     const ended = tried.every((job) => !LIVE.has(job.status));
@@ -884,12 +958,14 @@ function slotJobs(
   jobs: readonly CmoMediaJob[],
 ): CmoMediaJob[] {
   const key = cmoVisualKey(piece);
+  const matchesKey = (job: CmoMediaJob) =>
+    job.visualKey === key || legacyJobMatchesPiece(piece, job);
   return jobs.filter((job) =>
     cmoPieceIsTalking(piece)
-      ? job.step === "talking" && job.visualKey === key
+      ? job.step === "talking" && matchesKey(job)
       : job.pieceId === mediaPieceId(piece) &&
         job.slot === slot &&
-        job.visualKey === key,
+        matchesKey(job),
   );
 }
 
@@ -909,6 +985,7 @@ export async function listCmoMediaJobs(
       idempotencyKey: true,
       status: true,
       prompt: true,
+      settings: true,
       error: true,
       createdAt: true,
       asset: { select: { id: true } },
@@ -927,6 +1004,25 @@ export async function listCmoMediaJobs(
         step !== "short")
     )
       return [];
+    const rawSettings =
+      row.settings &&
+      typeof row.settings === "object" &&
+      !Array.isArray(row.settings)
+        ? (row.settings as Record<string, unknown>)
+        : null;
+    const settings =
+      rawSettings &&
+      (typeof rawSettings.voice === "string" ||
+        typeof rawSettings.languageCode === "string")
+        ? {
+            ...(typeof rawSettings.voice === "string"
+              ? { voice: rawSettings.voice }
+              : {}),
+            ...(typeof rawSettings.languageCode === "string"
+              ? { languageCode: rawSettings.languageCode }
+              : {}),
+          }
+        : null;
     return [
       {
         id: row.id,
@@ -937,6 +1033,7 @@ export async function listCmoMediaJobs(
         status: row.status,
         assetId: row.asset?.id ?? null,
         prompt: row.prompt,
+        ...(settings ? { settings } : {}),
         rejected: row.error?.startsWith(CMO_STYLE_REJECTED) ?? false,
         attempt: attempt ?? "1",
         createdAt: row.createdAt,
@@ -1582,7 +1679,8 @@ export async function advanceCmoMedia(
   };
   // Talking videos started in this pass, so its other posts wait for it.
   const started = new Set<string>();
-  for (const piece of wanted) {
+  for (const rawPiece of wanted) {
+    let piece = rawPiece;
     // Slides go on in order, so the next one missing is always slot
     // media.length: a carousel once attached slides 2 and 3 while its cover
     // failed, and the cover was never tried again or handed back to Cuso.
@@ -1624,6 +1722,14 @@ export async function advanceCmoMedia(
               action.job.step !== "talking"
               ? await brandFor()
               : null,
+            (nextMediaFileIds, nextUpdatedAt) => {
+              piece = {
+                ...piece,
+                media: nextMediaFileIds,
+                fileMediaFileIds: nextMediaFileIds,
+                ...(nextUpdatedAt ? { fileUpdatedAt: nextUpdatedAt } : {}),
+              };
+            },
           );
           // A remake that passed is the pick's choice once it is on the post.
           if (inOrder && action.job.attempt.startsWith("r"))
@@ -1904,6 +2010,7 @@ async function withoutOutdatedPictures(
   const outdated = new Set<string>();
   const conflicted = new Set<string>();
   const nextRevisions = new Map<string, number>();
+  const nextFileUpdatedAt = new Map<string, Date>();
   for (const piece of candidates) {
     if (!cmoPictureOutdated(piece, jobs)) continue;
     if (piece.socialPostId) {
@@ -1939,16 +2046,29 @@ async function withoutOutdatedPictures(
       }
       continue;
     }
+    const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
+    const nextUpdatedAt = piece.fileUpdatedAt
+      ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
+      : undefined;
     const dropped = await prisma.marketingStrategyFile.updateMany({
       where: {
         marketingStrategyId: context.versionId,
         marketingStrategy: { approvedAt: { not: null } },
         entryId: piece.id,
+        mediaFileIds: { equals: expectedMediaFileIds },
+        ...(piece.fileUpdatedAt ? { updatedAt: piece.fileUpdatedAt } : {}),
       },
-      data: { mediaFileIds: [] },
+      data: {
+        mediaFileIds: [],
+        ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}),
+      },
     });
-    if (dropped.count > 0) outdated.add(piece.id);
-    else conflicted.add(piece.id);
+    if (dropped.count === 1) {
+      outdated.add(piece.id);
+      if (nextUpdatedAt) nextFileUpdatedAt.set(piece.id, nextUpdatedAt);
+    } else {
+      conflicted.add(piece.id);
+    }
   }
   return pieces.flatMap((piece) => {
     if (conflicted.has(piece.id)) return [];
@@ -1960,6 +2080,10 @@ async function withoutOutdatedPictures(
         status: piece.status === "scheduled" ? "draft" : piece.status,
         ...(nextRevisions.has(piece.id)
           ? { socialPostRevision: nextRevisions.get(piece.id) }
+          : {}),
+        ...(!piece.socialPostId ? { fileMediaFileIds: [] } : {}),
+        ...(nextFileUpdatedAt.has(piece.id)
+          ? { fileUpdatedAt: nextFileUpdatedAt.get(piece.id) }
           : {}),
       },
     ];
@@ -2178,11 +2302,12 @@ async function attach(
   job: CmoMediaJob,
   /** Set for a styled picture: it is checked, then gets the brand's logo. */
   style: StyleBrand | null,
+  onFileAttached?: (nextMediaFileIds: string[], nextUpdatedAt?: Date) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
-  return await attachFile(context, drive, piece, shaped, style);
+  return await attachFile(context, drive, piece, shaped, style, onFileAttached);
 }
 
 /**
@@ -2223,6 +2348,7 @@ async function attachFile(
   piece: CmoMediaPiece,
   job: CmoMediaJob,
   style: StyleBrand | null,
+  onFileAttached?: (nextMediaFileIds: string[], nextUpdatedAt?: Date) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const finished = style
@@ -2262,14 +2388,28 @@ async function attachFile(
     if (!saved) return false;
   }
   if (!piece.socialPostId) {
-    await prisma.marketingStrategyFile.updateMany({
+    const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
+    if (expectedMediaFileIds.includes(file.id)) return true;
+    const nextMediaFileIds = [...expectedMediaFileIds, file.id];
+    const nextUpdatedAt = piece.fileUpdatedAt
+      ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
+      : undefined;
+    const attached = await prisma.marketingStrategyFile.updateMany({
       where: {
         marketingStrategyId: context.versionId,
+        marketingStrategy: { approvedAt: { not: null } },
         entryId: piece.id,
+        mediaFileIds: { equals: expectedMediaFileIds },
+        ...(piece.fileUpdatedAt ? { updatedAt: piece.fileUpdatedAt } : {}),
         NOT: { mediaFileIds: { has: file.id } },
       },
-      data: { mediaFileIds: { push: file.id } },
+      data: {
+        mediaFileIds: nextMediaFileIds,
+        ...(nextUpdatedAt ? { updatedAt: nextUpdatedAt } : {}),
+      },
     });
+    if (attached.count !== 1) return false;
+    onFileAttached?.(nextMediaFileIds, nextUpdatedAt);
     return true;
   }
   const post = await prisma.socialPost.findUnique({

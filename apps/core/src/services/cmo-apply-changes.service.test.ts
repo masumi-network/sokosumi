@@ -1519,5 +1519,123 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         post: liCopyPost,
       }),
     ]);
+
+    // Promoting an Instagram Reel when both an Instagram feed video (first in
+    // query order) and an Instagram Reel exist on different accounts must pick
+    // the Reel's bound account and authored caption, never the feed video's.
+    const shortBase: CmoCalendarEntry = {
+      id: "vid-ig-shapes",
+      date: "2026-12-05",
+      time: "10:00",
+      channel: "tiktok",
+      format: "video",
+      title: "Product walkthrough",
+      brief: "Walk through setup",
+      script: "Show the full setup workflow in twenty seconds.",
+      shortFormat: "voiceover",
+      alsoOn: ["instagram_feed", "instagram"],
+      status: "draft",
+    };
+    const tiktokParent: CmoApplyPost = {
+      id: "post-tt-parent",
+      provider: "tiktok",
+      socialConnectionId: "conn-tt-1",
+      text: "TikTok caption",
+      media: [],
+      status: "DRAFT",
+      scheduledAt: new Date("2026-12-05T10:00:00Z"),
+      timezone: "UTC",
+      revision: 0,
+      planning: {
+        id: "vid-ig-shapes",
+        title: "Product walkthrough",
+        brief: "Walk through setup",
+        format: "video",
+        script: "Show the full setup workflow in twenty seconds.",
+        shortFormat: "voiceover",
+        alsoOn: ["instagram_feed", "instagram"],
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const igFeedCopy: CmoApplyPost = {
+      id: "post-ig-feed",
+      provider: "instagram",
+      socialConnectionId: "conn-ig-feed",
+      text: "Instagram feed video caption.",
+      media: [],
+      status: "DRAFT",
+      scheduledAt: new Date("2026-12-05T10:00:00Z"),
+      timezone: "UTC",
+      revision: 0,
+      planning: {
+        id: "vid-ig-shapes@instagram_feed",
+        videoOf: "vid-ig-shapes",
+        title: "Product walkthrough",
+        brief: "Walk through setup",
+        format: "feed_video",
+        script: "Show the full setup workflow in twenty seconds.",
+        shortFormat: "voiceover",
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const igReelCopy: CmoApplyPost = {
+      id: "post-ig-reel",
+      provider: "instagram",
+      socialConnectionId: "conn-ig-reel",
+      text: "Instagram Reel caption.",
+      media: [],
+      status: "DRAFT",
+      scheduledAt: new Date("2026-12-05T10:00:00Z"),
+      timezone: "UTC",
+      revision: 0,
+      planning: {
+        id: "vid-ig-shapes@instagram",
+        videoOf: "vid-ig-shapes",
+        title: "Product walkthrough",
+        brief: "Walk through setup",
+        format: "reel",
+        script: "Show the full setup workflow in twenty seconds.",
+        shortFormat: "voiceover",
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const opsPromoteReel = cmoChangeOps({
+      base: [shortBase],
+      candidate: [
+        {
+          ...shortBase,
+          channel: "instagram",
+          format: "reel",
+          alsoOn: undefined,
+        },
+      ],
+      posts: [tiktokParent, igFeedCopy, igReelCopy],
+      videoShapes: true,
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPromoteReel).toEqual([
+      expect.objectContaining({
+        kind: "swap",
+        entryId: "vid-ig-shapes",
+        post: tiktokParent,
+        provider: "instagram",
+        preferredConnectionId: "conn-ig-reel",
+        preservedText: "Instagram Reel caption.",
+      }),
+      expect.objectContaining({
+        kind: "cancel",
+        entryId: "vid-ig-shapes",
+        post: igFeedCopy,
+      }),
+      expect.objectContaining({
+        kind: "cancel",
+        entryId: "vid-ig-shapes",
+        post: igReelCopy,
+      }),
+    ]);
   });
 });

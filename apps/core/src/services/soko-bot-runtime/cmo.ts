@@ -626,6 +626,7 @@ async function loadDirectProductionTurnGuards(
   baseVersionId?: string;
   expectedApprovedAtMs?: number;
   expectedPostRevisions?: Record<string, number>;
+  forbidUnexpectedExistingPosts?: boolean;
   expectedPostUnchangedSince?: {
     defaultAt: Date;
     byPostId?: ReadonlyMap<string, Date>;
@@ -719,7 +720,15 @@ async function loadDirectProductionTurnGuards(
       where: {
         turnId,
         status: "COMPLETED",
-        capability: { in: ["get_social_post", "update_social_post"] },
+        capability: {
+          in: [
+            "get_social_post",
+            "create_social_post",
+            "update_social_post",
+            "schedule_social_post",
+            "cancel_social_post",
+          ],
+        },
       },
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       select: {
@@ -783,6 +792,7 @@ async function loadDirectProductionTurnGuards(
         ? { expectedApprovedAtMs: turnApprovedAtMs }
         : {}),
     ...(hasRevisions ? { expectedPostRevisions: revisions } : {}),
+    ...(hasFullStartSnapshot ? { forbidUnexpectedExistingPosts: true } : {}),
     ...(!hasFullStartSnapshot && turn?.createdAt
       ? {
           expectedPostUnchangedSince: {
@@ -969,6 +979,9 @@ export async function saveCmoRecord(
                 : {}),
               ...(effectiveExpectedPostRevisions
                 ? { expectedPostRevisions: effectiveExpectedPostRevisions }
+                : {}),
+              ...(directProductionGuards.forbidUnexpectedExistingPosts
+                ? { forbidUnexpectedExistingPosts: true }
                 : {}),
               ...(directProductionGuards.expectedPostUnchangedSince
                 ? {

@@ -1666,6 +1666,8 @@ export async function saveCmoStrategy(
     expectedApprovedAtMs?: number;
     /** Core-internal (cmo-month-writer): expected post revisions captured when production read the month. */
     expectedPostRevisions?: Readonly<Record<string, number>>;
+    /** Core-internal (direct production save_strategy): refuse existing non-canceled posts absent from the full start snapshot. */
+    forbidUnexpectedExistingPosts?: boolean;
     /** Core-internal (direct production save_strategy): fallback timestamp guard when no snapshot exists. */
     expectedPostUnchangedSince?: {
       defaultAt: Date;
@@ -1774,6 +1776,9 @@ export async function saveCmoStrategy(
             : { userId: where.userId },
         ...(options.expectedPostRevisions
           ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
+        ...(options.forbidUnexpectedExistingPosts
+          ? { forbidUnexpectedExistingPosts: true }
           : {}),
         ...(options.expectedPostUnchangedSince
           ? { expectedPostUnchangedSince: options.expectedPostUnchangedSince }

@@ -375,7 +375,16 @@ export function cmoChangeOps(input: {
       const needsWords = worded(old, next);
       const promotedCopy =
         provider !== post.provider
-          ? removed.find((copy) => copy.provider === provider)
+          ? removed.find((copy) => {
+              const copyPlan = planningOf(copy);
+              if (copy.provider !== provider || copyPlan?.videoOf !== entryId) {
+                return false;
+              }
+              return (
+                copyPlan.format === nextWanted.parentFormat ||
+                copyPlan.format === next.format
+              );
+            })
           : undefined;
       const preferredSwapConnectionId =
         provider === post.provider
@@ -400,30 +409,40 @@ export function cmoChangeOps(input: {
         ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
       });
       const canceledCopyIds = new Set<string>();
-      const canceledConnectionByProvider = new Map<string, string>();
+      const canceledConnectionByTarget = new Map<string, string>();
+      const canceledConnectionsByProvider = new Map<string, Set<string>>();
+      const recordCanceledConnection = (
+        copyProvider: string,
+        copyFormat: string | undefined,
+        connectionId: string | null,
+      ) => {
+        if (!connectionId) return;
+        if (copyFormat) {
+          const targetKey = `${copyProvider}|${copyFormat}`;
+          if (!canceledConnectionByTarget.has(targetKey)) {
+            canceledConnectionByTarget.set(targetKey, connectionId);
+          }
+        }
+        const set =
+          canceledConnectionsByProvider.get(copyProvider) ?? new Set();
+        set.add(connectionId);
+        canceledConnectionsByProvider.set(copyProvider, set);
+      };
       for (const copy of removed) {
         ops.push({ kind: "cancel", entryId, post: copy });
-        const copyId = planningOf(copy)?.id;
-        if (copyId) canceledCopyIds.add(copyId);
-        if (
-          copy.socialConnectionId &&
-          !canceledConnectionByProvider.has(copy.provider)
-        ) {
-          canceledConnectionByProvider.set(
-            copy.provider,
-            copy.socialConnectionId,
-          );
-        }
-      }
-      if (
-        post.socialConnectionId &&
-        !canceledConnectionByProvider.has(post.provider)
-      ) {
-        canceledConnectionByProvider.set(
-          post.provider,
-          post.socialConnectionId,
+        const copyPlan = planningOf(copy);
+        if (copyPlan?.id) canceledCopyIds.add(copyPlan.id);
+        recordCanceledConnection(
+          copy.provider,
+          copyPlan?.format,
+          copy.socialConnectionId,
         );
       }
+      recordCanceledConnection(
+        post.provider,
+        planningOf(post)?.format ?? oldWanted.parentFormat,
+        post.socialConnectionId,
+      );
       // Retained cross-post destinations stay on their existing posts so they
       // preserve their bound Social account and authored caption.
       const at = plannedAt(next, input.timeZone);
@@ -480,9 +499,16 @@ export function cmoChangeOps(input: {
           !blockedCopyKeys.has(videoCopyKey(entryId, copyEntry.id)) ||
           canceledCopyIds.has(copyEntry.id)
         ) {
-          const preferredConnectionId = canceledConnectionByProvider.get(
+          const providerConnections = canceledConnectionsByProvider.get(
             target.channel,
           );
+          const preferredConnectionId =
+            canceledConnectionByTarget.get(
+              `${target.channel}|${target.format}`,
+            ) ??
+            (providerConnections?.size === 1
+              ? [...providerConnections][0]
+              : undefined);
           ops.push({
             kind: "create",
             entryId: copyEntry.id,

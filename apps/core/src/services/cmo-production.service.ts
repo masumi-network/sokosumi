@@ -81,6 +81,7 @@ import {
   isMarketingFilePiece,
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
+  type MarketingStrategyFilePiece,
   type MarketingStrategyPost,
   parseMarketingPlan,
   withMarketingFiles,
@@ -127,6 +128,8 @@ const RUN_ACTIVE = new Set<SokoBotTurnStatus>([
 export type CmoPiece = CmoCalendarEntry & {
   media: readonly string[];
   socialPostRevision?: number;
+  fileMediaFileIds?: readonly string[];
+  fileUpdatedAt?: Date;
 };
 
 /** Every picture a piece shows: its cover and, for a carousel, each slide. */
@@ -236,12 +239,24 @@ export function cmoProductionPieces(
   posts: MarketingStrategyPost[],
   now: Date,
   calendar: CmoCalendarEntry[] = [],
+  files?: ReadonlyMap<string, MarketingStrategyFilePiece>,
 ): CmoPiece[] {
   const today = now.toISOString().slice(0, 10);
-  const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
-    ...entry,
-    media: entryMedia(entry),
-  }));
+  const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => {
+    const filePiece = files?.get(entry.id);
+    return {
+      ...entry,
+      media: entryMedia(entry),
+      ...(filePiece
+        ? {
+            fileMediaFileIds: filePiece.media,
+            ...(filePiece.updatedAt
+              ? { fileUpdatedAt: filePiece.updatedAt }
+              : {}),
+          }
+        : {}),
+    };
+  });
   return [
     ...posts.map((post) => ({
       ...post.entry,
@@ -869,9 +884,12 @@ export async function readCmoProduction(
         entry.status !== "published",
     )
     .map((entry) => entry.id);
-  const pieces = cmoProductionPieces(posts, now, strategy.calendar).filter(
-    (piece) => inPlan.made.has(piece.id),
-  );
+  const pieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    files,
+  ).filter((piece) => inPlan.made.has(piece.id));
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const jobs: CmoMediaJob[] = await listCmoMediaJobs(

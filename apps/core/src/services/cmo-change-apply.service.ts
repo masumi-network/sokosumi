@@ -410,7 +410,7 @@ export async function commitCmoChangeApply(input: {
     const publishedBasePosts = await tx.socialPost.findMany({
       where: {
         marketingStrategyId: log.baseVersionId,
-        status: { in: ["PUBLISHED", "PUBLISHING"] },
+        status: "PUBLISHED",
       },
       select: { planning: true },
     });
@@ -453,7 +453,7 @@ export async function commitCmoChangeApply(input: {
     await tx.socialPost.updateMany({
       where: {
         marketingStrategyId: log.baseVersionId,
-        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+        status: { in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING"] },
       },
       data: { marketingStrategyId: input.candidateId },
     });

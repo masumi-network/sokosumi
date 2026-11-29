@@ -663,6 +663,12 @@ export async function planMarketingStrategyPosts(
      */
     expectedPostRevisions?: Readonly<Record<string, number>>;
     /**
+     * When true (full start-of-turn production snapshot), any existing
+     * non-canceled post absent from `expectedPostRevisions` was materialized
+     * after the snapshot without being observed by this turn and must conflict.
+     */
+    forbidUnexpectedExistingPosts?: boolean;
+    /**
      * Fallback timestamp guard for direct production saves that have no explicit
      * per-post revision snapshot: refuses any existing post modified after the
      * turn's last observation (`defaultAt`, overridden per post/entry id).
@@ -724,8 +730,8 @@ export async function planMarketingStrategyPosts(
   ): number | undefined => {
     if (!input.expectedPostRevisions) return undefined;
     return (
-      input.expectedPostRevisions[entryId] ??
       (post ? input.expectedPostRevisions[post.id] : undefined) ??
+      input.expectedPostRevisions[entryId] ??
       (stored?.id ? input.expectedPostRevisions[stored.id] : undefined)
     );
   };
@@ -737,13 +743,17 @@ export async function planMarketingStrategyPosts(
     if (!input.expectedPostUnchangedSince) return undefined;
     const byPost = input.expectedPostUnchangedSince.byPostId;
     return (
-      byPost?.get(entryId) ??
       (post ? byPost?.get(post.id) : undefined) ??
+      byPost?.get(entryId) ??
       (stored?.id ? byPost?.get(stored.id) : undefined) ??
       input.expectedPostUnchangedSince.defaultAt
     );
   };
-  if (input.expectedPostRevisions || input.expectedPostUnchangedSince) {
+  if (
+    input.expectedPostRevisions ||
+    input.expectedPostUnchangedSince ||
+    input.forbidUnexpectedExistingPosts
+  ) {
     const touchedParentIds = new Set<string>();
     for (const entry of input.entries) {
       if (!socialPostProvider(entry.channel)) continue;
@@ -751,6 +761,16 @@ export async function planMarketingStrategyPosts(
       const stored = parseSocialPostPlanning(post?.planning);
       const expected = expectedRevisionFor(entry.id, post, stored);
       if (expected !== undefined && (!post || post.revision !== expected)) {
+        throw new CmoConflictError(
+          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+      if (
+        input.forbidUnexpectedExistingPosts &&
+        post &&
+        post.status !== "CANCELED" &&
+        input.expectedPostRevisions?.[post.id] === undefined
+      ) {
         throw new CmoConflictError(
           `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
         );
@@ -780,6 +800,15 @@ export async function planMarketingStrategyPosts(
       }
       const expected = expectedRevisionFor(copyPlanning.id, post, copyPlanning);
       if (expected !== undefined && post.revision !== expected) {
+        throw new CmoConflictError(
+          `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+      if (
+        input.forbidUnexpectedExistingPosts &&
+        post.status !== "CANCELED" &&
+        input.expectedPostRevisions?.[post.id] === undefined
+      ) {
         throw new CmoConflictError(
           `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
         );
@@ -1286,6 +1315,8 @@ export interface MarketingStrategyFilePiece {
   fileId: string;
   /** Picture file ids, the cover first. */
   media: string[];
+  /** Timestamp of the MarketingStrategyFile row when read, for atomic media updates. */
+  updatedAt?: Date;
   /** A Google search ad's parts, when the piece is one. */
   searchAd: CmoSearchAd | null;
   /** The Google Ads campaign the owner launched from it. */
@@ -1306,6 +1337,7 @@ export async function listMarketingStrategyFiles(
       entryId: true,
       fileResourceId: true,
       mediaFileIds: true,
+      updatedAt: true,
       searchAd: true,
       adAccountId: true,
       adCampaignId: true,
@@ -1319,6 +1351,7 @@ export async function listMarketingStrategyFiles(
         {
           fileId: link.fileResourceId,
           media: link.mediaFileIds,
+          updatedAt: link.updatedAt,
           searchAd: searchAd.success ? searchAd.data : null,
           adCampaign:
             link.adAccountId && link.adCampaignId
