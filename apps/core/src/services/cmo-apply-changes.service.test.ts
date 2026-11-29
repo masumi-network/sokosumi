@@ -1250,6 +1250,49 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         slides: ["Slide 1", "Slide 2"],
       }),
     ).toBe(true);
+
+    // Text-only short formats (e.g. slideshow) ignore voice, hookLine, and languageCode in Studio.
+    const slideshow = {
+      ...baseShort,
+      shortFormat: "slideshow" as const,
+      voice: "Sarah",
+      hookLine: "Old hook",
+      languageCode: "en",
+    };
+    expect(
+      videoInputsChanged(slideshow, {
+        ...slideshow,
+        voice: "Roger",
+        hookLine: "New hook",
+        languageCode: "de",
+      }),
+    ).toBe(false);
+    expect(
+      mediaInputsChanged(slideshow, {
+        ...slideshow,
+        voice: "Roger",
+        hookLine: "New hook",
+        languageCode: "de",
+      }),
+    ).toBe(false);
+    expect(
+      videoInputsChanged(slideshow, {
+        ...slideshow,
+        script: "Different on-screen words.",
+      }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(slideshow, {
+        ...slideshow,
+        visual: "Different opening scene",
+      }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(slideshow, {
+        ...slideshow,
+        shortFormat: "voiceover",
+      }),
+    ).toBe(true);
   });
 
   it("detects truncation markers from both persistedToolResult and source readers", () => {

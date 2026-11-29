@@ -80,6 +80,9 @@ import {
 import { readAssetBytes } from "@/services/image-studio-assets.service";
 import {
   ensureStudioAssetDriveFile,
+  IMAGE_STUDIO_DRIVE_FOLDER,
+  ownerDrivePathname,
+  studioAssetFileName,
   writeOwnerDriveFile,
 } from "@/services/image-studio-drive.service";
 import {
@@ -599,7 +602,17 @@ export interface CmoMediaJob {
   assetId: string | null;
   prompt: string;
   /** Recorded effective video inputs from ProjectImageJob.settings, for legacy-key job reuse. */
-  settings?: { voice?: string; languageCode?: string } | null;
+  settings?: {
+    voice?: string;
+    languageCode?: string;
+    format?: string;
+  } | null;
+  /** Reference file ids passed to Studio, for legacy scene-input matching. */
+  referenceFileIds?: readonly string[];
+  /** Asset metadata used to verify Studio Drive file provenance before detaching. */
+  assetContentType?: string | null;
+  assetPrompt?: string | null;
+  assetJobId?: string | null;
   /** The style check turned the finished picture down: the next try starts. */
   rejected: boolean;
   /**
@@ -663,9 +676,10 @@ export function cmoVisualKey(
     const spoken = !SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat);
     const shortVoice = spoken ? pieceVoice(piece) : "";
     const shortHookLine = spoken ? (piece.hookLine ?? "") : "";
+    const shortLanguage = spoken ? pieceLanguageCode(piece) : "";
     return createHash("sha256")
       .update(
-        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${shortHookLine}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}|${shortVoice}|${pieceLanguageCode(piece)}`,
+        `short|${piece.shortFormat}|${piece.script?.trim() ?? ""}|${shortHookLine}|${piece.visual ?? ""}|${(piece.visualFileIds ?? []).join(",")}|${shortVoice}|${shortLanguage}`,
       )
       .digest("hex")
       .slice(0, 10);
@@ -703,18 +717,43 @@ function legacyCmoVisualKeys(
     const script = piece.script?.trim() ?? "";
     const visual = piece.visual ?? "";
     const files = (piece.visualFileIds ?? []).join(",");
+    const textOnly = SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat);
     const hooks = new Set<string>([piece.hookLine ?? ""]);
-    if (SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat)) {
+    if (textOnly) {
       hooks.add("");
     }
-    return [...hooks].map((hookLine) =>
-      createHash("sha256")
-        .update(
-          `short|${piece.shortFormat}|${script}|${hookLine}|${visual}|${files}`,
-        )
-        .digest("hex")
-        .slice(0, 10),
-    );
+    const keys = new Set<string>();
+    for (const hookLine of hooks) {
+      keys.add(
+        createHash("sha256")
+          .update(
+            `short|${piece.shortFormat}|${script}|${hookLine}|${visual}|${files}`,
+          )
+          .digest("hex")
+          .slice(0, 10),
+      );
+      if (textOnly) {
+        const voices = new Set<string>([
+          pieceVoice(piece),
+          DEFAULT_TALKING_VIDEO_VOICE,
+          "",
+        ]);
+        const langs = new Set<string>([pieceLanguageCode(piece), "en", ""]);
+        for (const voice of voices) {
+          for (const lang of langs) {
+            keys.add(
+              createHash("sha256")
+                .update(
+                  `short|${piece.shortFormat}|${script}|${hookLine}|${visual}|${files}|${voice}|${lang}`,
+                )
+                .digest("hex")
+                .slice(0, 10),
+            );
+          }
+        }
+      }
+    }
+    return [...keys];
   }
   if (piece.script?.trim()) {
     const script = piece.script.trim();
@@ -735,24 +774,103 @@ function legacyCmoVisualKeys(
   return [];
 }
 
-function legacyJobMatchesPiece(
+function normalizeSceneText(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function shortStillMatchesScene(
   piece: CmoMediaPiece,
   job: CmoMediaJob,
 ): boolean {
-  if (!legacyCmoVisualKeys(piece).includes(job.visualKey)) return false;
-  // A short's opening still photo has no voice or language settings.
-  if (piece.shortFormat && job.step === "still") return true;
-  const settings = job.settings;
-  if (!settings) return false;
-  const jobLanguage = settings.languageCode?.trim().toLowerCase() || "en";
-  if (jobLanguage !== pieceLanguageCode(piece)) return false;
-  if (piece.shortFormat && job.step === "short") {
-    const spoken = !SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat);
-    const expectedVoice = spoken ? pieceVoice(piece) : "";
-    return (settings.voice ?? "") === expectedVoice;
+  const scene = normalizeSceneText(piece.visual?.trim() || piece.title);
+  if (!scene) return false;
+  const prompt = normalizeSceneText(job.prompt);
+  if (
+    prompt !== scene &&
+    !prompt.startsWith(`${scene} `) &&
+    !prompt.startsWith(`${scene}.`)
+  ) {
+    return false;
   }
-  if (cmoPieceIsTalking(piece) && job.step === "talking") {
-    return (settings.voice ?? "") === pieceVoice(piece);
+  if (
+    job.referenceFileIds !== undefined &&
+    (piece.visualFileIds?.length ?? 0) > 0
+  ) {
+    const refs = new Set(job.referenceFileIds);
+    if (!piece.visualFileIds!.every((id) => refs.has(id))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function legacyJobMatchesPiece(
+  piece: CmoMediaPiece,
+  job: CmoMediaJob,
+  peerJobs: readonly CmoMediaJob[] = [],
+): boolean {
+  const textOnlyShort =
+    Boolean(piece.shortFormat) &&
+    SHORT_VIDEO_TEXT_FORMATS.includes(piece.shortFormat!);
+  if (legacyCmoVisualKeys(piece).includes(job.visualKey)) {
+    // A short's opening still photo has no voice or language settings.
+    if (piece.shortFormat && job.step === "still") return true;
+    const settings = job.settings;
+    if (!settings) return false;
+    if (piece.shortFormat && job.step === "short") {
+      if (settings.format && settings.format !== piece.shortFormat) {
+        return false;
+      }
+      if (textOnlyShort) {
+        return (settings.voice ?? "") === "";
+      }
+      const jobLanguage = settings.languageCode?.trim().toLowerCase() || "en";
+      return (
+        jobLanguage === pieceLanguageCode(piece) &&
+        (settings.voice ?? "") === pieceVoice(piece)
+      );
+    }
+    if (cmoPieceIsTalking(piece) && job.step === "talking") {
+      const jobLanguage = settings.languageCode?.trim().toLowerCase() || "en";
+      return (
+        jobLanguage === pieceLanguageCode(piece) &&
+        (settings.voice ?? "") === pieceVoice(piece)
+      );
+    }
+    return false;
+  }
+  // Pre-upgrade keys for text-only shorts (e.g. slideshow) hashed unused
+  // hookLine / voice / languageCode. If the user later edited one of those
+  // ignored fields, fall back to verifying the job's effective Studio inputs.
+  if (!textOnlyShort) return false;
+  const siblings = peerJobs.filter(
+    (other) =>
+      other.pieceId === job.pieceId &&
+      other.slot === job.slot &&
+      other.visualKey === job.visualKey,
+  );
+  if (job.step === "still") {
+    const conflictingShort = siblings.some(
+      (other) =>
+        other.step === "short" &&
+        ((other.settings?.format &&
+          other.settings.format !== piece.shortFormat) ||
+          (other.settings?.voice ?? "") !== ""),
+    );
+    if (conflictingShort) return false;
+    return shortStillMatchesScene(piece, job);
+  }
+  if (job.step === "short") {
+    const settings = job.settings;
+    if (!settings) return false;
+    if (settings.format && settings.format !== piece.shortFormat) return false;
+    if ((settings.voice ?? "") !== "") return false;
+    if (job.prompt.trim() !== (piece.script?.trim() ?? "")) return false;
+    const mismatchedStill = siblings.some(
+      (other) =>
+        other.step === "still" && !shortStillMatchesScene(piece, other),
+    );
+    return !mismatchedStill;
   }
   return false;
 }
@@ -902,7 +1020,7 @@ export function cmoFailedVisuals(
   for (const job of jobs) {
     if (job.pieceId !== mediaPieceId(piece) || job.step === "talking") continue;
     const bucket =
-      job.visualKey === current || legacyJobMatchesPiece(piece, job)
+      job.visualKey === current || legacyJobMatchesPiece(piece, job, jobs)
         ? current
         : job.visualKey;
     byVisual.set(bucket, [...(byVisual.get(bucket) ?? []), job]);
@@ -968,7 +1086,7 @@ function slotJobs(
 ): CmoMediaJob[] {
   const key = cmoVisualKey(piece);
   const matchesKey = (job: CmoMediaJob) =>
-    job.visualKey === key || legacyJobMatchesPiece(piece, job);
+    job.visualKey === key || legacyJobMatchesPiece(piece, job, jobs);
   return jobs.filter((job) =>
     cmoPieceIsTalking(piece)
       ? job.step === "talking" && matchesKey(job)
@@ -995,9 +1113,12 @@ export async function listCmoMediaJobs(
       status: true,
       prompt: true,
       settings: true,
+      referenceFileIds: true,
       error: true,
       createdAt: true,
-      asset: { select: { id: true } },
+      asset: {
+        select: { id: true, contentType: true, prompt: true, jobId: true },
+      },
     },
   });
   return rows.flatMap((row) => {
@@ -1022,13 +1143,17 @@ export async function listCmoMediaJobs(
     const settings =
       rawSettings &&
       (typeof rawSettings.voice === "string" ||
-        typeof rawSettings.languageCode === "string")
+        typeof rawSettings.languageCode === "string" ||
+        typeof rawSettings.format === "string")
         ? {
             ...(typeof rawSettings.voice === "string"
               ? { voice: rawSettings.voice }
               : {}),
             ...(typeof rawSettings.languageCode === "string"
               ? { languageCode: rawSettings.languageCode }
+              : {}),
+            ...(typeof rawSettings.format === "string"
+              ? { format: rawSettings.format }
               : {}),
           }
         : null;
@@ -1043,6 +1168,14 @@ export async function listCmoMediaJobs(
         assetId: row.asset?.id ?? null,
         prompt: row.prompt,
         ...(settings ? { settings } : {}),
+        ...(Array.isArray(row.referenceFileIds)
+          ? { referenceFileIds: row.referenceFileIds }
+          : {}),
+        ...(row.asset?.contentType
+          ? { assetContentType: row.asset.contentType }
+          : {}),
+        ...(row.asset?.prompt ? { assetPrompt: row.asset.prompt } : {}),
+        ...(row.asset?.jobId ? { assetJobId: row.asset.jobId } : {}),
         rejected: row.error?.startsWith(CMO_STYLE_REJECTED) ?? false,
         attempt: attempt ?? "1",
         createdAt: row.createdAt,
@@ -2055,6 +2188,65 @@ async function updateGuardedStrategyFileMedia(input: {
   return prisma.$transaction(run);
 }
 
+const STUDIO_IMAGE_CONTENT_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+] as const;
+
+/**
+ * Drive pathnames of every superseded succeeded Studio image job for `piece`.
+ * Used before detaching outdated pictures so cleanup never removes an
+ * owner-supplied replacement image.
+ */
+export function supersededStudioImagePathnames(
+  piece: CmoMediaPiece,
+  jobs: readonly CmoMediaJob[],
+  drive: Pick<CusoDrive, "organizationId" | "userId">,
+): Set<string> {
+  const key = cmoVisualKey(piece);
+  const names = new Set<string>();
+  for (const job of jobs) {
+    if (
+      job.pieceId !== piece.id ||
+      job.step !== "image" ||
+      job.visualKey === key ||
+      job.status !== ProjectImageJobStatus.SUCCEEDED ||
+      job.assetId === null ||
+      job.rejected
+    ) {
+      continue;
+    }
+    const contentTypes = job.assetContentType
+      ? [job.assetContentType]
+      : STUDIO_IMAGE_CONTENT_TYPES;
+    for (const contentType of contentTypes) {
+      names.add(studioAssetFileName(job.prompt, job.id, contentType));
+      if (job.assetPrompt || job.assetJobId) {
+        names.add(
+          studioAssetFileName(
+            job.assetPrompt ?? job.prompt,
+            job.assetJobId ?? job.id,
+            contentType,
+          ),
+        );
+      }
+    }
+  }
+  const pathnames = new Set<string>();
+  for (const name of names) {
+    pathnames.add(
+      ownerDrivePathname({
+        organizationId: drive.organizationId,
+        userId: drive.userId,
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name,
+      }),
+    );
+  }
+  return pathnames;
+}
+
 /**
  * Takes each outdated picture off its piece, so the next pass makes it
  * again: the post goes back to a draft at its time and is scheduled once
@@ -2076,13 +2268,42 @@ async function withoutOutdatedPictures(
     context.cuso.projectId,
     context.versionId,
   );
+  const outdatedCandidates = candidates.filter((piece) =>
+    cmoPictureOutdated(piece, jobs),
+  );
+  if (outdatedCandidates.length === 0) return pieces;
+  const drive = await cusoDrive(context.cuso);
+  if (!drive) return pieces;
+  const fileIds = [
+    ...new Set(
+      outdatedCandidates
+        .filter((piece) => !piece.socialPostId)
+        .flatMap((piece) => piece.fileMediaFileIds ?? piece.media),
+    ),
+  ];
+  const filePathById = new Map<string, string>();
+  if (fileIds.length > 0) {
+    const fileRows = await prisma.fileResource.findMany({
+      where: { id: { in: fileIds }, workspaceId: drive.workspaceId },
+      select: { id: true, sourceId: true },
+    });
+    for (const row of fileRows) {
+      filePathById.set(row.id, row.sourceId);
+    }
+  }
   const outdated = new Set<string>();
   const conflicted = new Set<string>();
   const nextRevisions = new Map<string, number>();
   const nextFileUpdatedAt = new Map<string, Date>();
-  for (const piece of candidates) {
-    if (!cmoPictureOutdated(piece, jobs)) continue;
+  for (const piece of outdatedCandidates) {
+    const supersededPaths = supersededStudioImagePathnames(piece, jobs, drive);
     if (piece.socialPostId) {
+      if (
+        piece.media.length === 0 ||
+        !piece.media.every((pathname) => supersededPaths.has(pathname))
+      ) {
+        continue;
+      }
       const expectedRevision =
         piece.socialPostRevision ??
         context.postRevisions?.get(piece.socialPostId) ??
@@ -2116,6 +2337,15 @@ async function withoutOutdatedPictures(
       continue;
     }
     const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
+    if (
+      expectedMediaFileIds.length === 0 ||
+      !expectedMediaFileIds.every((id) => {
+        const pathname = filePathById.get(id);
+        return pathname !== undefined && supersededPaths.has(pathname);
+      })
+    ) {
+      continue;
+    }
     const nextUpdatedAt = piece.fileUpdatedAt
       ? new Date(Math.max(Date.now(), piece.fileUpdatedAt.getTime() + 1))
       : undefined;

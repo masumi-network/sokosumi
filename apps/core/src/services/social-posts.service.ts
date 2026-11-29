@@ -2685,16 +2685,35 @@ export async function createPlannedSocialPost(
           status: { not: "CANCELED" },
           planning: { path: ["id"], equals: input.planning.id },
         },
-        select: { planning: true },
+        select: {
+          marketingStrategyId: true,
+          status: true,
+          provider: true,
+          planning: true,
+        },
       });
       const expectedVideoOf = input.planning.videoOf ?? null;
       const hasSameEntry = existing.some((row) => {
         const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
-        return Boolean(
-          parsed &&
-            (parsed.videoOf ?? null) === expectedVideoOf &&
-            parsed.id === input.planning.id,
-        );
+        if (
+          !parsed ||
+          (parsed.videoOf ?? null) !== expectedVideoOf ||
+          parsed.id !== input.planning.id
+        ) {
+          return false;
+        }
+        // A settled FAILED/MISSED row on the base strategy for a different
+        // destination or format does not carry over and must not block the
+        // replacement post on the new destination.
+        if (
+          row.marketingStrategyId === input.baseMarketingStrategyId &&
+          (row.status === "FAILED" || row.status === "MISSED") &&
+          (row.provider !== input.provider ||
+            (parsed.format ?? "post") !== (input.planning.format ?? "post"))
+        ) {
+          return false;
+        }
+        return true;
       });
       if (hasSameEntry) {
         throw new PlannedSocialPostEntryExistsError(

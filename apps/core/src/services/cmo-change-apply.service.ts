@@ -12,6 +12,8 @@ import {
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import {
+  cusoPostsVideoShapes,
+  failedOrMissedPostMatchesEntries,
   parseMarketingPlan,
   UNPUBLISHED_POST_STATUSES,
 } from "@/services/marketing-strategy.service";
@@ -367,6 +369,19 @@ export async function commitCmoChangeApply(input: {
       candidatePlanDigest(candidate.plan) !== log.candidateDigest
     )
       return "candidate_changed";
+    const candidateEntries = candidate.plan.calendar.filter(
+      (entry) => entry.status !== "skipped",
+    );
+    let candidateShapes: boolean | undefined;
+    const resolveCandidateShapes = async (): Promise<boolean> => {
+      if (candidateShapes !== undefined) return candidateShapes;
+      candidateShapes = candidateEntries.some(
+        (entry) => (entry.alsoOn?.length ?? 0) > 0,
+      )
+        ? await cusoPostsVideoShapes(candidate.projectId, tx)
+        : false;
+      return candidateShapes;
+    };
     const candidatePosts = await tx.socialPost.findMany({
       where: {
         marketingStrategyId: input.candidateId,
@@ -387,9 +402,19 @@ export async function commitCmoChangeApply(input: {
           marketingStrategyId: log.baseVersionId,
           status: { not: "CANCELED" },
         },
-        select: { planning: true },
+        select: { status: true, provider: true, planning: true },
       });
+      const hasFailedBase = basePosts.some(
+        (row) => row.status === "FAILED" || row.status === "MISSED",
+      );
+      const shapes = hasFailedBase ? await resolveCandidateShapes() : false;
       const overlaps = basePosts.some((row) => {
+        if (
+          (row.status === "FAILED" || row.status === "MISSED") &&
+          !failedOrMissedPostMatchesEntries(row, candidateEntries, shapes)
+        ) {
+          return false;
+        }
         const planning = socialPostPlanningSchema.safeParse(row.planning).data;
         return Boolean(
           planning &&
@@ -414,11 +439,32 @@ export async function commitCmoChangeApply(input: {
       where: {
         marketingStrategyId: log.baseVersionId,
         status: {
-          in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING", "FAILED", "MISSED"],
+          in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING"],
         },
       },
       data: { marketingStrategyId: input.candidateId },
     });
+    const failedBasePosts = await tx.socialPost.findMany({
+      where: {
+        marketingStrategyId: log.baseVersionId,
+        status: { in: ["FAILED", "MISSED"] },
+      },
+      select: { id: true, provider: true, planning: true },
+    });
+    if (failedBasePosts.length > 0) {
+      const shapes = await resolveCandidateShapes();
+      const matchingFailedIds = failedBasePosts
+        .filter((post) =>
+          failedOrMissedPostMatchesEntries(post, candidateEntries, shapes),
+        )
+        .map((post) => post.id);
+      if (matchingFailedIds.length > 0) {
+        await tx.socialPost.updateMany({
+          where: { id: { in: matchingFailedIds } },
+          data: { marketingStrategyId: input.candidateId },
+        });
+      }
+    }
     const publishedBasePosts = await tx.socialPost.findMany({
       where: {
         marketingStrategyId: log.baseVersionId,

@@ -315,15 +315,45 @@ export async function approveMarketingStrategy(
   return prisma.$transaction(async (tx) => {
     // One approval at a time per Project, so two never race the unique index.
     await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+    const versionStub = await tx.marketingStrategy.findFirst({
+      where: { id: input.strategyId, projectId: input.projectId },
+      select: { id: true, approvedAt: true },
+    });
+    if (!versionStub) throw notFound("Marketing strategy version not found");
+    if (versionStub.approvedAt) {
+      const existing = await tx.marketingStrategy.findUnique({
+        where: { id: versionStub.id },
+      });
+      if (!existing) throw notFound("Marketing strategy version not found");
+      return existing;
+    }
+    const replacedStub = await tx.marketingStrategy.findFirst({
+      where: { projectId: input.projectId, approvedAt: { not: null } },
+      select: { id: true },
+    });
+    // Lock strategy rows in deterministic id order before social_post locks and
+    // reread the candidate afterward so a concurrent answerStrategyQuestion
+    // cannot be overwritten by a stale pre-lock plan snapshot.
+    const strategyIdsToLock = [
+      ...new Set([versionStub.id, ...(replacedStub ? [replacedStub.id] : [])]),
+    ].sort();
+    for (const strategyId of strategyIdsToLock) {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("marketing_strategy")} WHERE id = ${strategyId}::uuid FOR UPDATE`;
+    }
+    if (replacedStub) {
+      await tx.$executeRaw`SELECT "id" FROM ${sharedTable("social_post")} WHERE "marketingStrategyId" = ${replacedStub.id}::uuid ORDER BY "id" ASC FOR UPDATE`;
+    }
     const version = await tx.marketingStrategy.findFirst({
       where: { id: input.strategyId, projectId: input.projectId },
     });
     if (!version) throw notFound("Marketing strategy version not found");
     if (version.approvedAt) return version;
-    const replaced = await tx.marketingStrategy.findFirst({
-      where: { projectId: input.projectId, approvedAt: { not: null } },
-      select: { id: true, plan: true },
-    });
+    const replaced = replacedStub
+      ? await tx.marketingStrategy.findUnique({
+          where: { id: replacedStub.id },
+          select: { id: true, plan: true },
+        })
+      : null;
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
     const parsedVersionPlan = parseMarketingPlan(version.plan);
@@ -333,23 +363,41 @@ export async function approveMarketingStrategy(
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
-    const publishedEntryIds = new Set<string>();
+    const publishedEntryIds = new Set<string>(
+      (parseMarketingPlan(replaced?.plan)?.calendar ?? [])
+        .filter((entry) => entry.status === "published")
+        .map((entry) => entry.id),
+    );
+    const publishedCopyKeys = new Set<string>();
     if (replaced) {
-      await tx.$executeRaw`SELECT "id" FROM ${sharedTable("social_post")} WHERE "marketingStrategyId" = ${replaced.id}::uuid ORDER BY "id" ASC FOR UPDATE`;
       await carryOverMadePieces(tx, {
         from: replaced,
         toId: version.id,
+        projectId: input.projectId,
         entries,
       });
-      const publishedReplaced = await tx.socialPost.findMany({
-        where: { marketingStrategyId: replaced.id, status: "PUBLISHED" },
-        select: { planning: true },
-      });
-      for (const row of publishedReplaced) {
-        const planning = parseSocialPostPlanning(row.planning);
-        if (planning && !planning.videoOf) {
-          publishedEntryIds.add(planning.id);
-        }
+    }
+    // Collect delivery evidence across all prior strategies of this project so
+    // multi-hop approvals (A -> B -> C) and already-published linked `alsoOn`
+    // video copies never spawn duplicate drafts.
+    const publishedProjectPosts = await tx.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        marketingStrategyId: { not: null },
+        status: "PUBLISHED",
+      },
+      select: { provider: true, planning: true },
+    });
+    for (const row of publishedProjectPosts) {
+      const planning = parseSocialPostPlanning(row.planning);
+      if (!planning?.id) continue;
+      if (planning.videoOf) {
+        publishedCopyKeys.add(`${planning.videoOf}\0${planning.id}`);
+        publishedCopyKeys.add(
+          `${planning.videoOf}\0${row.provider}\0${planning.format ?? ""}`,
+        );
+      } else {
+        publishedEntryIds.add(planning.id);
       }
     }
     const planToApprove =
@@ -398,12 +446,65 @@ export async function approveMarketingStrategy(
       version: approved,
       workspaceId: input.workspaceId,
       entries: entriesToPlan,
+      publishedCopyKeys,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
     });
     return approved;
   });
+}
+
+export type CarryOverEntry = Pick<CmoCalendarEntry, "id" | "title"> &
+  Partial<Pick<CmoCalendarEntry, "channel" | "format" | "alsoOn">>;
+
+function normalizedCarryFormat(channel: string, format: string): string {
+  return isCmoShapedVideoFormat(channel, format)
+    ? normalizeCmoChannelFormat(channel, format).format
+    : format;
+}
+
+/**
+ * Whether a settled `FAILED`/`MISSED` post still describes the same delivery
+ * destination (provider + normalized format) as a target calendar entry or one
+ * of its derived `alsoOn` video copies.
+ */
+export function failedOrMissedPostMatchesEntries(
+  post: { provider?: string | null; planning: Prisma.JsonValue },
+  entries: readonly CarryOverEntry[],
+  shapes: boolean,
+): boolean {
+  const planning = parseSocialPostPlanning(post.planning);
+  if (!planning?.id) return false;
+  const target = entries.find(
+    (entry) => entry.id === (planning.videoOf ?? planning.id),
+  );
+  if (!target) return false;
+  if (target.channel === undefined) return true;
+  const targetProvider = socialPostProvider(target.channel);
+  if (!targetProvider) return false;
+  if (planning.videoOf) {
+    const parentFormat = target.format
+      ? normalizedCarryFormat(targetProvider, target.format)
+      : "";
+    const wanted = cmoVideoCopies(
+      { channel: targetProvider, format: parentFormat, alsoOn: target.alsoOn },
+      shapes,
+    );
+    return wanted.some(
+      (copy) =>
+        (!post.provider || copy.channel === post.provider) &&
+        (!planning.format || copy.format === planning.format) &&
+        videoCopyId(planning.videoOf!, copy.name) === planning.id,
+    );
+  }
+  if (post.provider && post.provider !== targetProvider) return false;
+  if (target.format === undefined) return true;
+  const expectedFormat = normalizedCarryFormat(targetProvider, target.format);
+  const actualFormat = planning.format
+    ? normalizedCarryFormat(targetProvider, planning.format)
+    : "post";
+  return actualFormat === expectedFormat;
 }
 
 /**
@@ -417,7 +518,8 @@ export async function carryOverMadePieces(
   input: {
     from: Pick<MarketingStrategy, "id" | "plan">;
     toId: string;
-    entries: Pick<CmoCalendarEntry, "id" | "title">[];
+    projectId?: string;
+    entries: CarryOverEntry[];
   },
 ): Promise<void> {
   if (input.from.id === input.toId) return;
@@ -433,8 +535,18 @@ export async function carryOverMadePieces(
         in: [...UNPUBLISHED_POST_STATUSES, "PUBLISHING", "FAILED", "MISSED"],
       },
     },
-    select: { id: true, status: true, planning: true },
+    select: { id: true, status: true, provider: true, planning: true },
   });
+  let shapes: boolean | undefined;
+  const resolveShapes = async (): Promise<boolean> => {
+    if (shapes !== undefined) return shapes;
+    shapes =
+      input.projectId &&
+      input.entries.some((entry) => (entry.alsoOn?.length ?? 0) > 0)
+        ? await cusoPostsVideoShapes(input.projectId, tx)
+        : false;
+    return shapes;
+  };
   const movedUnpublished: string[] = [];
   const movedInFlightOrSettled: string[] = [];
   for (const post of posts) {
@@ -447,7 +559,13 @@ export async function carryOverMadePieces(
       continue;
     }
     if (post.status === "FAILED" || post.status === "MISSED") {
-      if (titles.has(rootEntryId)) {
+      if (
+        failedOrMissedPostMatchesEntries(
+          post,
+          input.entries,
+          planning?.videoOf ? await resolveShapes() : false,
+        )
+      ) {
         movedInFlightOrSettled.push(post.id);
       }
       continue;
@@ -736,6 +854,11 @@ export async function planMarketingStrategyPosts(
       byPostId?: ReadonlyMap<string, Date>;
     };
     /**
+     * Already-published linked `videoOf` copy keys (`videoOf\0copyId` and
+     * `videoOf\0provider\0format`) across prior strategies of the project.
+     */
+    publishedCopyKeys?: ReadonlySet<string>;
+    /**
      * Called with ONLY the post/entry revisions written, canceled, or created by
      * this save so direct production turns advance their own written receipts
      * without ever adopting unread revisions for untouched posts.
@@ -766,6 +889,29 @@ export async function planMarketingStrategyPosts(
       media: true,
     },
   });
+  const publishedCopyKeys = new Set<string>(input.publishedCopyKeys);
+  if (
+    !input.publishedCopyKeys &&
+    input.entries.some((entry) => (entry.alsoOn?.length ?? 0) > 0)
+  ) {
+    const publishedCopies = await db.socialPost.findMany({
+      where: {
+        projectId: version.projectId,
+        marketingStrategyId: { not: null },
+        status: "PUBLISHED",
+      },
+      select: { status: true, provider: true, planning: true },
+    });
+    for (const row of publishedCopies) {
+      if (row.status !== "PUBLISHED") continue;
+      const copyPlanning = parseSocialPostPlanning(row.planning);
+      if (!copyPlanning?.videoOf) continue;
+      publishedCopyKeys.add(`${copyPlanning.videoOf}\0${copyPlanning.id}`);
+      publishedCopyKeys.add(
+        `${copyPlanning.videoOf}\0${row.provider}\0${copyPlanning.format ?? ""}`,
+      );
+    }
+  }
   const connections = await db.projectSocialConnection.findMany({
     where: { projectId: version.projectId, status: "active" },
     orderBy: { createdAt: "asc" },
@@ -1057,7 +1203,7 @@ export async function planMarketingStrategyPosts(
           copy.status = "CANCELED";
           if (copyTargetRevision !== undefined) {
             copy.revision = copyTargetRevision + 1;
-            recordWritten(copy.id, copy.revision, copyPlanning.id);
+            recordWritten(copy.id, copy.revision);
           }
         }
       }
@@ -1066,6 +1212,16 @@ export async function planMarketingStrategyPosts(
     const entryDraft = entry.draft?.trim();
     if (!post || post.status === "CANCELED") {
       if (entry.status === "skipped" || entry.status === "published") continue;
+      if (
+        isDerivedCopy &&
+        entry.videoOf &&
+        (publishedCopyKeys.has(`${entry.videoOf}\0${entry.id}`) ||
+          publishedCopyKeys.has(
+            `${entry.videoOf}\0${provider}\0${planning.format ?? ""}`,
+          ))
+      ) {
+        continue;
+      }
       const { textAuthored: _ignored, ...draftPlanning } = planning;
       drafts.push({
         projectId: version.projectId,
@@ -1185,7 +1341,9 @@ export async function planMarketingStrategyPosts(
     }
     if (postTargetRevision !== undefined) {
       post.revision = postTargetRevision + 1;
-      recordWritten(post.id, post.revision, stored?.id, planning.id);
+      const writtenEntryIds =
+        stored?.videoOf || planning.videoOf ? [] : [stored?.id, planning.id];
+      recordWritten(post.id, post.revision, ...writtenEntryIds);
     }
     post.updatedAt = now;
     updatedInBatch.add(post.id);
@@ -1320,12 +1478,16 @@ export async function listMarketingStrategyPosts(
   const timeZone = await planTimeZone(version.projectId, db);
   // Entries read under their post's id, so a talking video's copies name
   // its post too: by its plan id they never found it and were never made.
-  const postIds = new Map(
-    posts.flatMap((post) => {
-      const id = parseSocialPostPlanning(post.planning)?.id;
-      return id ? [[id, post.id] as const] : [];
-    }),
-  );
+  // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
+  // an independent standalone post.
+  const postIds = new Map<string, string>();
+  for (const post of posts) {
+    const planning = parseSocialPostPlanning(post.planning);
+    if (!planning?.id || planning.videoOf) continue;
+    if (!postIds.has(planning.id) || post.status !== "CANCELED") {
+      postIds.set(planning.id, post.id);
+    }
+  }
   return posts.map((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     const videoOf = planning?.videoOf
@@ -1371,16 +1533,53 @@ export function withSocialPostCalendar(
   posts: MarketingStrategyPost[],
 ): MarketingStrategyPlan {
   if (posts.length === 0) return plan;
-  const made = new Map<string, CmoCalendarEntry>();
-  for (const post of posts) made.set(post.entryId ?? post.entry.id, post.entry);
+  const standalone = new Map<string, CmoCalendarEntry>();
+  const copies = new Map<string, CmoCalendarEntry>();
+  const extras: CmoCalendarEntry[] = [];
+  const put = (
+    map: Map<string, CmoCalendarEntry>,
+    key: string,
+    entry: CmoCalendarEntry,
+  ) => {
+    const existing = map.get(key);
+    if (!existing || existing.status === "skipped") {
+      map.set(key, entry);
+      return;
+    }
+    if (entry.status === "skipped") return;
+    if (existing.id !== entry.id) {
+      extras.push(entry);
+    } else {
+      map.set(key, entry);
+    }
+  };
+  for (const post of posts) {
+    if (post.entry.videoOf) {
+      put(
+        copies,
+        `${post.entry.videoOf}\0${post.entryId ?? post.entry.id}`,
+        post.entry,
+      );
+    } else {
+      put(standalone, post.entryId ?? post.entry.id, post.entry);
+    }
+  }
   const planned = plan.calendar.map((entry) => {
-    const post = made.get(entry.id);
-    made.delete(entry.id);
-    return post ?? entry;
+    const post = standalone.get(entry.id);
+    if (post) {
+      standalone.delete(entry.id);
+      return post;
+    }
+    return entry;
   });
   return {
     ...plan,
-    calendar: [...planned, ...made.values()].sort((left, right) =>
+    calendar: [
+      ...planned,
+      ...standalone.values(),
+      ...copies.values(),
+      ...extras,
+    ].sort((left, right) =>
       left.date === right.date
         ? (left.time ?? "").localeCompare(right.time ?? "")
         : left.date.localeCompare(right.date),

@@ -9,6 +9,7 @@ const {
   postFindUnique,
   postUpdateMany,
   fileUpdateMany,
+  fileResourceFindMany,
   strategyFindUnique,
   createImageJob,
   createVideoJob,
@@ -32,6 +33,9 @@ const {
   postFindUnique: vi.fn(),
   postUpdateMany: vi.fn(),
   fileUpdateMany: vi.fn(),
+  fileResourceFindMany: vi.fn(
+    async () => [] as Array<{ id: string; sourceId: string }>,
+  ),
   strategyFindUnique: vi.fn(),
   createImageJob: vi.fn(),
   createVideoJob: vi.fn(),
@@ -78,6 +82,7 @@ vi.mock("@/lib/db/prisma", () => {
     socialPost: { findUnique: postFindUnique, updateMany: postUpdateMany },
     marketingStrategy: { findUnique: strategyFindUnique },
     marketingStrategyFile: { updateMany: fileUpdateMany },
+    fileResource: { findMany: fileResourceFindMany },
     cmoPicturePick: picks,
   };
   return { default: client };
@@ -129,9 +134,16 @@ vi.mock("@/services/image-studio-jobs.service", () => ({
     seed: null,
   },
 }));
-vi.mock("@/services/image-studio-drive.service", () => ({
-  ensureStudioAssetDriveFile: ensureDriveFile,
-}));
+vi.mock("@/services/image-studio-drive.service", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/services/image-studio-drive.service")
+    >();
+  return {
+    ...actual,
+    ensureStudioAssetDriveFile: ensureDriveFile,
+  };
+});
 vi.mock("@/services/social-posts.service", () => ({
   updateSocialPost,
   scheduleSocialPost,
@@ -184,6 +196,11 @@ vi.mock("@vercel/blob", () => ({
 }));
 
 import { coreEvlogMiddleware } from "@/lib/evlog";
+import {
+  IMAGE_STUDIO_DRIVE_FOLDER,
+  ownerDrivePathname,
+  studioAssetFileName,
+} from "@/services/image-studio-drive.service";
 import {
   coreLogEvents,
   expectCoreLog,
@@ -719,12 +736,18 @@ describe("advanceCmoMedia", () => {
   });
 
   describe("a styled picture whose headline changed after it went on", () => {
-    const made = (headline: string) =>
+    const oldStudioPathname = ownerDrivePathname({
+      organizationId: "org-1",
+      userId: "runner-1",
+      folder: IMAGE_STUDIO_DRIVE_FOLDER,
+      name: studioAssetFileName("prompt", "job-1", "image/png"),
+    });
+    const made = (headline: string, media: string[] = [oldStudioPathname]) =>
       piece({
         styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
         headline,
         status: "scheduled",
-        media: ["drive/old.jpg"],
+        media,
       });
     const oldJob = job({
       visualKey: cmoVisualKey(made("A good token answers")),
@@ -1093,8 +1116,19 @@ describe("advanceCmoMedia", () => {
           status: "SUCCEEDED",
           prompt: "old ad",
           error: null,
-          asset: { id: "asset-ad-old" },
+          asset: { id: "asset-ad-old", contentType: "image/png" },
           createdAt: new Date(0),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-old-1",
+          sourceId: ownerDrivePathname({
+            organizationId: "org-1",
+            userId: "runner-1",
+            folder: IMAGE_STUDIO_DRIVE_FOLDER,
+            name: studioAssetFileName("old ad", "job-ad-old", "image/png"),
+          }),
         },
       ]);
       fileUpdateMany.mockResolvedValueOnce({ count: 0 });
@@ -1398,6 +1432,196 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia(context, [slideshowRoger]);
       expect(createImageJob).not.toHaveBeenCalled();
       expect(createShortVideoJob).not.toHaveBeenCalled();
+    });
+
+    it("preserves owner-supplied replacement art on styled ads and posts even when an older Studio job exists", async () => {
+      const styleRef = "01a1e700-0000-7000-8000-000000000001";
+      const observedAt = new Date("2026-12-01T10:00:00.000Z");
+      const oldAd = piece({
+        id: "meta-ad-owner",
+        socialPostId: undefined,
+        channel: "meta_ads",
+        format: "image_ad",
+        styleReferenceId: styleRef,
+        visual: "Blue geometric ad",
+        headline: "Old headline",
+        media: ["file-owner-replacement"],
+        fileMediaFileIds: ["file-owner-replacement"],
+        fileUpdatedAt: observedAt,
+      });
+      const updatedAd = {
+        ...oldAd,
+        visual: "Green minimal ad",
+        headline: "New headline",
+      };
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-ad-old-studio",
+          idempotencyKey: `cmo-media:version-1:meta-ad-owner:0:image:${cmoVisualKey(oldAd)}:1`,
+          status: "SUCCEEDED",
+          prompt: "Blue geometric ad",
+          error: null,
+          asset: { id: "asset-ad-old-studio", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+      ]);
+      // Owner uploaded a replacement image in Drive (not the superseded Studio output).
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-replacement",
+          sourceId: "users/org/org-1/drive/owner-uploads/custom-ad.png",
+        },
+      ]);
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [updatedAd]);
+      expect(fileUpdateMany).not.toHaveBeenCalled();
+      expect(createImageJob).not.toHaveBeenCalled();
+
+      // Same protection for a styled SocialPost carrying an owner-supplied upload.
+      const ownerPost = made("What does the token grant?", [
+        "users/org/org-1/drive/owner-uploads/custom-post.jpg",
+      ]);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-1",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${oldJob.visualKey}:1`,
+          status: "SUCCEEDED",
+          prompt: "prompt",
+          error: null,
+          asset: { id: "asset-1", contentType: "image/png" },
+        },
+      ]);
+      await advanceCmoMedia(context, [ownerPost]);
+      expect(postUpdateMany).not.toHaveBeenCalled();
+      expect(createImageJob).not.toHaveBeenCalled();
+    });
+
+    it("ignores voice, hookLine, and languageCode for text-only slideshow keys and reuses main and prior-PR-head slideshow jobs", async () => {
+      const baseSlideshow = piece({
+        id: "slide-compat-1",
+        socialPostId: "post-slide-compat-1",
+        channel: "tiktok",
+        format: "video",
+        shortFormat: "slideshow",
+        visual: "Clean workspace desk",
+        script: "Fast setup\nClear metrics\nZero guesswork",
+        hookLine: "Old hook",
+        voice: "Sarah",
+        languageCode: "en",
+      });
+      // Text-only slideshow visual key ignores voice, hookLine, AND languageCode.
+      expect(
+        cmoVisualKey({
+          ...baseSlideshow,
+          voice: "Roger",
+          hookLine: "New hook",
+          languageCode: "de",
+        }),
+      ).toBe(cmoVisualKey(baseSlideshow));
+
+      // Case 1: Running slideshow keyed by main (6-part key with old hookLine);
+      // changing only the unused hookLine MUST NOT dispatch a second still or short.
+      const mainKeyOldHook = createHash("sha256")
+        .update(
+          `short|slideshow|${baseSlideshow.script}|Old hook|${baseSlideshow.visual}|`,
+        )
+        .digest("hex")
+        .slice(0, 10);
+      const editedHookSlideshow = {
+        ...baseSlideshow,
+        hookLine: "Completely different unused hook",
+      };
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-main-still",
+          idempotencyKey: `cmo-media:version-1:slide-compat-1:0:still:${mainKeyOldHook}:1`,
+          status: "RUNNING",
+          prompt:
+            "Clean workspace desk A vertical photo of this one scene, with no screen, phone or laptop showing anything.",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: null,
+          createdAt: new Date(0),
+        },
+      ]);
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [editedHookSlideshow]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // Main-keyed SUCCEEDED still + RUNNING short also reuses both on unused hookLine edit.
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-main-still-done",
+          idempotencyKey: `cmo-media:version-1:slide-compat-1:0:still:${mainKeyOldHook}:1`,
+          status: "SUCCEEDED",
+          prompt: "Clean workspace desk",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: { id: "asset-main-still" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-main-short-run",
+          idempotencyKey: `cmo-media:version-1:slide-compat-1:0:short:${mainKeyOldHook}:1`,
+          status: "RUNNING",
+          prompt: baseSlideshow.script,
+          settings: { format: "slideshow", voice: "", languageCode: "en" },
+          error: null,
+          asset: null,
+          createdAt: new Date(1),
+        },
+      ]);
+      await advanceCmoMedia(context, [editedHookSlideshow]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // Case 2: Running slideshow keyed by prior PR head (9ddad4ed09: hashed voice + hook + language)
+      // reuses the running still with unchanged inputs without dispatching a duplicate.
+      const priorPrHeadKey = createHash("sha256")
+        .update(
+          `short|slideshow|${baseSlideshow.script}|Old hook|${baseSlideshow.visual}||Sarah|en`,
+        )
+        .digest("hex")
+        .slice(0, 10);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-prior-pr-still",
+          idempotencyKey: `cmo-media:version-1:slide-compat-1:0:still:${priorPrHeadKey}:1`,
+          status: "RUNNING",
+          prompt: "still prompt",
+          settings: { aspectRatio: "9:16" },
+          error: null,
+          asset: null,
+          createdAt: new Date(0),
+        },
+      ]);
+      await advanceCmoMedia(context, [baseSlideshow]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+
+      // Case 3: Genuine visual change on a main-keyed slideshow DOES still start a new still.
+      const changedVisualSlideshow = {
+        ...baseSlideshow,
+        visual: "Sunny mountain overlook",
+      };
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-main-still-old-scene",
+          idempotencyKey: `cmo-media:version-1:slide-compat-1:0:still:${mainKeyOldHook}:1`,
+          status: "SUCCEEDED",
+          prompt: "Clean workspace desk",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: { id: "asset-old-scene" },
+          createdAt: new Date(0),
+        },
+      ]);
+      await advanceCmoMedia(context, [changedVisualSlideshow]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
     });
   });
 

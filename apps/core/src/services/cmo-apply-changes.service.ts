@@ -39,6 +39,7 @@ import {
   cmoStrategyStepTurn,
   cmoVideoCopies,
   cusoPostsVideoShapes,
+  failedOrMissedPostMatchesEntries,
   mayApproveMarketingStrategy,
   parseMarketingPlan,
   planEntryFormat,
@@ -2298,6 +2299,8 @@ async function loadBaseStrategyAncestorIds(
 async function loadNonCanceledBasePostKeys(
   projectId: string,
   marketingStrategyId: string,
+  candidateCalendar: readonly CmoCalendarEntry[],
+  videoShapes: boolean,
 ): Promise<{ entryIds: Set<string>; copyKeys: Set<string> }> {
   const ancestorIds = await loadBaseStrategyAncestorIds(
     projectId,
@@ -2308,6 +2311,7 @@ async function loadNonCanceledBasePostKeys(
       projectId,
       OR: [
         { marketingStrategyId, status: { not: "CANCELED" } },
+        { marketingStrategyId: { not: null }, status: "PUBLISHED" },
         ...(ancestorIds.length > 0
           ? [
               {
@@ -2320,11 +2324,24 @@ async function loadNonCanceledBasePostKeys(
           : []),
       ],
     },
-    select: { planning: true },
+    select: { status: true, provider: true, planning: true },
   });
+  const activeCandidateEntries = candidateCalendar.filter(
+    (entry) => entry.status !== "skipped",
+  );
   const entryIds = new Set<string>();
   const copyKeys = new Set<string>();
   for (const row of rows) {
+    if (
+      (row.status === "FAILED" || row.status === "MISSED") &&
+      !failedOrMissedPostMatchesEntries(
+        row,
+        activeCandidateEntries,
+        videoShapes,
+      )
+    ) {
+      continue;
+    }
     const planning = socialPostPlanningSchema.safeParse(row.planning).data;
     if (!planning) continue;
     if (planning.videoOf) {
@@ -2431,6 +2448,8 @@ export async function applyCmoChange(input: {
     const previewExisting = await loadNonCanceledBasePostKeys(
       candidate.projectId,
       base.id,
+      nextPlan.calendar,
+      videoShapes,
     );
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
@@ -2569,6 +2588,8 @@ export async function applyCmoChange(input: {
   const existing = await loadNonCanceledBasePostKeys(
     candidate.projectId,
     base.id,
+    nextPlan.calendar,
+    videoShapes,
   );
   const ops = cmoChangeOps({
     base: basePlan.calendar,

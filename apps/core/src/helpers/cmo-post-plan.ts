@@ -1,5 +1,6 @@
 import type { CmoCalendarEntry, SocialPostPlanning } from "@sokosumi/soko-bot";
 import {
+  SHORT_VIDEO_TEXT_FORMATS,
   SOCIAL_POST_TEXT_LIMITS,
   type SocialPostProvider,
   socialPostTextLength,
@@ -159,20 +160,34 @@ export type VideoRenderInputs = Pick<
   | "visualFileIds"
 >;
 
+function isShortVideoTextFormat(shortFormat: string | undefined): boolean {
+  const normalized = normalizedTrim(shortFormat);
+  return (
+    normalized !== "" &&
+    (SHORT_VIDEO_TEXT_FORMATS as readonly string[]).includes(normalized)
+  );
+}
+
 /** Whether any video render input used by the media maker changed. */
 export function videoInputsChanged(
   before: SocialPostPlanning | null | undefined,
   after: VideoRenderInputs,
 ): boolean {
   if (!before) return false;
+  const beforeShortFormat = normalizedTrim(before.shortFormat);
+  const afterShortFormat = normalizedTrim(after.shortFormat);
+  if (beforeShortFormat !== afterShortFormat) return true;
+  const textOnlyShort =
+    isShortVideoTextFormat(beforeShortFormat) &&
+    isShortVideoTextFormat(afterShortFormat);
   return (
     normalizedTrim(before.script) !== normalizedTrim(after.script) ||
     normalizedLower(before.presenter) !== normalizedLower(after.presenter) ||
-    normalizedLower(before.voice) !== normalizedLower(after.voice) ||
-    normalizedTrim(before.shortFormat) !== normalizedTrim(after.shortFormat) ||
-    normalizedTrim(before.hookLine) !== normalizedTrim(after.hookLine) ||
-    normalizedLower(before.languageCode) !==
-      normalizedLower(after.languageCode) ||
+    (!textOnlyShort &&
+      (normalizedLower(before.voice) !== normalizedLower(after.voice) ||
+        normalizedTrim(before.hookLine) !== normalizedTrim(after.hookLine) ||
+        normalizedLower(before.languageCode) !==
+          normalizedLower(after.languageCode))) ||
     normalizedTrim(before.visual) !== normalizedTrim(after.visual) ||
     !stringListEqual(before.visualFileIds, after.visualFileIds)
   );

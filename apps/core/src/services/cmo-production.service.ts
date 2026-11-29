@@ -860,7 +860,13 @@ export async function readCmoProduction(
   const postRevisions = new Map<string, number>();
   for (const post of posts) {
     postRevisions.set(post.entry.id, post.revision);
-    if (post.entryId) postRevisions.set(post.entryId, post.revision);
+    if (
+      post.entryId &&
+      !post.entry.videoOf &&
+      (!postRevisions.has(post.entryId) || post.entry.status !== "skipped")
+    ) {
+      postRevisions.set(post.entryId, post.revision);
+    }
   }
   const strategy = withMarketingFiles(
     withSocialPostCalendar(plan, posts),

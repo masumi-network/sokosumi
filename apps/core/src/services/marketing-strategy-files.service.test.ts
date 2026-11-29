@@ -373,4 +373,98 @@ describe("carryOverMadePieces", () => {
       data: { marketingStrategyId: "v1" },
     });
   });
+
+  it("carries FAILED/MISSED rows only when destination provider and format still match", async () => {
+    const tx = {
+      socialPost: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "post-failed-x-moved",
+            status: "FAILED",
+            provider: "x",
+            planning: { id: "launch-1", title: "Launch", format: "post" },
+          },
+          {
+            id: "post-failed-x-kept",
+            status: "FAILED",
+            provider: "x",
+            planning: { id: "x-kept", title: "Stay on X", format: "post" },
+          },
+          {
+            id: "post-missed-format-changed",
+            status: "MISSED",
+            provider: "linkedin",
+            planning: { id: "li-fmt", title: "Deep dive", format: "post" },
+          },
+          {
+            id: "post-failed-copy-kept",
+            status: "FAILED",
+            provider: "tiktok",
+            planning: {
+              id: "reel-1@tiktok",
+              videoOf: "reel-1",
+              title: "Reel",
+              format: "video",
+            },
+          },
+          {
+            id: "post-failed-copy-dropped",
+            status: "FAILED",
+            provider: "youtube",
+            planning: {
+              id: "reel-1@youtube",
+              videoOf: "reel-1",
+              title: "Reel",
+              format: "short",
+            },
+          },
+        ]),
+        updateMany: vi.fn(),
+      },
+      marketingStrategyFile: {
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: vi.fn(),
+      },
+    };
+    await carryOverMadePieces(tx as never, {
+      from: { id: "v1", plan: null },
+      toId: "v2",
+      entries: [
+        // Moved from X to LinkedIn under the same planning ID.
+        {
+          id: "launch-1",
+          title: "Launch",
+          channel: "linkedin",
+          format: "post",
+        },
+        // Same X post destination + format.
+        {
+          id: "x-kept",
+          title: "Stay on X",
+          channel: "x",
+          format: "post",
+        },
+        // Same provider, different format.
+        {
+          id: "li-fmt",
+          title: "Deep dive",
+          channel: "linkedin",
+          format: "carousel",
+        },
+        // Reel still lists tiktok in alsoOn, but dropped youtube.
+        {
+          id: "reel-1",
+          title: "Reel",
+          channel: "instagram",
+          format: "reel",
+          alsoOn: ["tiktok"],
+        },
+      ],
+    });
+    expect(tx.socialPost.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.socialPost.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["post-failed-x-kept", "post-failed-copy-kept"] } },
+      data: { marketingStrategyId: "v2" },
+    });
+  });
 });
