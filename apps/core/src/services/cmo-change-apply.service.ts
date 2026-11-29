@@ -14,6 +14,8 @@ import prisma from "@/lib/db/prisma";
 import {
   cusoPostsVideoShapes,
   failedOrMissedPostMatchesEntries,
+  isEntryPublishedInDelivery,
+  loadScopedPublishedDelivery,
   parseMarketingPlan,
   UNPUBLISHED_POST_STATUSES,
 } from "@/services/marketing-strategy.service";
@@ -404,13 +406,18 @@ export async function commitCmoChangeApply(input: {
         },
         select: { status: true, provider: true, planning: true },
       });
-      const hasFailedBase = basePosts.some(
-        (row) => row.status === "FAILED" || row.status === "MISSED",
+      const hasSettledBase = basePosts.some(
+        (row) =>
+          row.status === "FAILED" ||
+          row.status === "MISSED" ||
+          row.status === "PUBLISHED",
       );
-      const shapes = hasFailedBase ? await resolveCandidateShapes() : false;
+      const shapes = hasSettledBase ? await resolveCandidateShapes() : false;
       const overlaps = basePosts.some((row) => {
         if (
-          (row.status === "FAILED" || row.status === "MISSED") &&
+          (row.status === "FAILED" ||
+            row.status === "MISSED" ||
+            row.status === "PUBLISHED") &&
           !failedOrMissedPostMatchesEntries(row, candidateEntries, shapes)
         ) {
           return false;
@@ -465,36 +472,25 @@ export async function commitCmoChangeApply(input: {
         });
       }
     }
-    const publishedBasePosts = await tx.socialPost.findMany({
-      where: {
-        marketingStrategyId: log.baseVersionId,
-        status: "PUBLISHED",
-      },
-      select: { planning: true },
+    const publishedDelivery = await loadScopedPublishedDelivery(tx, {
+      projectId: candidate.projectId,
+      targetStrategyId: input.candidateId,
+      targetPlan: candidate.plan,
+      replacedStrategy: { id: log.baseVersionId, plan: fresh.plan },
     });
-    const publishedEntryIds = new Set<string>(
-      (fresh.plan?.calendar ?? [])
-        .filter((entry) => entry.status === "published")
-        .map((entry) => entry.id),
-    );
-    for (const row of publishedBasePosts) {
-      const planning = socialPostPlanningSchema.safeParse(row.planning).data;
-      if (planning && !planning.videoOf) {
-        publishedEntryIds.add(planning.id);
-      }
-    }
     const candidateToApprove =
-      publishedEntryIds.size > 0 &&
+      publishedDelivery.primaryKeys.size > 0 &&
       candidate.plan.calendar.some(
         (entry) =>
-          publishedEntryIds.has(entry.id) && entry.status !== "published",
+          entry.status !== "published" &&
+          isEntryPublishedInDelivery(entry, publishedDelivery),
       )
         ? {
             ...candidate,
             plan: {
               ...candidate.plan,
               calendar: candidate.plan.calendar.map((entry) =>
-                publishedEntryIds.has(entry.id)
+                isEntryPublishedInDelivery(entry, publishedDelivery)
                   ? { ...entry, status: "published" as const }
                   : entry,
               ),

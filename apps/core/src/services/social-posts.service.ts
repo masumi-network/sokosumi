@@ -2702,12 +2702,14 @@ export async function createPlannedSocialPost(
         ) {
           return false;
         }
-        // A settled FAILED/MISSED row on the base strategy for a different
-        // destination or format does not carry over and must not block the
-        // replacement post on the new destination.
+        // A settled FAILED/MISSED/PUBLISHED row on the base strategy for a
+        // different destination or format does not carry over and must not
+        // block creating a replacement post on the new destination.
         if (
           row.marketingStrategyId === input.baseMarketingStrategyId &&
-          (row.status === "FAILED" || row.status === "MISSED") &&
+          (row.status === "FAILED" ||
+            row.status === "MISSED" ||
+            row.status === "PUBLISHED") &&
           (row.provider !== input.provider ||
             (parsed.format ?? "post") !== (input.planning.format ?? "post"))
         ) {

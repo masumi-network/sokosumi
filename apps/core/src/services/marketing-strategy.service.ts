@@ -363,12 +363,6 @@ export async function approveMarketingStrategy(
         entry.status !== "published" &&
         entry.status !== "skipped",
     );
-    const publishedEntryIds = new Set<string>(
-      (parseMarketingPlan(replaced?.plan)?.calendar ?? [])
-        .filter((entry) => entry.status === "published")
-        .map((entry) => entry.id),
-    );
-    const publishedCopyKeys = new Set<string>();
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
@@ -377,48 +371,34 @@ export async function approveMarketingStrategy(
         entries,
       });
     }
-    // Collect delivery evidence across all prior strategies of this project so
-    // multi-hop approvals (A -> B -> C) and already-published linked `alsoOn`
-    // video copies never spawn duplicate drafts.
-    const publishedProjectPosts = await tx.socialPost.findMany({
-      where: {
-        projectId: input.projectId,
-        marketingStrategyId: { not: null },
-        status: "PUBLISHED",
-      },
-      select: { provider: true, planning: true },
+    const publishedDelivery = await loadScopedPublishedDelivery(tx, {
+      projectId: input.projectId,
+      targetStrategyId: version.id,
+      targetPlan: parsedVersionPlan,
+      replacedStrategy: replaced,
     });
-    for (const row of publishedProjectPosts) {
-      const planning = parseSocialPostPlanning(row.planning);
-      if (!planning?.id) continue;
-      if (planning.videoOf) {
-        publishedCopyKeys.add(`${planning.videoOf}\0${planning.id}`);
-        publishedCopyKeys.add(
-          `${planning.videoOf}\0${row.provider}\0${planning.format ?? ""}`,
-        );
-      } else {
-        publishedEntryIds.add(planning.id);
-      }
-    }
     const planToApprove =
       parsedVersionPlan &&
-      publishedEntryIds.size > 0 &&
+      publishedDelivery.primaryKeys.size > 0 &&
       parsedVersionPlan.calendar.some(
         (entry) =>
-          publishedEntryIds.has(entry.id) && entry.status !== "published",
+          entry.status !== "published" &&
+          isEntryPublishedInDelivery(entry, publishedDelivery),
       )
         ? jsonInput({
             ...parsedVersionPlan,
             calendar: parsedVersionPlan.calendar.map((entry) =>
-              publishedEntryIds.has(entry.id)
+              isEntryPublishedInDelivery(entry, publishedDelivery)
                 ? { ...entry, status: "published" as const }
                 : entry,
             ),
           })
         : undefined;
     const entriesToPlan =
-      publishedEntryIds.size > 0
-        ? entries.filter((entry) => !publishedEntryIds.has(entry.id))
+      publishedDelivery.primaryKeys.size > 0
+        ? entries.filter(
+            (entry) => !isEntryPublishedInDelivery(entry, publishedDelivery),
+          )
         : entries;
     await tx.marketingStrategy.updateMany({
       where: { projectId: input.projectId, approvedAt: { not: null } },
@@ -446,7 +426,7 @@ export async function approveMarketingStrategy(
       version: approved,
       workspaceId: input.workspaceId,
       entries: entriesToPlan,
-      publishedCopyKeys,
+      publishedDelivery,
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
@@ -462,6 +442,172 @@ function normalizedCarryFormat(channel: string, format: string): string {
   return isCmoShapedVideoFormat(channel, format)
     ? normalizeCmoChannelFormat(channel, format).format
     : format;
+}
+
+export interface ScopedPublishedDelivery {
+  /** Primary pieces already delivered in related strategies: `${entryId}\0${provider}\0${normalizedFormat}`. */
+  primaryKeys: Set<string>;
+  /** Linked video copies already delivered in related strategies: `${videoOf}\0${copyId}\0${provider}\0${normalizedFormat}`. */
+  copyKeys: Set<string>;
+}
+
+export function publishedPrimaryKey(
+  entryId: string,
+  provider: string,
+  format: string,
+): string {
+  return `${entryId}\0${provider}\0${normalizedCarryFormat(provider, format)}`;
+}
+
+export function publishedCopyKey(
+  videoOf: string,
+  copyId: string,
+  provider: string,
+  format: string,
+): string {
+  return `${videoOf}\0${copyId}\0${provider}\0${normalizedCarryFormat(provider, format)}`;
+}
+
+export function isEntryPublishedInDelivery(
+  entry: Pick<CmoCalendarEntry, "id" | "channel" | "format">,
+  delivery: ScopedPublishedDelivery,
+): boolean {
+  const provider = socialPostProvider(entry.channel);
+  if (!provider) return false;
+  return delivery.primaryKeys.has(
+    publishedPrimaryKey(entry.id, provider, entry.format),
+  );
+}
+
+/**
+ * Loads published delivery evidence strictly scoped to the same piece
+ * (`entryId` + destination `provider` + normalized `format`, or linked
+ * `videoOf` copy key) across related strategy versions of the same plan month /
+ * apply lineage. An unrelated earlier month or different destination sharing
+ * a planning ID never suppresses a new piece.
+ */
+export async function loadScopedPublishedDelivery(
+  db: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    targetStrategyId: string;
+    targetPlan?: MarketingStrategyPlan | null;
+    replacedStrategy?: { id: string; plan: unknown } | null;
+  },
+): Promise<ScopedPublishedDelivery> {
+  const primaryKeys = new Set<string>();
+  const copyKeys = new Set<string>();
+  const seedFromPlan = (plan: MarketingStrategyPlan | null | undefined) => {
+    for (const entry of plan?.calendar ?? []) {
+      if (entry.status !== "published") continue;
+      const provider = socialPostProvider(entry.channel);
+      if (!provider) continue;
+      primaryKeys.add(publishedPrimaryKey(entry.id, provider, entry.format));
+    }
+  };
+  let targetPlan = input.targetPlan ?? null;
+  const relatedIds = new Set<string>([input.targetStrategyId]);
+  const strategyTable = (
+    db as {
+      marketingStrategy?: {
+        findMany?: Prisma.TransactionClient["marketingStrategy"]["findMany"];
+      };
+    }
+  ).marketingStrategy;
+  if (typeof strategyTable?.findMany === "function") {
+    const allStrategies = await strategyTable.findMany({
+      where: { projectId: input.projectId },
+      select: { id: true, plan: true },
+    });
+    const parsedById = new Map<string, MarketingStrategyPlan | null>();
+    for (const row of allStrategies) {
+      parsedById.set(row.id, parseMarketingPlan(row.plan));
+    }
+    if (!targetPlan) {
+      targetPlan = parsedById.get(input.targetStrategyId) ?? null;
+    }
+    const targetMonth = targetPlan?.month ?? null;
+    const sameMonthOrUnknown = (
+      plan: MarketingStrategyPlan | null | undefined,
+    ) => !targetMonth || !plan?.month || plan.month === targetMonth;
+    if (targetMonth) {
+      for (const [id, parsed] of parsedById) {
+        if (parsed?.month === targetMonth) {
+          relatedIds.add(id);
+        }
+      }
+    }
+    const replacedPlan = input.replacedStrategy
+      ? (parseMarketingPlan(input.replacedStrategy.plan) ??
+        parsedById.get(input.replacedStrategy.id) ??
+        null)
+      : null;
+    if (input.replacedStrategy && sameMonthOrUnknown(replacedPlan)) {
+      relatedIds.add(input.replacedStrategy.id);
+    }
+    // Walk applyLog.baseVersionId ancestors for the same plan month so
+    // multi-hop apply chains preserve delivery even if an intermediate version
+    // omitted the entry.
+    const queue = [...relatedIds];
+    while (queue.length > 0) {
+      const currentId = queue.pop()!;
+      const baseId = parsedById.get(currentId)?.applyLog?.baseVersionId;
+      if (!baseId || relatedIds.has(baseId)) continue;
+      const basePlan = parsedById.get(baseId);
+      if (sameMonthOrUnknown(basePlan)) {
+        relatedIds.add(baseId);
+        queue.push(baseId);
+      }
+    }
+    seedFromPlan(targetPlan);
+    if (input.replacedStrategy && relatedIds.has(input.replacedStrategy.id)) {
+      seedFromPlan(replacedPlan);
+    }
+    const publishedRows = await db.socialPost.findMany({
+      where: {
+        projectId: input.projectId,
+        marketingStrategyId: { in: [...relatedIds] },
+        status: "PUBLISHED",
+      },
+      select: { status: true, provider: true, planning: true },
+    });
+    for (const row of publishedRows) {
+      if (row.status !== "PUBLISHED") continue;
+      const planning = parseSocialPostPlanning(row.planning);
+      if (!planning?.id) continue;
+      if (planning.videoOf) {
+        copyKeys.add(
+          publishedCopyKey(
+            planning.videoOf,
+            planning.id,
+            row.provider,
+            planning.format ?? "video",
+          ),
+        );
+      } else {
+        primaryKeys.add(
+          publishedPrimaryKey(
+            planning.id,
+            row.provider,
+            planning.format ?? "post",
+          ),
+        );
+      }
+    }
+  } else {
+    seedFromPlan(targetPlan);
+    if (input.replacedStrategy) {
+      const replacedPlan = parseMarketingPlan(input.replacedStrategy.plan);
+      if (
+        !targetPlan?.month ||
+        !replacedPlan?.month ||
+        replacedPlan.month === targetPlan.month
+      ) {
+        seedFromPlan(replacedPlan);
+      }
+    }
+  }
+  return { primaryKeys, copyKeys };
 }
 
 /**
@@ -827,7 +973,8 @@ function withoutUndefined<T extends object>(value: T): Partial<T> {
 export async function planMarketingStrategyPosts(
   db: Prisma.TransactionClient,
   input: {
-    version: Pick<MarketingStrategy, "id" | "projectId">;
+    version: Pick<MarketingStrategy, "id" | "projectId"> &
+      Partial<Pick<MarketingStrategy, "plan">>;
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
@@ -854,10 +1001,10 @@ export async function planMarketingStrategyPosts(
       byPostId?: ReadonlyMap<string, Date>;
     };
     /**
-     * Already-published linked `videoOf` copy keys (`videoOf\0copyId` and
-     * `videoOf\0provider\0format`) across prior strategies of the project.
+     * Preloaded scoped published delivery evidence across related strategy
+     * versions. When omitted, loaded automatically inside this call.
      */
-    publishedCopyKeys?: ReadonlySet<string>;
+    publishedDelivery?: ScopedPublishedDelivery;
     /**
      * Called with ONLY the post/entry revisions written, canceled, or created by
      * this save so direct production turns advance their own written receipts
@@ -889,29 +1036,14 @@ export async function planMarketingStrategyPosts(
       media: true,
     },
   });
-  const publishedCopyKeys = new Set<string>(input.publishedCopyKeys);
-  if (
-    !input.publishedCopyKeys &&
-    input.entries.some((entry) => (entry.alsoOn?.length ?? 0) > 0)
-  ) {
-    const publishedCopies = await db.socialPost.findMany({
-      where: {
-        projectId: version.projectId,
-        marketingStrategyId: { not: null },
-        status: "PUBLISHED",
-      },
-      select: { status: true, provider: true, planning: true },
-    });
-    for (const row of publishedCopies) {
-      if (row.status !== "PUBLISHED") continue;
-      const copyPlanning = parseSocialPostPlanning(row.planning);
-      if (!copyPlanning?.videoOf) continue;
-      publishedCopyKeys.add(`${copyPlanning.videoOf}\0${copyPlanning.id}`);
-      publishedCopyKeys.add(
-        `${copyPlanning.videoOf}\0${row.provider}\0${copyPlanning.format ?? ""}`,
-      );
-    }
-  }
+  const publishedDelivery =
+    input.publishedDelivery ??
+    (await loadScopedPublishedDelivery(db, {
+      projectId: version.projectId,
+      targetStrategyId: version.id,
+      targetPlan:
+        version.plan !== undefined ? parseMarketingPlan(version.plan) : null,
+    }));
   const connections = await db.projectSocialConnection.findMany({
     where: { projectId: version.projectId, status: "active" },
     orderBy: { createdAt: "asc" },
@@ -1212,13 +1344,27 @@ export async function planMarketingStrategyPosts(
     const entryDraft = entry.draft?.trim();
     if (!post || post.status === "CANCELED") {
       if (entry.status === "skipped" || entry.status === "published") continue;
-      if (
-        isDerivedCopy &&
-        entry.videoOf &&
-        (publishedCopyKeys.has(`${entry.videoOf}\0${entry.id}`) ||
-          publishedCopyKeys.has(
-            `${entry.videoOf}\0${provider}\0${planning.format ?? ""}`,
-          ))
+      if (isDerivedCopy && entry.videoOf) {
+        if (
+          publishedDelivery.copyKeys.has(
+            publishedCopyKey(
+              entry.videoOf,
+              entry.id,
+              provider,
+              planning.format ?? entry.format,
+            ),
+          )
+        ) {
+          continue;
+        }
+      } else if (
+        publishedDelivery.primaryKeys.has(
+          publishedPrimaryKey(
+            planning.id,
+            provider,
+            planning.format ?? entry.format,
+          ),
+        )
       ) {
         continue;
       }

@@ -1623,6 +1623,569 @@ describe("advanceCmoMedia", () => {
       await advanceCmoMedia(context, [changedVisualSlideshow]);
       expect(createImageJob).toHaveBeenCalledTimes(1);
     });
+
+    it("detaches ONLY superseded Studio cards per slot on mixed carousels while preserving owner uploads (both Meta ads and Social posts)", async () => {
+      const styleRef = "01a1e700-0000-7000-8000-000000000001";
+      const observedAt = new Date("2026-12-01T10:00:00.000Z");
+      const strategyWithCalendar = (calendar: unknown[]) => ({
+        approvedAt: new Date("2026-12-01T00:00:00Z"),
+        plan: {
+          month: "2026-12",
+          summary: "Launch plan",
+          goals: ["Grow trials"],
+          pillars: ["Product"],
+          channels: [{ channel: "meta_ads", cadence: "2 a week" }],
+          calendar,
+        },
+      });
+
+      // 1. Mixed 2-card Meta carousel ad: [ownerCard0, oldStudioCard1].
+      const oldMetaCarousel = piece({
+        id: "meta-mixed-1",
+        socialPostId: undefined,
+        channel: "meta_ads",
+        format: "carousel_ad",
+        styleReferenceId: styleRef,
+        visual: "Product benefits",
+        slides: ["Slide one", "Slide two"],
+        slideHeadlines: ["Old head 1", "Old head 2"],
+        media: ["file-owner-0", "file-studio-old-1"],
+        fileMediaFileIds: ["file-owner-0", "file-studio-old-1"],
+        fileUpdatedAt: observedAt,
+      });
+      const updatedMetaCarousel = {
+        ...oldMetaCarousel,
+        slideHeadlines: ["New head 1", "New head 2"],
+      };
+      const oldStudioPath1 = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("old slide 2", "job-mixed-1", "image/png"),
+      });
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-mixed-1",
+          idempotencyKey: `cmo-media:version-1:meta-mixed-1:1:image:${cmoVisualKey(oldMetaCarousel)}:1`,
+          status: "SUCCEEDED",
+          prompt: "old slide 2",
+          error: null,
+          asset: { id: "asset-mixed-1", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-0",
+          sourceId: "users/org/org-1/drive/owner-uploads/custom-slide-0.png",
+        },
+        {
+          id: "file-studio-old-1",
+          sourceId: oldStudioPath1,
+        },
+      ]);
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-mixed-1",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "carousel_ad",
+            title: "Launch carousel",
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: updatedMetaCarousel.visual,
+            slides: updatedMetaCarousel.slides,
+            slideHeadlines: updatedMetaCarousel.slideHeadlines,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [updatedMetaCarousel]);
+      // Kept owner card in slot 0, detached ONLY superseded Studio card 1, started slot 1 remake.
+      expect(fileUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            entryId: "meta-mixed-1",
+            mediaFileIds: { equals: ["file-owner-0", "file-studio-old-1"] },
+          }),
+          data: expect.objectContaining({
+            mediaFileIds: ["file-owner-0"],
+          }),
+        }),
+      );
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-mixed-1:1:image:${cmoVisualKey(updatedMetaCarousel)}:1`,
+      });
+
+      // 2. Mixed 2-card Meta carousel ad Order B: [oldStudioCard0, ownerCard1] ->
+      // Pass 1 detaches slot 0 & starts slot 0; Pass 2 inserts new slot 0 before ownerCard1!
+      createImageJob.mockClear();
+      fileUpdateMany.mockClear();
+      const oldMetaOrderB = {
+        ...oldMetaCarousel,
+        id: "meta-mixed-b",
+        media: ["file-studio-old-0", "file-owner-1"],
+        fileMediaFileIds: ["file-studio-old-0", "file-owner-1"],
+      };
+      const updatedMetaOrderB = {
+        ...oldMetaOrderB,
+        slideHeadlines: ["New head 1", "New head 2"],
+      };
+      const oldStudioPath0 = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("old slide 1", "job-mixed-0", "image/png"),
+      });
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-mixed-0",
+          idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${cmoVisualKey(oldMetaOrderB)}:1`,
+          status: "SUCCEEDED",
+          prompt: "old slide 1",
+          error: null,
+          asset: { id: "asset-mixed-0", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        { id: "file-studio-old-0", sourceId: oldStudioPath0 },
+        {
+          id: "file-owner-1",
+          sourceId: "users/org/org-1/drive/owner-uploads/custom-slide-1.png",
+        },
+      ]);
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-mixed-b",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "carousel_ad",
+            title: "Launch carousel",
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: updatedMetaOrderB.visual,
+            slides: updatedMetaOrderB.slides,
+            slideHeadlines: updatedMetaOrderB.slideHeadlines,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      await advanceCmoMedia(context, [updatedMetaOrderB]);
+      expect(fileUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ mediaFileIds: ["file-owner-1"] }),
+        }),
+      );
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${cmoVisualKey(updatedMetaOrderB)}:1`,
+      });
+
+      // Pass 1b: if slot 0 attempt 1 fails, Pass 2 MUST retry slot 0 (attempt 2), NOT slot 1!
+      createImageJob.mockClear();
+      fileUpdateMany.mockClear();
+      const newKeyB = cmoVisualKey(updatedMetaOrderB);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-new-0-failed",
+          idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${newKeyB}:1`,
+          status: "FAILED",
+          prompt: "new slide 1",
+          error: "provider timeout",
+          asset: null,
+          createdAt: new Date(1),
+        },
+      ]);
+      await advanceCmoMedia(context, [
+        {
+          ...updatedMetaOrderB,
+          media: ["file-owner-1"],
+          fileMediaFileIds: ["file-owner-1"],
+        },
+      ]);
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${newKeyB}:2`,
+      });
+
+      // Pass 2: new slot 0 succeeded -> inserts replacement at index 0 before ownerCard1!
+      createImageJob.mockClear();
+      fileUpdateMany.mockClear();
+      const newStudioPath0 = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName("new slide 1", "job-new-0", "image/png"),
+      });
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-new-0",
+          idempotencyKey: `cmo-media:version-1:meta-mixed-b:0:image:${newKeyB}:1`,
+          status: "SUCCEEDED",
+          prompt: "new slide 1",
+          error: null,
+          asset: { id: "asset-new-0", contentType: "image/png" },
+          createdAt: new Date(1),
+        },
+      ]);
+      fileResourceFindMany.mockResolvedValueOnce([
+        {
+          id: "file-owner-1",
+          sourceId: "users/org/org-1/drive/owner-uploads/custom-slide-1.png",
+        },
+      ]);
+      jobs.findUnique.mockResolvedValueOnce({ error: null });
+      jobs.updateMany.mockResolvedValueOnce({ count: 1 });
+      checkStyledPicture.mockResolvedValueOnce({
+        passes: true,
+        costUsd: 0,
+        verdict: { problems: [], plainCorner: "bottom-right" },
+      });
+      ensureDriveFile.mockResolvedValueOnce({
+        id: "file-studio-new-0",
+        name: studioAssetFileName("new slide 1", "job-new-0", "image/png"),
+        pathname: newStudioPath0,
+        mimeType: "image/png",
+        size: 512,
+      });
+      strategyFindUnique.mockResolvedValueOnce(
+        strategyWithCalendar([
+          {
+            id: "meta-mixed-b",
+            date: "2026-12-05",
+            channel: "meta_ads",
+            format: "carousel_ad",
+            title: "Launch carousel",
+            status: "draft",
+            styleReferenceId: styleRef,
+            visual: updatedMetaOrderB.visual,
+            slides: updatedMetaOrderB.slides,
+            slideHeadlines: updatedMetaOrderB.slideHeadlines,
+          },
+        ]),
+      );
+      fileUpdateMany.mockResolvedValueOnce({ count: 1 });
+      await advanceCmoMedia(context, [
+        {
+          ...updatedMetaOrderB,
+          media: ["file-owner-1"],
+          fileMediaFileIds: ["file-owner-1"],
+        },
+      ]);
+      expect(fileUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            mediaFileIds: ["file-studio-new-0", "file-owner-1"],
+          }),
+        }),
+      );
+
+      // 3. Mixed 3-card Instagram SocialPost carousel: [ownerUpload0, oldStudioSlide1, ownerUpload2].
+      createImageJob.mockClear();
+      postUpdateMany.mockClear();
+      const ownerSocialPath0 =
+        "users/org/org-1/drive/owner-uploads/custom-social-0.png";
+      const ownerSocialPath2 =
+        "users/org/org-1/drive/owner-uploads/custom-social-2.png";
+      const oldSocialStudioPath = ownerDrivePathname({
+        organizationId: "org-1",
+        userId: "runner-1",
+        folder: IMAGE_STUDIO_DRIVE_FOLDER,
+        name: studioAssetFileName(
+          "old social slide 2",
+          "job-soc-1",
+          "image/png",
+        ),
+      });
+      const oldSocialCarousel = piece({
+        id: "social-mixed-1",
+        socialPostId: "post-social-mixed-1",
+        channel: "instagram",
+        format: "carousel",
+        styleReferenceId: styleRef,
+        visual: "Launch steps",
+        slides: ["Slide one", "Slide two", "Slide three"],
+        slideHeadlines: ["Old head 1", "Old head 2", "Old head 3"],
+        status: "scheduled",
+        media: [ownerSocialPath0, oldSocialStudioPath, ownerSocialPath2],
+        socialPostRevision: 3,
+      });
+      const updatedSocialCarousel = {
+        ...oldSocialCarousel,
+        slideHeadlines: ["New head 1", "New head 2", "New head 3"],
+      };
+      jobFindMany.mockResolvedValue([
+        {
+          id: "job-soc-1",
+          idempotencyKey: `cmo-media:version-1:social-mixed-1:1:image:${cmoVisualKey(oldSocialCarousel)}:1`,
+          status: "SUCCEEDED",
+          prompt: "old social slide 2",
+          error: null,
+          asset: { id: "asset-soc-1", contentType: "image/png" },
+          createdAt: new Date(0),
+        },
+      ]);
+      postFindUnique.mockResolvedValueOnce({
+        id: "post-social-mixed-1",
+        revision: 3,
+        marketingStrategyId: "version-1",
+        media: [
+          {
+            pathname: ownerSocialPath0,
+            fileUrl: `https://blob/${ownerSocialPath0}`,
+            name: "custom-social-0.png",
+            size: 100,
+            mimeType: "image/png",
+            kind: "image",
+          },
+          {
+            pathname: oldSocialStudioPath,
+            fileUrl: `https://blob/${oldSocialStudioPath}`,
+            name: "old.png",
+            size: 100,
+            mimeType: "image/png",
+            kind: "image",
+          },
+          {
+            pathname: ownerSocialPath2,
+            fileUrl: `https://blob/${ownerSocialPath2}`,
+            name: "custom-social-2.png",
+            size: 100,
+            mimeType: "image/png",
+            kind: "image",
+          },
+        ],
+      });
+      postUpdateMany.mockResolvedValueOnce({ count: 1 });
+      await advanceCmoMedia(context, [updatedSocialCarousel]);
+      expect(postUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: "post-social-mixed-1",
+            revision: 3,
+          }),
+          data: expect.objectContaining({
+            status: "DRAFT",
+            media: [
+              expect.objectContaining({ pathname: ownerSocialPath0 }),
+              expect.objectContaining({ pathname: ownerSocialPath2 }),
+            ],
+          }),
+        }),
+      );
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(createImageJob.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:version-1:social-mixed-1:1:image:${cmoVisualKey(updatedSocialCarousel)}:1`,
+      });
+    });
+
+    it("rejects stale slideshow MP4s on shortened visuals, removed references, and script-then-visual edits, while reusing still on page-screenshot brand-photo substitution", async () => {
+      const baseSlide = piece({
+        id: "slide-edge-1",
+        socialPostId: "post-slide-edge-1",
+        channel: "tiktok",
+        format: "video",
+        shortFormat: "slideshow",
+        visual: "A desk with a red SALE banner",
+        script: "Fast setup\nClear metrics\nZero guesswork",
+        hookLine: "Old hook",
+        voice: "Sarah",
+        languageCode: "en",
+      });
+      const mainKeyBanner = createHash("sha256")
+        .update(
+          `short|slideshow|${baseSlide.script}|Old hook|A desk with a red SALE banner|`,
+        )
+        .digest("hex")
+        .slice(0, 10);
+
+      // 5b-1: Shortening visual from "A desk with a red SALE banner" -> "A desk"
+      // MUST NOT attach the old finished MP4; it dispatches a fresh still for "A desk".
+      const shortenedSlide = { ...baseSlide, visual: "A desk" };
+      brandPictures.mockResolvedValue([]);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-banner-still",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:still:${mainKeyBanner}:1`,
+          status: "SUCCEEDED",
+          prompt:
+            "A desk with a red SALE banner A vertical photo of this one scene, with no screen, phone or laptop showing anything: it opens a short video that shows the brand's real website itself. Made for Acme.",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: { id: "asset-banner-still" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-banner-short",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:short:${mainKeyBanner}:1`,
+          status: "SUCCEEDED",
+          prompt: baseSlide.script,
+          settings: { format: "slideshow", voice: "", languageCode: "en" },
+          referenceAssetIds: ["asset-banner-still"],
+          error: null,
+          asset: { id: "asset-banner-mp4" },
+          createdAt: new Date(1),
+        },
+      ]);
+      jobCount.mockResolvedValue(0);
+      await advanceCmoMedia(context, [shortenedSlide]);
+      expect(ensureDriveFile).not.toHaveBeenCalled();
+      expect(updateSocialPost).not.toHaveBeenCalled();
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+
+      // 5b-2: Removing a named reference (["f-photo-1", "f-photo-2"] -> ["f-photo-1"])
+      // MUST NOT attach the old finished MP4; it dispatches a fresh still.
+      createImageJob.mockClear();
+      brandPictures.mockResolvedValue([
+        { fileId: "f-photo-1", kind: "photo", alt: "Office photo 1" },
+        { fileId: "f-photo-2", kind: "photo", alt: "Office photo 2" },
+      ]);
+      const withTwoRefs = {
+        ...baseSlide,
+        visualFileIds: ["f-photo-1", "f-photo-2"],
+      };
+      const removedRefSlide = { ...baseSlide, visualFileIds: ["f-photo-1"] };
+      const twoRefKey = createHash("sha256")
+        .update(
+          `short|slideshow|${baseSlide.script}|Old hook|${baseSlide.visual}|f-photo-1,f-photo-2`,
+        )
+        .digest("hex")
+        .slice(0, 10);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-2ref-still",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:still:${twoRefKey}:1`,
+          status: "SUCCEEDED",
+          prompt: `${baseSlide.visual} A vertical photo of this one scene, with no screen, phone or laptop showing anything: it opens a short video that shows the brand's real website itself.`,
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: ["f-photo-1", "f-photo-2"],
+          error: null,
+          asset: { id: "asset-2ref-still" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-2ref-short",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:short:${twoRefKey}:1`,
+          status: "SUCCEEDED",
+          prompt: baseSlide.script,
+          settings: { format: "slideshow", voice: "", languageCode: "en" },
+          referenceAssetIds: ["asset-2ref-still"],
+          error: null,
+          asset: { id: "asset-2ref-mp4" },
+          createdAt: new Date(1),
+        },
+      ]);
+      await advanceCmoMedia(context, [removedRefSlide]);
+      expect(ensureDriveFile).not.toHaveBeenCalled();
+      expect(createImageJob).toHaveBeenCalledTimes(1);
+      expect(withTwoRefs.visualFileIds).toHaveLength(2);
+
+      // 5a: Pure script-then-visual edit (neon5 catch):
+      // still_K1 ("Old kitchen") -> script edit K2 ran short_K2 (referencing asset-kitchen,
+      // 0 still siblings on K2) -> visual edit K3 ("New beach") finished still_K3 ->
+      // MUST NOT attach short_K2; MUST start a fresh short from asset-beach!
+      createImageJob.mockClear();
+      createShortVideoJob.mockClear();
+      brandPictures.mockResolvedValue([]);
+      const kitchenV1 = {
+        ...baseSlide,
+        visual: "Old kitchen",
+        script: "Script one",
+      };
+      const kitchenV2 = { ...kitchenV1, script: "Script two" };
+      const beachV3 = { ...kitchenV2, visual: "New beach" };
+      const k1 = cmoVisualKey(kitchenV1);
+      const k2 = cmoVisualKey(kitchenV2);
+      const k3 = cmoVisualKey(beachV3);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-still-k1",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:still:${k1}:1`,
+          status: "SUCCEEDED",
+          prompt:
+            "Old kitchen A vertical photo of this one scene, with no screen, phone or laptop showing anything.",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: { id: "asset-kitchen" },
+          createdAt: new Date(0),
+        },
+        {
+          id: "job-short-k2",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:short:${k2}:1`,
+          status: "SUCCEEDED",
+          prompt: "Script two",
+          settings: { format: "slideshow", voice: "", languageCode: "en" },
+          referenceAssetIds: ["asset-kitchen"],
+          error: null,
+          asset: { id: "asset-mp4-kitchen" },
+          createdAt: new Date(1),
+        },
+        {
+          id: "job-still-k3",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:still:${k3}:1`,
+          status: "SUCCEEDED",
+          prompt:
+            "New beach A vertical photo of this one scene, with no screen, phone or laptop showing anything.",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: [],
+          error: null,
+          asset: { id: "asset-beach" },
+          createdAt: new Date(2),
+        },
+      ]);
+      await advanceCmoMedia(context, [beachV3]);
+      expect(ensureDriveFile).not.toHaveBeenCalled();
+      expect(createShortVideoJob).toHaveBeenCalledTimes(1);
+      expect(createShortVideoJob.mock.calls[0]?.[0]).toMatchObject({
+        pictures: expect.objectContaining({ assetIds: ["asset-beach"] }),
+      });
+
+      // 5c: Unused-hook edit when plan named a page screenshot ("f-page") that
+      // Studio's references() replaced with brand photo ("f-photo") MUST reuse
+      // the running legacy still without dispatching a duplicate still!
+      createImageJob.mockClear();
+      createShortVideoJob.mockClear();
+      brandPictures.mockResolvedValue([
+        { fileId: "f-page", kind: "page", alt: "Home page screenshot" },
+        { fileId: "f-photo", kind: "photo", alt: "Studio desk photo" },
+      ]);
+      const pageRefSlide = {
+        ...baseSlide,
+        visual: "Clean workspace desk",
+        visualFileIds: ["f-page"],
+        hookLine: "Updated unused hook",
+      };
+      const mainKeyPageOldHook = createHash("sha256")
+        .update(
+          `short|slideshow|${baseSlide.script}|Old hook|Clean workspace desk|f-page`,
+        )
+        .digest("hex")
+        .slice(0, 10);
+      jobFindMany.mockResolvedValueOnce([
+        {
+          id: "job-page-sub-still",
+          idempotencyKey: `cmo-media:version-1:slide-edge-1:0:still:${mainKeyPageOldHook}:1`,
+          status: "RUNNING",
+          prompt:
+            "Clean workspace desk A vertical photo of this one scene, with no screen, phone or laptop showing anything: it opens a short video that shows the brand's real website itself.",
+          settings: { aspectRatio: "9:16" },
+          referenceFileIds: ["f-photo"],
+          error: null,
+          asset: null,
+          createdAt: new Date(0),
+        },
+      ]);
+      await advanceCmoMedia(context, [pageRefSlide]);
+      expect(createImageJob).not.toHaveBeenCalled();
+      expect(createShortVideoJob).not.toHaveBeenCalled();
+    });
   });
 
   it("tells the check that Core placed the brand's page itself", async () => {

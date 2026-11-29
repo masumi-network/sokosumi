@@ -1680,5 +1680,66 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         post: igReelCopy,
       }),
     ]);
+
+    // Finding 3 (c3cd920b4b): moving a failed Instagram Reel to YouTube while
+    // keeping its draft TikTok copy reconciles the TikTok copy without
+    // suppressing creation of the replacement YouTube primary draft.
+    const failedReelBase: CmoCalendarEntry = {
+      id: "failed-reel-move",
+      date: "2026-12-12",
+      time: "10:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Launch demo",
+      status: "draft",
+      shortFormat: "voiceover",
+      script: "Show the instant onboarding flow in twenty seconds.",
+      alsoOn: ["tiktok"],
+    };
+    const tiktokDraftCopy: CmoApplyPost = {
+      id: "post-copy-tiktok-1",
+      provider: "tiktok",
+      socialConnectionId: "conn-tt",
+      status: "DRAFT",
+      revision: 0,
+      text: "Launch demo on TikTok.",
+      scheduledAt: new Date("2026-12-12T10:00:00Z"),
+      planning: {
+        id: "failed-reel-move@tiktok",
+        videoOf: "failed-reel-move",
+        title: "Launch demo",
+        format: "video",
+        shortFormat: "voiceover",
+        script: failedReelBase.script,
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const opsMoveFailedWithCopy = cmoChangeOps({
+      base: [failedReelBase],
+      candidate: [
+        {
+          ...failedReelBase,
+          channel: "youtube",
+          format: "short",
+          alsoOn: ["tiktok"],
+        },
+      ],
+      posts: [tiktokDraftCopy],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsMoveFailedWithCopy).toContainEqual(
+      expect.objectContaining({
+        kind: "create",
+        entryId: "failed-reel-move",
+        provider: "youtube",
+      }),
+    );
+    expect(
+      opsMoveFailedWithCopy.filter(
+        (op) => op.kind === "create" && op.provider === "tiktok",
+      ),
+    ).toHaveLength(0);
   });
 });

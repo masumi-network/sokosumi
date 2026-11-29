@@ -40,11 +40,15 @@ import {
   cmoVideoCopies,
   cusoPostsVideoShapes,
   failedOrMissedPostMatchesEntries,
+  isEntryPublishedInDelivery,
+  loadScopedPublishedDelivery,
   mayApproveMarketingStrategy,
   parseMarketingPlan,
   planEntryFormat,
   plannedAt,
   planTimeZone,
+  publishedCopyKey,
+  publishedPrimaryKey,
   socialPostProvider,
   UNPUBLISHED_POST_STATUSES,
   videoCopyId,
@@ -346,12 +350,13 @@ export function cmoChangeOps(input: {
     }
   }
   const ops: CmoPlannedOp[] = [];
-  const matchedEntryIds = new Set<string>();
+  const matchedPrimaryEntryIds = new Set<string>();
+  const reconciledCopyEntryIds = new Set<string>();
   for (const post of mains) {
     const entryId = planningOf(post)?.id;
     const old = entryId ? before.get(entryId) : undefined;
     if (!entryId || !old || !upcoming(old, today)) continue;
-    matchedEntryIds.add(entryId);
+    matchedPrimaryEntryIds.add(entryId);
     const copies = copiesOf.get(entryId) ?? [];
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
@@ -619,11 +624,14 @@ export function cmoChangeOps(input: {
   }
   // Reconcile unsent video copies whose parent is already published or
   // otherwise not in `mains`, leaving the published source untouched.
+  // Track reconciled-copy entry IDs separately from primary-matched entry IDs
+  // so keeping a draft cross-post copy never suppresses creating a replacement
+  // primary after the old primary failed on another network/format.
   for (const [entryId, copies] of copiesOf) {
-    if (matchedEntryIds.has(entryId)) continue;
+    if (matchedPrimaryEntryIds.has(entryId)) continue;
     const old = before.get(entryId);
     if (!old) continue;
-    matchedEntryIds.add(entryId);
+    reconciledCopyEntryIds.add(entryId);
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
       for (const copy of copies) {
@@ -649,6 +657,9 @@ export function cmoChangeOps(input: {
       copies,
       nextWanted.targets,
     );
+    for (const copyId of matchedTargetIds) {
+      blockedCopyKeys.add(videoCopyKey(entryId, copyId));
+    }
     for (const copy of removed) {
       ops.push({ kind: "cancel", entryId, post: copy });
     }
@@ -711,6 +722,7 @@ export function cmoChangeOps(input: {
           nextWanted.parentFormat,
           target,
         );
+        blockedCopyKeys.add(videoCopyKey(entryId, copyEntry.id));
         ops.push({
           kind: "create",
           entryId: copyEntry.id,
@@ -724,13 +736,20 @@ export function cmoChangeOps(input: {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
     const old = before.get(entry.id);
+    const oldProvider = old ? socialPostProvider(old.channel) : null;
+    const oldSamePiecePublished =
+      old?.status === "published" &&
+      oldProvider === provider &&
+      publishedPrimaryKey(old.id, oldProvider, old.format) ===
+        publishedPrimaryKey(entry.id, provider, entry.format);
     // Parent already exists as a published/non-editable post with no unsent
     // copies yet: still create any newly added alsoOn destinations without
     // touching the published parent.
     if (
       old &&
-      (blockedEntryIds.has(entry.id) || old.status === "published") &&
-      !matchedEntryIds.has(entry.id)
+      (blockedEntryIds.has(entry.id) || oldSamePiecePublished) &&
+      !matchedPrimaryEntryIds.has(entry.id) &&
+      !reconciledCopyEntryIds.has(entry.id)
     ) {
       if (entry.date >= today && entry.status !== "skipped") {
         const oldProvider = socialPostProvider(old.channel) ?? provider;
@@ -765,11 +784,11 @@ export function cmoChangeOps(input: {
       continue;
     }
     if (!upcoming(entry, today)) continue;
-    if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
+    if (matchedPrimaryEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
       continue;
-    if (old && (old.status === "published" || !materiallyChanged(old, entry)))
+    if (old && (oldSamePiecePublished || !materiallyChanged(old, entry)))
       continue;
-    matchedEntryIds.add(entry.id);
+    matchedPrimaryEntryIds.add(entry.id);
     ops.push({ kind: "create", entryId: entry.id, entry, provider });
     const wanted = wantedVideoTargets(entry, provider, videoShapes);
     for (const target of wanted.targets) {
@@ -2299,34 +2318,44 @@ async function loadBaseStrategyAncestorIds(
 async function loadNonCanceledBasePostKeys(
   projectId: string,
   marketingStrategyId: string,
-  candidateCalendar: readonly CmoCalendarEntry[],
+  candidateId: string,
+  candidatePlan: MarketingStrategyPlan,
+  basePlan: MarketingStrategyPlan,
   videoShapes: boolean,
 ): Promise<{ entryIds: Set<string>; copyKeys: Set<string> }> {
   const ancestorIds = await loadBaseStrategyAncestorIds(
     projectId,
     marketingStrategyId,
   );
-  const rows = await prisma.socialPost.findMany({
-    where: {
-      projectId,
-      OR: [
-        { marketingStrategyId, status: { not: "CANCELED" } },
-        { marketingStrategyId: { not: null }, status: "PUBLISHED" },
-        ...(ancestorIds.length > 0
-          ? [
-              {
-                marketingStrategyId: { in: ancestorIds },
-                status: {
-                  in: ["PUBLISHED", "PUBLISHING"] as SocialPostStatus[],
+  const [rows, publishedDelivery] = await Promise.all([
+    prisma.socialPost.findMany({
+      where: {
+        projectId,
+        OR: [
+          {
+            marketingStrategyId,
+            status: { notIn: ["CANCELED", "PUBLISHED"] },
+          },
+          ...(ancestorIds.length > 0
+            ? [
+                {
+                  marketingStrategyId: { in: ancestorIds },
+                  status: "PUBLISHING" as SocialPostStatus,
                 },
-              },
-            ]
-          : []),
-      ],
-    },
-    select: { status: true, provider: true, planning: true },
-  });
-  const activeCandidateEntries = candidateCalendar.filter(
+              ]
+            : []),
+        ],
+      },
+      select: { status: true, provider: true, planning: true },
+    }),
+    loadScopedPublishedDelivery(prisma, {
+      projectId,
+      targetStrategyId: candidateId,
+      targetPlan: candidatePlan,
+      replacedStrategy: { id: marketingStrategyId, plan: basePlan },
+    }),
+  ]);
+  const activeCandidateEntries = candidatePlan.calendar.filter(
     (entry) => entry.status !== "skipped",
   );
   const entryIds = new Set<string>();
@@ -2348,6 +2377,24 @@ async function loadNonCanceledBasePostKeys(
       copyKeys.add(videoCopyKey(planning.videoOf, planning.id));
     } else {
       entryIds.add(planning.id);
+    }
+  }
+  for (const entry of activeCandidateEntries) {
+    const provider = socialPostProvider(entry.channel);
+    if (!provider) continue;
+    if (isEntryPublishedInDelivery(entry, publishedDelivery)) {
+      entryIds.add(entry.id);
+    }
+    const wanted = wantedVideoTargets(entry, provider, videoShapes);
+    for (const target of wanted.targets) {
+      const copyId = videoCopyId(entry.id, target.name);
+      if (
+        publishedDelivery.copyKeys.has(
+          publishedCopyKey(entry.id, copyId, target.channel, target.format),
+        )
+      ) {
+        copyKeys.add(videoCopyKey(entry.id, copyId));
+      }
     }
   }
   return { entryIds, copyKeys };
@@ -2448,7 +2495,9 @@ export async function applyCmoChange(input: {
     const previewExisting = await loadNonCanceledBasePostKeys(
       candidate.projectId,
       base.id,
-      nextPlan.calendar,
+      input.candidateId,
+      nextPlan,
+      basePlan,
       videoShapes,
     );
     const previewOps = cmoChangeOps({
@@ -2588,7 +2637,9 @@ export async function applyCmoChange(input: {
   const existing = await loadNonCanceledBasePostKeys(
     candidate.projectId,
     base.id,
-    nextPlan.calendar,
+    input.candidateId,
+    nextPlan,
+    basePlan,
     videoShapes,
   );
   const ops = cmoChangeOps({
