@@ -12,12 +12,9 @@ import {
   type RuntimeResetInput,
   type RuntimeTurnInput,
   type RuntimeTurnRef,
-  SOKO_BOT_TOOL_DESCRIPTIONS,
   type SokoBotRuntime,
-  sokoBotToolInputSchema,
 } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
-import { type ToolSet, tool } from "ai";
 import { reportAiGatewayBudgetFailure } from "@/lib/ai-gateway-budget";
 import {
   aiGatewayBudgetScope,
@@ -48,6 +45,7 @@ import {
 } from "@/lib/soko-bot/turn-model-context";
 import { runTurnLoop, type TurnLoopInput } from "@/soko-bot-runner/loop";
 import { runCoreWebTool } from "./core-web-tools";
+import { buildTurnToolSet } from "./deferred-tools";
 import { evaluateTurnDoneCheck, openStepsNote } from "./done-check";
 import {
   evaluationBinding,
@@ -71,7 +69,6 @@ import {
 } from "./turn-loop";
 import {
   partMessage,
-  partTools,
   TURN_PART_MAX_MS,
   TURN_PART_MAX_STEPS,
   withPartHandOvers,
@@ -156,44 +153,38 @@ async function runTurn(
       estimateInputTokens(turn.system, input.message),
     );
 
-    const tools: ToolSet = {};
-    for (const capability of turn.capabilities) {
-      if (
-        evaluationBinding() &&
-        !["get_task_status", "archive_task"].includes(capability)
-      )
-        continue;
-      tools[capability] = tool({
-        description:
-          turn.toolDescriptions[capability] ??
-          SOKO_BOT_TOOL_DESCRIPTIONS[capability],
-        inputSchema: sokoBotToolInputSchema(capability, turn),
-        async execute(
-          toolInput: unknown,
-          options: { toolCallId: string; abortSignal?: AbortSignal },
-        ) {
-          // The turn's deadline reaches the tool, not only the model.
-          if (abortSignal.aborted || options.abortSignal?.aborted) {
-            throw new Error("Soko Bot turn deadline reached");
-          }
-          if (capability === "web_search" || capability === "web_fetch") {
-            return runCoreWebTool({
-              sessionId,
-              turnId: input.turnId,
-              capability,
-              toolCallId: options.toolCallId,
-              toolInput,
-            });
-          }
-          return runTurnTool({
-            log,
+    const activeCapabilities = evaluationBinding()
+      ? turn.capabilities.filter((capability) =>
+          ["get_task_status", "archive_task"].includes(capability),
+        )
+      : turn.capabilities;
+    const { tools, partToolsFor } = buildTurnToolSet({
+      capabilities: activeCapabilities,
+      deferredTools: evaluationBinding() ? null : turn.deferredTools,
+      descriptions: turn.toolDescriptions,
+      planLoop: turn.planLoop,
+      executeCapability: async (capability, toolInput, options) => {
+        // The turn's deadline reaches the tool, not only the model.
+        if (abortSignal.aborted || options.abortSignal?.aborted) {
+          throw new Error("Soko Bot turn deadline reached");
+        }
+        if (capability === "web_search" || capability === "web_fetch") {
+          return runCoreWebTool({
+            sessionId,
+            turnId: input.turnId,
             capability,
             toolCallId: options.toolCallId,
             toolInput,
           });
-        },
-      });
-    }
+        }
+        return runTurnTool({
+          log,
+          capability,
+          toolCallId: options.toolCallId,
+          toolInput,
+        });
+      },
+    });
 
     // The drain reads the model from `step.started` and meters usage from
     // `step.completed`; billing depends on both, so emit them per step.
@@ -298,8 +289,9 @@ async function runTurn(
           await runTurnLoop(
             {
               ...loop,
+              system: turn.partSystem,
               message: partMessage(turn.preamble, part),
-              tools: partTools(tools, part),
+              tools: partToolsFor(part),
               maxSteps: TURN_PART_MAX_STEPS,
               part: true,
               background: false,
