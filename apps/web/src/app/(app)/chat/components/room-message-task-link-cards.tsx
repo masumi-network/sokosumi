@@ -11,6 +11,8 @@ import { chatQueryKeys } from "@/queries/chat";
 
 /** Live enough for a chat glance; a refocus reads it again. */
 const TASK_LINK_CARD_STALE_MS = 30_000;
+/** An open room re-checks its cards, so lost access hides one within this. */
+const TASK_LINK_CARD_RECHECK_MS = 60_000;
 
 function TaskLinkCard({ taskRef }: { taskRef: string }) {
   const { data: session } = useSession();
@@ -20,7 +22,7 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
     [tStatus],
   );
   const userId = session?.user.id;
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     // Per reader and workspace: one reader's card never shows for another.
     queryKey: chatQueryKeys.taskLinkCard(
       { userId, workspaceId: session?.session.activeOrganizationId },
@@ -37,9 +39,11 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
       return (await response.json()) as TaskCardData | null;
     },
     staleTime: TASK_LINK_CARD_STALE_MS,
+    refetchInterval: TASK_LINK_CARD_RECHECK_MS,
     retry: false,
   });
-  if (!data) return null;
+  // A failed re-check keeps the last data; showing it could outlive access.
+  if (!data || isError) return null;
   return (
     <TaskCard
       task={data}

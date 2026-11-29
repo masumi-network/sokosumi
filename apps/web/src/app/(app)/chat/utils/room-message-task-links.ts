@@ -15,8 +15,15 @@ function taskRef(href: string): string | null {
   const host = url.hostname.toLowerCase();
   if (host !== "sokosumi.com" && !host.endsWith(".sokosumi.com")) return null;
   const match = /^\/tasks\/([^/]+)\/?$/.exec(url.pathname);
-  const ref = match ? decodeURIComponent(match[1]) : null;
-  return ref && ref !== "archived" ? ref : null;
+  if (!match) return null;
+  let ref: string;
+  try {
+    ref = decodeURIComponent(match[1]);
+  } catch {
+    // A bad escape is no Task we can name: no card, and the message renders.
+    return null;
+  }
+  return ref !== "archived" ? ref : null;
 }
 
 function lineHref(line: string): string | null {

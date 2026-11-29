@@ -56,4 +56,12 @@ describe("standaloneTaskLinkRefs", () => {
       ),
     ).toEqual(["SOK-1", "SOK-2", "SOK-3"]);
   });
+
+  it("skips a link whose path does not decode and reads on", () => {
+    expect(
+      standaloneTaskLinkRefs(
+        "https://sokosumi.com/tasks/SOK-%E0%A4%A\nhttps://sokosumi.com/tasks/SOK-7",
+      ),
+    ).toEqual(["SOK-7"]);
+  });
 });

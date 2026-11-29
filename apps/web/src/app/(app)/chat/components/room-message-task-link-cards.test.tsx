@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TestQueryProvider } from "@/test/query-provider";
 import { RoomMessageTaskLinkCards } from "./room-message-task-link-cards";
 
 vi.mock("@/lib/auth/auth.client", () => ({
@@ -17,10 +17,18 @@ vi.mock("@/app/tasks/components/task-card", () => ({
   ),
 }));
 
-function respond(byRef: Record<string, { status: number; body?: unknown }>) {
+const CARD = { name: "Fix login", status: "RUNNING" };
+
+type Answer = { status: number; body?: unknown };
+
+function respond(byRef: Record<string, Answer | Answer[]>) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const ref = decodeURIComponent(String(input).split("/")[3] ?? "");
-    const answer = byRef[ref] ?? { status: 404 };
+    const answers = byRef[ref] ?? { status: 404 };
+    // A list answers one read after another, then repeats its last answer.
+    const answer = Array.isArray(answers)
+      ? ((answers.length > 1 ? answers.shift() : answers[0]) as Answer)
+      : answers;
     return new Response(JSON.stringify(answer.body ?? null), {
       status: answer.status,
     });
@@ -30,11 +38,20 @@ function respond(byRef: Record<string, { status: number; body?: unknown }>) {
 }
 
 function renderCards(content: string) {
-  return render(
-    <TestQueryProvider>
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
       <RoomMessageTaskLinkCards content={content} />
-    </TestQueryProvider>,
+    </QueryClientProvider>,
   );
+  return { ...view, client };
+}
+
+/** Every card read has answered and React has rendered the answers. */
+async function settled(client: QueryClient) {
+  await waitFor(() => expect(client.isFetching()).toBe(0));
 }
 
 afterEach(() => {
@@ -43,9 +60,7 @@ afterEach(() => {
 
 describe("RoomMessageTaskLinkCards", () => {
   it("shows the card of a Task the reader can open", async () => {
-    const fetchMock = respond({
-      "SOK-12": { status: 200, body: { name: "Fix login", status: "RUNNING" } },
-    });
+    const fetchMock = respond({ "SOK-12": { status: 200, body: CARD } });
     renderCards("Have a look\n\n[SOK-12 Fix login](/tasks/SOK-12)");
     expect(await screen.findByText("Fix login · RUNNING")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
@@ -56,12 +71,25 @@ describe("RoomMessageTaskLinkCards", () => {
 
   it("shows nothing for a Task the reader cannot open", async () => {
     const fetchMock = respond({ "SOK-99": { status: 200, body: null } });
-    const { container } = renderCards("[SOK-99 Hidden](/tasks/SOK-99)");
+    const { container, client } = renderCards("[SOK-99 Hidden](/tasks/SOK-99)");
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await settled(client);
     expect(
       container.querySelector('[data-testid="room-message-task-links"]')
         ?.childElementCount,
     ).toBe(0);
+  });
+
+  it.each([
+    ["the reader lost access", { status: 200, body: null }],
+    ["the check failed", { status: 503 }],
+  ])("drops a shown card when %s", async (_case, later) => {
+    respond({ "SOK-12": [{ status: 200, body: CARD }, later] });
+    const { client } = renderCards("[SOK-12 Fix login](/tasks/SOK-12)");
+    expect(await screen.findByText("Fix login · RUNNING")).toBeTruthy();
+    await act(() => client.invalidateQueries());
+    await settled(client);
+    expect(screen.queryByText("Fix login · RUNNING")).toBeNull();
   });
 
   it("reads nothing for a message without a standalone Task link", () => {
