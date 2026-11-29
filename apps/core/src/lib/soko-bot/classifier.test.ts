@@ -719,7 +719,19 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
     expect(cmoQ.route.criteria.CLARIFY).toMatch(/brainstorming/i);
     expect(cmoQ.route.criteria.CLARIFY).toMatch(/refuses or postpones/i);
     expect(cmoQ.route.instructions).toMatch(/declining an audit/i);
-    expect(cmoQ.route.instructions).toMatch(/without publishing/i);
+    expect(cmoQ.route.instructions).toMatch(/withholding publication/i);
+    // Partial refusals classify remaining work by its own route (e.g. DELEGATE_TASK), not hardcoded MANAGE_WORK.
+    expect(cmoQ.route.instructions).toMatch(/DELEGATE_TASK/);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/own route/i);
+    expect(cmoQ.route.criteria.DELEGATE_TASK).toMatch(/declines or holds/i);
+    // Jev only sees message, previousReply, and pendingProposals — never claim it can inspect saved Project state.
+    expect(cmoQ.route.instructions).toMatch(/only see the message/i);
+    expect(cmoQ.route.instructions).not.toMatch(
+      /existing strategy and calendar context|existing business context/i,
+    );
+    expect(cmoQ.route.criteria.CLARIFY).not.toMatch(
+      /existing strategy and calendar context|existing business context/i,
+    );
     expect(cmoQ.complexity.criteria.COMPLEX).toMatch(/content calendar/i);
     expect(cmoPendingQ).toHaveProperty("confirmsPending");
     expect(cmoPendingQ).toHaveProperty("withdrawsPending");
