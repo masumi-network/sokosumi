@@ -124,6 +124,20 @@ it("names a file in the question instead of its link", () => {
   expect(screen.queryByText(/blob\.test/)).not.toBeInTheDocument();
 });
 
+it("names a file whose link the composer escaped, folded and opened", async () => {
+  renderList([
+    turn({
+      question:
+        "see ![plan.pdf](https://example.test/plan(v2\\).pdf?download=1) now",
+    }),
+  ]);
+
+  const row = rowButton(/^see plan\.pdf now · Done/);
+  await userEvent.click(row);
+  expect(screen.getAllByText("see plan.pdf now")).toHaveLength(2);
+  expect(screen.queryByText(/download=1/)).not.toBeInTheDocument();
+});
+
 it.each([
   ["FAILED", "Didn't finish"],
   ["CANCELLED", "Cancelled"],

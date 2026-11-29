@@ -11,6 +11,8 @@ import type {
   SokoBotTurnStatus,
 } from "@sokosumi/core-client";
 
+import { findMarkdownLinks } from "@sokosumi/utils";
+
 import { parseMentions } from "@/lib/utils/mention-parser";
 
 /**
@@ -263,11 +265,19 @@ export function turnQuestion(
     text += `${question.slice(last, mention.start)}@${mention.slug}`;
     last = mention.end;
   }
-  // A file or link reads as its name, as the chat shows it.
-  return (text + question.slice(last)).replace(
-    /!?\[([^\]]*)\]\([^)]*\)/g,
-    "$1",
-  );
+  return linksAsNames(text + question.slice(last));
+}
+
+/** A file or link reads as its name, as the chat shows it. */
+function linksAsNames(text: string): string {
+  let named = "";
+  let last = 0;
+  for (const link of findMarkdownLinks(text)) {
+    const start = text[link.index - 1] === "!" ? link.index - 1 : link.index;
+    named += text.slice(last, start) + link.text;
+    last = link.index + link.match.length;
+  }
+  return named + text.slice(last);
 }
 
 function toChatTurn(turn: SokoBotTurn): ChatTurn {
