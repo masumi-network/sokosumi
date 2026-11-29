@@ -1717,6 +1717,21 @@ describe.runIf(enabled)(
           expect(rows.map((row) => row.amount)).toEqual(
             rows.map((_, i) => (i % 2 === 0 ? CREDIT : -CREDIT)),
           );
+          // The refund buckets, nested in their Transactions' writes: in the
+          // same millisecond their ids too sort in write order.
+          const buckets = await loaded
+            .createNetworkScope("mainnet")
+            .networkDb.creditBucket.findMany({
+              where: { organizationId, createdAt: at },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: { referenceId: true, sourceTransactionId: true },
+            });
+          expect(buckets).toEqual(
+            refundIds.map((id, n) => ({
+              referenceId: `order:${n}`,
+              sourceTransactionId: id,
+            })),
+          );
           // Credit History, newest first: the last write-off above its refund.
           const page = await loaded.readers.page(
             {
