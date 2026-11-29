@@ -16,6 +16,7 @@ import {
   vi,
 } from "vitest";
 import { badRequest } from "@/helpers/error";
+import { DisallowedMovedQuoteStatusError } from "@/helpers/social-post-quote";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
@@ -10991,6 +10992,245 @@ describe("Soko Bot project social tools", () => {
     expect(social.update).toHaveBeenCalledTimes(1);
   });
 
+  it("moves scheduledAt and timezone on DRAFT and NEEDS_APPROVAL posts via update_social_post without scheduling", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const service = new SokoBotRuntimeService();
+
+    for (const allowedStatus of ["DRAFT", "NEEDS_APPROVAL"] as const) {
+      social.update.mockClear();
+      social.schedule.mockClear();
+      social.get.mockResolvedValue({
+        ...post,
+        status: allowedStatus,
+        socialConnection: null,
+      });
+      social.update.mockResolvedValue({
+        ...post,
+        status: allowedStatus,
+        socialConnection: null,
+        scheduledAt: new Date(nextSlot),
+        timezone: "Europe/Berlin",
+        revision: 3,
+      });
+
+      const updated = await service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: `move-draft-time-${allowedStatus}`,
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: nextSlot,
+          timezone: "Europe/Berlin",
+        },
+      });
+
+      expect(updated).toMatchObject({
+        id: postId,
+        status: allowedStatus,
+        socialConnection: null,
+        timezone: "Europe/Berlin",
+        revision: 3,
+      });
+      expect(social.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: new Date(nextSlot),
+          timezone: "Europe/Berlin",
+        }),
+        expect.anything(),
+      );
+      expect(social.schedule).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses scheduledAt and timezone-only updates via update_social_post on SCHEDULED, FAILED, and PUBLISHED posts", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const service = new SokoBotRuntimeService();
+
+    for (const lockedStatus of ["SCHEDULED", "FAILED", "PUBLISHED"] as const) {
+      for (const patch of [
+        { scheduledAt: nextSlot },
+        { timezone: "Europe/Berlin" },
+      ]) {
+        social.update.mockClear();
+        social.get.mockResolvedValue({ ...post, status: lockedStatus });
+        await expect(
+          service.executeTool({
+            ...SCOPE,
+            capability: "update_social_post",
+            toolCallId: `refuse-time-${lockedStatus}-${Object.keys(patch)[0]}`,
+            input: { projectId, postId, revision: 2, ...patch },
+          }),
+        ).rejects.toThrow(/schedule_social_post/);
+        expect(social.update).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("rechecks status inside the transaction when a draft becomes SCHEDULED before a scheduledAt update commits", async () => {
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    social.get
+      .mockResolvedValueOnce({ ...post, status: "DRAFT" })
+      .mockResolvedValueOnce({ ...post, status: "SCHEDULED" });
+
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "draft-time-toctou",
+        input: { projectId, postId, revision: 2, scheduledAt: nextSlot },
+      }),
+    ).rejects.toThrow(/schedule_social_post/);
+    expect(social.update).not.toHaveBeenCalled();
+  });
+
+  it("moves DRAFT scheduledAt and refuses SCHEDULED scheduledAt within the same update_social_posts batch", async () => {
+    const scheduledPostId = "0190e0c9-0000-7000-8000-0000000000b9";
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    social.get.mockImplementation(async ({ postId: id }: { postId: string }) =>
+      id === scheduledPostId
+        ? { ...post, id: scheduledPostId, status: "SCHEDULED" }
+        : { ...post, id: postId, status: "DRAFT", socialConnection: null },
+    );
+    social.update.mockResolvedValueOnce({
+      ...post,
+      id: postId,
+      status: "DRAFT",
+      socialConnection: null,
+      scheduledAt: new Date(nextSlot),
+      revision: 3,
+    });
+
+    const result = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-draft-time",
+      input: {
+        projectId,
+        posts: [
+          {
+            postId,
+            revision: 2,
+            scheduledAt: nextSlot,
+            timezone: "Europe/Berlin",
+          },
+          { postId: scheduledPostId, revision: 2, scheduledAt: nextSlot },
+        ],
+      },
+    });
+
+    expect(result).toEqual({
+      saved: [{ postId, revision: 3, status: "DRAFT" }],
+      refused: [
+        {
+          postId: scheduledPostId,
+          problem: expect.stringContaining("schedule_social_post"),
+        },
+      ],
+    });
+    expect(social.update).toHaveBeenCalledTimes(1);
+    expect(social.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId,
+        scheduledAt: new Date(nextSlot),
+        timezone: "Europe/Berlin",
+        allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("refuses a draft scheduledAt edit when a dependent quote is outside DRAFT/NEEDS_APPROVAL and reports moved draft quotes in update_social_posts", async () => {
+    const blockedDraftId = "0190e0c9-0000-7000-8000-0000000000c1";
+    const movedQuoteId = "0190e0c9-0000-7000-8000-0000000000c2";
+    const scheduledQuoteId = "0190e0c9-0000-7000-8000-0000000000c3";
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const movedQuoteSlot = new Date("2026-12-03T10:00:00.000Z");
+
+    social.get.mockImplementation(
+      async ({ postId: id }: { postId: string }) => ({
+        ...post,
+        id,
+        status: "DRAFT",
+        socialConnection: null,
+      }),
+    );
+    social.update.mockImplementation(
+      async ({ postId: id }: { postId: string }) => {
+        if (id === blockedDraftId) {
+          throw new DisallowedMovedQuoteStatusError({
+            id: scheduledQuoteId,
+            status: "SCHEDULED",
+          });
+        }
+        return {
+          ...post,
+          id,
+          status: "DRAFT",
+          socialConnection: null,
+          scheduledAt: new Date(nextSlot),
+          revision: 3,
+          movedQuotes: [{ id: movedQuoteId, scheduledAt: movedQuoteSlot }],
+        };
+      },
+    );
+
+    // Single update_social_post refuses with validation error naming schedule_social_post.
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "single-blocked-quote",
+        input: {
+          projectId,
+          postId: blockedDraftId,
+          revision: 2,
+          scheduledAt: nextSlot,
+        },
+      }),
+    ).rejects.toThrow(/schedule_social_post/);
+
+    // Bulk update_social_posts refuses the blocked draft and reports moved dependent draft quotes.
+    const bulkResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-moved-quotes",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, scheduledAt: nextSlot },
+          { postId: blockedDraftId, revision: 2, scheduledAt: nextSlot },
+        ],
+      },
+    });
+
+    expect(bulkResult).toEqual({
+      saved: [
+        {
+          postId,
+          revision: 3,
+          status: "DRAFT",
+          movedQuotes: [
+            {
+              postId: movedQuoteId,
+              scheduledAt: movedQuoteSlot.toISOString(),
+            },
+          ],
+        },
+      ],
+      refused: [
+        {
+          postId: blockedDraftId,
+          problem: expect.stringContaining(scheduledQuoteId),
+        },
+      ],
+    });
+  });
+
   describe("a batch where one post takes another's words", () => {
     const otherId = "0190e0c9-0000-7000-8000-0000000000b2";
     const wait = {
@@ -13372,6 +13612,49 @@ describe("Soko Bot project social tools", () => {
       ).rejects.toThrow(SokoBotTaintedActionError);
       expect(social.update).not.toHaveBeenCalled();
     }
+
+    // Passing scheduledAt on a SCHEDULED post under web taint still fails with
+    // SokoBotTaintedActionError rather than downgrading to a generic validation error.
+    social.update.mockClear();
+    social.get.mockResolvedValue({ ...post, status: "SCHEDULED" });
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-update-scheduled-time",
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-03T09:00:00+00:00",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(social.update).not.toHaveBeenCalled();
+
+    // Moving a DRAFT whose dependent quote is SCHEDULED under web taint still
+    // throws SokoBotTaintedActionError instead of a generic validation error.
+    social.update.mockClear();
+    social.get.mockResolvedValue({ ...post, status: "DRAFT" });
+    social.update.mockRejectedValueOnce(
+      new DisallowedMovedQuoteStatusError({
+        id: "0190e0c9-0000-7000-8000-0000000000c9",
+        status: "SCHEDULED",
+      }),
+    );
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-draft-with-scheduled-quote",
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-03T09:00:00+00:00",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
   });
 
   it("rechecks post status inside the transaction when a draft is scheduled mid-flight on a tainted turn", async () => {

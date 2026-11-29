@@ -137,6 +137,16 @@ export interface MovedSocialPostQuote {
   scheduledAt: Date;
 }
 
+export class DisallowedMovedQuoteStatusError extends Error {
+  constructor(
+    readonly quote: { id: string; status: SocialPostStatus },
+    message = `Cannot move planned time because quoting post ${quote.id} has status ${quote.status}; use schedule_social_post to reschedule a post with non-draft quotes.`,
+  ) {
+    super(message);
+    this.name = "DisallowedMovedQuoteStatusError";
+  }
+}
+
 /** Move dependent schedules in the same transaction, leaving approval and ownership intact. */
 export async function moveSocialPostQuotes(
   post: {
@@ -148,6 +158,9 @@ export async function moveSocialPostQuotes(
   },
   change: { provider: string; scheduledAt: Date | null },
   tx: Prisma.TransactionClient,
+  options?: {
+    allowedStatuses?: ReadonlySet<SocialPostStatus>;
+  },
 ): Promise<MovedSocialPostQuote[]> {
   if (post.publishedExternalId) return [];
   if (change.provider !== "x") {
@@ -170,7 +183,8 @@ export async function moveSocialPostQuotes(
   )
     return [];
 
-  const moved: MovedSocialPostQuote[] = [];
+  const planned: { id: string; status: SocialPostStatus; scheduledAt: Date }[] =
+    [];
   const pending = [
     { id: post.id, oldTime: post.scheduledAt, newTime: change.scheduledAt },
   ];
@@ -186,7 +200,7 @@ export async function moveSocialPostQuotes(
         status: { notIn: ["PUBLISHED", "CANCELED"] },
         scheduledAt: { lte: parent.newTime },
       },
-      select: { id: true, scheduledAt: true },
+      select: { id: true, status: true, scheduledAt: true },
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     });
     for (const quote of quotes) {
@@ -198,17 +212,36 @@ export async function moveSocialPostQuotes(
       const scheduledAt = new Date(
         parent.newTime.getTime() + (gap > 0 ? gap : 60_000),
       );
-      await tx.socialPost.updateMany({
-        where: { id: quote.id },
-        data: { scheduledAt, nextAttemptAt: null, revision: { increment: 1 } },
-      });
-      moved.push({ id: quote.id, scheduledAt });
+      planned.push({ id: quote.id, status: quote.status, scheduledAt });
       pending.push({
         id: quote.id,
         oldTime: quote.scheduledAt,
         newTime: scheduledAt,
       });
     }
+  }
+  if (options?.allowedStatuses) {
+    const disallowed = planned.find(
+      (quote) => !options.allowedStatuses?.has(quote.status),
+    );
+    if (disallowed) {
+      throw new DisallowedMovedQuoteStatusError({
+        id: disallowed.id,
+        status: disallowed.status,
+      });
+    }
+  }
+  const moved: MovedSocialPostQuote[] = [];
+  for (const quote of planned) {
+    await tx.socialPost.updateMany({
+      where: { id: quote.id },
+      data: {
+        scheduledAt: quote.scheduledAt,
+        nextAttemptAt: null,
+        revision: { increment: 1 },
+      },
+    });
+    moved.push({ id: quote.id, scheduledAt: quote.scheduledAt });
   }
   return moved;
 }

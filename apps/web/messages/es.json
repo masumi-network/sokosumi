@@ -12121,6 +12121,7 @@
         "filtered": "Nada programado coincide con estos filtros.",
         "hint": "Aquí aparecen las tareas con hora de inicio, las ejecuciones de programaciones y las publicaciones con fecha.",
         "createHint": "{view, select, agenda {Usa «Programar una tarea» para añadir una.} other {Usa «Programar una tarea» o haz clic en un día para empezar en esa fecha.}}",
+        "createHintMobile": "Toca <plus>+</plus> para programar una tarea.",
         "socialOnly": "No hay publicaciones sociales programadas en este periodo."
       },
       "schedules": {
@@ -12244,6 +12245,7 @@
       "tableMenu": "Opciones de tabla",
       "rename": "Renombrar tabla",
       "exportCsv": "Exportar CSV",
+      "exportXlsx": "Exportar archivo de Excel",
       "restore": "Restaurar tabla",
       "archive": "Archivar tabla",
       "archivedNotice": "Esta tabla está archivada, así que es de solo lectura.",
@@ -12362,6 +12364,7 @@
         "csvLimit": "Los archivos CSV pueden tener hasta 5 MB.",
         "csvColumns": "Los archivos CSV pueden contener hasta 100 columnas.",
         "csvRows": "Los archivos CSV pueden contener hasta 10.000 filas de datos.",
+        "xlsxCell": "Una celda supera el límite de Excel (32.767 caracteres). Exporta en CSV.",
         "csv": "Comprueba las comillas y los separadores del archivo CSV.",
         "sheet": "No se pudo leer este archivo de Excel. Comprueba que se abre en Excel y vuelve a intentarlo.",
         "csvHeaders": "Asigna un encabezado no vacío a cada columna del CSV.",
