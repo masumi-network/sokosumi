@@ -4,6 +4,7 @@ import {
   NETWORKS,
   type Network,
   networkKey,
+  otherNetwork,
   requireNetwork,
   requireNetworkOn,
 } from "./network";
@@ -62,6 +63,12 @@ describe("requireNetwork", () => {
   });
 });
 
+describe("otherNetwork", () => {
+  it("names the other of the two Networks", () => {
+    expect(NETWORKS.map(otherNetwork)).toEqual(["preprod", "mainnet"]);
+  });
+});
+
 describe("isPreprodOn", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -77,6 +84,25 @@ describe("isPreprodOn", () => {
 
   it("is true when the flag is on and the three schema names are all different and none `public`", async () => {
     expect(await preprodOn(PREPROD_ON)).toBe(true);
+  });
+});
+
+describe("networksThatAreOn", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("returns Mainnet while Preprod is off", async () => {
+    const network = await freshNetworkModule({
+      ...PREPROD_ON,
+      NETWORK_PREPROD_ENABLED: "false",
+    });
+    expect(network.networksThatAreOn()).toEqual(["mainnet"]);
+  });
+
+  it("returns Mainnet and Preprod while Preprod is on", async () => {
+    const network = await freshNetworkModule(PREPROD_ON);
+    expect(network.networksThatAreOn()).toEqual(["mainnet", "preprod"]);
   });
 });
 

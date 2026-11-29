@@ -180,7 +180,7 @@
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Switch workspace",
-      "switchOrganization": "Switch organisation",
+      "switchWorkspaceCurrent": "Switch workspace (current: {name})",
       "personalAccount": "Personal account",
       "createWorkspace": "Create workspace",
       "organizationsHeading": "Organizations",
@@ -450,6 +450,7 @@
           "download": "Download",
           "copy": "Copy",
           "copySuccess": "Result copied to clipboard",
+          "copyFormattedSuccess": "Result copied with formatting",
           "copyError": "Failed to copy result",
           "maximize": "Maximize",
           "expand": "Expand",
@@ -464,6 +465,7 @@
           "exportDocxError": "Failed to export Word document",
           "exportAsPdf": "Export as PDF",
           "exportAsDocx": "Export as Word document",
+          "exportTooLarge": "This file is too large to export. The limit is {limit, number} MB.",
           "exportAsMarkdown": "Export as Markdown",
           "Refund": {
             "error": "Failed to request refund",
@@ -687,7 +689,7 @@
           "emailError": "Failed to send invites"
         },
         "Errors": {
-          "createFailed": "Failed to create organization",
+          "createFailed": "Could not create the organization. Try again.",
           "unauthorizedAction": "Log in"
         }
       },
@@ -1828,7 +1830,7 @@
         "review": "Review on the assistant page",
         "task": "Task",
         "chainDepth": "Assistant-to-assistant reply {depth} of {max}. A person writing here resets the count.",
-        "chainRoomRate": "{count} of {max} assistant messages in this room this hour.",
+        "chainRoomRate": "{count} of {max} assistant messages in this chat this hour.",
         "chainLastHop": "This is the last hop — it will not wake anyone else.",
         "source": {
           "inbox": "From your inbox",
@@ -3666,6 +3668,13 @@
             "cancel": "Cancel"
           },
           "upload": "Upload",
+          "useOrganization": "Copy {organization} brand",
+          "copy": "Copy",
+          "organizationTitle": "{organization} brand",
+          "organizationHint": "Start with your organization's DESIGN.md. The copy is this project's own to edit.",
+          "or": "or",
+          "organizationAlreadySet": "This project already has a brand.",
+          "organizationCopied": "Copied the {organization} brand",
           "moreActions": "Brand actions"
         },
         "backToProject": "Back to project",
@@ -4760,10 +4769,20 @@
         "error": "Could not prepare suggestions from the project website. Try again."
       },
       "BrandKit": {
+        "logo": "Logo",
+        "look": "Colors and fonts",
+        "copy": "Brand copy",
+        "assets": "Brand images",
+        "assetHint": "Add mascots, illustrations, or other images for Content Studio to use as visual references.",
+        "addAsset": "Add image",
+        "removeAsset": "Remove {name}",
+        "removeImage": "Remove",
+        "assetError": "Could not update the brand images.",
+        "retryAsset": "Try again",
         "websiteLookDraft": "Colors and fonts suggested from your website. Edit them before saving the look.",
         "discardWebsiteLook": "Discard suggested look",
         "cancelLook": "Cancel look edits",
-        "editLook": "Edit colors and fonts",
+        "editLook": "Edit",
         "resetLook": "Use project design",
         "colorsHelp": "Enter up to eight hex colors, one per line, such as #23453C.",
         "fonts": "Fonts",
@@ -4779,7 +4798,7 @@
         "websiteProfileAdded": "Website suggestions added. Review the brand voice and audience before saving.",
         "websiteCopyEmpty": "There’s no new website copy to add.",
         "websiteCopyError": "Could not read copy from the project website. Try again.",
-        "extractWebsiteStyle": "Extract colors and fonts",
+        "extractWebsiteStyle": "From website",
         "websiteStyleHelp": "Extracting the website’s style replaces the project design guide.",
         "websiteStyleSaved": "Website style saved to the project design guide.",
         "logoFile": "Project logo file",
@@ -8015,7 +8034,9 @@
           "365": "365 days",
           "all": "All"
         },
+        "all": "All",
         "empty": "No page change was tracked in this period.",
+        "emptyFiltered": "No tracked page change matches these filters.",
         "customer": "Customer",
         "page": "Page",
         "suggestion": "Suggestion",
@@ -8029,6 +8050,7 @@
         "notYet": "Not yet",
         "windowRange": "{start} to {end}",
         "readyOn": "Data final on {date}",
+        "closingEvidence": "{row} · {device}: baseline {baseline}, rechecked {checked}",
         "sources": {
           "cuso_done": "Marked done",
           "audit_recheck": "Audit recheck"
@@ -8036,6 +8058,9 @@
         "states": {
           "waiting_crawl": "Waits for crawl",
           "waiting_window": "Waits for window",
+          "ready": "Ready for verdict",
+          "waiting_retry": "Waits for more data",
+          "measured": "Measured",
           "not_measurable": "Not measurable"
         },
         "reasons": {
@@ -8043,7 +8068,8 @@
           "not_connected": "Search Console is not connected.",
           "no_property": "No Search Console property covers the page.",
           "inspection_failed": "URL Inspection failed or was refused.",
-          "not_crawled_yet": "Google has not crawled the page since the change."
+          "not_crawled_yet": "Google has not crawled the page since the change.",
+          "worker_failed": "The SEO worker gave no verdict after three claims."
         }
       },
       "CmoSpend": {
@@ -8369,6 +8395,38 @@
           "help": "Training opt-ins only. Brand text omitted; image links expire in 10 minutes.",
           "download": "Download JSONL",
           "error": "Failed to export ad data. Try again."
+        }
+      },
+      "PreprodAccess": {
+        "title": "Preprod access",
+        "noEffect": "Nothing reads this switch yet: it does not change what anyone can do.",
+        "state": "{enabled, select, true {On} other {Off}}",
+        "saved": "{enabled, select, true {Preprod access is on.} other {Preprod access is off.}}",
+        "history": {
+          "title": "Recent changes",
+          "entry": "{enabled, select, true {Switched on} other {Switched off}} by {operator}",
+          "unknown": "an unknown admin",
+          "empty": "No changes yet."
+        },
+        "dialog": {
+          "title": "{enabled, select, true {Switch Preprod access on?} other {Switch Preprod access off?}}",
+          "description": "{enabled, select, true {{type, select, user {The user} other {The Organization}} {name} gets Preprod access.} other {{type, select, user {The user} other {The Organization}} {name} loses Preprod access.}} Your name and the reason are recorded with the change.",
+          "reasonLabel": "Reason",
+          "reasonHint": "Ticket id, no personal details.",
+          "reasonRequired": "Enter a reason.",
+          "cancel": "Cancel",
+          "confirm": "{enabled, select, true {Switch on} other {Switch off}}"
+        },
+        "errors": {
+          "forbidden": "Not allowed: only an admin signed in as themselves can change Preprod access.",
+          "notFound": "{type, select, user {This user no longer exists.} other {This Organization no longer exists.}}",
+          "invalid": "The change was not accepted. Check the reason and try again.",
+          "failed": "The change could not be saved. Try again."
+        },
+        "unavailable": {
+          "title": "Preprod access could not be loaded.",
+          "description": "The rest of the page works.",
+          "retry": "Try again"
         }
       }
     },
@@ -10040,7 +10098,7 @@
         "participants": "Members",
         "selectedParticipants": "{count, plural, one {# selected} other {# selected}}",
         "cannotRemoveSelf": "You can't remove yourself",
-        "humans": "Humans",
+        "humans": "People",
         "coworkers": "AI coworkers",
         "personalAssistants": "Personal assistants",
         "cancel": "Cancel",
@@ -10074,7 +10132,7 @@
         "empty": "Choose who to message.",
         "chooseRecipientError": "Choose a recipient.",
         "removeRecipient": "Remove {name}",
-        "groupDirectHumansOnly": "Group direct messages are humans only.",
+        "groupDirectHumansOnly": "Group direct messages are for people only.",
         "coworkerDirectOneToOneOnly": "Coworker direct messages are 1:1.",
         "personalAssistantDirectOneToOneOnly": "Personal assistant direct messages are 1:1.",
         "openFailed": "Could not open the conversation. Try again."
@@ -10089,6 +10147,8 @@
         "replyBadge": "Thread reply"
       },
       "Toolbar": {
+        "more": "More composer options",
+        "emojiAndStickers": "Emoji & stickers",
         "mention": "Mention coworker",
         "attach": "Attach file",
         "dropToAttach": "Drop files to attach",
@@ -10231,7 +10291,7 @@
         "unpin": "Unpin message",
         "pinned": "Pinned",
         "messageRequired": "Message is required.",
-        "roomRequired": "Room is required.",
+        "roomRequired": "Chat is required.",
         "pinError": "Could not pin message.",
         "unpinError": "Could not unpin message.",
         "statePinned": "The message is pinned.",
@@ -10302,6 +10362,9 @@
         "sendToSelfError": "Failed to send to yourself",
         "sendToSelfOpen": "Open"
       },
+      "ReplyPrivately": {
+        "action": "Reply privately"
+      },
       "MentionAll": {
         "label": "Everyone"
       },
@@ -10338,15 +10401,18 @@
       "CreateWizard": {
         "title": "Create a channel",
         "nameLabel": "Name",
-        "namePlaceholder": "e.g. Welcome",
-        "nameHelp": "Shown in the sidebar. It starts from the handle; you can change it here.",
-        "slugLabel": "Handle",
-        "slugPlaceholder": "welcome",
-        "slugHelp": "Unique among channels. You cannot change it after creating.",
-        "slugTaken": "This channel handle already exists. Browse channels to find it.",
-        "slugInvalid": "Enter a valid handle.",
-        "slugChecking": "Checking handle…",
-        "slugCheckFailed": "Could not check this handle. Try again.",
+        "namePlaceholder": "e.g. Launch plans",
+        "linkHelp": "Link: <link>#{slug}</link>.",
+        "linkPermanent": "You can't change the link later.",
+        "linkEmpty": "The channel link comes from the name. You can't change the link later.",
+        "changeLink": "Change link",
+        "slugLabel": "Link",
+        "slugPlaceholder": "launch-plans",
+        "slugHelp": "Unique among channels. You can't change it after creating.",
+        "slugTaken": "A channel with this link already exists. Change the link, or browse channels to find it.",
+        "slugInvalid": "Enter a link with letters or numbers.",
+        "slugChecking": "Checking link…",
+        "slugCheckFailed": "Could not check this link. Try again.",
         "handleChrome": "# {slug}",
         "topicLabel": "Topic",
         "topicPlaceholder": "What is this channel about?",
@@ -10354,7 +10420,7 @@
         "back": "Back",
         "create": "Create",
         "addPeopleTitle": "Add people to {name}",
-        "addAll": "Add all {count} members of {organization}",
+        "addAll": "Add everyone in {organization} ({count, plural, one {# member} other {# members}})",
         "addSpecific": "Add specific people",
         "addSpecificHelp": "Select people and AI coworkers to add to this channel."
       },
@@ -10588,7 +10654,7 @@
         "markAllRead": "Mark all as read",
         "markAllReadError": "Couldn't mark everything as read. Try again.",
         "caughtUpTitle": "You're caught up",
-        "caughtUpDescription": "Nothing new needs you since you last read your rooms.",
+        "caughtUpDescription": "Nothing new needs you since you last read your chats.",
         "firstCatchUpTitle": "Nothing to catch up on yet",
         "firstCatchUpDescription": "When people talk in your channels and chats, the gist and anything waiting on you shows up here.",
         "firstCatchUpCreateChannel": "Create a channel",
@@ -10608,7 +10674,13 @@
         "createTask": "Create a task",
         "editTags": "Edit tags",
         "editTagsTitle": "Tags for this message",
-        "editTagsNote": "Everyone in the room sees your change.",
+        "editTagsNote": "Everyone in this chat sees your change.",
+        "moreTags": "More tags",
+        "Confidence": {
+          "veryLikely": "Very likely",
+          "likely": "Likely",
+          "byHand": "Added by hand"
+        },
         "taskDue": "Due {date}",
         "taskSource": "From the chat:",
         "taskFrom": "{name} wrote:",
@@ -10672,7 +10744,7 @@
           "emptyTitle": "No decisions yet",
           "emptyHint": "We find them in channels and in chats with other people who allow it. Notes to yourself are never tagged.",
           "loadOlder": "Load older",
-          "note": "We find these for you. If one is wrong, choose “Not a decision”. It leaves this list for everyone in its room, and the message keeps its other tags.",
+          "note": "We find these for you. If one is wrong, choose “Not a decision”. It leaves this list for everyone in that chat, and the message keeps its other tags.",
           "notDecision": "Not a decision",
           "notDecisionFor": "Not a decision: {message}",
           "notDecisionError": "Couldn't change that. Try again.",
@@ -10690,7 +10762,7 @@
         },
         "Briefing": {
           "welcomeBack": "Welcome back",
-          "unread": "{messages, plural, one {# unread message} other {# unread messages}} in {rooms, plural, one {# room} other {# rooms}}",
+          "unread": "{messages, plural, one {# unread message} other {# unread messages}} in {rooms, plural, one {# chat} other {# chats}}",
           "unreadSince": "{unread} since {date}",
           "waitingOnYou": "Waiting on you",
           "whileAway": "What happened",
@@ -10777,6 +10849,7 @@
       "uploadFab": "Upload file",
       "folder": "Folder",
       "createFolder": "New",
+      "emptyNewFolder": "New folder",
       "folderName": "Folder name",
       "createFolderDialogTitle": "Create new folder",
       "createFolderDialogDescription": "Enter a name for the new folder",
@@ -10887,7 +10960,7 @@
         "retry": "Retry",
         "loadMore": "Load more",
         "emptyTitle": "Your files will appear here",
-        "emptyDescription": "Upload a file and it will appear here.",
+        "emptyDescription": "Upload a file, or make a folder to sort them.",
         "noMatchesTitle": "No accessible matches",
         "noMatchesDescription": "Try a different wording, or clear the filters.",
         "statusLoading": "Loading files",
@@ -10917,6 +10990,7 @@
         "bulkClear": "Clear selection",
         "bulkDelete": "Delete",
         "bulkMove": "Move",
+        "bulkCombinePdf": "Combine PDFs",
         "bulkShare": "Share",
         "bulkDeleteTitle": "Delete {count, plural, one {# file} other {# files}}?",
         "bulkDeleteDescription": "They are removed for everyone in this Files workspace. This can't be undone.",
@@ -10979,7 +11053,14 @@
         },
         "previewHeading": "Preview",
         "previewOpen": "Open",
+        "readmeLabel": "About this folder",
+        "readmeShowMore": "Show more",
+        "readmeShowLess": "Show less",
+        "readmeMedia": "Open media",
+        "readmeMediaNamed": "Open media: {name}",
         "previewDownload": "Download",
+        "previewDownloadOriginal": "Original file",
+        "previewExportTooLarge": "Too large to export as PDF or Word. The limit is {limit, number} MB; the original file still downloads.",
         "previewLoading": "Loading preview",
         "previewUnavailable": "This preview could not be loaded. The download still works.",
         "previewNotRenderable": "No inline preview for this file type. Open it in a tab, or download it.",
@@ -11075,6 +11156,8 @@
         "manage": "Manage room",
         "loading": "Loading data room",
         "loadFailed": "Could not load the data room",
+        "loadFailedDescription": "It may have been closed, or it belongs to another workspace.",
+        "retry": "Try again",
         "backToFiles": "Back to Files",
         "copyLink": "Copy link",
         "linkCopied": "Link copied",
@@ -11230,6 +11313,23 @@
           "saved": "Settings saved",
           "saveFailed": "Could not save the settings"
         }
+      },
+      "CombinePdf": {
+        "title": "Combine {count, plural, one {# PDF} other {# PDFs}}",
+        "description": "Pages follow this order. You get one PDF to download; nothing is saved in Files and the originals stay as they are.",
+        "moveUp": "Move {name} up",
+        "moveDown": "Move {name} down",
+        "nameLabel": "File name",
+        "defaultName": "Combined",
+        "cancel": "Cancel",
+        "download": "Download",
+        "downloaded": "Downloaded {name}",
+        "tooLarge": "These files add up to more than 50 MB. Combine fewer at once.",
+        "tooComplex": "{name} has too many pages or too much data to combine. Combine fewer at once.",
+        "resultTooLarge": "The combined PDF would be too large. Combine fewer at once.",
+        "unreadable": "{name} could not be read as a PDF. It may be broken or password-protected. Nothing was downloaded.",
+        "mixedRoom": "Combine files from one data room, or files outside any room.",
+        "failed": "Failed to combine the PDFs. Try again."
       },
       "Crop": {
         "open": "Crop for social",
@@ -12100,6 +12200,7 @@
       "create": "Create table",
       "save": "Save",
       "retry": "Retry",
+      "openFailed": "Can't open this table",
       "openTable": "Open table",
       "loading": "Loading…",
       "showArchivedRows": "Show archived rows",
@@ -12134,7 +12235,7 @@
       "exportCsv": "Export CSV",
       "restore": "Restore table",
       "archive": "Archive table",
-      "archivedNotice": "This table is archived. Restore it to continue editing.",
+      "archivedNotice": "This table is archived, so it is read-only.",
       "view": "Saved view",
       "allRows": "All rows",
       "configureView": "View settings",
@@ -12151,10 +12252,13 @@
       "sortAscending": "Sort ascending",
       "sortDescending": "Sort descending",
       "noRows": "No rows in this view. Add a row or change your filters.",
+      "noRowsArchived": "No rows. Restore the table to add some.",
+      "noRowsArchivedFiltered": "No rows in this view. Change the view or its filters.",
       "liveUpdates": "Live updates every 3 seconds. Edits are checked for conflicts.",
       "enrichDescription": "The task can write only to your selected rows and output columns. No sending or outreach is authorized.",
       "historyDescription": "Each batch records changes and sources. Undo stops if a value was changed later.",
       "archiveDescription": "Archiving keeps data and history. You can restore this table from Files.",
+      "restoreDescription": "Restoring makes this table editable again, with its data and history.",
       "tableSettings": "Changes apply to this live table.",
       "viewName": "View name",
       "visibleColumns": "Visible columns",
@@ -12382,7 +12486,8 @@
         "mine": "Nobody you have talked to yet. Everyone you email or meet shows up here.",
         "recent": "Nobody was added in the last two weeks.",
         "list": "This list is empty. Select people in All contacts and add them here.",
-        "archived": "No archived contacts. People you archive show up here, ready to restore."
+        "archived": "No archived contacts. People you archive show up here, ready to restore.",
+        "quiet": "Nobody has gone quiet. People you have not talked to in 60 days show up here."
       },
       "views": {
         "label": "Contact views",
@@ -12975,6 +13080,17 @@
         "import": "Import",
         "cancel": "Cancel",
         "done": "Done"
+      },
+      "quiet": {
+        "title": "Gone quiet",
+        "hint": "People you talked to before, not in the last 60 days, with no follow-up planned.",
+        "open": "{count, plural, =1 {1 gone quiet} other {# gone quiet}}",
+        "followUp": "Follow up next week",
+        "followUpShort": "Next week",
+        "followUpFor": " for {name}",
+        "followUpOn": "Follow-up {date}",
+        "followUpSet": "Follow-up with {name} planned for next week",
+        "lastTalked": "Last talked {when}"
       }
     },
     "Fundraising": {
@@ -13052,7 +13168,9 @@
         "hint": "Describe who you are raising from; Exa reads fund pages and deal news and suggests people with a reason and a source.",
         "hintSuggested": "Add the ones worth a conversation; dismissed people are never suggested again.",
         "hintNoExa": "Exa is not configured on this server, so searching is off.",
+        "hintNoExaShort": "Search is off",
         "find": "Find investors",
+        "review": "Review",
         "add": "Add",
         "addAll": "Add all",
         "dismiss": "Dismiss",
@@ -13844,6 +13962,13 @@
         "before": "Before",
         "after": "Suggested change",
         "noBefore": "No previous value recorded",
+        "draft": "Opening text draft",
+        "draftBefore": "Current opening",
+        "draftAfter": "Suggested opening",
+        "copyDraft": "Copy draft",
+        "draftNote": "The SEO bot compared the numbers and names in the draft with the page. This check can miss a false claim. Read the draft before you publish it.",
+        "draftDevice": "This draft is only for the {device, select, mobile {mobile} desktop {desktop} other {{device}}} page.",
+        "draftHeldBack": "The SEO bot held its draft back: {reason}",
         "recommended": "Recommended",
         "unavailable": "Task unavailable",
         "task_created": "Draft task created",
@@ -14167,6 +14292,7 @@
         "graphLabel": "SEO activity, newest first",
         "auditRun": "Audit results",
         "checkRun": "Check results",
+        "crawlRun": "Crawl results",
         "recheckRun": "Recheck results",
         "analysisRequested": "Check requested",
         "metricsSynced": "Statistics synced",
@@ -14174,6 +14300,7 @@
         "scopeChanged": "Page selection changed",
         "pageChanged": "Page change recorded",
         "checkSummary": "{checked, plural, one {# test} other {# tests}}",
+        "crawlSummary": "{read, plural, one {# page read} other {# pages read}}",
         "sourceDetails": "Details",
         "resultsSaved": "Results saved",
         "incomplete": "Some requested work could not be completed.",
@@ -14224,6 +14351,7 @@
         "links": "Backlink overview",
         "audit_lite": "Custom check",
         "audit_full": "Full audit",
+        "crawl_next": "Next 500 pages",
         "keywords": "Keywords, one per line",
         "competitors": "Competitor URLs, one per line",
         "country": "Search country",
@@ -14603,16 +14731,20 @@
         "sortWorst": "{column}, worst first"
       },
       "planMessage": {
+        "handoffLead": "Use the selected audit to work through these steps in order. Check the current page before editing. For changes already implemented, verify the result before doing more work.",
         "title": "Your plan",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
+        "overview": "Audit overview & figures",
         "direction": "Direction:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
         "wording": "Suggested wording",
         "check": "How you will know it worked",
+        "stepDetails": "Details & how to verify",
         "stepActions": "Actions for this step",
+        "supporting": "Plan scope and assumptions",
         "later": "What I did not choose, and why",
         "revisit": "What would change this plan",
         "window": "Target month: {month}",
@@ -14746,8 +14878,10 @@
         },
         "researchCompetitors": "Research competitors",
         "verdict": {
-          "issues": "{count, plural, one {# issue to fix} other {# issues to fix}}",
+          "actions": "{count, plural, one {# thing to fix} other {# things to fix}}",
+          "issuesFound": "{count, plural, one {# issue found in the last check} other {# issues found in the last check}}",
           "waiting": "{count, plural, one {# suggestion to review} other {# suggestions to review}}",
+          "andSuggestions": "{lead}. {count, plural, one {# suggestion to review} other {# suggestions to review}}",
           "clear": "No issues found in the last check",
           "noCheck": "No check yet. Run one to find issues.",
           "noCheckOff": "No check yet",
@@ -14769,7 +14903,11 @@
         },
         "openAction": "Open action",
         "changeProperty": "Change property",
-        "chooseProperty": "Choose property"
+        "chooseProperty": "Choose property",
+        "fixState": {
+          "failing": "Still failed in the check on {day}",
+          "notTested": "Not tested again since {day}"
+        }
       },
       "scopeFilters": "Filters",
       "unmeasuredColumns": "Not measured for these rows yet: {columns}.",
@@ -14788,6 +14926,7 @@
         "scopeChanges": "{count, plural, one {# page selection change} other {# page selection changes}}",
         "label": "Checks",
         "running": "Running",
+        "queued": "Waiting to start",
         "left": "about {minutes} min left",
         "late": "longer than usual",
         "earlier": "Earlier check ({day}).",
@@ -14800,6 +14939,36 @@
         "shownUntil": "Showing up to {day}.",
         "scheduled": "Scheduled",
         "next": "Next check"
+      },
+      "runDiff": {
+        "title": "Since the check on {day}",
+        "cardTitle": "Test results since the check on {day}",
+        "open": "What changed since the check before",
+        "issues": "Failed page tests: {from, number} before, {to, number} now",
+        "issuesNow": "Failed page tests now: {to, number}",
+        "new": "New ({count, number})",
+        "fixed": "Fixed ({count, number})",
+        "stillOpen": "Still failing ({count, number})",
+        "none": "None",
+        "more": "and {count, number} more",
+        "notCheckedAgain": "{count, plural, one {# earlier issue has no clear result in this check. It counts as neither fixed nor still failing.} other {# earlier issues have no clear result in this check. They count as neither fixed nor still failing.}}",
+        "notCheckedBefore": "{count, plural, one {# open issue has no clear result in the earlier check. It does not count as new.} other {# open issues have no clear result in the earlier check. They do not count as new.}}",
+        "moves": "Ranking moves ({count, number})",
+        "noMoves": "No ranking moves to show.",
+        "notComparable": {
+          "title": "Not compared with the check before",
+          "market": "The two checks used different markets, so their issues are not compared.",
+          "rulebook": "The tests changed between the two checks, so their issues are not compared.",
+          "pages": "One of the two checks did not read every selected page, so their issues are not compared."
+        },
+        "all": "Comparison details",
+        "count": {
+          "new": "New",
+          "fixed": "Fixed",
+          "stillOpen": "Still failing"
+        },
+        "rulebookChange": "The tests changed between the two checks. {compared, plural, one {# test both checks ran is} other {# tests both checks ran are}} compared, {other, number} left out.",
+        "firstNew": "First new failed tests"
       },
       "filterDates": "Filter by date",
       "syncNow": "Sync now",
@@ -14883,8 +15052,11 @@
         "check": "Run the first check",
         "checkBody": "The agent reads your pages, finds issues and drafts fixes. You approve each one.",
         "checkRunning": "The agent is checking your pages. You can leave this page: the results show here when the check is done.",
+        "checkQueued": "The agent has not started the check yet. You can leave this page: the results show here when the check is done.",
         "checkStarted": "Started {when}.",
         "checkStartedNow": "Started just now.",
+        "checkRequested": "Requested {when}.",
+        "checkRequestedNow": "Requested just now.",
         "checkRunningBadge": "Check running",
         "checkFailed": "The last check did not finish. Run it again.",
         "checkEnded": "The check ended.",
@@ -15412,7 +15584,7 @@
           },
           "38": {
             "title": "Export and date presets",
-            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, and “What changed in organic visits”. The CSV separator follows the app language, not the computer's region."
+            "missing": "No comparison with the same period last year. Export is unavailable for “Countries and devices”, “AI assistants”, “What changed in organic visits”, and “Site speed”. The CSV separator follows the app language, not the computer's region."
           },
           "39": {
             "title": "AI Overview citation history",
@@ -15532,21 +15704,14 @@
         }
       },
       "pageSpeed": {
-        "overTarget": "Over the 2.5 s lab target",
-        "withinTarget": "Within the 2.5 s lab target",
         "title": "Page speed",
-        "lab": "Lighthouse test",
+        "lab": "Lab test (Lighthouse)",
         "field": "Speed for real visitors",
-        "scope": {
-          "url": "This URL",
-          "origin": "Entire origin",
-          "normalized": "Normalized URL group"
-        },
         "scores": "Lighthouse scores (out of 100)",
         "unavailable": "Google could not return usable measurements.",
         "not_checked": "Not checked in this audit.",
         "no_data": "Google reported no real-user data for this URL.",
-        "quota": "Google’s test limit was reached.",
+        "quota": "A test limit was reached.",
         "deadline": "The test ran out of time.",
         "single": "One run",
         "multiple": "Median of {ok} usable runs out of {runs}",
@@ -15560,18 +15725,210 @@
         "metricsTitle": {
           "lcp": "Largest item appears (LCP)",
           "fcp": "First content appears (FCP)",
-          "tbt": "Total blocking time",
-          "si": "Speed index",
+          "tbt": "Time the page is too busy to respond (TBT)",
+          "si": "How fast the page fills in (speed index)",
           "cls": "Unexpected layout shifts (CLS)",
-          "inp": "Interaction to next paint",
-          "ttfb": "Time to first byte"
+          "inp": "Response to a tap or click (INP)",
+          "ttfb": "Server starts to answer (TTFB)"
         },
         "insights": "What to investigate",
-        "p75": "75th percentile",
+        "p75": "3 of 4 visits were at least this fast (75th percentile)",
         "date": "Audit date",
         "budget": "The audit used its PageSpeed request budget.",
         "unsafe": "The audit could not verify a public landing page.",
-        "paintTime": "{device} · largest item appeared in {time}"
+        "status": {
+          "good": "Good",
+          "needs_improvement": "Needs improvement",
+          "poor": "Poor",
+          "too_little_data": "Too little data"
+        },
+        "limit": "Good: up to {good} · poor: over {poor}",
+        "vitals": "Each status compares the value with Google’s limits (Core Web Vitals).",
+        "source": {
+          "field": "Real visitors",
+          "fieldOrigin": "Real visitors, whole site",
+          "fieldGroup": "Real visitors, group of similar pages",
+          "lab": "Lab test",
+          "mixed": "Differs by device"
+        },
+        "caveat": {
+          "origin": "Google has too few visits to this page alone. These values are for the whole site, so they do not describe this page.",
+          "normalized": "These values are for a group of similar addresses, so they can differ for this page."
+        },
+        "labNote": "A lab test loads the page once on a simulated device. It shows what to fix, but real visitors can see other values.",
+        "labNoInp": "A lab test cannot measure the response to taps and clicks.",
+        "labVersion": "Lighthouse {version}",
+        "auditedPage": "The audit tested {url}. That address leads to this page.",
+        "noReadable": "No readable measurement.",
+        "verdict": {
+          "pass": "Within all limits",
+          "passOn": "Within all limits on {devices}",
+          "over": "Over a limit: {metrics}",
+          "unknown": "Not known"
+        },
+        "metricShort": {
+          "lcp": "loading (LCP)",
+          "inp": "response (INP)",
+          "cls": "layout shifts (CLS)"
+        }
+      },
+      "siteSpeed": {
+        "title": "Site speed",
+        "description": "How fast the main pages load, measured against Google’s limits.",
+        "column": {
+          "page": "Page",
+          "tier": "Check",
+          "devices": "Devices",
+          "status": "Speed",
+          "source": "Measured by",
+          "trend": "Trend"
+        },
+        "tier": {
+          "full": "Full check",
+          "reduced": "Short check, one device",
+          "none": "Not checked"
+        },
+        "audited": "Page of this audit",
+        "cause": {
+          "action": "Added because it is on the path to the site's main action",
+          "keyword": "Added because it ranks for a tracked keyword",
+          "template": "Added as an example of a page type",
+          "entry": "Added because visitors often arrive here",
+          "risk": "Added because it is likely to be slow"
+        },
+        "showMore": "Show {count} more pages",
+        "trend": {
+          "better": "Getting better",
+          "worse": "Getting worse",
+          "steady": "Steady",
+          "none": "No trend yet"
+        },
+        "trendTitle": "Real visitors, week by week",
+        "trendText": "{metric}: {first} in the 28 days to {firstDate}, {last} in the 28 days to {lastDate}.",
+        "trendLimit": "The dashed line is the good limit: {good}.",
+        "trendWeek": "28 days to {date}: {value}",
+        "trendWeekNone": "28 days to {date}: no data",
+        "noTrend": {
+          "incompatible_population": "Earlier weeks measured a different group of visits, so they cannot be compared.",
+          "unavailable": "Earlier weeks could not be read or verified.",
+          "legacy_unverified": "This audit could not verify that the earlier weeks measured the same group of visits. Run a new audit to check for a trend.",
+          "too_few": "Too few weeks with data to show a trend.",
+          "no_series": "No weekly chart is available for this measurement."
+        },
+        "deviceReason": {
+          "crux-url": "Short check on {device}: {share} of the page loads Google measured for this address or similar addresses were on it.",
+          "crux-origin": "Short check on {device}: {share} of the page loads Google measured for the site were on it.",
+          "page-type": "Short check on {device}, the usual device for this kind of page.",
+          "default": "Short check on {device}, the default device.",
+          "unknown": "Short check on {device}.",
+          "stopped": "The default device is {device}: the check found no device shares before it stopped."
+        },
+        "mix": "Page loads: {phone} phone · {desktop} desktop · {tablet} tablet",
+        "notChecked": "Pages not checked: {count}. {reason}",
+        "gap": {
+          "limit": "The audit checks a limited number of pages for speed.",
+          "deadline": "The audit ran out of time.",
+          "quota": "A CrUX rate limit was reached.",
+          "other": "The speed test did not finish."
+        }
+      },
+      "siteCrawl": {
+        "title": "Site crawl",
+        "read": "Pages read: {count}",
+        "stop": {
+          "pageCap": "Stopped at the page limit",
+          "depthCap": "Stopped at the depth limit",
+          "templateCap": "Stopped at the limit for one page template",
+          "linkCap": "Stopped at the link limit",
+          "time": "Stopped at the time limit",
+          "rateLimited": "Stopped: the site limited the request rate",
+          "robots": "Stopped: robots.txt blocks the crawl",
+          "fetchFailed": "Stopped: a fetch failed"
+        },
+        "notCrawled": "The audit could not crawl the site",
+        "notDetermined": "Not determined",
+        "missing": "This report has no result for this check.",
+        "clear": "No problem found",
+        "otherGaps": "What the crawl could not see",
+        "showMore": "Show {count} more",
+        "listed": "The crawl lists {listed} of {total}.",
+        "candidates": "A script may add a link to these pages, so they are not confirmed orphans.",
+        "status": "Status {status}",
+        "from": "Linked from",
+        "kind": {
+          "javascript": "Reached through JavaScript",
+          "nofollowOnly": "Only nofollow links",
+          "loop": "Loop",
+          "tooManyHops": "Too many hops",
+          "targetNot2xx": "Canonical target is not 2xx",
+          "otherHost": "Canonical on another host",
+          "conflicting": "Canonicals conflict",
+          "changedInRender": "JavaScript changes the canonical",
+          "removedInRender": "JavaScript removes the canonical",
+          "unreadable": "Canonical cannot be read"
+        },
+        "count": {
+          "linkingPages": "Linking pages: {count}",
+          "pages": "Pages: {count}",
+          "shellPages": "Shell pages: {count}"
+        },
+        "left": {
+          "links": "Links not judged: {count}",
+          "pages": "Pages not checked: {count}",
+          "compared": "Pages undecided: {count}",
+          "sitemapUrls": "Sitemap URLs not checked: {count}",
+          "canonicals": "Pages not judged: {count}",
+          "seen": "Pages not seen: {count}"
+        },
+        "noSitemapPage": "The sitemap names no page on this site.",
+        "noPages": "The crawl read no page of this site.",
+        "olderReport": "This report is from before this check.",
+        "stopped": "The crawl stopped before it read each page and link.",
+        "undecided": "Not determined: {count} checks",
+        "openPage": "show the Audit's checks of this page",
+        "copy": {
+          "button": "Copy agent instructions",
+          "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",
+          "partial": "{stop}. Pages that the crawl did not read can have this problem too.",
+          "fix": {
+            "brokenLinks": "Fix or remove each link to the URLs below. Each URL answers with an error.",
+            "redirectChains": "Find the links to the first URL of each chain below, and point each one to the URL where the chain ends. Where a chain loops, or ends at a URL that does not answer with status 200, fix the redirects first.",
+            "duplicateTitles": "Give each page below a title that no other page has.",
+            "missingTitle": "Give each page below a title.",
+            "missingH1": "Give each page below one h1 heading.",
+            "noindexInSitemap": "Remove each page below from the sitemap, or remove its noindex if search must show the page.",
+            "badCanonicals": "Give each page below one canonical URL on this site that answers with status 200.",
+            "orphans": "Check first that no page of the site links to each page below with a link that has no nofollow. Then add such a link from another page of the site, or remove the page from the sitemap.",
+            "javascript": "Put the links and the main text of each page group below in the HTML that the server sends."
+          }
+        },
+        "checks": {
+          "brokenLinks": "Broken links",
+          "noindexInSitemap": "Noindex pages in the sitemap",
+          "badCanonicals": "Bad canonicals",
+          "missingTitle": "Pages without a title",
+          "redirectChains": "Redirect chains",
+          "missingH1": "Pages without an h1",
+          "duplicateTitles": "Duplicate titles",
+          "orphans": "Orphan pages",
+          "javascript": "Page groups that need JavaScript"
+        },
+        "next": {
+          "button": "Crawl the next 500 pages",
+          "busy": "Another check runs now. Wait until it finishes.",
+          "title": "Crawl the next 500 pages?",
+          "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
+          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "confirm": "Start the crawl",
+          "cancel": "Cancel",
+          "started": "The crawl of the next pages started.",
+          "heading": "Next pages",
+          "audited": "Pages audited in full",
+          "pickedFor": "Picked for: {reasons}",
+          "findings": "{count, plural, =0 {No issues} one {# issue} other {# issues}}",
+          "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
+          "skipped": "Picked but not audited"
+        }
       }
     },
     "AdDataConsent": {

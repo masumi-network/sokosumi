@@ -4,6 +4,7 @@ import { getEnv } from "@/config/env";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { auditPerformancePage } from "@/lib/seo/audit-performance-pages";
 import { impactWindow } from "@/lib/seo/impact-window";
 import { GSC_INSPECT_TOOL } from "@/lib/seo/native-gsc-inspection";
 import { withDeadline } from "@/lib/with-deadline";
@@ -62,11 +63,13 @@ interface WaitingRow {
   projectId: string;
   pageUrl: string;
   changedAt: Date;
+  /** An audit recheck: the change went live by then, so only a later crawl reads it. */
+  changeLatest: Date | null;
   createdAt: Date;
 }
 
 type Inspection =
-  | { crawledAt: Date; property: string }
+  | { crawledAt: Date; property: string; measuredUrl: string }
   | {
       reason: SeoImpactReason;
       property: string | null;
@@ -162,7 +165,7 @@ function once<T>(
 }
 
 /** The Search Console connection of the Project's Cuso. */
-async function projectAccount(
+export async function projectAccount(
   projectId: string,
 ): Promise<ComposioIntegrationAccount | SeoImpactReason> {
   const cuso = await prisma.sokoBot.findFirst({
@@ -234,8 +237,14 @@ async function inspectRow(
     );
     const crawledAt = page.lastCrawlTime ? new Date(page.lastCrawlTime) : null;
     // Google reports only its last crawl: one before the change says nothing about it.
-    return crawledAt && crawledAt > row.changedAt
-      ? { crawledAt, property }
+    return crawledAt && crawledAt > (row.changeLatest ?? row.changedAt)
+      ? {
+          crawledAt,
+          property,
+          // As the audit measures a page: its own URL, or the www alias Google confirms.
+          measuredUrl: auditPerformancePage(property, row.pageUrl, page)
+            .measuredUrl,
+        }
       : { reason: "not_crawled_yet", property };
   } catch (error) {
     warnInspectionFailed(row.projectId, "url_inspection", error);
@@ -283,6 +292,7 @@ async function applyInspection(
         property: inspection.property,
         lastInspectedAt: now,
         crawledAt: inspection.crawledAt,
+        measuredUrl: inspection.measuredUrl,
         windowStart: new Date(`${window.windowStart}T00:00:00Z`),
         windowEnd: new Date(`${window.windowEnd}T00:00:00Z`),
       },
@@ -341,11 +351,9 @@ export async function syncSeoImpact(
   // pages leave the query, so they cannot fill a page and starve the others.
   const deferredProjects = new Set<string>();
   while (result.inspected < INSPECTIONS_PER_TICK) {
-    // PR 1b's audit rechecks wait by their own rule.
     const waiting = await prisma.projectSeoImpactVerdict.findMany({
       where: {
         state: "waiting_crawl",
-        changeSource: "cuso_done",
         projectId: { notIn: [...deferredProjects] },
         OR: [
           { lastInspectedAt: null },
@@ -361,6 +369,7 @@ export async function syncSeoImpact(
         projectId: true,
         pageUrl: true,
         changedAt: true,
+        changeLatest: true,
         createdAt: true,
       },
       orderBy: [

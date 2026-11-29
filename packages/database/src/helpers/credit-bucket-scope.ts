@@ -109,7 +109,7 @@ function isConsumableEnterprisePlan(
  */
 export async function buildOrganizationPoolScopeSql(
   organizationId: string,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
   now: Date = new Date(),
   { projectId }: CreditBucketProjectOption = {},
 ): Promise<Prisma.Sql> {
@@ -128,7 +128,7 @@ export async function buildOrganizationPoolScopeSql(
 export async function hasAssignedOrganizationSeat(
   userId: string,
   organizationId: string | null,
-  tx: Prisma.TransactionClient,
+  tx: SharedDb,
 ): Promise<boolean> {
   if (!organizationId) {
     return true;

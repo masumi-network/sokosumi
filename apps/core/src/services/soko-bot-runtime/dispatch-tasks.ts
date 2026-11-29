@@ -15,8 +15,10 @@ import { getEnv } from "@/config/env";
 import { getAgentApiBaseUrl, toMasumiAgent } from "@/helpers/agent";
 import { digestJob } from "@/helpers/job-digest";
 import { buildSokoBotReaderJobWhere } from "@/helpers/task-visibility";
+import { forBotTool } from "@/lib/agent-catalog/bot";
 import prisma from "@/lib/db/prisma";
 import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import {
   EVAL_AGENT_INPUT_SCHEMA,
   isEvalAgentBaseUrl,
@@ -136,7 +138,7 @@ export async function dispatchTasksTools(
 
     case "find_agents": {
       const { query } = searchInputSchema.parse(input.input);
-      return findHireableAgents(query);
+      return findHireableAgents(authorized.scope, query);
     }
 
     case "get_agent_input_schema": {
@@ -147,17 +149,7 @@ export async function dispatchTasksTools(
       // id it already had right. `isShown` stays in the lookup, though —
       // an unlisted Agent must read as absent, or a bot holding a stray
       // UUID could enumerate rows `find_agents` deliberately hides.
-      const agent = await prisma.agent.findFirst({
-        where: { id: agentId, isShown: true },
-        select: {
-          id: true,
-          name: true,
-          status: true,
-          blockchainIdentifier: true,
-          apiBaseUrl: true,
-          metadataOverride: { select: { apiBaseUrl: true } },
-        },
-      });
+      const agent = await forBotTool(authorized.scope, agentId);
       if (!agent) throw new SokoBotRuntimeValidationError("Agent not found");
       // The same endpoint `toMasumiAgent` will use: an Agent reachable only
       // through its metadata override is hireable, and reporting it as
@@ -167,9 +159,18 @@ export async function dispatchTasksTools(
           `This Agent is not available to hire right now (${agent.status.toLowerCase()}). Pick another from find_agents.`,
         );
       }
+      const standIn = isEvalAgentBaseUrl(getAgentApiBaseUrl(agent));
+      // An eval lane's turn (the eval-world mark, set after the registered
+      // lane check) hires only its own stand-in agent: a real one's API is
+      // never called, not even to read its input schema.
+      if (evalWorldWorkspace() && !standIn)
+        throw new SokoBotRuntimeValidationError(
+          "This Agent is not available in this workspace. Pick the one find_agents lists as available here.",
+        );
       if (
-        isEvalAgentBaseUrl(getAgentApiBaseUrl(agent)) &&
-        (await isEvalWorkspace(authorized.turn.workspaceId))
+        standIn &&
+        (evalWorldWorkspace() ||
+          (await isEvalWorkspace(authorized.turn.workspaceId)))
       )
         return inputSchemaSchema.parse(EVAL_AGENT_INPUT_SCHEMA);
       const result = await createAgentClient().fetchAgentInputSchema(

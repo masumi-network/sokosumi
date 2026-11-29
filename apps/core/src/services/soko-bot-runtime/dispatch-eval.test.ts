@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/evals/eval-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/evals/eval-guard")>()),
   isEvalWorkspace: vi.fn().mockResolvedValue(true),
+  isEvalWorkspaceNow: vi.fn().mockResolvedValue(true),
   evalCoworkerRefusal: vi.fn().mockResolvedValue(null),
 }));
 

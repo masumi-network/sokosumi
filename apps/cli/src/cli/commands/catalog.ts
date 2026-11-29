@@ -974,6 +974,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /projects/{id}/image-studio/brand-kit",
   },
   {
+    command: "projects image-studio-brand-assets-update",
+    usage: `PROJECT_ID --input-json '{"add":{"id":"FILE_ID","name":"mascot.png"}}'`,
+    operation: "PATCH /projects/{id}/image-studio/brand-kit/assets",
+  },
+  {
     command: "projects image-studio-brand-look-update",
     usage: `PROJECT_ID --input-json '{"look":{...},"lookRevision":0}'`,
     operation: "PUT /projects/{id}/image-studio/brand-kit/look",
@@ -1185,6 +1190,12 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects set-design",
     usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
     operation: "PUT /projects/{id}/design-md",
+  },
+  {
+    command: "projects copy-organization-design",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/design-md/from-organization",
+    noBody: true,
   },
   {
     command: "projects clear-design",
@@ -1522,6 +1533,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /seo/audits/{id}/brand-terms",
   },
   {
+    command: "seo audit-continue-crawl",
+    usage: "AUDIT_ID",
+    operation: "POST /seo/audits/{id}/crawl-continuations",
+  },
+  {
     command: "seo audit-brief",
     usage: "AUDIT_ID",
     operation: "GET /seo/audits/{id}/brief",
@@ -1620,6 +1636,11 @@ export const CLI_COMMAND_CATALOG = [
     command: "seo project-set-brand-terms",
     usage: "PROJECT_ID",
     operation: "PUT /projects/{id}/seo/brand-terms",
+  },
+  {
+    command: "seo project-continue-crawl",
+    usage: "PROJECT_ID",
+    operation: "POST /projects/{id}/seo/crawl-continuations",
   },
   {
     command: "seo project-brief",

@@ -10,6 +10,11 @@ import { emitCoreWarning, recordCoreWarning } from "@/lib/evlog";
 import "@/lib/evlog-init";
 import { invalidVariables } from "@/config/invalid-variables";
 import {
+  masumiConfiguration,
+  masumiEnvShape,
+  PREPROD_MASUMI_WARNING,
+} from "@/config/masumi";
+import {
   checkNetworkLayout,
   networkLayoutShape,
 } from "@/config/network-layout";
@@ -69,6 +74,14 @@ const emailAllowlistSchema = z
       .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean),
   );
+
+const jobFailureNotificationEmailsSchema = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
+  )
+  .pipe(z.array(z.email()));
 
 const baseEnvSchema = z.object({
   NETWORK: z.enum(["Preprod", "Mainnet"]).default("Preprod"),
@@ -221,13 +234,8 @@ const baseEnvSchema = z.object({
     .enum(["development", "staging", "production"])
     .optional(),
 
-  // Payment
-  PAYMENT_API_URL: z.url(),
-  PAYMENT_API_KEY: z.string().min(1),
-
-  // Registry
-  REGISTRY_API_URL: z.url(),
-  REGISTRY_API_KEY: z.string().min(1),
+  // Payment and Registry
+  ...masumiEnvShape,
 
   // OpenRouter
   OPENROUTER_DEFAULT_API_KEY: z.string().startsWith("sk-or-").optional(),
@@ -587,14 +595,10 @@ const baseEnvSchema = z.object({
   WEBHOOK_ACCOUNT_CREATED: z.url().optional(),
 
   // Job failure notifications
-  JOB_FAILURE_NOTIFICATION_EMAILS: z
-    .string()
-    .default("")
-    .transform((value: string) =>
-      value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
-    )
-    .pipe(z.array(z.email())),
+  JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+  PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
+  PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {
@@ -633,6 +637,16 @@ export function isProductionEnvironment(
 
 const envSchema = baseEnvSchema.superRefine((value, context) => {
   checkNetworkLayout(value, context);
+  if (isProductionEnvironment(value)) {
+    for (const name of masumiConfiguration(value, "mainnet").missing ?? []) {
+      context.addIssue({
+        code: "custom",
+        path: [name],
+        message:
+          "Mainnet payment and registry configuration is required in production",
+      });
+    }
+  }
   if (!value.SOKO_BOT_ENABLED) return;
   // A deployed environment needs a runtime that actually runs turns.
   if (!isDeployedEnvironment(value)) return;
@@ -646,7 +660,9 @@ const envSchema = baseEnvSchema.superRefine((value, context) => {
   }
 });
 
-export type EnvConfig = z.infer<typeof envSchema>;
+export type EnvConfig = z.infer<typeof envSchema> & {
+  missingPreprodMasumiVariables?: string[];
+};
 
 let envConfig: EnvConfig | null = null;
 
@@ -730,6 +746,23 @@ export function validateEnv(): EnvConfig {
     );
   }
 
+  const config: EnvConfig = result.data;
+  if (config.NETWORK_PREPROD_ENABLED && isProductionEnvironment(config)) {
+    const { missing } = masumiConfiguration(result.data, "preprod");
+    if (missing) {
+      emitCoreWarning(
+        { operation: "masumi_configuration", missingVariables: missing },
+        {
+          message: PREPROD_MASUMI_WARNING,
+          why: "Preprod was enabled without valid payment and registry settings",
+          fix: "Set the listed Preprod variables and restart Core.",
+        },
+      );
+      config.missingPreprodMasumiVariables = missing;
+      config.NETWORK_PREPROD_ENABLED = false;
+    }
+  }
+
   if (!result.data.TURNSTILE_SECRET_KEY && isDeployedEnvironment(result.data)) {
     emitCoreWarning(
       { operation: "env_validation", envVariable: "TURNSTILE_SECRET_KEY" },
@@ -777,7 +810,7 @@ export function validateEnv(): EnvConfig {
     }
   }
 
-  return result.data;
+  return config;
 }
 
 /**

@@ -202,14 +202,11 @@ export const sokoBotUpdateScheduleInputSchema = z
     prompt: z.string().trim().min(1).max(4_000).optional(),
     /**
      * Updates the capabilities the scheduled job needs, bounded by the editing
-     * turn's grant. Pass this (or `keepCapabilities: true`) whenever replacing
-     * `prompt`.
+     * turn's grant. Omitted, the schedule keeps its existing tools, also when
+     * `prompt` changes.
      */
     capabilities: scheduleCapabilitiesSchema.optional(),
-    /**
-     * Explicitly confirms a replacement `prompt` only needs the schedule's
-     * existing tools. Mutually exclusive with `capabilities`.
-     */
+    /** Accepted for older callers; keeping the existing tools is the default. */
     keepCapabilities: z.boolean().optional(),
     /**
      * Updates or clears (`{ mode: "never" }`) the schedule's persisted stop
@@ -248,6 +245,8 @@ export const sokoBotListFilesInputSchema = z.object({
   /** Words to find in file names and contents; omit to list the newest. */
   query: z.string().max(200).optional(),
   limit: z.number().int().min(1).max(20).optional(),
+  /** nextCursor from the previous page, with the same query. */
+  cursor: z.string().min(1).max(4_000).optional(),
 });
 
 export const sokoBotReadFileInputSchema = z
@@ -372,7 +371,13 @@ export const sokoBotGenerateImageInputSchema = z
     projectId: z.string().min(1),
     prompt: z.string().trim().min(1).max(4_000),
     /** Width:height such as "16:9"; the studio checks it. Defaults to 1:1. */
-    aspectRatio: z.string().max(10).optional(),
+    aspectRatio: z
+      .string()
+      .max(10)
+      .optional()
+      .describe(
+        "Width:height ratio. Allowed values: 1:1 (default), 4:3, 3:4, 16:9, 9:16, 3:2, 2:3, 4:5, 5:4.",
+      ),
     /** Image Files (product photos) the new image must show or match. */
     referenceFileIds: z.array(z.uuid()).max(4).optional(),
     /** Most credits this image may cost; the price is checked first. */
@@ -385,9 +390,22 @@ export const sokoBotGenerateImageInputSchema = z
      * in referenceFileIds set inside it, checks it and places the brand's
      * logo. Core refuses it from any other bot.
      */
-    styleReferenceId: z.uuid().optional(),
+    styleReferenceId: z
+      .uuid()
+      .optional()
+      .describe(
+        "Cuso only: reference library image id from find_style_references. Omit for non-Cuso bots.",
+      ),
     /** Cuso only: the few words lettered into a styled picture, spelled exactly. */
-    headline: z.string().trim().min(1).max(60).optional(),
+    headline: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe(
+        "Cuso only: short headline lettered into a styled picture. Requires styleReferenceId; omit headline when styleReferenceId is not passed.",
+      ),
   })
   .strict();
 
@@ -2178,7 +2196,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   read_chat:
     "Read recent messages in one chat room you are a member of, newest first, with who sent each one; `fromYou` marks your own messages. Use it to catch up on a conversation you were added to or mentioned in earlier, or to check what was already said before you answer. You can read rooms you belong to and, on your owner's turns and your own rhythms, your owner's direct messages from `ownerDirects`.",
   preview_result:
-    "Prepare the native result card before confirming a successful create, assignment, update, scheduling, generation, or delivery, and when the owner asks to see an existing item. Call after the final change to that item, using its real reference from context, an authorized read, or a successful tool result. A text link alone is not a result card. When asking the owner which project to use, prepare a project_selection reference with up to 12 real projectIds from context or refresh_context so they can click their choice. Core reads the actual state; this does not post another message or execute an action. Up to six distinct cards attach to your current answer. Say a card is attached only after this call succeeds; on failure, give verified text and the source link. Use post_chat resultReferences for another authorized chat.",
+    "Prepare the native result card before confirming a successful create, assignment, update, scheduling, generation, or delivery, and when the owner asks to see an existing item. Call after the final change to that item, using its real reference from context, an authorized read, or a successful tool result. Only the listed reference kinds have result cards (task, task_schedule, bot_schedule, social_post, studio_job, job, file, decision, project_selection); other items such as newsletter issues, tables, contacts, projects, ad campaigns, and emails have no result card — do not call preview_result for them. A text link alone is not a result card. When asking the owner which project to use, prepare a project_selection reference with up to 12 real projectIds from context or refresh_context so they can click their choice. Core reads the actual state; this does not post another message or execute an action. Up to six distinct cards attach to your current answer. Say a card is attached only after this call succeeds; on failure, give verified text and the source link. Use post_chat resultReferences for another authorized chat.",
   post_chat:
     "Post a message into a chat room you are a member of. Use it to answer people in a room you were added to, or to share something you found. It appears as you, immediately, so say only what you can back up. Your answer to a message is posted for you where it was asked, in its thread when it was asked in one: never post_chat that answer into the same room as well.",
   open_direct_chat:
@@ -2244,7 +2262,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   update_project:
     "Rename a Project or change its briefing or website. briefing replaces the whole text, so read it from your context first and keep what still holds; null clears it. Closing or deleting a Project stays with a person on the Project page.",
   list_files:
-    "Search the owner\u2019s Drive by words in file names and contents, or list the newest files. Content Studio images are there once get_image has reported them ready. Returns each file\u2019s id, name, type, size, last change, category, tags, folder and a matching passage. Use it to find an existing document before writing a new one.",
+    "Search the owner\u2019s Drive by words in file names and contents, or list the newest files. Content Studio images are there once get_image has reported them ready. Returns each file\u2019s id, name, type, size, last change, category, tags, folder and a matching passage, at most 20 a page: when hasMore is true, call it again with the same query and cursor set to nextCursor. Use it to find an existing document before writing a new one.",
   generate_image:
     "Generate an image in a Project's Content Studio from a prompt. It spends the owner's credits: set maxCredits, and it refuses when the image would cost more. Only for a request the owner made in this chat. To show a real product, pass up to four of the owner's image Files as referenceFileIds (a product photo) and say in the prompt what to keep from them. For Studio images use Gemini Pro (gemini-pro), or Ideogram v3 (ideogram-v3) for text-heavy images. When using a library style, pass styleReferenceId and leave model out so Core applies the style. Generation takes a minute: to act on the result (post it, use it in a social post), call wait_for with its jobId and end your turn; get_image tells you where it stands now.",
   get_image:
@@ -2266,7 +2284,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
     TALKING_VIDEO_COST.broll +
     " credits). Only for a request the owner made in this chat. It takes a few minutes: call wait_for with its jobId and end your turn; get_video tells you where it stands.",
   get_video:
-    "Check a video started with generate_video or generate_talking_video: its status and, once it is ready, a link to it in Content Studio and a copy in the owner's Files (fileId, link). Use that fileId as the video in create_social_post or update_social_post.",
+    "Check a video started with generate_video or generate_talking_video: its status and, once it is ready, a link to it in Content Studio and a copy in the owner's Files (fileId, link). Use that fileId as the video in create_social_post or update_social_post. It takes only the jobId those tools returned; for a YouTube or other web video, web_fetch its link instead.",
   read_file:
     "Read the text Sokosumi extracted from a Drive file, by id from list_files. Says so when the file has no text yet (still being processed, or an image or unsupported type).",
   upload_file:
@@ -2326,7 +2344,7 @@ export const SOKO_BOT_TOOL_DESCRIPTIONS = {
   create_schedule:
     "Create a follow-up that wakes you with a prompt: either once at `runAt` (a one-time reminder, e.g. tomorrow 09:00) or recurring with `cronExpression` (5 fields, in `timezone`). `timezone` is the zone the owner names; when they name none, use `actor.timezone` from the context packet without asking, name that zone in your reply, and say they can ask for another (then update_schedule). Ask only when the packet has no zone. Cron covers monthly patterns: `0 10 * * 1#1` is the first Monday of each month, `0 9 1 * *` the 1st of each month, `0 9 L * *` the last day. Setting both day-of-month and weekday means either one, so it's rejected; use `#` for nth weekdays. Use it whenever the owner wants check-ins, nudges, reminders, or monitoring of delegated work. No approval needed. Pass `capabilities` (subset of your current tools) to declare the exact tools the future run needs — especially when setting up a read-only check from a broader turn. Include task/job ids in the prompt so the future run knows what to check, and pass taskId or jobId when the schedule only watches that work: Core deletes it once the work finishes. When the owner directly asks for a recurring schedule to stop after a date, run count, or settled Task/Job, pass `stopRule` (`ends_on`, `ends_after_runs`, or `when_target_settled`; settable only on a direct owner chat turn). To act when delegated work completes, give create_task, assign_task or hire_agent a followUp instead of a schedule. A run that ends by posting in a chat (post_chat) must not read the web or run bash first: Core refuses posting after that. Have it read its sources through a connected app with read_integration_tool (GitHub for pull requests, for example) and make any graphic as SVG with upload_file. When the job needs something you lack (an app to connect, being added to a room), set it up anyway where you can and tell the owner exactly what to do; never decline the job for it.",
   update_schedule:
-    "Change or pause a follow-up schedule (cron, timezone, prompt, capabilities, enabled, new name, or `stopRule` on a direct owner chat turn). When replacing `prompt`, pass `capabilities` with the tools the updated job needs (bounded by your current tools), or pass `keepCapabilities: true` if it only uses the schedule's existing tools. Address it by scheduleId or scheduleName exactly as list_schedules returned it. A built-in rhythm changes only its time, timezone and on/off, never its name or prompt, and is never deleted: for another job, create a schedule of its own and pause the rhythm if it should stop.",
+    "Change or pause a follow-up schedule (cron, timezone, prompt, capabilities, enabled, new name, or `stopRule` on a direct owner chat turn). Without `capabilities` the schedule keeps its existing tools, also when you replace `prompt`; pass `capabilities` only when the updated job needs different tools (bounded by your current tools). The result lists the tools the schedule keeps. Address it by scheduleId or scheduleName exactly as list_schedules returned it. A built-in rhythm changes only its time, timezone and on/off, never its name or prompt, and is never deleted: for another job, create a schedule of its own and pause the rhythm if it should stop.",
   save_task_schedule:
     "Create or change a Task Schedule (the Schedules page): each run creates a Task with the brief for its assignee, a Coworker (find_coworkers) or a Soko Bot; people cannot be assignees. Recurring work a Coworker does belongs here, not in your own schedule. Without scheduleId: create (name, brief, cron and timezone needed). With it: change only what you pass; state PAUSED, ACTIVE or ENDED pauses, resumes or ends it. Runs with the owner's rights; changing one someone else made needs the owner's yes in their own chat.",
   delete_task_schedule:

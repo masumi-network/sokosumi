@@ -4,6 +4,7 @@ import {
   type SokoBotDecisionTarget,
   sokoBotCreateTaskInputSchema as taskCreateInputSchema,
 } from "@sokosumi/soko-bot";
+import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   buildSokoBotReaderTaskWhere,
@@ -11,7 +12,6 @@ import {
 } from "@/helpers/task-visibility";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import {
   actionInputHash,
   actionOperationKey,
@@ -96,14 +96,18 @@ export async function expireDecision(
 
 export async function createDecision(
   runtime: RuntimeOperations,
-  authorized: SokoBotActionContext,
+  authorized: AuthorizedSokoBotRuntime,
   toolName: SokoBotDecisionTarget,
   proposal: unknown,
   toolCallId: string,
 ) {
   const parsedProposal = parseDecisionProposal(toolName, proposal);
   const proposalJson = jsonInput(parsedProposal);
-  const reason = await describeDecision(toolName, parsedProposal);
+  const reason = await describeDecision(
+    authorized.scope,
+    toolName,
+    parsedProposal,
+  );
   return serializableTransaction(async (tx) => {
     await runtime.requireMutationAuthority(
       tx,
@@ -309,7 +313,7 @@ export async function createTask(
         : undefined;
     await tx.sokoBotDelegation.create({
       data: {
-        network: DETACHED_SOKO_BOT_NETWORK,
+        ...(await networkStamp(authorized.provenance, tx)),
         turnId: authorized.turn.id,
         toolCallId,
         kind: "TASK",

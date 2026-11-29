@@ -834,6 +834,33 @@ export const AdminSeoImpactVerdictsSchema = {
             type: 'integer',
             minimum: 0
         },
+        counts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    state: {
+                        type: 'string',
+                        enum: [
+                            'waiting_crawl',
+                            'waiting_window',
+                            'ready',
+                            'waiting_retry',
+                            'measured',
+                            'not_measurable'
+                        ]
+                    },
+                    count: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'state',
+                    'count'
+                ]
+            }
+        },
         rows: {
             type: 'array',
             items: {
@@ -876,6 +903,41 @@ export const AdminSeoImpactVerdictsSchema = {
                         type: 'string',
                         format: 'date-time'
                     },
+                    closingEvidence: {
+                        type: [
+                            'array',
+                            'null'
+                        ],
+                        items: {
+                            type: 'object',
+                            properties: {
+                                rowId: {
+                                    type: 'string'
+                                },
+                                device: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                baselineObservedAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                checkedObservedAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                }
+                            },
+                            required: [
+                                'rowId',
+                                'device',
+                                'baselineObservedAt',
+                                'checkedObservedAt'
+                            ]
+                        }
+                    },
                     crawledAt: {
                         type: [
                             'string',
@@ -912,6 +974,9 @@ export const AdminSeoImpactVerdictsSchema = {
                         enum: [
                             'waiting_crawl',
                             'waiting_window',
+                            'ready',
+                            'waiting_retry',
+                            'measured',
                             'not_measurable'
                         ]
                     },
@@ -926,6 +991,7 @@ export const AdminSeoImpactVerdictsSchema = {
                             'no_property',
                             'inspection_failed',
                             'not_crawled_yet',
+                            'worker_failed',
                             null
                         ]
                     }
@@ -939,6 +1005,7 @@ export const AdminSeoImpactVerdictsSchema = {
                     'suggestionTitle',
                     'changeSource',
                     'changedAt',
+                    'closingEvidence',
                     'crawledAt',
                     'windowStart',
                     'windowEnd',
@@ -951,6 +1018,7 @@ export const AdminSeoImpactVerdictsSchema = {
     },
     required: [
         'total',
+        'counts',
         'rows'
     ]
 } as const;
@@ -6771,6 +6839,96 @@ export const AdminRemoveMatchedChannelParticipantSchema = {
         'userId',
         'roomId',
         'outcome'
+    ]
+} as const;
+
+export const AdminPreprodPauseSchema = {
+    type: 'object',
+    properties: {
+        paused: {
+            type: 'boolean',
+            description: 'Whether Preprod is paused. Paused until an admin opens it.'
+        },
+        generation: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Preprod\'s generation number, raised by each wipe; 0 before the first.'
+        },
+        changes: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    id: {
+                        type: 'string'
+                    },
+                    createdAt: {
+                        type: 'string',
+                        format: 'date-time',
+                        example: '2021-01-01T00:00:00.000Z'
+                    },
+                    paused: {
+                        type: 'boolean'
+                    },
+                    reason: {
+                        type: 'string'
+                    },
+                    operator: {
+                        type: 'object',
+                        properties: {
+                            id: {
+                                type: 'string'
+                            },
+                            name: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                description: 'Null when the admin\'s account no longer exists'
+                            }
+                        },
+                        required: [
+                            'id',
+                            'name'
+                        ]
+                    }
+                },
+                required: [
+                    'id',
+                    'createdAt',
+                    'paused',
+                    'reason',
+                    'operator'
+                ]
+            },
+            description: 'The 20 most recent pause changes, newest first'
+        }
+    },
+    required: [
+        'paused',
+        'generation',
+        'changes'
+    ]
+} as const;
+
+export const SetAdminPreprodPauseBodySchema = {
+    type: 'object',
+    properties: {
+        paused: {
+            type: 'boolean',
+            description: 'Whether Preprod is paused'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500,
+            description: 'Why Preprod is paused or opened: a ticket id, no personal details.',
+            example: 'SOK-123'
+        }
+    },
+    required: [
+        'paused',
+        'reason'
     ]
 } as const;
 
@@ -16853,6 +17011,9 @@ export const ContactListSchema = {
                         followUpDue: {
                             type: 'boolean'
                         },
+                        hasFollowUp: {
+                            type: 'boolean'
+                        },
                         hasChannel: {
                             type: 'string',
                             enum: [
@@ -24611,6 +24772,13 @@ export const StudioAgentBrandContextSchema = {
                 'themes'
             ]
         },
+        assets: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/StudioProductPhoto'
+            },
+            maxItems: 20
+        },
         colors: {
             type: 'array',
             items: {
@@ -24628,6 +24796,25 @@ export const StudioAgentBrandContextSchema = {
             maxItems: 3
         }
     }
+} as const;
+
+export const StudioProductPhotoSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            format: 'uuid'
+        },
+        name: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255
+        }
+    },
+    required: [
+        'id',
+        'name'
+    ]
 } as const;
 
 export const StudioAgentAdHeadlineSchema = {
@@ -25509,6 +25696,11 @@ export const ProjectImageJobSchema = {
                 type: 'string',
                 format: 'uuid'
             }
+        },
+        brandReferenceCount: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 4
         },
         referenceFileIds: {
             type: 'array',
@@ -26404,6 +26596,11 @@ export const UserWorkspaceSchema = {
             type: 'boolean',
             description: 'Whether a new session opens this workspace',
             example: true
+        },
+        canUsePreprod: {
+            type: 'boolean',
+            description: 'Whether the person may send `X-Sokosumi-Network: preprod` in this workspace: always false while Preprod is switched off; otherwise true for a platform admin, and else the person\'s own Preprod access for the personal workspace and the organization\'s for an organization workspace',
+            example: false
         }
     },
     required: [
@@ -26417,7 +26614,8 @@ export const UserWorkspaceSchema = {
         'role',
         'memberCount',
         'enabledSocialProviders',
-        'preferred'
+        'preferred',
+        'canUsePreprod'
     ]
 } as const;
 
@@ -46823,6 +47021,13 @@ export const StudioBrandKitSchema = {
             ],
             format: 'uri'
         },
+        assets: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/StudioProductPhoto'
+            },
+            maxItems: 20
+        },
         studioLogoPosition: {
             anyOf: [
                 {
@@ -47025,25 +47230,6 @@ export const StudioProductSchema = {
     ]
 } as const;
 
-export const StudioProductPhotoSchema = {
-    type: 'object',
-    properties: {
-        id: {
-            type: 'string',
-            format: 'uuid'
-        },
-        name: {
-            type: 'string',
-            minLength: 1,
-            maxLength: 255
-        }
-    },
-    required: [
-        'id',
-        'name'
-    ]
-} as const;
-
 export const StudioWebsiteVisualSchema = {
     allOf: [
         {
@@ -47169,6 +47355,36 @@ export const StudioBrandCopySchema = {
     ]
 } as const;
 
+export const UpdateStudioBrandAssetsSchema = {
+    anyOf: [
+        {
+            type: 'object',
+            properties: {
+                add: {
+                    $ref: '#/components/schemas/StudioProductPhoto'
+                }
+            },
+            required: [
+                'add'
+            ],
+            additionalProperties: false
+        },
+        {
+            type: 'object',
+            properties: {
+                remove: {
+                    type: 'string',
+                    format: 'uuid'
+                }
+            },
+            required: [
+                'remove'
+            ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
 export const StudioBrandLookStateSchema = {
     type: 'object',
     properties: {
@@ -47283,6 +47499,11 @@ export const CreateProjectImageJobRequestSchema = {
             },
             maxItems: 4,
             default: []
+        },
+        brandReferenceCount: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 4
         },
         referenceFileIds: {
             type: 'array',
@@ -48431,6 +48652,16 @@ export const ProjectSeoWorkspaceSchema = {
             anyOf: [
                 {
                     $ref: '#/components/schemas/ProjectSeoStrategy'
+                },
+                {
+                    type: 'null'
+                }
+            ]
+        },
+        siteSpeed: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/ProjectSeoSiteSpeed'
                 },
                 {
                     type: 'null'
@@ -50132,6 +50363,13 @@ export const ProjectSeoWorkspaceSchema = {
                 canCreateMonitor: {
                     type: 'boolean'
                 },
+                continueCrawlFrom: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    pattern: '^[0-9a-f]{64}$'
+                },
                 canSyncMetrics: {
                     type: 'boolean'
                 }
@@ -51042,6 +51280,64 @@ export const ProjectSeoObservationSchema = {
                                             'first',
                                             'last'
                                         ]
+                                    },
+                                    history: {
+                                        type: 'object',
+                                        properties: {
+                                            status: {
+                                                type: 'string',
+                                                enum: [
+                                                    'comparable',
+                                                    'incompatible_population',
+                                                    'unavailable',
+                                                    'legacy_unverified'
+                                                ]
+                                            },
+                                            weeks: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'string',
+                                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                },
+                                                maxItems: 40
+                                            },
+                                            lcp: {
+                                                type: 'array',
+                                                items: {
+                                                    type: [
+                                                        'number',
+                                                        'null'
+                                                    ],
+                                                    minimum: 0
+                                                },
+                                                maxItems: 40
+                                            },
+                                            inp: {
+                                                type: 'array',
+                                                items: {
+                                                    type: [
+                                                        'number',
+                                                        'null'
+                                                    ],
+                                                    minimum: 0
+                                                },
+                                                maxItems: 40
+                                            },
+                                            cls: {
+                                                type: 'array',
+                                                items: {
+                                                    type: [
+                                                        'number',
+                                                        'null'
+                                                    ],
+                                                    minimum: 0
+                                                },
+                                                maxItems: 40
+                                            }
+                                        },
+                                        required: [
+                                            'status'
+                                        ]
                                     }
                                 },
                                 required: [
@@ -51068,6 +51364,9 @@ export const ProjectSeoObservationSchema = {
         pageSpeedRecoveryFileId: {
             type: 'string',
             format: 'uuid'
+        },
+        siteCrawl: {
+            $ref: '#/components/schemas/ProjectSeoSiteCrawl'
         },
         pageMarketEvidence: {
             type: 'object',
@@ -51304,6 +51603,710 @@ export const SeoAuditPlanSchema = {
     },
     required: [
         'steps'
+    ]
+} as const;
+
+export const ProjectSeoSiteCrawlSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                state: {
+                    type: 'string',
+                    enum: [
+                        'crawled'
+                    ]
+                },
+                snapshotId: {
+                    type: 'string',
+                    pattern: '^[0-9a-f]{64}$'
+                },
+                startUrl: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 4096
+                },
+                continues: {
+                    type: 'string',
+                    pattern: '^[0-9a-f]{64}$'
+                },
+                fetched: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                read: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                stop: {
+                    type: 'string',
+                    enum: [
+                        'complete',
+                        'page cap',
+                        'depth cap',
+                        'template cap',
+                        'link cap',
+                        'time',
+                        'rate limited',
+                        'robots.txt',
+                        'fetch failed'
+                    ]
+                },
+                links: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                broken: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            target: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            status: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            linkedFrom: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            sources: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 4096
+                                                },
+                                                maxItems: 10
+                                            },
+                                            javascript: {
+                                                type: 'string',
+                                                enum: [
+                                                    'needed',
+                                                    'not determined'
+                                                ]
+                                            }
+                                        },
+                                        required: [
+                                            'target',
+                                            'status',
+                                            'linkedFrom',
+                                            'sources'
+                                        ]
+                                    },
+                                    maxItems: 100
+                                },
+                                brokenTotal: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                chains: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            start: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'chain',
+                                                    'loop',
+                                                    'too many hops'
+                                                ]
+                                            },
+                                            hops: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        url: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 4096
+                                                        },
+                                                        status: {
+                                                            type: 'integer',
+                                                            minimum: 0
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'url',
+                                                        'status'
+                                                    ]
+                                                },
+                                                maxItems: 11
+                                            },
+                                            final: {
+                                                anyOf: [
+                                                    {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    {
+                                                        type: 'null'
+                                                    }
+                                                ]
+                                            },
+                                            linkedFrom: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            }
+                                        },
+                                        required: [
+                                            'start',
+                                            'kind',
+                                            'hops',
+                                            'final',
+                                            'linkedFrom'
+                                        ]
+                                    },
+                                    maxItems: 100
+                                },
+                                chainsTotal: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                notJudged: {
+                                    type: 'integer',
+                                    minimum: 0
+                                }
+                            },
+                            required: [
+                                'broken',
+                                'brokenTotal',
+                                'chains',
+                                'chainsTotal',
+                                'notJudged'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                javascript: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                unseen: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                groups: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            group: {
+                                                type: 'string',
+                                                maxLength: 2000
+                                            },
+                                            state: {
+                                                type: 'string',
+                                                enum: [
+                                                    'needs javascript',
+                                                    'no difference',
+                                                    'sampled, one page',
+                                                    'not determined'
+                                                ]
+                                            },
+                                            shellPages: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            reason: {
+                                                type: 'string',
+                                                maxLength: 2000
+                                            }
+                                        },
+                                        required: [
+                                            'group',
+                                            'state',
+                                            'shellPages'
+                                        ]
+                                    },
+                                    maxItems: 50
+                                }
+                            },
+                            required: [
+                                'unseen',
+                                'groups'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                orphans: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                state: {
+                                    type: 'string',
+                                    enum: [
+                                        'found'
+                                    ]
+                                },
+                                urls: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    maxItems: 100
+                                },
+                                total: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                nofollowOnly: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 100
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                candidates: {
+                                    type: 'boolean'
+                                }
+                            },
+                            required: [
+                                'state',
+                                'urls',
+                                'total',
+                                'candidates'
+                            ]
+                        },
+                        {
+                            type: 'object',
+                            properties: {
+                                state: {
+                                    type: 'string',
+                                    enum: [
+                                        'not determined'
+                                    ]
+                                },
+                                reason: {
+                                    type: 'string',
+                                    maxLength: 2000
+                                }
+                            },
+                            required: [
+                                'state',
+                                'reason'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                pageChecks: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                pages: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                checked: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                missingTitle: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                missingH1: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                duplicateTitles: {
+                                    type: 'object',
+                                    properties: {
+                                        groups: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    text: {
+                                                        type: 'string',
+                                                        maxLength: 2000
+                                                    },
+                                                    size: {
+                                                        type: 'integer',
+                                                        minimum: 0
+                                                    },
+                                                    urls: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 4096
+                                                        },
+                                                        maxItems: 5
+                                                    }
+                                                },
+                                                required: [
+                                                    'text',
+                                                    'size',
+                                                    'urls'
+                                                ]
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        notDetermined: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'groups',
+                                        'total',
+                                        'notDetermined'
+                                    ]
+                                },
+                                noindexInSitemap: {
+                                    anyOf: [
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                urls: {
+                                                    type: 'array',
+                                                    items: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    maxItems: 25
+                                                },
+                                                total: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                sitemapUrls: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                checked: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'urls',
+                                                'total',
+                                                'sitemapUrls',
+                                                'checked'
+                                            ]
+                                        },
+                                        {
+                                            type: 'null'
+                                        }
+                                    ]
+                                },
+                                badCanonicals: {
+                                    type: 'object',
+                                    properties: {
+                                        pages: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    kind: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'target not 2xx',
+                                                            'other host',
+                                                            'conflicting',
+                                                            'changed in render',
+                                                            'removed in render',
+                                                            'unreadable'
+                                                        ]
+                                                    },
+                                                    url: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    canonical: {
+                                                        anyOf: [
+                                                            {
+                                                                type: 'string',
+                                                                minLength: 1,
+                                                                maxLength: 4096
+                                                            },
+                                                            {
+                                                                type: 'null'
+                                                            }
+                                                        ]
+                                                    },
+                                                    status: {
+                                                        anyOf: [
+                                                            {
+                                                                type: 'integer',
+                                                                minimum: 0
+                                                            },
+                                                            {
+                                                                type: 'null'
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                required: [
+                                                    'kind',
+                                                    'url',
+                                                    'canonical',
+                                                    'status'
+                                                ]
+                                            },
+                                            maxItems: 150
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        notDetermined: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'pages',
+                                        'total',
+                                        'notDetermined'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'pages',
+                                'checked',
+                                'missingTitle',
+                                'missingH1',
+                                'duplicateTitles',
+                                'noindexInSitemap',
+                                'badCanonicals'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                deepAudit: {
+                    type: 'object',
+                    properties: {
+                        pages: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    pickedFor: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            maxLength: 2000
+                                        },
+                                        maxItems: 10
+                                    },
+                                    findings: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 2000
+                                                },
+                                                severity: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'critical',
+                                                        'major',
+                                                        'minor',
+                                                        'note',
+                                                        'test',
+                                                        'measure'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'severity'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    findingsTotal: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'pickedFor',
+                                    'findings',
+                                    'findingsTotal'
+                                ]
+                            },
+                            maxItems: 15
+                        },
+                        skipped: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    reason: {
+                                        type: 'string',
+                                        maxLength: 2000
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'reason'
+                                ]
+                            },
+                            maxItems: 15
+                        }
+                    },
+                    required: [
+                        'pages',
+                        'skipped'
+                    ]
+                },
+                gaps: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            item: {
+                                type: 'string',
+                                maxLength: 2000
+                            },
+                            reason: {
+                                type: 'string',
+                                maxLength: 2000
+                            }
+                        },
+                        required: [
+                            'item',
+                            'reason'
+                        ]
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'state',
+                'fetched',
+                'read',
+                'stop',
+                'links',
+                'javascript',
+                'orphans',
+                'pageChecks',
+                'gaps'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                state: {
+                    type: 'string',
+                    enum: [
+                        'not crawled'
+                    ]
+                },
+                reason: {
+                    type: 'string',
+                    maxLength: 2000
+                }
+            },
+            required: [
+                'state',
+                'reason'
+            ]
+        }
     ]
 } as const;
 
@@ -51901,6 +52904,9 @@ export const ProjectSeoActionSchema = {
                 }
             ]
         },
+        bodyDraft: {
+            $ref: '#/components/schemas/ProjectSeoBodyDraft'
+        },
         decision: {
             type: 'object',
             properties: {
@@ -52121,6 +53127,18 @@ export const ProjectSeoActionSchema = {
         impact: {
             $ref: '#/components/schemas/ProjectSeoActionImpact'
         },
+        lastCheckResult: {
+            type: 'string',
+            enum: [
+                'failing',
+                'fixed'
+            ]
+        },
+        lastCheckAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
         kind: {
             type: 'string',
             enum: [
@@ -52149,6 +53167,85 @@ export const ProjectSeoActionSchema = {
         'status',
         'kind',
         'evidence'
+    ]
+} as const;
+
+export const ProjectSeoBodyDraftSchema = {
+    anyOf: [
+        {
+            type: 'object',
+            properties: {
+                target: {
+                    type: 'string',
+                    enum: [
+                        'opening'
+                    ]
+                },
+                devices: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        enum: [
+                            'mobile',
+                            'desktop'
+                        ]
+                    },
+                    minItems: 1
+                },
+                heldBack: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 20000,
+                    pattern: '\\S'
+                }
+            },
+            required: [
+                'target',
+                'devices',
+                'heldBack'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                target: {
+                    type: 'string',
+                    enum: [
+                        'opening'
+                    ]
+                },
+                devices: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        enum: [
+                            'mobile',
+                            'desktop'
+                        ]
+                    },
+                    minItems: 1
+                },
+                before: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 20000,
+                    pattern: '\\S'
+                },
+                after: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 20000,
+                    pattern: '\\S'
+                }
+            },
+            required: [
+                'target',
+                'devices',
+                'before',
+                'after'
+            ],
+            additionalProperties: false
+        }
     ]
 } as const;
 
@@ -53928,6 +55025,600 @@ export const ProjectSeoStrategySchema = {
     ]
 } as const;
 
+export const ProjectSeoSiteSpeedSchema = {
+    type: 'object',
+    properties: {
+        rows: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    url: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    audited: {
+                        type: 'boolean'
+                    },
+                    group: {
+                        type: 'string',
+                        maxLength: 200
+                    },
+                    cause: {
+                        type: 'string',
+                        enum: [
+                            'action',
+                            'keyword',
+                            'template',
+                            'entry',
+                            'risk'
+                        ]
+                    },
+                    why: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 200
+                    },
+                    tier: {
+                        type: 'string',
+                        enum: [
+                            'full',
+                            'reduced',
+                            'none'
+                        ]
+                    },
+                    check: {
+                        type: 'object',
+                        properties: {
+                            device: {
+                                type: 'string',
+                                enum: [
+                                    'mobile',
+                                    'desktop'
+                                ]
+                            },
+                            basis: {
+                                type: 'string',
+                                enum: [
+                                    'crux-url',
+                                    'crux-origin',
+                                    'page-type',
+                                    'default'
+                                ]
+                            },
+                            mix: {
+                                anyOf: [
+                                    {
+                                        type: 'object',
+                                        properties: {
+                                            level: {
+                                                type: 'string',
+                                                enum: [
+                                                    'url',
+                                                    'origin'
+                                                ]
+                                            },
+                                            phone: {
+                                                type: 'number',
+                                                minimum: 0,
+                                                maximum: 1
+                                            },
+                                            desktop: {
+                                                type: 'number',
+                                                minimum: 0,
+                                                maximum: 1
+                                            },
+                                            tablet: {
+                                                type: 'number',
+                                                minimum: 0,
+                                                maximum: 1
+                                            },
+                                            period: {
+                                                anyOf: [
+                                                    {
+                                                        type: 'object',
+                                                        properties: {
+                                                            first: {
+                                                                type: 'string',
+                                                                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                            },
+                                                            last: {
+                                                                type: 'string',
+                                                                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                            }
+                                                        },
+                                                        required: [
+                                                            'first',
+                                                            'last'
+                                                        ]
+                                                    },
+                                                    {
+                                                        type: 'null'
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        required: [
+                                            'level',
+                                            'phone',
+                                            'desktop',
+                                            'tablet',
+                                            'period'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            notChecked: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                enum: [
+                                    'deadline',
+                                    'quota',
+                                    'other',
+                                    null
+                                ]
+                            }
+                        },
+                        required: [
+                            'device',
+                            'basis',
+                            'mix',
+                            'notChecked'
+                        ]
+                    },
+                    devices: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                pageUrl: {
+                                    type: 'string',
+                                    maxLength: 4096,
+                                    format: 'uri'
+                                },
+                                testedUrl: {
+                                    type: 'string',
+                                    maxLength: 4096,
+                                    format: 'uri'
+                                },
+                                device: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                lab: {
+                                    anyOf: [
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                status: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'not_checked',
+                                                        'no_data',
+                                                        'quota',
+                                                        'budget',
+                                                        'unsafe',
+                                                        'deadline',
+                                                        'unavailable'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'status'
+                                            ]
+                                        },
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                status: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'measured'
+                                                    ]
+                                                },
+                                                median: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        lcp: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        cls: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        fcp: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        tbt: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        si: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'lcp',
+                                                        'cls',
+                                                        'fcp',
+                                                        'tbt',
+                                                        'si'
+                                                    ]
+                                                },
+                                                runs: {
+                                                    type: 'integer',
+                                                    exclusiveMinimum: 0
+                                                },
+                                                ok: {
+                                                    type: 'integer',
+                                                    exclusiveMinimum: 0
+                                                },
+                                                lighthouse: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 32
+                                                },
+                                                pageSpeed: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        scores: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                performance: {
+                                                                    type: 'integer',
+                                                                    minimum: 0,
+                                                                    maximum: 100
+                                                                },
+                                                                accessibility: {
+                                                                    type: 'integer',
+                                                                    minimum: 0,
+                                                                    maximum: 100
+                                                                },
+                                                                bestPractices: {
+                                                                    type: 'integer',
+                                                                    minimum: 0,
+                                                                    maximum: 100
+                                                                },
+                                                                seo: {
+                                                                    type: 'integer',
+                                                                    minimum: 0,
+                                                                    maximum: 100
+                                                                },
+                                                                agenticBrowsing: {
+                                                                    type: 'integer',
+                                                                    minimum: 0,
+                                                                    maximum: 100
+                                                                }
+                                                            }
+                                                        },
+                                                        insights: {
+                                                            type: 'array',
+                                                            items: {
+                                                                type: 'object',
+                                                                properties: {
+                                                                    id: {
+                                                                        type: 'string',
+                                                                        pattern: '^[a-z0-9-]{1,100}$'
+                                                                    },
+                                                                    title: {
+                                                                        type: 'string',
+                                                                        minLength: 1,
+                                                                        maxLength: 180
+                                                                    },
+                                                                    detail: {
+                                                                        type: 'string',
+                                                                        minLength: 1,
+                                                                        maxLength: 600
+                                                                    },
+                                                                    action: {
+                                                                        type: 'string',
+                                                                        minLength: 1,
+                                                                        maxLength: 600
+                                                                    }
+                                                                },
+                                                                required: [
+                                                                    'id',
+                                                                    'title',
+                                                                    'detail',
+                                                                    'action'
+                                                                ]
+                                                            },
+                                                            maxItems: 20
+                                                        },
+                                                        measuredAt: {
+                                                            type: 'string',
+                                                            format: 'date-time'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'scores',
+                                                        'insights'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'status',
+                                                'median',
+                                                'runs',
+                                                'ok',
+                                                'lighthouse'
+                                            ]
+                                        }
+                                    ]
+                                },
+                                field: {
+                                    anyOf: [
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                status: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'not_checked',
+                                                        'no_data',
+                                                        'quota',
+                                                        'budget',
+                                                        'unsafe',
+                                                        'deadline',
+                                                        'unavailable'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'status'
+                                            ]
+                                        },
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                status: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'measured'
+                                                    ]
+                                                },
+                                                level: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'url',
+                                                        'origin',
+                                                        'normalized'
+                                                    ]
+                                                },
+                                                url: {
+                                                    type: 'string',
+                                                    maxLength: 4096,
+                                                    format: 'uri'
+                                                },
+                                                p75: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        lcp: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        cls: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        fcp: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        inp: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        },
+                                                        ttfb: {
+                                                            type: [
+                                                                'number',
+                                                                'null'
+                                                            ],
+                                                            minimum: 0
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'lcp',
+                                                        'cls',
+                                                        'fcp',
+                                                        'inp',
+                                                        'ttfb'
+                                                    ]
+                                                },
+                                                period: {
+                                                    type: [
+                                                        'object',
+                                                        'null'
+                                                    ],
+                                                    properties: {
+                                                        first: {
+                                                            type: 'string',
+                                                            format: 'date'
+                                                        },
+                                                        last: {
+                                                            type: 'string',
+                                                            format: 'date'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'first',
+                                                        'last'
+                                                    ]
+                                                },
+                                                history: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        status: {
+                                                            type: 'string',
+                                                            enum: [
+                                                                'comparable',
+                                                                'incompatible_population',
+                                                                'unavailable',
+                                                                'legacy_unverified'
+                                                            ]
+                                                        },
+                                                        weeks: {
+                                                            type: 'array',
+                                                            items: {
+                                                                type: 'string',
+                                                                pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                                                            },
+                                                            maxItems: 40
+                                                        },
+                                                        lcp: {
+                                                            type: 'array',
+                                                            items: {
+                                                                type: [
+                                                                    'number',
+                                                                    'null'
+                                                                ],
+                                                                minimum: 0
+                                                            },
+                                                            maxItems: 40
+                                                        },
+                                                        inp: {
+                                                            type: 'array',
+                                                            items: {
+                                                                type: [
+                                                                    'number',
+                                                                    'null'
+                                                                ],
+                                                                minimum: 0
+                                                            },
+                                                            maxItems: 40
+                                                        },
+                                                        cls: {
+                                                            type: 'array',
+                                                            items: {
+                                                                type: [
+                                                                    'number',
+                                                                    'null'
+                                                                ],
+                                                                minimum: 0
+                                                            },
+                                                            maxItems: 40
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'status'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'status',
+                                                'level',
+                                                'url',
+                                                'p75',
+                                                'period'
+                                            ]
+                                        }
+                                    ]
+                                }
+                            },
+                            required: [
+                                'pageUrl',
+                                'testedUrl',
+                                'device',
+                                'lab',
+                                'field'
+                            ]
+                        },
+                        maxItems: 2
+                    }
+                },
+                required: [
+                    'url',
+                    'audited',
+                    'devices'
+                ]
+            },
+            maxItems: 40
+        },
+        dropped: {
+            type: 'integer',
+            minimum: 0
+        },
+        notChecked: {
+            type: 'object',
+            properties: {
+                count: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                reason: {
+                    type: 'string',
+                    enum: [
+                        'limit',
+                        'deadline',
+                        'quota',
+                        'other'
+                    ]
+                }
+            },
+            required: [
+                'count',
+                'reason'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        observedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'rows',
+        'dropped',
+        'observationId',
+        'observedAt'
+    ]
+} as const;
+
 export const ProjectSeoSerpSeriesSchema = {
     type: 'object',
     properties: {
@@ -54260,6 +55951,9 @@ export const ProjectSeoRunSchema = {
                     type: 'null'
                 }
             ]
+        },
+        runDiff: {
+            $ref: '#/components/schemas/ProjectSeoRunDiff'
         }
     },
     required: [
@@ -54268,6 +55962,312 @@ export const ProjectSeoRunSchema = {
         'observedAt',
         'issues',
         'seconds'
+    ]
+} as const;
+
+export const ProjectSeoRunDiffSchema = {
+    type: 'object',
+    properties: {
+        from: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        to: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        comparable: {
+            type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            enum: [
+                'market',
+                'rulebook',
+                'pages'
+            ]
+        },
+        rulebookChange: {
+            type: 'object',
+            properties: {
+                compared: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                other: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'compared',
+                'other'
+            ]
+        },
+        new: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    rowId: {
+                        type: 'string'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    device: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'mobile',
+                                    'desktop'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    severity: {
+                        type: 'string',
+                        enum: [
+                            'critical',
+                            'major',
+                            'minor'
+                        ]
+                    }
+                },
+                required: [
+                    'rowId',
+                    'title',
+                    'pageUrl',
+                    'device',
+                    'severity'
+                ]
+            },
+            maxItems: 5
+        },
+        newCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        fixed: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    rowId: {
+                        type: 'string'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    device: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'mobile',
+                                    'desktop'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    severity: {
+                        type: 'string',
+                        enum: [
+                            'critical',
+                            'major',
+                            'minor'
+                        ]
+                    }
+                },
+                required: [
+                    'rowId',
+                    'title',
+                    'pageUrl',
+                    'device',
+                    'severity'
+                ]
+            },
+            maxItems: 5
+        },
+        fixedCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        stillOpen: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    rowId: {
+                        type: 'string'
+                    },
+                    title: {
+                        type: 'string'
+                    },
+                    pageUrl: {
+                        type: 'string'
+                    },
+                    device: {
+                        anyOf: [
+                            {
+                                type: 'string',
+                                enum: [
+                                    'mobile',
+                                    'desktop'
+                                ]
+                            },
+                            {
+                                type: 'null'
+                            }
+                        ]
+                    },
+                    severity: {
+                        type: 'string',
+                        enum: [
+                            'critical',
+                            'major',
+                            'minor'
+                        ]
+                    }
+                },
+                required: [
+                    'rowId',
+                    'title',
+                    'pageUrl',
+                    'device',
+                    'severity'
+                ]
+            },
+            maxItems: 5
+        },
+        stillOpenCount: {
+            type: 'integer',
+            minimum: 0
+        },
+        notCheckedAgain: {
+            type: 'integer',
+            minimum: 0
+        },
+        notCheckedBefore: {
+            type: 'integer',
+            minimum: 0
+        },
+        numbers: {
+            type: 'object',
+            properties: {
+                issues: {
+                    type: 'object',
+                    properties: {
+                        from: {
+                            anyOf: [
+                                {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                {
+                                    type: 'null'
+                                }
+                            ]
+                        },
+                        to: {
+                            anyOf: [
+                                {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                {
+                                    type: 'null'
+                                }
+                            ]
+                        }
+                    },
+                    required: [
+                        'from',
+                        'to'
+                    ]
+                },
+                moves: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            keyword: {
+                                type: 'string'
+                            },
+                            pageUrl: {
+                                type: 'string'
+                            },
+                            device: {
+                                anyOf: [
+                                    {
+                                        type: 'string',
+                                        enum: [
+                                            'mobile',
+                                            'desktop'
+                                        ]
+                                    },
+                                    {
+                                        type: 'null'
+                                    }
+                                ]
+                            },
+                            from: {
+                                type: 'number'
+                            },
+                            to: {
+                                type: 'number'
+                            }
+                        },
+                        required: [
+                            'keyword',
+                            'pageUrl',
+                            'device',
+                            'from',
+                            'to'
+                        ]
+                    },
+                    maxItems: 5
+                },
+                moveCount: {
+                    type: 'integer',
+                    minimum: 0
+                }
+            },
+            required: [
+                'issues',
+                'moves',
+                'moveCount'
+            ]
+        }
+    },
+    required: [
+        'from',
+        'to',
+        'comparable',
+        'new',
+        'newCount',
+        'fixed',
+        'fixedCount',
+        'stillOpen',
+        'stillOpenCount',
+        'notCheckedAgain',
+        'notCheckedBefore',
+        'numbers'
     ]
 } as const;
 
@@ -54285,7 +56285,8 @@ export const ProjectSeoAnalysisSchema = {
                 'rankings',
                 'links',
                 'audit_lite',
-                'audit_full'
+                'audit_full',
+                'crawl_next'
             ]
         },
         status: {
@@ -56549,6 +58550,63 @@ export const SeoBriefSuggestionSchema = {
     additionalProperties: false
 } as const;
 
+export const RequestSeoCrawlNextSchema = {
+    type: 'object',
+    properties: {
+        continues: {
+            type: 'string',
+            pattern: '^[0-9a-f]{64}$'
+        },
+        price: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'cost_plus'
+                    ]
+                },
+                version: {
+                    type: 'number',
+                    enum: [
+                        1
+                    ]
+                },
+                minimumCredits: {
+                    type: 'number',
+                    enum: [
+                        100
+                    ]
+                },
+                markupPercent: {
+                    type: 'number',
+                    enum: [
+                        50
+                    ]
+                }
+            },
+            required: [
+                'kind',
+                'version',
+                'minimumCredits',
+                'markupPercent'
+            ],
+            additionalProperties: false
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 128
+        }
+    },
+    required: [
+        'continues',
+        'price',
+        'idempotencyKey'
+    ],
+    additionalProperties: false
+} as const;
+
 export const PatchProjectRequestSchema = {
     type: 'object',
     properties: {
@@ -56679,7 +58737,8 @@ export const SeoAuditLastCheckSchema = {
                 'rankings',
                 'links',
                 'audit_lite',
-                'audit_full'
+                'audit_full',
+                'crawl_next'
             ]
         },
         status: {
@@ -57231,6 +59290,403 @@ export const DisconnectSeoConnectionResponseSchema = {
     required: [
         'disconnected'
     ]
+} as const;
+
+export const SeoImpactClaimSchema = {
+    type: 'object',
+    properties: {
+        claimId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        claimedUntil: {
+            type: 'string',
+            format: 'date-time'
+        },
+        input: {
+            $ref: '#/components/schemas/SeoImpactInput'
+        }
+    },
+    required: [
+        'claimId',
+        'claimedUntil',
+        'input'
+    ]
+} as const;
+
+export const SeoImpactInputSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-impact-input/1'
+            ]
+        },
+        impactId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        pageUrl: {
+            type: 'string',
+            maxLength: 4096,
+            format: 'uri'
+        },
+        property: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 2048
+        },
+        changedAt: {
+            type: 'string',
+            format: 'date-time'
+        },
+        changeSource: {
+            type: 'string',
+            enum: [
+                'cuso_done',
+                'audit_recheck'
+            ]
+        },
+        changeBounds: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                earliest: {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                latest: {
+                    type: 'string',
+                    format: 'date-time'
+                }
+            },
+            required: [
+                'earliest',
+                'latest'
+            ],
+            additionalProperties: false
+        },
+        changeCheck: {
+            type: 'string',
+            enum: [
+                'verified',
+                'not_checked'
+            ]
+        },
+        windowCrawl: {
+            type: 'string',
+            format: 'date-time'
+        },
+        pageByDate: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                        example: '2026-11-27'
+                    },
+                    clicks: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    impressions: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    ctr: {
+                        type: 'number',
+                        minimum: 0,
+                        maximum: 1
+                    },
+                    position: {
+                        type: 'number',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'date',
+                    'clicks',
+                    'impressions',
+                    'ctr',
+                    'position'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 490
+        },
+        siteByDate: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    date: {
+                        type: 'string',
+                        pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                        example: '2026-11-27'
+                    },
+                    clicks: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    impressions: {
+                        type: 'integer',
+                        minimum: 0
+                    },
+                    ctr: {
+                        type: 'number',
+                        minimum: 0,
+                        maximum: 1
+                    },
+                    position: {
+                        type: 'number',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'date',
+                    'clicks',
+                    'impressions',
+                    'ctr',
+                    'position'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 490
+        },
+        candidates: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    pageUrl: {
+                        type: 'string',
+                        maxLength: 4096,
+                        format: 'uri'
+                    },
+                    byDate: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            properties: {
+                                date: {
+                                    type: 'string',
+                                    pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+                                    example: '2026-11-27'
+                                },
+                                clicks: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                impressions: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                ctr: {
+                                    type: 'number',
+                                    minimum: 0,
+                                    maximum: 1
+                                },
+                                position: {
+                                    type: 'number',
+                                    minimum: 0
+                                }
+                            },
+                            required: [
+                                'date',
+                                'clicks',
+                                'impressions',
+                                'ctr',
+                                'position'
+                            ],
+                            additionalProperties: false
+                        },
+                        maxItems: 490
+                    }
+                },
+                required: [
+                    'pageUrl',
+                    'byDate'
+                ],
+                additionalProperties: false
+            },
+            maxItems: 5
+        },
+        pin: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                comparisonPage: {
+                    type: 'string',
+                    maxLength: 4096,
+                    format: 'uri'
+                }
+            },
+            required: [
+                'comparisonPage'
+            ],
+            additionalProperties: false
+        },
+        readAt: {
+            type: 'string',
+            format: 'date-time'
+        }
+    },
+    required: [
+        'schema',
+        'impactId',
+        'pageUrl',
+        'property',
+        'changedAt',
+        'changeSource',
+        'changeBounds',
+        'changeCheck',
+        'windowCrawl',
+        'pageByDate',
+        'siteByDate',
+        'candidates',
+        'pin',
+        'readAt'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SeoImpactVerdictReceiptSchema = {
+    type: 'object',
+    properties: {
+        impactId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'change not confirmed',
+                'not crawled after change',
+                'tested',
+                'waiting'
+            ]
+        }
+    },
+    required: [
+        'impactId',
+        'state'
+    ]
+} as const;
+
+export const SeoImpactResultSchema = {
+    type: 'object',
+    properties: {
+        schema: {
+            type: 'string',
+            enum: [
+                'sokosumi.seo-impact/1'
+            ]
+        },
+        impactId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        pageUrl: {
+            type: 'string'
+        },
+        property: {
+            type: 'string'
+        },
+        changedAt: {
+            type: 'string'
+        },
+        changeSource: {
+            type: 'string',
+            enum: [
+                'cuso_done',
+                'audit_recheck'
+            ]
+        },
+        observedAt: {
+            type: 'string'
+        },
+        windowCrawl: {
+            type: 'string'
+        },
+        state: {
+            type: 'string',
+            enum: [
+                'change not confirmed',
+                'not crawled after change',
+                'tested',
+                'waiting'
+            ]
+        },
+        verdict: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                verdict: {
+                    type: 'string',
+                    enum: [
+                        'effect detected',
+                        'no effect detected',
+                        'not measurable'
+                    ]
+                }
+            },
+            required: [
+                'verdict'
+            ],
+            additionalProperties: {}
+        },
+        comparison: {
+            type: [
+                'object',
+                'null'
+            ],
+            properties: {
+                pageUrl: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    maxLength: 4096
+                }
+            },
+            required: [
+                'pageUrl'
+            ],
+            additionalProperties: {}
+        },
+        retryAfter: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-11-27'
+        }
+    },
+    required: [
+        'schema',
+        'impactId',
+        'pageUrl',
+        'property',
+        'changedAt',
+        'changeSource',
+        'observedAt',
+        'windowCrawl',
+        'state',
+        'verdict',
+        'comparison',
+        'retryAfter'
+    ],
+    additionalProperties: {}
 } as const;
 
 export const PublicNewsletterSchema = {
@@ -58215,6 +60671,19 @@ export const NotificationItemSchema = {
             format: 'date-time',
             example: '2026-06-16T15:00:00.000Z',
             description: 'When the notification was created'
+        },
+        network: {
+            type: [
+                'string',
+                'null'
+            ],
+            enum: [
+                'mainnet',
+                'preprod',
+                null
+            ],
+            description: 'Network of the Job the notification points at; null when it points at none',
+            example: null
         }
     },
     required: [
@@ -58228,7 +60697,8 @@ export const NotificationItemSchema = {
         'metadata',
         'isRead',
         'readAt',
-        'createdAt'
+        'createdAt',
+        'network'
     ]
 } as const;
 
@@ -74049,6 +76519,17 @@ export const TransactionHistoryJobItemSchema = {
             ],
             description: 'Resolved icon URL for the agent',
             example: 'https://example.com/research.svg'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74063,7 +76544,9 @@ export const TransactionHistoryJobItemSchema = {
         'jobId',
         'agentId',
         'agentName',
-        'agentIcon'
+        'agentIcon',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74165,6 +76648,17 @@ export const TransactionHistoryImageItemSchema = {
             type: 'string',
             description: 'Display name of the model, resolved from the studio catalog. Falls back to the provider endpoint for a model the catalog no longer lists.',
             example: 'Gemini 3.1 Flash Image'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74177,7 +76671,9 @@ export const TransactionHistoryImageItemSchema = {
         'owner',
         'kind',
         'imageJobId',
-        'modelLabel'
+        'modelLabel',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74254,6 +76750,17 @@ export const TransactionHistoryTaskItemSchema = {
             type: 'boolean',
             description: 'Whether the task is archived. An archived task cannot be opened, so clients should not link to it.',
             example: false
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74267,7 +76774,9 @@ export const TransactionHistoryTaskItemSchema = {
         'kind',
         'taskId',
         'taskEventId',
-        'taskArchived'
+        'taskArchived',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74334,6 +76843,17 @@ export const TransactionHistoryCoworkerItemSchema = {
             type: 'string',
             description: 'Coworker whose usage consumed the credits',
             example: 'cow_123'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74345,7 +76865,9 @@ export const TransactionHistoryCoworkerItemSchema = {
         'projectId',
         'owner',
         'kind',
-        'coworkerId'
+        'coworkerId',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74413,6 +76935,17 @@ export const TransactionHistorySokoBotItemSchema = {
             format: 'uuid',
             description: 'Soko Bot whose usage consumed the credits',
             example: '01960001-0001-7001-8001-000000000099'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74424,7 +76957,9 @@ export const TransactionHistorySokoBotItemSchema = {
         'projectId',
         'owner',
         'kind',
-        'sokoBotId'
+        'sokoBotId',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74486,6 +77021,17 @@ export const TransactionHistorySeoChatItemSchema = {
             enum: [
                 'seoChat'
             ]
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74496,7 +77042,9 @@ export const TransactionHistorySeoChatItemSchema = {
         'consumedAt',
         'projectId',
         'owner',
-        'kind'
+        'kind',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74567,6 +77115,17 @@ export const TransactionHistoryContactsItemSchema = {
             format: 'uuid',
             description: 'Contact list a Find people run searched for. Null once the list is deleted.',
             example: '01960001-0001-7001-8001-000000000077'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74578,7 +77137,9 @@ export const TransactionHistoryContactsItemSchema = {
         'projectId',
         'owner',
         'kind',
-        'contactListId'
+        'contactListId',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74672,6 +77233,17 @@ export const TransactionHistoryTopUpItemSchema = {
             ],
             description: 'Task whose payment this refund top up refunded, for deep-linking. Null for any other top up, or when the task no longer exists or is archived.',
             example: 'tsk_123'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74686,7 +77258,9 @@ export const TransactionHistoryTopUpItemSchema = {
         'bucketSource',
         'refundedJobId',
         'refundedAgentId',
-        'refundedTaskId'
+        'refundedTaskId',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74756,6 +77330,17 @@ export const TransactionHistoryUnattributedItemSchema = {
             ],
             description: 'Credit bucket the spend drew from, when a consumption row records one. Null when nothing about the source is known.',
             example: 'STRIPE_SUBSCRIPTION_PERIOD'
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
+        },
+        affectsBalance: {
+            type: 'boolean',
+            description: 'true when this entry moved credits on a balance (a debit or a credit); false for a Preprod entry, which is recorded and not charged'
         }
     },
     required: [
@@ -74767,7 +77352,9 @@ export const TransactionHistoryUnattributedItemSchema = {
         'projectId',
         'owner',
         'kind',
-        'bucketSource'
+        'bucketSource',
+        'network',
+        'affectsBalance'
     ]
 } as const;
 
@@ -74785,11 +77372,19 @@ export const TransactionDailySpendListSchema = {
                 type: 'number',
                 description: 'Credits spent that day. Top ups are not counted.',
                 example: 12.5
+            },
+            network: {
+                type: 'string',
+                enum: [
+                    'mainnet',
+                    'preprod'
+                ]
             }
         },
         required: [
             'date',
-            'credits'
+            'credits',
+            'network'
         ]
     }
 } as const;
@@ -74806,11 +77401,19 @@ export const TransactionTotalSchema = {
             type: 'integer',
             description: 'Matching ledger rows.',
             example: 3
+        },
+        network: {
+            type: 'string',
+            enum: [
+                'mainnet',
+                'preprod'
+            ]
         }
     },
     required: [
         'credits',
-        'count'
+        'count',
+        'network'
     ]
 } as const;
 

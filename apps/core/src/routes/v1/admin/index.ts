@@ -9,6 +9,7 @@ import creditsRouter from "./credits/index.js";
 import evalsRouter from "./evals/index.js";
 import invoicesRouter from "./invoices/index.js";
 import matchedChannelsRouter from "./matched-channels/index.js";
+import networksRouter from "./networks/index.js";
 import organizationsRouter from "./organizations/index.js";
 import searchRouter from "./search/index.js";
 import mountSeoActionImpact from "./seo-action-impact/get.js";
@@ -30,7 +31,13 @@ const requireAdmin = createMiddleware(async (c, next) => {
 // router — `use("*")` flattens to `/admin/*` on the parent and would
 // 403 stop otherwise. See the mount comment in ../index.ts.
 
-const app = new OpenAPIHonoWithAuth();
+const app = new OpenAPIHonoWithAuth({
+  mainnetOnly: [
+    { path: "/soko-bots/cmo-spend", methods: ["GET"] },
+    "/invoices",
+    "/invoices/*",
+  ],
+});
 
 app.use("*", requireAdmin);
 mountSeoAlerts(app);
@@ -42,6 +49,7 @@ app.route("/search", searchRouter);
 app.route("/soko-bots", sokoBotsRouter);
 app.route("/users", usersRouter);
 app.route("/matched-channels", matchedChannelsRouter);
+app.route("/networks", networksRouter);
 app.route("/organizations", organizationsRouter);
 app.route("/invoices", invoicesRouter);
 app.route("/credits", creditsRouter);

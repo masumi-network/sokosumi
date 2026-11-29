@@ -1,6 +1,7 @@
 import { productBrief } from "@sokosumi/utils";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { getImageCatalog } from "@/lib/image-studio/catalog";
 import { ensureImageCatalogFresh } from "@/lib/image-studio/fal-catalog-refresh";
@@ -8,8 +9,10 @@ import {
   describeImageStudioRefusal,
   IMAGE_PROMPT_MAX_LENGTH,
 } from "@/lib/image-studio/request-validation";
-
+import { requireMainnetOnlyFeature } from "@/middleware/mainnet-only-feature";
+import { NETWORK_HEADER } from "@/middleware/network-scope";
 import { createAgentImageJobSchema } from "@/schemas/project-image-studio.schema";
+import { studioBrandAssetsSchema } from "@/schemas/studio-brand-kit.schema";
 import { isCmoProject } from "@/services/cmo-cuso.service";
 import {
   getAsset,
@@ -28,7 +31,7 @@ import {
   readStudioProductCatalog,
 } from "@/services/studio-product-catalog.service";
 
-import { authorizeAgentGrant as authorize } from "./authorize";
+import { type AgentGrantContext, authorizeAgentGrant } from "./authorize";
 
 /**
  * The surface the image-studio agent calls.
@@ -46,6 +49,15 @@ import { authorizeAgentGrant as authorize } from "./authorize";
 
 const app = new Hono();
 
+async function authorize(c: Context): Promise<AgentGrantContext | Response> {
+  const context = await authorizeAgentGrant(c.req.raw);
+  if (context instanceof Response) return context;
+  if (c.req.header(NETWORK_HEADER) === "preprod") {
+    requireMainnetOnlyFeature(c);
+  }
+  return context;
+}
+
 /**
  * Confirm the grant's user still has access to the grant's project.
  *
@@ -53,13 +65,13 @@ const app = new Hono();
  * reaching the handler at all is the answer.
  */
 app.post("/access", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
   return c.json({ ok: true });
 });
 
 app.post("/sessions/:eveSessionId/authorize", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
 
   const eveSessionId = c.req.param("eveSessionId");
@@ -74,17 +86,17 @@ app.post("/sessions/:eveSessionId/authorize", async (c) => {
 });
 
 app.get("/options", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
   await ensureImageCatalogFresh();
   return c.json({ ok: true, catalog: getImageCatalog("agent") });
 });
 
 app.get("/versions", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
 
-  await reconcileProjectJobs(context.projectId);
+  await reconcileProjectJobs(createNetworkScope("mainnet"), context.projectId);
   const [assetPage, jobs] = await Promise.all([
     listAssets({ ...context, limit: 40 }),
     listJobs({ ...context, limit: 20 }),
@@ -119,7 +131,7 @@ app.get("/versions", async (c) => {
 });
 
 app.post("/generations", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
   // A CMO Project's Studio is CMO's (ADR 0066); Cuso's own media go through
   // Core's services, not this surface.
@@ -157,16 +169,30 @@ app.post("/generations", async (c) => {
     );
   }
   const input = parsed.data;
-  const replay = input.catalogProductId
-    ? await prisma.projectImageJob.findUnique({
-        where: {
-          projectId_idempotencyKey: {
-            projectId: context.projectId,
-            idempotencyKey: input.idempotencyKey,
+  const brandAssetIds = [...new Set(input.brandAssetIds)];
+  const replay =
+    input.catalogProductId || brandAssetIds.length
+      ? await prisma.projectImageJob.findUnique({
+          where: {
+            projectId_idempotencyKey: {
+              projectId: context.projectId,
+              idempotencyKey: input.idempotencyKey,
+            },
           },
-        },
-      })
-    : null;
+        })
+      : null;
+
+  if (brandAssetIds.length && !replay) {
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: context.projectId, workspaceId: context.workspaceId },
+      select: { studioBrandAssets: true },
+    });
+    const assets = studioBrandAssetsSchema.parse(
+      project.studioBrandAssets ?? [],
+    );
+    if (!brandAssetIds.every((id) => assets.some((asset) => asset.id === id)))
+      return c.json({ ok: false, error: "brand_asset_not_found" }, 404);
+  }
 
   let prompt = input.prompt;
   let product: { id: string; name: string } | undefined;
@@ -202,6 +228,10 @@ app.post("/generations", async (c) => {
     }
   }
 
+  const referenceFileIds = [
+    ...brandAssetIds.filter((id) => id !== photoId),
+    ...(photoId ? [photoId] : []),
+  ];
   const job =
     replay ??
     (await createImageJob({
@@ -216,7 +246,10 @@ app.post("/generations", async (c) => {
       experimentArm: input.experimentArm,
       settings: { ...DEFAULT_SETTINGS, ...input.settings },
       referenceAssetIds: input.referenceAssetIds,
-      ...(photoId ? { referenceFileIds: [photoId] } : {}),
+      ...(brandAssetIds.length
+        ? { brandReferenceCount: referenceFileIds.length - (photoId ? 1 : 0) }
+        : {}),
+      ...(referenceFileIds.length ? { referenceFileIds } : {}),
       referenceFileActor: {
         kind: "interactive",
         userId: context.userId,
@@ -247,11 +280,11 @@ app.post("/generations", async (c) => {
 });
 
 app.get("/generations/:jobId", async (c) => {
-  const context = await authorize(c.req.raw);
+  const context = await authorize(c);
   if (context instanceof Response) return context;
 
   const jobId = c.req.param("jobId");
-  await reconcileProjectJobs(context.projectId);
+  await reconcileProjectJobs(createNetworkScope("mainnet"), context.projectId);
   // By id, not by scanning a page: a busy project pushed older jobs out of the
   // window, and the agent then told the person their generation was gone.
   const job = await getJob({ ...context, jobId });

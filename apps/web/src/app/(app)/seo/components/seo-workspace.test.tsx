@@ -834,7 +834,7 @@ describe("SEO workspace integration", () => {
     const verdict = screen.getByTestId("seo-agent-verdict");
     expect(verdict).toHaveAttribute("lang", "en");
     expect(verdict).toHaveTextContent(
-      "2 issues to fix: 1 high impact and 1 low impact",
+      "2 issues found in the last check: 1 high impact and 1 low impact",
     );
   });
 
@@ -906,6 +906,129 @@ describe("SEO workspace integration", () => {
     expect(within(dialog).getByText("The two prices differ.")).toBeVisible();
     expect(within(dialog).getByText("One price.")).toBeVisible();
   });
+
+  it("leads the Agent tab with the count of the actions it lists, split by impact", async () => {
+    const workspace = seoTestCheckedAudit();
+    const observationId = workspace.observations[0].id;
+    const pageUrl = workspace.pages[0].url;
+    // A done fix leaves the list, so the headline must not count it.
+    for (const [id, severity, status] of [
+      ["one", "major", "recommended"],
+      ["two", "major", "recommended"],
+      ["three", "minor", "recommended"],
+      ["four", "major", "implemented"],
+    ] as const) {
+      workspace.findings.push({
+        id,
+        observationId,
+        pageUrl,
+        device: "mobile",
+        rowId: `R-${id}`,
+        title: `Check ${id}`,
+        severity,
+        evidence: ["found"],
+        sourceRef: "html:head",
+        observedAt: new Date("2026-01-03T12:00:00Z"),
+      });
+      workspace.actions.push({
+        id: `fix-${id}`,
+        observationId,
+        pageUrl,
+        findingIds: [id],
+        title: `Fix ${id}`,
+        why: "Why",
+        effort: "low",
+        expectedEffect: "Effect",
+        edit: null,
+        taskId: null,
+        status,
+        kind: "fix",
+        evidence: [],
+      });
+    }
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(workspace)),
+    );
+    renderWorkspace(workspace);
+    // The headline and the list under it count the same rows.
+    expect(await screen.findByTestId("seo-agent-verdict")).toHaveTextContent(
+      "3 things to fix: 2 high impact and 1 low impact",
+    );
+    for (const title of ["Fix one", "Fix two", "Fix three"])
+      expect(
+        screen.getByRole("button", { name: new RegExp(`^${title}`) }),
+      ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /^Fix four/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["recommended", "1 thing to fix: 1 high impact. 2 suggestions to review"],
+    // The fix has a Task, so no row fixes the issue: the headline says what the check found.
+    [
+      "task_created",
+      "1 issue found in the last check: 1 high impact. 2 suggestions to review",
+    ],
+  ] as const)(
+    "names the suggestions of the Agent tab list apart from its fixes: fix %s",
+    async (status, text) => {
+      const workspace = seoTestCheckedAudit();
+      workspace.observations[0].issues = 1;
+      const observationId = workspace.observations[0].id;
+      const pageUrl = workspace.pages[0].url;
+      workspace.findings.push({
+        id: "one",
+        observationId,
+        pageUrl,
+        device: "mobile",
+        rowId: "R-one",
+        title: "Check one",
+        severity: "major",
+        evidence: ["found"],
+        sourceRef: "html:head",
+        observedAt: new Date("2026-01-03T12:00:00Z"),
+      });
+      const action = {
+        observationId,
+        pageUrl,
+        why: "Why",
+        effort: "low",
+        expectedEffect: "Effect",
+        edit: null,
+        taskId: null,
+        evidence: [] as string[],
+      } as const;
+      workspace.actions.push(
+        {
+          ...action,
+          id: "fix-one",
+          findingIds: ["one"],
+          title: "Fix one",
+          status,
+          taskId: status === "task_created" ? "task-one" : null,
+          kind: "fix",
+        },
+        ...["Idea one", "Idea two"].map((title) => ({
+          ...action,
+          id: title,
+          findingIds: [],
+          title,
+          status: "recommended" as const,
+          kind: "opportunity" as const,
+        })),
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json(workspace)),
+      );
+      renderWorkspace(workspace);
+      expect(await screen.findByTestId("seo-agent-verdict")).toHaveTextContent(
+        text,
+      );
+    },
+  );
 
   it("filters the Actions worklist by impact, with suggestions apart", async () => {
     const user = userEvent.setup();
@@ -1110,7 +1233,7 @@ describe("SEO workspace integration", () => {
       screen.queryByRole("button", { name: "Ask the SEO agent" }),
     ).toBeNull();
     // The first step is part of the verdict card: the headline says what is wrong, its figures how the
-    // keywords do, the step what to do first. The pictures are a card of their own before it.
+    // keywords do, the step what to do first. The pictures follow in a separate card.
     const verdict = screen.getByTestId("seo-agent-verdict");
     const figures = screen.getByTestId("seo-agent-figures");
     const tiles = screen.getByTestId("seo-agent-graphics");
@@ -1133,7 +1256,7 @@ describe("SEO workspace integration", () => {
       }),
     ).not.toHaveClass("border");
     expect(
-      tiles.compareDocumentPosition(verdict) & Node.DOCUMENT_POSITION_FOLLOWING,
+      verdict.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     cleanup();
     // With an Audit one floating button leads to the agent. The page itself has no question field.
@@ -8716,12 +8839,12 @@ describe("SEO workspace integration", () => {
     // The Agent tab says the issue count once, in its headline, and shows the keyword numbers.
     expect(
       await screen.findByRole("heading", {
-        name: "1 issue to fix: 1 high impact",
+        name: "1 issue found in the last check: 1 high impact",
       }),
     ).toBeVisible();
-    expect(screen.getAllByText("1 issue to fix: 1 high impact")).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByText("1 issue found in the last check: 1 high impact"),
+    ).toHaveLength(1);
     expect(
       screen.queryByRole("heading", { name: "The agent proposes" }),
     ).toBeNull();
@@ -9238,9 +9361,12 @@ it("opens a report plan on the Agent tab and switches its recommendation and rea
   expect(
     await card.findByText("Current objective: Search traffic"),
   ).toBeVisible();
-  expect(screen.getByTestId("seo-agent-graphics").nextElementSibling).toBe(
-    screen.getByRole("region", { name: "Recommended plan" }),
-  );
+  expect(
+    screen
+      .getByRole("region", { name: "Recommended plan" })
+      .compareDocumentPosition(screen.getByTestId("seo-agent-graphics")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(card.getByText(candidate.title)).toBeVisible();
   // The plan holds this action, so the steps below the plan do not list it again.
   expect(
@@ -9374,6 +9500,17 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     card.getByText("The audit found two prices on the home page."),
   ).toBeVisible();
   // The written plan is the one result of the tab: no second plan, no verdict, no row for an action.
+  const writePlan = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(
+    card.getByRole("button", { name: "Copy agent instructions" }),
+  );
+  const copiedPlan = writePlan.mock.lastCall?.[0];
+  expect(copiedPlan).toContain("1. Give the page one price");
+  expect(copiedPlan).toContain(pageUrl);
+  expect(copiedPlan).toContain("Make the markup price match the page");
+  expect(copiedPlan).toContain("2. Read the next audit");
+  expect(copiedPlan).toContain("Next check: No price finding.");
+  expect(copiedPlan).not.toContain("Shorten the page title");
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
   expect(screen.queryByText("Shorten the page title")).toBeNull();
@@ -9390,16 +9527,25 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
   ).toEqual(["Give the page one price", "Read the next audit"]);
+  await user.click(steps.getByText("Details & how to verify"));
   expect(
     steps.getByText("A search result can show the wrong price today."),
   ).toBeVisible();
   // The step takes the rating of the issue its action fixes.
   expect(steps.getByText("High impact")).toBeVisible();
-  // A step that names no action is text.
-  expect(
-    steps.queryByRole("button", { name: "Read the next audit" }),
-  ).toBeNull();
-  const step = steps.getByRole("button", { name: "Give the page one price" });
+  const firstFold = steps
+    .getByText("Give the page one price")
+    .closest("details")!;
+  const nextToggle = steps.getByText("Read the next audit").closest("summary")!;
+  expect(firstFold.open).toBe(true);
+  expect(nextToggle.closest("details")!.open).toBe(false);
+  await user.click(nextToggle);
+  expect(nextToggle.closest("details")!.open).toBe(true);
+  expect(firstFold.open).toBe(true);
+  // Opening a step and opening its action are separate controls.
+  const step = within(firstFold).getByRole("button", {
+    name: "Open action details",
+  });
   await user.click(step);
   expect(
     within(await screen.findByRole("dialog")).getAllByText(
@@ -9448,4 +9594,84 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   ).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
+});
+
+describe("SEO site crawl page links", () => {
+  /** Opens the home page from the crawl's broken links; its read waits until `answer` lets it in. */
+  async function openCrawlPage() {
+    const user = userEvent.setup();
+    const workspace = seoTestCheckedAudit();
+    workspace.observations = [
+      {
+        ...seoTestObservation(workspace),
+        kind: "audit_full",
+        siteCrawl: {
+          state: "crawled",
+          fetched: 2,
+          read: 2,
+          stop: "complete",
+          links: {
+            broken: [
+              {
+                target: "https://example.com/old",
+                status: 404,
+                linkedFrom: 1,
+                sources: ["https://example.com/"],
+              },
+            ],
+            brokenTotal: 1,
+            chains: [],
+            chainsTotal: 0,
+            notJudged: 0,
+          },
+          javascript: { unseen: 0, groups: [] },
+          orphans: { state: "found", urls: [], total: 0, candidates: false },
+          pageChecks: null,
+          gaps: [],
+        },
+      } as ProjectSeoWorkspace["observations"][number],
+    ];
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        // The read of the picked page waits until the test lets it in: the Actions unmount under a skeleton.
+        String(url).includes("pageId=")
+          ? new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(Response.json(workspace)),
+      ),
+    );
+    renderWorkspace(workspace, "?tab=actions");
+    await user.click(
+      await screen.findByText(messages.App.Seo.siteCrawl.checks.brokenLinks),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: (name) =>
+          name.startsWith("/") &&
+          name.endsWith(messages.App.Seo.siteCrawl.openPage),
+      }),
+    );
+    await screen.findByText(messages.App.Seo.loading);
+    return { user, answer: () => answer(Response.json(workspace)) };
+  }
+
+  it("moves the focus to the Actions of a page the site crawl names once the read of that page is in", async () => {
+    const { answer } = await openCrawlPage();
+    answer();
+    await waitFor(() =>
+      expect(screen.getByRole("tabpanel", { name: /Actions/ })).toHaveFocus(),
+    );
+  });
+
+  it("leaves the focus where the reader moved it while the page loaded", async () => {
+    const { user, answer } = await openCrawlPage();
+    const tab = screen.getByRole("tab", { name: /Actions/ });
+    await user.click(tab);
+    answer();
+    await screen.findByRole("tabpanel", { name: /Actions/ });
+    expect(tab).toHaveFocus();
+  });
 });

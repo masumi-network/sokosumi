@@ -216,6 +216,7 @@ describe.skipIf(!enabled)("a follow-up's images and draft, end to end", () => {
     const id = randomUUID();
     await prisma.sokoBotTurn.create({
       data: {
+        network: "mainnet",
         id,
         sokoBotId,
         workspaceId,
@@ -304,6 +305,7 @@ describe.skipIf(!enabled)("a follow-up's images and draft, end to end", () => {
     // The owner's chat that handed the review out with the plan.
     await prisma.sokoBotTurn.create({
       data: {
+        network: "mainnet",
         id: ownerChatId,
         sokoBotId,
         workspaceId,
@@ -637,6 +639,19 @@ describe.skipIf(!enabled)("a follow-up's images and draft, end to end", () => {
           },
         }),
         followUpTurnId: lifecycleTurn,
+      },
+    });
+    // Another call has claimed its receipt but has yet to reserve any spend.
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: lifecycleTurn,
+        toolCallId: "pending-unsent-image",
+        capability: "generate_image",
+        actorBotId: sokoBotId,
+        inputHash: "pending-unsent-image-hash",
+        input: { projectId, prompt: "Pending image", maxCredits: credits },
+        status: "PENDING",
+        disposition: null,
       },
     });
     provider.nextCreateImageJobError = new HTTPException(429, {

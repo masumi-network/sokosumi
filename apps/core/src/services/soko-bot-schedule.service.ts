@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@sokosumi/database";
 import { hasAssignedOrganizationSeat } from "@sokosumi/database/helpers";
-import { sharedTable } from "@sokosumi/database/sql-tables";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   evaluateScheduleStopRule,
   getSokoBotVersion,
@@ -14,6 +14,7 @@ import { z } from "zod";
 import { computeNextRunWithMinimumInterval } from "@/helpers/cron";
 import { conflict } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
 import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
@@ -33,6 +34,7 @@ import {
   nextEffectiveRun,
   type ScheduleRunChange,
 } from "@/lib/soko-bot/schedule-run-changes";
+import { storedScheduleCapabilities } from "@/lib/soko-bot/system-routes";
 import { RUN_HORIZON_MS } from "@/services/task-schedule-runs.service";
 
 const MIN_SCHEDULE_INTERVAL_MS = 60_000;
@@ -107,6 +109,7 @@ function resolveScheduleAuthorityField(
 
 export interface CreateSokoBotScheduleInput {
   network: Network;
+  expectedPreprodGeneration?: number | null;
   /** The member who asked; null when a shared bot acts on its own. */
   userId: string | null;
   workspaceId: string;
@@ -226,6 +229,12 @@ export interface UpdateSokoBotScheduleInput {
   capabilityNames?: readonly string[];
   /** True when the caller explicitly declared the job's required tool list. */
   explicitCapabilities?: boolean;
+  /**
+   * The editing turn's tools, when a bot edits. A new prompt on the stored
+   * tools needs every one of them: a narrower turn must not rewrite what a
+   * wider job does.
+   */
+  editorCapabilities?: readonly string[];
   /** Skip, move or restore one run, shown to the caller at `expectedAt`. */
   run?: ScheduleRunChangeInput;
   /**
@@ -287,7 +296,10 @@ async function requireSharedBotScheduleSeat(
 
 /** A watched Task or Job must be work of this workspace. */
 async function requireWatchedWork(
-  input: Pick<CreateSokoBotScheduleInput, "taskId" | "jobId" | "workspaceId">,
+  input: Pick<
+    CreateSokoBotScheduleInput,
+    "taskId" | "jobId" | "workspaceId" | "network" | "expectedPreprodGeneration"
+  >,
   db: Prisma.TransactionClient | typeof prisma,
 ) {
   if (input.taskId) {
@@ -301,10 +313,20 @@ async function requireWatchedWork(
       );
   }
   if (input.jobId) {
-    const job = await db.job.findFirst({
+    const query = {
       where: { id: input.jobId, workspaceId: input.workspaceId },
       select: { id: true },
-    });
+    } as const;
+    const job =
+      input.network === "preprod" &&
+      input.expectedPreprodGeneration !== undefined
+        ? (
+            await db.$queryRaw<{ id: string }[]>`
+              SELECT "id" FROM ${netTable("preprod", "Job")}
+              WHERE "id" = ${input.jobId}
+                AND "workspaceId" = ${input.workspaceId}::uuid`
+          )[0]
+        : await db.job.findFirst(query);
     if (!job)
       throw new SokoBotScheduleValidationError(
         "The Job to watch is not in this workspace",
@@ -354,7 +376,10 @@ export async function createSokoBotSchedule(
           select: { id: true },
         });
   if (!workspace) throw new SokoBotScheduleNotFoundError("Workspace not found");
-  await requireWatchedWork(input, db);
+  const derivedPreprod =
+    input.network === "preprod" &&
+    input.expectedPreprodGeneration !== undefined;
+  if (!derivedPreprod) await requireWatchedWork(input, db);
   const botDetails =
     input.resolveAuthority || (input.capabilityNames?.length ?? 0) > 0
       ? await db.sokoBot.findUnique({
@@ -429,9 +454,11 @@ export async function createSokoBotSchedule(
         throw new SokoBotScheduleValidationError(capabilityCheck.detail);
       }
     }
+    const stamp = await networkStamp(input, tx);
+    if (derivedPreprod) await requireWatchedWork(input, tx);
     return tx.sokoBotSchedule.create({
       data: {
-        network: input.network,
+        ...stamp,
         ...(scheduleId ? { id: scheduleId } : {}),
         sokoBotId: bot.id,
         requestedByUserId: input.userId,
@@ -601,6 +628,21 @@ export async function updateSokoBotSchedule(
     throw new SokoBotScheduleValidationError(
       `"${schedule.name}" is a built-in rhythm: only its time, timezone and on/off change. For another job, create a schedule of its own, and pause this one if it should stop.`,
     );
+  if (
+    input.editorCapabilities &&
+    input.capabilityNames === undefined &&
+    input.prompt !== undefined &&
+    input.prompt.trim() !== schedule.prompt
+  ) {
+    const editor = new Set(input.editorCapabilities);
+    const missing = storedScheduleCapabilities(schedule.capabilityNames).filter(
+      (capability) => !editor.has(capability),
+    );
+    if (missing.length > 0)
+      throw new SokoBotScheduleValidationError(
+        `"${schedule.name}" runs with tools this turn does not have (${missing.slice(0, 8).join(", ")}${missing.length > 8 ? ", …" : ""}), so this turn cannot change its prompt on them. Pass capabilities with only the tools the new job needs from your own, or leave the prompt for the owner to change in chat.`,
+      );
+  }
   if (input.run) return changeScheduleRun(schedule, input.run, transaction);
   const timezone = input.timezone ?? schedule.timezone;
   const cronExpression = input.cronExpression ?? schedule.cronExpression;

@@ -180,7 +180,7 @@
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Arbeitsbereich wechseln",
-      "switchOrganization": "Organisation wechseln",
+      "switchWorkspaceCurrent": "Arbeitsbereich wechseln (aktuell: {name})",
       "personalAccount": "Persönlicher Account",
       "organizationsHeading": "Organisationen",
       "createOrJoinOrganization": "Organisation erstellen oder beitreten",
@@ -434,6 +434,7 @@
           "download": "Herunterladen",
           "copy": "Kopieren",
           "copySuccess": "Ergebnis in Zwischenablage kopiert",
+          "copyFormattedSuccess": "Ergebnis mit Formatierung kopiert",
           "copyError": "Ergebnis konnte nicht kopiert werden",
           "maximize": "Maximieren",
           "expand": "Ausklappen",
@@ -448,6 +449,7 @@
           "exportDocxError": "Word-Dokument-Export fehlgeschlagen",
           "exportAsPdf": "Als PDF exportieren",
           "exportAsDocx": "Als Word-Dokument exportieren",
+          "exportTooLarge": "Diese Datei ist zu groß für den Export. Die Grenze liegt bei {limit, number} MB.",
           "exportAsMarkdown": "Als Markdown exportieren",
           "Refund": {
             "error": "Rückerstattung konnte nicht beantragt werden",
@@ -671,7 +673,7 @@
           "emailError": "Einladungen konnten nicht gesendet werden"
         },
         "Errors": {
-          "createFailed": "Organisation konnte nicht erstellt werden",
+          "createFailed": "Die Organisation konnte nicht erstellt werden. Versuche es erneut.",
           "unauthorizedAction": "Anmelden"
         }
       },
@@ -1828,7 +1830,7 @@
         "review": "Auf der Assistenten-Seite prüfen",
         "task": "Task",
         "chainDepth": "Antwort {depth} von {max} zwischen Assistenten. Schreibt eine Person hier, beginnt die Zählung von vorn.",
-        "chainRoomRate": "{count} von {max} Assistenten-Nachrichten in diesem Raum in dieser Stunde.",
+        "chainRoomRate": "{count} von {max} Assistenten-Nachrichten in diesem Chat in dieser Stunde.",
         "chainLastHop": "Das ist der letzte Schritt – er weckt niemanden mehr.",
         "source": {
           "inbox": "Aus deinem Posteingang",
@@ -3666,6 +3668,13 @@
             "cancel": "Abbrechen"
           },
           "upload": "Hochladen",
+          "useOrganization": "Marke von {organization} kopieren",
+          "copy": "Kopieren",
+          "organizationTitle": "Marke von {organization}",
+          "organizationHint": "Starte mit der DESIGN.md deiner Organisation. Die Kopie gehört diesem Projekt und lässt sich hier bearbeiten.",
+          "or": "oder",
+          "organizationAlreadySet": "Dieses Projekt hat schon eine Marke.",
+          "organizationCopied": "Marke von {organization} übernommen",
           "moreActions": "Brand-Aktionen"
         },
         "backToProject": "Zurück zum Projekt",
@@ -4760,10 +4769,20 @@
         "error": "Die Vorschläge von der Projekt-Website konnten nicht erstellt werden. Versuche es erneut."
       },
       "BrandKit": {
+        "logo": "Logo",
+        "look": "Farben und Schriften",
+        "copy": "Markentexte",
+        "assets": "Markenbilder",
+        "assetHint": "Füge Maskottchen, Illustrationen oder andere Bilder hinzu, die Content Studio als visuelle Vorlagen verwenden kann.",
+        "addAsset": "Bild hinzufügen",
+        "removeAsset": "{name} entfernen",
+        "removeImage": "Entfernen",
+        "assetError": "Die Markenbilder konnten nicht aktualisiert werden.",
+        "retryAsset": "Erneut versuchen",
         "websiteLookDraft": "Farben und Schriften von deiner Website. Du kannst sie vor dem Speichern bearbeiten.",
         "discardWebsiteLook": "Vorgeschlagenes Design verwerfen",
         "cancelLook": "Änderungen am Design verwerfen",
-        "editLook": "Farben und Schriften bearbeiten",
+        "editLook": "Bearbeiten",
         "resetLook": "Projektdesign verwenden",
         "colorsHelp": "Gib bis zu acht Hex-Farbwerte ein, je einen pro Zeile, zum Beispiel #23453C.",
         "fonts": "Schriften",
@@ -4779,7 +4798,7 @@
         "websiteProfileAdded": "Website-Vorschläge hinzugefügt. Prüfe Tonalität und Zielgruppe vor dem Speichern.",
         "websiteCopyEmpty": "Es gibt keine neuen Website-Texte zum Hinzufügen.",
         "websiteCopyError": "Die Texte konnten nicht von der Projekt-Website gelesen werden. Versuche es erneut.",
-        "extractWebsiteStyle": "Farben und Schriftarten extrahieren",
+        "extractWebsiteStyle": "Von Website",
         "websiteStyleHelp": "Beim Extrahieren des Website-Stils wird der Designleitfaden des Projekts ersetzt.",
         "websiteStyleSaved": "Der Website-Stil wurde im Designleitfaden des Projekts gespeichert.",
         "logoFile": "Datei für das Projektlogo",
@@ -7979,7 +7998,9 @@
           "365": "365 Tage",
           "all": "Alle"
         },
+        "all": "Alle",
         "empty": "In diesem Zeitraum wurde keine Seitenänderung verfolgt.",
+        "emptyFiltered": "Keine verfolgte Seitenänderung passt zu diesen Filtern.",
         "customer": "Kunde",
         "page": "Seite",
         "suggestion": "Vorschlag",
@@ -7993,6 +8014,7 @@
         "notYet": "Noch nicht",
         "windowRange": "{start} bis {end}",
         "readyOn": "Daten endgültig am {date}",
+        "closingEvidence": "{row} · {device}: Ausgangswert {baseline}, nachgeprüft {checked}",
         "sources": {
           "cuso_done": "Als erledigt markiert",
           "audit_recheck": "Audit-Nachprüfung"
@@ -8000,6 +8022,9 @@
         "states": {
           "waiting_crawl": "Wartet auf Crawl",
           "waiting_window": "Wartet auf Zeitfenster",
+          "ready": "Bereit für Urteil",
+          "waiting_retry": "Wartet auf mehr Daten",
+          "measured": "Gemessen",
           "not_measurable": "Nicht messbar"
         },
         "reasons": {
@@ -8007,7 +8032,8 @@
           "not_connected": "Search Console ist nicht verbunden.",
           "no_property": "Keine Search-Console-Property deckt die Seite ab.",
           "inspection_failed": "Die URL-Prüfung ist fehlgeschlagen oder wurde abgelehnt.",
-          "not_crawled_yet": "Google hat die Seite seit der Änderung nicht gecrawlt."
+          "not_crawled_yet": "Google hat die Seite seit der Änderung nicht gecrawlt.",
+          "worker_failed": "Der SEO-Worker hat nach drei Übernahmen kein Urteil geliefert."
         }
       },
       "CmoSpend": {
@@ -8333,6 +8359,38 @@
           "help": "Nur mit Trainingsfreigabe. Markentext entfällt; Bildlinks laufen nach 10 Minuten ab.",
           "download": "JSONL herunterladen",
           "error": "Anzeigendaten konnten nicht exportiert werden. Erneut versuchen."
+        }
+      },
+      "PreprodAccess": {
+        "title": "Preprod-Zugang",
+        "noEffect": "Dieser Schalter ändert noch nicht, was jemand tun kann.",
+        "state": "{enabled, select, true {An} other {Aus}}",
+        "saved": "{enabled, select, true {Preprod-Zugang ist an.} other {Preprod-Zugang ist aus.}}",
+        "history": {
+          "title": "Letzte Änderungen",
+          "entry": "{enabled, select, true {Eingeschaltet} other {Ausgeschaltet}} von {operator}",
+          "unknown": "einem unbekannten Admin",
+          "empty": "Noch keine Änderungen."
+        },
+        "dialog": {
+          "title": "{enabled, select, true {Preprod-Zugang einschalten?} other {Preprod-Zugang ausschalten?}}",
+          "description": "{enabled, select, true {{type, select, user {Der Nutzer} other {Die Organisation}} {name} erhält Preprod-Zugang.} other {{type, select, user {Der Nutzer} other {Die Organisation}} {name} verliert den Preprod-Zugang.}} Dein Name und der Grund werden mit der Änderung gespeichert.",
+          "reasonLabel": "Grund",
+          "reasonHint": "Ticket-ID, keine personenbezogenen Daten.",
+          "reasonRequired": "Gib einen Grund ein.",
+          "cancel": "Abbrechen",
+          "confirm": "{enabled, select, true {Einschalten} other {Ausschalten}}"
+        },
+        "errors": {
+          "forbidden": "Nicht erlaubt: Nur ein Admin, der als er selbst angemeldet ist, kann den Preprod-Zugang ändern.",
+          "notFound": "{type, select, user {Diesen Nutzer gibt es nicht mehr.} other {Diese Organisation gibt es nicht mehr.}}",
+          "invalid": "Die Änderung wurde nicht angenommen. Prüfe den Grund und versuche es erneut.",
+          "failed": "Die Änderung konnte nicht gespeichert werden. Versuche es erneut."
+        },
+        "unavailable": {
+          "title": "Der Preprod-Zugang konnte nicht geladen werden.",
+          "description": "Der Rest der Seite funktioniert.",
+          "retry": "Erneut versuchen"
         }
       }
     },
@@ -10040,7 +10098,7 @@
         "participants": "Members",
         "selectedParticipants": "{count, plural, one {# selected} other {# selected}}",
         "cannotRemoveSelf": "Du kannst dich nicht selbst entfernen",
-        "humans": "Humans",
+        "humans": "Personen",
         "coworkers": "AI coworkers",
         "personalAssistants": "Persönliche Assistenten",
         "cancel": "Cancel",
@@ -10074,7 +10132,7 @@
         "empty": "Wähle, wen du anschreiben möchtest.",
         "chooseRecipientError": "Wähle einen Empfänger.",
         "removeRecipient": "Remove {name}",
-        "groupDirectHumansOnly": "Gruppendirektnachrichten sind nur für Menschen.",
+        "groupDirectHumansOnly": "Gruppendirektnachrichten sind nur für Personen.",
         "coworkerDirectOneToOneOnly": "Coworker-Direktnachrichten sind 1:1.",
         "personalAssistantDirectOneToOneOnly": "Direktnachrichten mit persönlichen Assistenten sind nur 1:1.",
         "openFailed": "Der Chat konnte nicht geöffnet werden. Versuche es erneut."
@@ -10089,6 +10147,8 @@
         "replyBadge": "Thread-Antwort"
       },
       "Toolbar": {
+        "more": "Weitere Eingabeoptionen",
+        "emojiAndStickers": "Emojis und Sticker",
         "mention": "Coworker erwähnen",
         "attach": "Datei anhängen",
         "dropToAttach": "Dateien zum Anhängen ablegen",
@@ -10231,7 +10291,7 @@
         "unpin": "Nachricht lösen",
         "pinned": "Angeheftet",
         "messageRequired": "Nachricht ist erforderlich.",
-        "roomRequired": "Raum ist erforderlich.",
+        "roomRequired": "Chat ist erforderlich.",
         "pinError": "Nachricht konnte nicht angeheftet werden.",
         "unpinError": "Nachricht konnte nicht gelöst werden.",
         "statePinned": "Die Nachricht ist angeheftet.",
@@ -10300,6 +10360,9 @@
         "sendToSelfError": "Senden an dich selbst fehlgeschlagen",
         "sendToSelfOpen": "Öffnen"
       },
+      "ReplyPrivately": {
+        "action": "Privat antworten"
+      },
       "Edit": {
         "action": "Bearbeiten",
         "cancel": "Abbrechen",
@@ -10338,15 +10401,18 @@
       "CreateWizard": {
         "title": "Kanal erstellen",
         "nameLabel": "Name",
-        "namePlaceholder": "z. B. Welcome",
-        "nameHelp": "Erscheint in der Seitenleiste. Startet vom Handle; du kannst ihn hier ändern.",
-        "slugLabel": "Handle",
-        "slugPlaceholder": "welcome",
+        "namePlaceholder": "z. B. Launch-Planung",
+        "linkHelp": "Link: <link>#{slug}</link>.",
+        "linkPermanent": "Den Link kannst du später nicht ändern.",
+        "linkEmpty": "Der Link des Kanals entsteht aus dem Namen. Den Link kannst du später nicht ändern.",
+        "changeLink": "Link ändern",
+        "slugLabel": "Link",
+        "slugPlaceholder": "launch-planung",
         "slugHelp": "Eindeutig unter Kanälen. Nach dem Erstellen nicht mehr änderbar.",
-        "slugTaken": "Dieses Kanal-Handle existiert bereits. Durchsuche die Kanäle, um es zu finden.",
-        "slugInvalid": "Gib ein gültiges Handle ein.",
-        "slugChecking": "Handle wird geprüft…",
-        "slugCheckFailed": "Dieses Handle konnte nicht geprüft werden. Versuche es erneut.",
+        "slugTaken": "Ein Kanal mit diesem Link existiert bereits. Ändere den Link oder durchsuche die Kanäle, um ihn zu finden.",
+        "slugInvalid": "Gib einen Link mit Buchstaben oder Zahlen ein.",
+        "slugChecking": "Link wird geprüft…",
+        "slugCheckFailed": "Dieser Link konnte nicht geprüft werden. Versuche es erneut.",
         "handleChrome": "# {slug}",
         "topicLabel": "Thema",
         "topicPlaceholder": "Worum geht es in diesem Kanal?",
@@ -10354,7 +10420,7 @@
         "back": "Zurück",
         "create": "Erstellen",
         "addPeopleTitle": "Personen zu {name} hinzufügen",
-        "addAll": "Alle {count} Mitglieder von {organization} hinzufügen",
+        "addAll": "Alle in {organization} hinzufügen ({count, plural, one {# Mitglied} other {# Mitglieder}})",
         "addSpecific": "Bestimmte Personen hinzufügen",
         "addSpecificHelp": "Wähle Personen und KI-Coworker aus, die diesem Kanal beitreten sollen."
       },
@@ -10588,7 +10654,7 @@
         "markAllRead": "Alle als gelesen markieren",
         "markAllReadError": "Konnte nicht alles als gelesen markieren. Versuche es erneut.",
         "caughtUpTitle": "Du bist auf dem Laufenden",
-        "caughtUpDescription": "Seit du deine Räume zuletzt gelesen hast, wartet nichts Neues auf dich.",
+        "caughtUpDescription": "Seit du deine Chats zuletzt gelesen hast, wartet nichts Neues auf dich.",
         "firstCatchUpTitle": "Noch nichts nachzuholen",
         "firstCatchUpDescription": "Sobald in deinen Kanälen und Chats gesprochen wird, erscheinen hier das Wichtigste und alles, was auf dich wartet.",
         "firstCatchUpCreateChannel": "Kanal erstellen",
@@ -10608,7 +10674,13 @@
         "createTask": "Task erstellen",
         "editTags": "Tags bearbeiten",
         "editTagsTitle": "Tags dieser Nachricht",
-        "editTagsNote": "Alle im Raum sehen deine Änderung.",
+        "editTagsNote": "Alle in diesem Chat sehen deine Änderung.",
+        "moreTags": "Weitere Tags",
+        "Confidence": {
+          "veryLikely": "Sehr wahrscheinlich",
+          "likely": "Wahrscheinlich",
+          "byHand": "Von Hand gesetzt"
+        },
         "taskDue": "Fällig {date}",
         "taskSource": "Aus dem Chat:",
         "taskFrom": "{name} schrieb:",
@@ -10672,7 +10744,7 @@
           "emptyTitle": "Noch keine Entscheidungen",
           "emptyHint": "Wir finden sie in Kanälen und in Chats mit anderen Personen, die das erlauben. Notizen an dich selbst werden nie markiert.",
           "loadOlder": "Ältere laden",
-          "note": "Wir finden sie für dich. Ist eine falsch, wähle „Keine Entscheidung“. Sie verschwindet für alle im Raum aus dieser Liste, und die Nachricht behält ihre anderen Tags.",
+          "note": "Wir finden sie für dich. Ist eine falsch, wähle „Keine Entscheidung“. Sie verschwindet für alle in diesem Chat aus dieser Liste, und die Nachricht behält ihre anderen Tags.",
           "notDecision": "Keine Entscheidung",
           "notDecisionFor": "Keine Entscheidung: {message}",
           "notDecisionError": "Das ließ sich nicht ändern. Versuch es noch einmal.",
@@ -10690,7 +10762,7 @@
         },
         "Briefing": {
           "welcomeBack": "Willkommen zurück",
-          "unread": "{messages, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}} in {rooms, plural, one {# Raum} other {# Räumen}}",
+          "unread": "{messages, plural, one {# ungelesene Nachricht} other {# ungelesene Nachrichten}} in {rooms, plural, one {# Chat} other {# Chats}}",
           "unreadSince": "{unread} seit {date}",
           "waitingOnYou": "Wartet auf dich",
           "whileAway": "Was passiert ist",
@@ -10777,6 +10849,7 @@
       "uploadFab": "Datei hochladen",
       "folder": "Ordner",
       "createFolder": "Neu",
+      "emptyNewFolder": "Neuer Ordner",
       "folderName": "Ordnername",
       "createFolderDialogTitle": "Neuen Ordner erstellen",
       "createFolderDialogDescription": "Gib einen Namen für den neuen Ordner ein",
@@ -10887,7 +10960,7 @@
         "retry": "Erneut versuchen",
         "loadMore": "Mehr laden",
         "emptyTitle": "Hier erscheinen deine Dateien",
-        "emptyDescription": "Lade eine Datei hoch und sie erscheint hier.",
+        "emptyDescription": "Lade eine Datei hoch oder lege einen Ordner an, um sie zu sortieren.",
         "noMatchesTitle": "Keine zugänglichen Treffer",
         "noMatchesDescription": "Formuliere es anders oder setze die Filter zurück.",
         "statusLoading": "Dateien werden geladen",
@@ -10917,6 +10990,7 @@
         "bulkClear": "Auswahl aufheben",
         "bulkDelete": "Löschen",
         "bulkMove": "Verschieben",
+        "bulkCombinePdf": "PDFs zusammenführen",
         "bulkShare": "Teilen",
         "bulkDeleteTitle": "{count, plural, one {# Datei} other {# Dateien}} löschen?",
         "bulkDeleteDescription": "Sie werden für alle in diesem Dateibereich entfernt. Das kann nicht rückgängig gemacht werden.",
@@ -10979,7 +11053,14 @@
         },
         "previewHeading": "Vorschau",
         "previewOpen": "Öffnen",
+        "readmeLabel": "Über diesen Ordner",
+        "readmeShowMore": "Mehr anzeigen",
+        "readmeShowLess": "Weniger anzeigen",
+        "readmeMedia": "Medium öffnen",
+        "readmeMediaNamed": "Medium öffnen: {name}",
         "previewDownload": "Herunterladen",
+        "previewDownloadOriginal": "Originaldatei",
+        "previewExportTooLarge": "Zu groß für den Export als PDF oder Word. Die Grenze liegt bei {limit, number} MB; die Originaldatei lässt sich weiter herunterladen.",
         "previewLoading": "Vorschau wird geladen",
         "previewUnavailable": "Diese Vorschau konnte nicht geladen werden. Der Download funktioniert weiterhin.",
         "previewNotRenderable": "Keine Inline-Vorschau für diesen Dateityp. Öffne sie in einem Tab oder lade sie herunter.",
@@ -11075,6 +11156,8 @@
         "manage": "Raum verwalten",
         "loading": "Datenraum wird geladen",
         "loadFailed": "Datenraum konnte nicht geladen werden",
+        "loadFailedDescription": "Er wurde vielleicht geschlossen oder gehört zu einem anderen Workspace.",
+        "retry": "Erneut versuchen",
         "backToFiles": "Zurück zu Dateien",
         "copyLink": "Link kopieren",
         "linkCopied": "Link kopiert",
@@ -11230,6 +11313,23 @@
           "saved": "Einstellungen gespeichert",
           "saveFailed": "Einstellungen konnten nicht gespeichert werden"
         }
+      },
+      "CombinePdf": {
+        "title": "{count, plural, one {# PDF} other {# PDFs}} zusammenführen",
+        "description": "Die Seiten folgen dieser Reihenfolge. Du bekommst ein PDF zum Herunterladen; in Dateien wird nichts gespeichert und die Originale bleiben unverändert.",
+        "moveUp": "{name} nach oben",
+        "moveDown": "{name} nach unten",
+        "nameLabel": "Dateiname",
+        "defaultName": "Zusammengeführt",
+        "cancel": "Abbrechen",
+        "download": "Herunterladen",
+        "downloaded": "{name} heruntergeladen",
+        "tooLarge": "Diese Dateien sind zusammen größer als 50 MB. Führe weniger auf einmal zusammen.",
+        "tooComplex": "{name} hat zu viele Seiten oder zu viele Daten zum Zusammenführen. Führe weniger auf einmal zusammen.",
+        "resultTooLarge": "Das zusammengeführte PDF wäre zu groß. Führe weniger auf einmal zusammen.",
+        "unreadable": "{name} konnte nicht als PDF gelesen werden. Die Datei ist vielleicht beschädigt oder passwortgeschützt. Es wurde nichts heruntergeladen.",
+        "mixedRoom": "Führe Dateien aus einem Datenraum zusammen oder Dateien außerhalb jedes Datenraums.",
+        "failed": "PDFs konnten nicht zusammengeführt werden. Versuche es erneut."
       },
       "Crop": {
         "open": "Für Social zuschneiden",
@@ -12100,6 +12200,7 @@
       "create": "Tabelle erstellen",
       "save": "Speichern",
       "retry": "Erneut versuchen",
+      "openFailed": "Tabelle lässt sich nicht öffnen",
       "openTable": "Tabelle öffnen",
       "loading": "Wird geladen…",
       "showArchivedRows": "Archivierte Zeilen anzeigen",
@@ -12134,7 +12235,7 @@
       "exportCsv": "CSV exportieren",
       "restore": "Tabelle wiederherstellen",
       "archive": "Tabelle archivieren",
-      "archivedNotice": "Diese Tabelle ist archiviert. Zum Bearbeiten wiederherstellen.",
+      "archivedNotice": "Diese Tabelle ist archiviert und daher schreibgeschützt.",
       "view": "Gespeicherte Ansicht",
       "allRows": "Alle Zeilen",
       "configureView": "Ansichtseinstellungen",
@@ -12151,10 +12252,13 @@
       "sortAscending": "Aufsteigend sortieren",
       "sortDescending": "Absteigend sortieren",
       "noRows": "Keine Zeilen in dieser Ansicht. Füge eine Zeile hinzu oder ändere die Filter.",
+      "noRowsArchived": "Keine Zeilen. Stelle die Tabelle wieder her, um welche hinzuzufügen.",
+      "noRowsArchivedFiltered": "Keine Zeilen in dieser Ansicht. Ändere die Ansicht oder ihre Filter.",
       "liveUpdates": "Live-Aktualisierung alle 3 Sekunden. Änderungen werden auf Konflikte geprüft.",
       "enrichDescription": "Die Aufgabe darf nur ausgewählte Zeilen und Ausgabespalten ändern. Versand oder Kontaktaufnahme sind nicht erlaubt.",
       "historyDescription": "Jeder Stapel dokumentiert Änderungen und Quellen. Rückgängig wird blockiert, wenn ein Wert später geändert wurde.",
       "archiveDescription": "Archivieren bewahrt Daten und Verlauf. Die Tabelle lässt sich unter Dateien wiederherstellen.",
+      "restoreDescription": "Wiederherstellen macht die Tabelle wieder bearbeitbar, mit allen Daten und dem Verlauf.",
       "tableSettings": "Änderungen gelten für diese Live-Tabelle.",
       "viewName": "Name der Ansicht",
       "visibleColumns": "Sichtbare Spalten",
@@ -12382,7 +12486,8 @@
         "mine": "Noch niemand, mit dem du gesprochen hast. Alle, denen du schreibst oder die du triffst, erscheinen hier.",
         "recent": "In den letzten zwei Wochen kam niemand dazu.",
         "list": "Diese Liste ist leer. Wähle Menschen unter „Alle Kontakte“ aus und füge sie hier hinzu.",
-        "archived": "Keine archivierten Kontakte. Wen du archivierst, findest du hier und kannst ihn wiederherstellen."
+        "archived": "Keine archivierten Kontakte. Wen du archivierst, findest du hier und kannst ihn wiederherstellen.",
+        "quiet": "Niemand ist still geworden. Personen, mit denen du seit 60 Tagen nicht gesprochen hast, erscheinen hier."
       },
       "views": {
         "label": "Kontaktansichten",
@@ -12975,6 +13080,17 @@
         "import": "Importieren",
         "cancel": "Abbrechen",
         "done": "Fertig"
+      },
+      "quiet": {
+        "title": "Still geworden",
+        "hint": "Personen, mit denen du gesprochen hast, aber nicht in den letzten 60 Tagen, ohne geplantes Follow-up.",
+        "open": "{count, plural, =1 {1 still geworden} other {# still geworden}}",
+        "followUp": "Nächste Woche nachfassen",
+        "followUpShort": "Nächste Woche",
+        "followUpFor": " für {name}",
+        "followUpOn": "Follow-up {date}",
+        "followUpSet": "Follow-up mit {name} für nächste Woche geplant",
+        "lastTalked": "Zuletzt gesprochen {when}"
       }
     },
     "Fundraising": {
@@ -13052,7 +13168,9 @@
         "hint": "Beschreibe, bei wem du Geld einsammelst; Exa liest Fondsseiten und Deal-News und schlägt Personen mit Begründung und Quelle vor.",
         "hintSuggested": "Füge hinzu, wer ein Gespräch wert ist; Abgelehnte werden nie wieder vorgeschlagen.",
         "hintNoExa": "Exa ist auf diesem Server nicht eingerichtet, die Suche ist aus.",
+        "hintNoExaShort": "Suche ist aus",
         "find": "Investoren finden",
+        "review": "Ansehen",
         "add": "Hinzufügen",
         "addAll": "Alle hinzufügen",
         "dismiss": "Ablehnen",
@@ -13844,6 +13962,13 @@
         "before": "Vorher",
         "after": "Vorgeschlagene Änderung",
         "noBefore": "Kein vorheriger Wert erfasst",
+        "draft": "Entwurf für den Einstiegstext",
+        "draftBefore": "Aktueller Einstieg",
+        "draftAfter": "Vorgeschlagener Einstieg",
+        "copyDraft": "Entwurf kopieren",
+        "draftNote": "Der SEO-Bot hat die Zahlen und Namen im Entwurf mit der Seite verglichen. Diese Prüfung kann eine falsche Aussage übersehen. Lies den Entwurf, bevor du ihn veröffentlichst.",
+        "draftDevice": "Dieser Entwurf gilt nur für die Seite auf {device, select, mobile {Mobilgeräten} desktop {dem Desktop} other {{device}}}.",
+        "draftHeldBack": "Der SEO-Bot hat seinen Entwurf zurückgehalten: {reason}",
         "recommended": "Empfohlen",
         "unavailable": "Aufgabe nicht verfügbar",
         "task_created": "Entwurfsaufgabe erstellt",
@@ -14167,6 +14292,7 @@
         "graphLabel": "SEO-Aktivität, neueste zuerst",
         "auditRun": "Audit-Ergebnisse",
         "checkRun": "Prüfergebnisse",
+        "crawlRun": "Crawl-Ergebnisse",
         "recheckRun": "Ergebnisse der Nachprüfung",
         "analysisRequested": "Prüfung angefordert",
         "metricsSynced": "Statistiken synchronisiert",
@@ -14174,6 +14300,7 @@
         "scopeChanged": "Seitenauswahl geändert",
         "pageChanged": "Seitenänderung erfasst",
         "checkSummary": "{checked, plural, one {# Test} other {# Tests}}",
+        "crawlSummary": "{read, plural, one {# Seite gelesen} other {# Seiten gelesen}}",
         "sourceDetails": "Details",
         "resultsSaved": "Ergebnisse gespeichert",
         "incomplete": "Einige angeforderte Arbeiten konnten nicht abgeschlossen werden.",
@@ -14224,6 +14351,7 @@
         "links": "Backlink-Übersicht",
         "audit_lite": "Eigene Prüfung",
         "audit_full": "Vollständiges Audit",
+        "crawl_next": "Nächste 500 Seiten",
         "keywords": "Keywords, eines pro Zeile",
         "competitors": "Mitbewerber-URLs, eine pro Zeile",
         "country": "Suchland",
@@ -14603,16 +14731,20 @@
         "sortWorst": "{column}, schlechteste zuerst"
       },
       "planMessage": {
+        "handoffLead": "Arbeite die Schritte des ausgewählten Audits der Reihe nach ab. Prüfe die aktuelle Seite vor jeder Änderung. Prüfe bei bereits umgesetzten Änderungen zuerst das Ergebnis.",
         "title": "Dein Plan",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
+        "overview": "Audit-Überblick & Kennzahlen",
         "direction": "Richtung:",
         "steps": "Schritte des Plans",
         "order": "Warum an dieser Stelle:",
         "ideas": "Ideen zum Ausprobieren",
         "wording": "Vorgeschlagener Wortlaut",
         "check": "Woran du erkennst, dass es gewirkt hat",
+        "stepDetails": "Details & Überprüfung",
         "stepActions": "Aktionen zu diesem Schritt",
+        "supporting": "Umfang und Annahmen des Plans",
         "later": "Was ich nicht gewählt habe und warum",
         "revisit": "Was diesen Plan ändern würde",
         "window": "Zielmonat: {month}",
@@ -14746,8 +14878,10 @@
         },
         "researchCompetitors": "Wettbewerber recherchieren",
         "verdict": {
-          "issues": "{count, plural, one {# Problem zu beheben} other {# Probleme zu beheben}}",
+          "actions": "{count, plural, one {# Punkt zu beheben} other {# Punkte zu beheben}}",
+          "issuesFound": "{count, plural, one {# Problem in der letzten Prüfung gefunden} other {# Probleme in der letzten Prüfung gefunden}}",
           "waiting": "{count, plural, one {# Vorschlag zu prüfen} other {# Vorschläge zu prüfen}}",
+          "andSuggestions": "{lead}. {count, plural, one {# Vorschlag zu prüfen} other {# Vorschläge zu prüfen}}",
           "clear": "Keine Probleme in der letzten Prüfung",
           "noCheck": "Noch keine Prüfung. Starte eine, um Probleme zu finden.",
           "noCheckOff": "Noch keine Prüfung",
@@ -14769,7 +14903,11 @@
         },
         "openAction": "Aktion öffnen",
         "changeProperty": "Property ändern",
-        "chooseProperty": "Property wählen"
+        "chooseProperty": "Property wählen",
+        "fixState": {
+          "failing": "In der Prüfung vom {day} weiterhin fehlgeschlagen",
+          "notTested": "Seit dem {day} nicht erneut geprüft"
+        }
       },
       "scopeFilters": "Filter",
       "unmeasuredColumns": "Für diese Zeilen noch nicht gemessen: {columns}.",
@@ -14788,6 +14926,7 @@
         "scopeChanges": "{count, plural, one {# Änderung der Seitenauswahl} other {# Änderungen der Seitenauswahl}}",
         "label": "Prüfungen",
         "running": "Läuft",
+        "queued": "Wartet auf Start",
         "left": "noch etwa {minutes} Min.",
         "late": "länger als üblich",
         "earlier": "Ältere Prüfung ({day}).",
@@ -14800,6 +14939,36 @@
         "shownUntil": "Zeitraum bis {day}.",
         "scheduled": "Geplant",
         "next": "Nächste Prüfung"
+      },
+      "runDiff": {
+        "title": "Seit der Prüfung vom {day}",
+        "cardTitle": "Testergebnisse seit der Prüfung vom {day}",
+        "open": "Was sich seit der Prüfung davor geändert hat",
+        "issues": "Fehlgeschlagene Seitentests: vorher {from, number}, jetzt {to, number}",
+        "issuesNow": "Fehlgeschlagene Seitentests jetzt: {to, number}",
+        "new": "Neu ({count, number})",
+        "fixed": "Behoben ({count, number})",
+        "stillOpen": "Weiter fehlgeschlagen ({count, number})",
+        "none": "Keine",
+        "more": "und {count, number} weitere",
+        "notCheckedAgain": "{count, plural, one {# früheres Problem hat in dieser Prüfung kein klares Ergebnis. Es zählt weder als behoben noch als weiterhin fehlgeschlagen.} other {# frühere Probleme haben in dieser Prüfung kein klares Ergebnis. Sie zählen weder als behoben noch als weiterhin fehlgeschlagen.}}",
+        "notCheckedBefore": "{count, plural, one {# offenes Problem hat in der früheren Prüfung kein klares Ergebnis. Es zählt nicht als neu.} other {# offene Probleme haben in der früheren Prüfung kein klares Ergebnis. Sie zählen nicht als neu.}}",
+        "moves": "Ranking-Bewegungen ({count, number})",
+        "noMoves": "Keine Ranking-Bewegungen zu zeigen.",
+        "notComparable": {
+          "title": "Nicht mit der Prüfung davor verglichen",
+          "market": "Die zwei Prüfungen nutzten verschiedene Märkte. Ihre Probleme werden nicht verglichen.",
+          "rulebook": "Die Tests haben sich zwischen den zwei Prüfungen geändert. Ihre Probleme werden nicht verglichen.",
+          "pages": "Eine der zwei Prüfungen hat nicht jede ausgewählte Seite gelesen. Ihre Probleme werden nicht verglichen."
+        },
+        "all": "Details zum Vergleich",
+        "count": {
+          "new": "Neu",
+          "fixed": "Behoben",
+          "stillOpen": "Weiter fehlgeschlagen"
+        },
+        "rulebookChange": "Die Tests haben sich zwischen den beiden Prüfungen geändert. {compared, plural, one {# Test, den beide Prüfungen ausgeführt haben, wird} other {# Tests, die beide Prüfungen ausgeführt haben, werden}} verglichen, {other, number} nicht.",
+        "firstNew": "Erste neu fehlgeschlagene Tests"
       },
       "filterDates": "Nach Datum filtern",
       "syncNow": "Jetzt synchronisieren",
@@ -14883,8 +15052,11 @@
         "check": "Erste Prüfung starten",
         "checkBody": "Der Agent liest deine Seiten, findet Probleme und entwirft Korrekturen. Du gibst jede einzeln frei.",
         "checkRunning": "Der Agent prüft deine Seiten. Du kannst diese Seite verlassen: Die Ergebnisse erscheinen hier, sobald die Prüfung fertig ist.",
+        "checkQueued": "Der Agent hat die Prüfung noch nicht gestartet. Du kannst diese Seite verlassen: Die Ergebnisse erscheinen hier, sobald die Prüfung fertig ist.",
         "checkStarted": "Gestartet {when}.",
         "checkStartedNow": "Gerade gestartet.",
+        "checkRequested": "Angefordert {when}.",
+        "checkRequestedNow": "Gerade angefordert.",
         "checkRunningBadge": "Prüfung läuft",
         "checkFailed": "Die letzte Prüfung wurde nicht abgeschlossen. Starte sie erneut.",
         "checkEnded": "Die Prüfung ist beendet.",
@@ -15412,7 +15584,7 @@
           },
           "38": {
             "title": "Export und Zeitraum-Vorlagen",
-            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“ und „Was sich bei organischen Besuchen geändert hat“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
+            "missing": "Es gibt keinen Vergleich mit demselben Zeitraum im Vorjahr. Für die Tabellen „Länder und Geräte“, „KI-Assistenten“, „Was sich bei organischen Besuchen geändert hat“ und „Site speed“ ist kein Export verfügbar. Das CSV-Trennzeichen folgt der Sprache der App, nicht der Region des Computers."
           },
           "39": {
             "title": "Verlauf der Zitate in KI-Übersichten",
@@ -15532,21 +15704,14 @@
         }
       },
       "pageSpeed": {
-        "overTarget": "Über dem Laborziel von 2,5 s",
-        "withinTarget": "Innerhalb des Laborziels von 2,5 s",
         "title": "Page speed",
-        "lab": "Lighthouse-Test",
+        "lab": "Labortest (Lighthouse)",
         "field": "Ladezeit bei echten Besuchen",
-        "scope": {
-          "url": "This URL",
-          "origin": "Entire origin",
-          "normalized": "Normalized URL group"
-        },
         "scores": "Lighthouse scores (out of 100)",
         "unavailable": "Google could not return usable measurements.",
         "not_checked": "In diesem Audit nicht geprüft.",
-        "no_data": "Google reported no real-user data for this URL.",
-        "quota": "Das Testlimit von Google wurde erreicht.",
+        "no_data": "Google hat für diese URL keine Daten echter Besucher gemeldet.",
+        "quota": "Ein Testlimit wurde erreicht.",
         "deadline": "Die Testzeit ist abgelaufen.",
         "single": "One run",
         "multiple": "Median of {ok} usable runs out of {runs}",
@@ -15560,18 +15725,210 @@
         "metricsTitle": {
           "lcp": "Größtes Element sichtbar (LCP)",
           "fcp": "Erster Inhalt sichtbar (FCP)",
-          "tbt": "Total blocking time",
-          "si": "Speed index",
+          "tbt": "Time the page is too busy to respond (TBT)",
+          "si": "How fast the page fills in (speed index)",
           "cls": "Unerwartete Layoutverschiebungen (CLS)",
-          "inp": "Interaction to next paint",
-          "ttfb": "Time to first byte"
+          "inp": "Response to a tap or click (INP)",
+          "ttfb": "Server starts to answer (TTFB)"
         },
         "insights": "What to investigate",
-        "p75": "75th percentile",
+        "p75": "3 of 4 visits were at least this fast (75th percentile)",
         "date": "Audit date",
         "budget": "The audit used its PageSpeed request budget.",
         "unsafe": "The audit could not verify a public landing page.",
-        "paintTime": "{device} · größtes Element nach {time} sichtbar"
+        "status": {
+          "good": "Good",
+          "needs_improvement": "Needs improvement",
+          "poor": "Poor",
+          "too_little_data": "Too little data"
+        },
+        "limit": "Good: up to {good} · poor: over {poor}",
+        "vitals": "Each status compares the value with Google’s limits (Core Web Vitals).",
+        "source": {
+          "field": "Real visitors",
+          "fieldOrigin": "Real visitors, whole site",
+          "fieldGroup": "Real visitors, group of similar pages",
+          "lab": "Lab test",
+          "mixed": "Differs by device"
+        },
+        "caveat": {
+          "origin": "Google has too few visits to this page alone. These values are for the whole site, so they do not describe this page.",
+          "normalized": "These values are for a group of similar addresses, so they can differ for this page."
+        },
+        "labNote": "A lab test loads the page once on a simulated device. It shows what to fix, but real visitors can see other values.",
+        "labNoInp": "A lab test cannot measure the response to taps and clicks.",
+        "labVersion": "Lighthouse {version}",
+        "auditedPage": "Das Audit hat {url} geprüft. Diese Adresse führt zu dieser Seite.",
+        "noReadable": "Keine lesbare Messung.",
+        "verdict": {
+          "pass": "Within all limits",
+          "passOn": "Within all limits on {devices}",
+          "over": "Over a limit: {metrics}",
+          "unknown": "Not known"
+        },
+        "metricShort": {
+          "lcp": "loading (LCP)",
+          "inp": "response (INP)",
+          "cls": "layout shifts (CLS)"
+        }
+      },
+      "siteSpeed": {
+        "title": "Site speed",
+        "description": "How fast the main pages load, measured against Google’s limits.",
+        "column": {
+          "page": "Page",
+          "tier": "Check",
+          "devices": "Devices",
+          "status": "Speed",
+          "source": "Measured by",
+          "trend": "Trend"
+        },
+        "tier": {
+          "full": "Full check",
+          "reduced": "Short check, one device",
+          "none": "Not checked"
+        },
+        "audited": "Page of this audit",
+        "cause": {
+          "action": "Added because it is on the path to the site's main action",
+          "keyword": "Added because it ranks for a tracked keyword",
+          "template": "Added as an example of a page type",
+          "entry": "Added because visitors often arrive here",
+          "risk": "Added because it is likely to be slow"
+        },
+        "showMore": "Show {count} more pages",
+        "trend": {
+          "better": "Getting better",
+          "worse": "Getting worse",
+          "steady": "Steady",
+          "none": "No trend yet"
+        },
+        "trendTitle": "Real visitors, week by week",
+        "trendText": "{metric}: {first} in the 28 days to {firstDate}, {last} in the 28 days to {lastDate}.",
+        "trendLimit": "The dashed line is the good limit: {good}.",
+        "trendWeek": "28 days to {date}: {value}",
+        "trendWeekNone": "28 days to {date}: no data",
+        "noTrend": {
+          "incompatible_population": "Earlier weeks measured a different group of visits, so they cannot be compared.",
+          "unavailable": "Earlier weeks could not be read or verified.",
+          "legacy_unverified": "This audit could not verify that the earlier weeks measured the same group of visits. Run a new audit to check for a trend.",
+          "too_few": "Too few weeks with data to show a trend.",
+          "no_series": "No weekly chart is available for this measurement."
+        },
+        "deviceReason": {
+          "crux-url": "Short check on {device}: {share} of the page loads Google measured for this address or similar addresses were on it.",
+          "crux-origin": "Short check on {device}: {share} of the page loads Google measured for the site were on it.",
+          "page-type": "Short check on {device}, the usual device for this kind of page.",
+          "default": "Short check on {device}, the default device.",
+          "unknown": "Short check on {device}.",
+          "stopped": "The default device is {device}: the check found no device shares before it stopped."
+        },
+        "mix": "Page loads: {phone} phone · {desktop} desktop · {tablet} tablet",
+        "notChecked": "Pages not checked: {count}. {reason}",
+        "gap": {
+          "limit": "The audit checks a limited number of pages for speed.",
+          "deadline": "The audit ran out of time.",
+          "quota": "A CrUX rate limit was reached.",
+          "other": "The speed test did not finish."
+        }
+      },
+      "siteCrawl": {
+        "title": "Site crawl",
+        "read": "Pages read: {count}",
+        "stop": {
+          "pageCap": "Stopped at the page limit",
+          "depthCap": "Stopped at the depth limit",
+          "templateCap": "Stopped at the limit for one page template",
+          "linkCap": "Stopped at the link limit",
+          "time": "Stopped at the time limit",
+          "rateLimited": "Stopped: the site limited the request rate",
+          "robots": "Stopped: robots.txt blocks the crawl",
+          "fetchFailed": "Stopped: a fetch failed"
+        },
+        "notCrawled": "The audit could not crawl the site",
+        "notDetermined": "Not determined",
+        "missing": "This report has no result for this check.",
+        "clear": "No problem found",
+        "otherGaps": "What the crawl could not see",
+        "showMore": "Show {count} more",
+        "listed": "The crawl lists {listed} of {total}.",
+        "candidates": "A script may add a link to these pages, so they are not confirmed orphans.",
+        "status": "Status {status}",
+        "from": "Linked from",
+        "kind": {
+          "javascript": "Reached through JavaScript",
+          "nofollowOnly": "Only nofollow links",
+          "loop": "Loop",
+          "tooManyHops": "Too many hops",
+          "targetNot2xx": "Canonical target is not 2xx",
+          "otherHost": "Canonical on another host",
+          "conflicting": "Canonicals conflict",
+          "changedInRender": "JavaScript changes the canonical",
+          "removedInRender": "JavaScript removes the canonical",
+          "unreadable": "Canonical cannot be read"
+        },
+        "count": {
+          "linkingPages": "Linking pages: {count}",
+          "pages": "Pages: {count}",
+          "shellPages": "Shell pages: {count}"
+        },
+        "left": {
+          "links": "Links not judged: {count}",
+          "pages": "Pages not checked: {count}",
+          "compared": "Pages undecided: {count}",
+          "sitemapUrls": "Sitemap URLs not checked: {count}",
+          "canonicals": "Pages not judged: {count}",
+          "seen": "Pages not seen: {count}"
+        },
+        "noSitemapPage": "The sitemap names no page on this site.",
+        "noPages": "The crawl read no page of this site.",
+        "olderReport": "This report is from before this check.",
+        "stopped": "The crawl stopped before it read each page and link.",
+        "undecided": "Not determined: {count} checks",
+        "openPage": "show the Audit's checks of this page",
+        "copy": {
+          "button": "Copy agent instructions",
+          "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",
+          "partial": "{stop}. Pages that the crawl did not read can have this problem too.",
+          "fix": {
+            "brokenLinks": "Fix or remove each link to the URLs below. Each URL answers with an error.",
+            "redirectChains": "Find the links to the first URL of each chain below, and point each one to the URL where the chain ends. Where a chain loops, or ends at a URL that does not answer with status 200, fix the redirects first.",
+            "duplicateTitles": "Give each page below a title that no other page has.",
+            "missingTitle": "Give each page below a title.",
+            "missingH1": "Give each page below one h1 heading.",
+            "noindexInSitemap": "Remove each page below from the sitemap, or remove its noindex if search must show the page.",
+            "badCanonicals": "Give each page below one canonical URL on this site that answers with status 200.",
+            "orphans": "Check first that no page of the site links to each page below with a link that has no nofollow. Then add such a link from another page of the site, or remove the page from the sitemap.",
+            "javascript": "Put the links and the main text of each page group below in the HTML that the server sends."
+          }
+        },
+        "checks": {
+          "brokenLinks": "Broken links",
+          "noindexInSitemap": "Noindex pages in the sitemap",
+          "badCanonicals": "Bad canonicals",
+          "missingTitle": "Pages without a title",
+          "redirectChains": "Redirect chains",
+          "missingH1": "Pages without an h1",
+          "duplicateTitles": "Duplicate titles",
+          "orphans": "Orphan pages",
+          "javascript": "Page groups that need JavaScript"
+        },
+        "next": {
+          "button": "Crawl the next 500 pages",
+          "busy": "Another check runs now. Wait until it finishes.",
+          "title": "Crawl the next 500 pages?",
+          "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
+          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "confirm": "Start the crawl",
+          "cancel": "Cancel",
+          "started": "The crawl of the next pages started.",
+          "heading": "Next pages",
+          "audited": "Pages audited in full",
+          "pickedFor": "Picked for: {reasons}",
+          "findings": "{count, plural, =0 {No issues} one {# issue} other {# issues}}",
+          "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
+          "skipped": "Picked but not audited"
+        }
       }
     },
     "AdDataConsent": {

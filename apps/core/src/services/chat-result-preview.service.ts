@@ -25,6 +25,7 @@ import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
 import { mapTaskTags } from "@/helpers/task-tags";
 import { sokoBotFace } from "@/lib/cuso-face";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
@@ -573,12 +574,23 @@ export async function resolveChatResultReference(
       break;
     }
     case "project_selection": {
-      const projects = await client.project.findMany({
-        where: { workspaceId: actor.workspaceId, id: { in: ref.projectIds } },
-        select: { id: true, name: true, identifier: true, logo: true },
-        orderBy: { name: "asc" },
-        take: 12,
-      });
+      const validProjectIds = ref.projectIds.filter((projectId) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          projectId,
+        ),
+      );
+      const projects =
+        validProjectIds.length === 0
+          ? []
+          : await client.project.findMany({
+              where: {
+                workspaceId: actor.workspaceId,
+                id: { in: validProjectIds },
+              },
+              select: { id: true, name: true, identifier: true, logo: true },
+              orderBy: { name: "asc" },
+              take: 12,
+            });
       data = chatResultAvailableSchema.parse({
         ...base,
         title: "Choose a project",
@@ -908,7 +920,14 @@ export async function resolveChatResultReference(
       break;
     }
     case "job": {
-      await requireJobRead(workspace, ref.id, client, actor.userId);
+      // shortcut: Job previews stay on Mainnet until ticket 30.
+      await requireJobRead(
+        workspace,
+        ref.id,
+        createNetworkScope("mainnet"),
+        actor.userId,
+        client === prisma ? undefined : client,
+      );
       const row = await client.job.findFirst({
         where: { id: ref.id, workspaceId: actor.workspaceId },
         include: jobInclude,

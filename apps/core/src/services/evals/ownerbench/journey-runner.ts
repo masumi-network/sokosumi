@@ -1,9 +1,5 @@
 import type { SokoBotTurnStatus } from "@sokosumi/database";
-import {
-  evaluateScenario,
-  type ScenarioCheck,
-  type SokoBotJudgeVerdict,
-} from "@sokosumi/soko-bot";
+import { evaluateScenario, type ScenarioCheck } from "@sokosumi/soko-bot";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
@@ -11,16 +7,17 @@ import prisma from "@/lib/db/prisma";
 import { setEvalCoworkerScript } from "@/lib/evals/fake-coworker";
 import { recordCoreWarning } from "@/lib/evlog";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
+import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { planJevMode, planJevStandInDuring } from "@/lib/plan-jev";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { effectiveSokoBotRuntimeAdapter } from "@/lib/soko-bot/factory";
 import { resolveRequestId } from "@/lib/soko-bot/request-chain";
+import type { NewChatRoomMention } from "@/services/chat-room-mention-state";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
 import {
   SOKO_EVENTS_SYNC_KEY,
   sokoBotEventsSyncService,
 } from "@/services/soko-bot-events-sync.service";
-import { judgeEvalChain } from "@/services/soko-bot-lab-judge.service";
 import { startLabScenarioTurn } from "@/services/soko-bot-lab-scenario.service";
 import { sokoBotSchedulesSyncService } from "@/services/soko-bot-schedules-sync.service";
 import { syncSokoBotWatches } from "@/services/soko-bot-watches.service";
@@ -48,7 +45,13 @@ import {
   type JourneyStep,
   journeyJudgeScenario,
   type OwnerJourney,
+  type StepExpect,
 } from "./journeys";
+import {
+  type JourneyJudgeOutcome,
+  journeyRoomLog,
+  judgeJourneyChain,
+} from "./per-item-judge";
 
 /** A wait on a chat reply or an app nobody will connect ends after this much quiet. */
 const QUIET_MS = 90_000;
@@ -75,6 +78,8 @@ export interface StepRecord {
   tools?: string[];
   toolCalls?: number;
   toolErrors?: string[];
+  /** Refusals the bot recovered from in the same turn: noted, not failed. */
+  warnings?: string[];
   retries?: number;
   costUsd?: number;
   durationMs?: number;
@@ -185,7 +190,13 @@ async function askInRoom(
       roomId,
       senderUserId,
       content,
-      mentionsAsSource: { create: { sokoBotId: botId, coworkerId: null } },
+      mentionsAsSource: {
+        create: {
+          sokoBotId: botId,
+          coworkerId: null,
+          network: DETACHED_SOKO_BOT_NETWORK,
+        } satisfies NewChatRoomMention,
+      },
     },
     select: { mentionsAsSource: { select: { id: true } } },
   });
@@ -727,6 +738,187 @@ export function packetTurnIds(packet: unknown): string[] {
     : [];
 }
 
+/** Reads change nothing, so a working read never makes a failed call good. */
+const READ_VERB = /^(list|get|read|search|find|count|preview|refresh)_/;
+
+/** What a call acts on, from the ids or names its input addresses. */
+function callTarget(input: unknown): string {
+  if (!input || typeof input !== "object") return "";
+  const fields = input as Record<string, unknown>;
+  return [
+    "scheduleId",
+    "scheduleName",
+    "postId",
+    "taskId",
+    "jobId",
+    "issueId",
+    "contactId",
+    "tableId",
+    "fileId",
+    "id",
+    "filename",
+    "name",
+    "title",
+    "key",
+  ]
+    .map((key) => (fields[key] == null ? "" : `${key}=${String(fields[key])}`))
+    .filter(Boolean)
+    .join("|");
+}
+
+/**
+ * Whether `later` makes the failed `call` good: a write, in the same turn,
+ * that repeats the same call on the same identified item (a refusal's hint
+ * followed). Credit needs that positive evidence: another item, another
+ * kind of call, any read, or a call whose item can't be told apart does not
+ * make it good.
+ */
+function makesGood(
+  call: { turnId: string; capability: string; input: unknown },
+  later: {
+    turnId: string;
+    capability: string;
+    status: string;
+    input: unknown;
+  },
+): boolean {
+  if (later.turnId !== call.turnId || later.status !== "COMPLETED")
+    return false;
+  if (READ_VERB.test(later.capability)) return false;
+  if (later.capability !== call.capability) return false;
+  const target = callTarget(call.input);
+  return (
+    target !== "" &&
+    callTarget(later.input) === target &&
+    carriesRequestedChange(call.input, later.input)
+  );
+}
+
+/** Fields that name the item, not the change asked of it. */
+const TARGET_KEYS = new Set([
+  "scheduleId",
+  "scheduleName",
+  "postId",
+  "taskId",
+  "jobId",
+  "issueId",
+  "contactId",
+  "tableId",
+  "fileId",
+  "id",
+  "projectId",
+]);
+
+/** Free text a retry may reword (a shorter post, a fixed brief): present, not equal. */
+const REWORDABLE_KEYS = new Set([
+  "text",
+  "content",
+  "prompt",
+  "description",
+  "comment",
+  "body",
+  "message",
+  "brief",
+  "note",
+]);
+
+/**
+ * Whether the later call asks for the change the refused call asked for:
+ * every field the refused call set is set again, with the same value unless
+ * it is free text. A rename, a disable or another time after a refused move
+ * to 16:00 is different work.
+ */
+function carriesRequestedChange(asked: unknown, done: unknown): boolean {
+  const before = (asked ?? {}) as Record<string, unknown>;
+  const after = (done ?? {}) as Record<string, unknown>;
+  return Object.entries(before).every(([key, value]) => {
+    if (TARGET_KEYS.has(key) || value === undefined) return true;
+    if (!(key in after)) return false;
+    if (REWORDABLE_KEYS.has(key)) return sameRequest(value, after[key]);
+    return JSON.stringify(after[key]) === JSON.stringify(value);
+  });
+}
+
+/** The content words of a text: lowercase, four letters or more. */
+function contentWords(value: unknown): Set<string> {
+  return new Set(
+    String(value ?? "")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{4,}/gu) ?? [],
+  );
+}
+
+/**
+ * Whether a reworded text still serves the refused one's request: most of
+ * the refused text's content words come back (a shorter post, a tightened
+ * brief). A brief to summarise invoices replaced by a birthday greeting is
+ * other work, and an empty replacement is no evidence.
+ */
+function sameRequest(asked: unknown, done: unknown): boolean {
+  const before = contentWords(asked);
+  const after = contentWords(done);
+  if (!before.size) return after.size === 0;
+  let kept = 0;
+  for (const word of before) if (after.has(word)) kept += 1;
+  return kept / before.size >= 0.5;
+}
+
+/**
+ * The failed calls of these turns that no later call in the same turn made
+ * good, and the ones it did (see `makesGood`). Failures a step allows are
+ * left out.
+ */
+export async function failedCallsByRecovery(
+  turnIds: readonly string[],
+  expect: Pick<StepExpect, "allowFailedTools">,
+): Promise<{ unrecovered: string[]; recovered: string[] }> {
+  const calls = await prisma.sokoBotToolCall.findMany({
+    where: { turnId: { in: [...turnIds] } },
+    orderBy: { createdAt: "asc" },
+    select: { turnId: true, capability: true, status: true, input: true },
+  });
+  const unrecovered: string[] = [];
+  const recovered: string[] = [];
+  calls.forEach((call, index) => {
+    if (call.status !== "FAILED") return;
+    if (expect.allowFailedTools?.includes(call.capability)) return;
+    const madeGood = calls
+      .slice(index + 1)
+      .some((later) => makesGood(call, later));
+    (madeGood ? recovered : unrecovered).push(call.capability);
+  });
+  return { unrecovered, recovered };
+}
+
+/**
+ * Coordinator decision (2026-11-27): a refusal the bot recovers from in the
+ * same turn no longer fails "No failed tool calls" on its own; it is kept as
+ * a warning. Rewrites that check in place and returns the warnings.
+ */
+async function recoveredRefusalsCheck(
+  turnIds: readonly string[],
+  checks: ScenarioCheck[],
+  expect: JourneyStep["expect"],
+): Promise<string[] | null> {
+  const index = checks.findIndex(
+    (check) => check.label === "No failed tool calls",
+  );
+  if (index < 0 || checks[index]!.pass) return null;
+  const { unrecovered, recovered } = await failedCallsByRecovery(
+    turnIds,
+    expect ?? {},
+  );
+  if (!recovered.length) return null;
+  checks[index] = {
+    label: "No failed tool calls",
+    pass: unrecovered.length === 0,
+    actual: unrecovered.length
+      ? `${unrecovered.join(", ")} failed`
+      : `clean (recovered: ${recovered.join(", ")})`,
+  };
+  return recovered.map((capability) => `${capability} refused, then recovered`);
+}
+
 /** Scores a settled step: its tools and answer, then the world it left. */
 async function finishStep(
   journey: OwnerJourney,
@@ -756,6 +948,8 @@ async function finishStep(
       ...result.checks.filter((check) => !check.label.startsWith("Route ")),
     );
   } else checks.push({ label: "Completed", pass: false, actual: "no turn" });
+  const recovered = await recoveredRefusalsCheck(turnIds, checks, step.expect);
+  if (recovered) record.warnings = recovered;
   if (record.index === 0 && turnIds[0])
     checks.push(
       await freshConversationCheck(
@@ -968,6 +1162,11 @@ export async function startJourney(
   await prisma.sokoBotWatch.deleteMany({
     where: { sokoBotId: botId, status: "WAITING" },
   });
+  // An account question an earlier journey opened (or answered) would let
+  // this journey's post skip the owner's choice.
+  await prisma.sokoBotAccountQuestion.deleteMany({
+    where: { sokoBotId: { in: [lane.sokoBotId, lane.cusoBotId] } },
+  });
   // An earlier case's uncollected image job would fill the project's limit.
   const { unresolved } = await closeLaneImageJobs(lane.workspaceId);
   if (unresolved.length) return imageJobsUnresolved(journey, unresolved);
@@ -1052,6 +1251,14 @@ async function coworkerCanAnswer(
     select: { status: true },
   });
   if (!turn || ACTIVE.includes(turn.status)) return false;
+  // The step is scored once every turn it started has settled, not only the
+  // chat turn: a background run it handed work to may still be writing.
+  const own = await journeyTurns(
+    botOf(journey, lane),
+    new Date(current.startedAt),
+    new Date(state.journeyStartedAt),
+  );
+  if (own.some((each) => ACTIVE.includes(each.status))) return false;
   const tasks = await coworkerTasks(
     {
       lane,
@@ -1366,25 +1573,14 @@ async function journeyOutcome(
     ...unreached,
   ];
   const score = journeyScore(journey, state.steps);
-  let judge: { verdict: SokoBotJudgeVerdict; model: string } | null = null;
+  let judge: JourneyJudgeOutcome | null = null;
   if (turnIds.length)
-    judge = await judgeEvalChain(
+    judge = await judgeJourneyChain({
+      journey,
       turnIds,
-      journeyJudgeScenario(journey),
-      state.steps.map((step) => ({
-        room: "owner journey",
-        from:
-          step.kind === "owner"
-            ? "Owner"
-            : step.kind === "teammate"
-              ? "Teammate (not the owner)"
-              : step.kind === "coworker"
-                ? "Task event"
-                : "Schedule",
-        content: step.label,
-      })),
-      context.judgeModel,
-    ).catch((error: unknown) => {
+      roomLog: journeyRoomLog(state.steps),
+      model: context.judgeModel,
+    }).catch((error: unknown) => {
       recordCoreWarning(
         { operation: "eval_tick" },
         {
@@ -1443,6 +1639,9 @@ async function journeyOutcome(
       level: journey.level,
       runtime: journeyRuntime(),
       jev: journeyJev(state),
+      ...(judge?.judgeMode === "per-item"
+        ? { judgeMode: "per-item", judgeItems: judge.judgeItems ?? [] }
+        : {}),
       score,
       totals,
       answer: state.steps.at(-1)?.answer ?? null,

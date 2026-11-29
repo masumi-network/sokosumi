@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import type { AuthorizedSokoBotRuntime } from "../soko-bot-runtime.service";
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +43,8 @@ const sokoBotId = randomUUID();
 const turnId = randomUUID();
 const sessionId = "tables-test";
 const authorized: AuthorizedSokoBotRuntime = {
+  provenance: { network: "mainnet" },
+  scope: testNetworkScope(),
   toolCallLimit: 64,
   turn: {
     id: turnId,
