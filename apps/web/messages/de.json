@@ -9245,6 +9245,7 @@
         "grantFormTitle": "Partner hinzufügen",
         "GrantForm": {
           "vendorLabel": "Partner",
+          "vendorPlaceholder": "Partner auswählen",
           "workspaceAccessHint": "Gewährt vollen Workspace-Zugriff: Aufgaben lesen, kommentieren und erstellen.",
           "submit": "Zugriff gewähren",
           "success": "Vendor-Zugriff gewährt",
@@ -9266,6 +9267,7 @@
         },
         "permissionWorkspace": "Lesen, kommentieren, erstellen",
         "grantedSince": "Hat Zugriff seit {date}. Du kannst ihn jederzeit entfernen.",
+        "grantedOnWorkspaceCreate": "Von Sokosumi beim Erstellen dieses Workspaces hinzugefügt, {date}. Du kannst den Zugriff jederzeit entfernen.",
         "grantedOnRequest": "Hat Zugriff angefragt, genehmigt am {date}. Du kannst ihn jederzeit entfernen."
       },
       "CoworkerAccess": {
@@ -9422,6 +9424,7 @@
           "grantFormTitle": "Zugriff proaktiv gewähren",
           "GrantForm": {
             "vendorLabel": "Anbieter",
+            "vendorPlaceholder": "Anbieter auswählen",
             "workspaceAccessHint": "Gewährt vollen Workspace-Zugriff: Aufgaben lesen, kommentieren und erstellen.",
             "submit": "Zugriff gewähren",
             "success": "Vendor-Zugriff gewährt",
@@ -9443,6 +9446,7 @@
           },
           "permissionWorkspace": "Lesen, kommentieren, erstellen",
           "grantedSince": "Hat Zugriff seit {date}.",
+          "grantedOnWorkspaceCreate": "Von Sokosumi beim Erstellen dieses Workspaces hinzugefügt, {date}. Widerrufe den Zugriff, wenn ihr nicht zusammenarbeitet.",
           "grantedOnRequest": "Hat Zugriff angefragt, genehmigt am {date}."
         },
         "CoworkerAccess": {

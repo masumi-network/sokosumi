@@ -27388,6 +27388,10 @@ export const VendorGrantSchema = {
                 'null'
             ]
         },
+        grantedOnWorkspaceCreate: {
+            type: 'boolean',
+            description: 'True only when Sokosumi granted this access itself while creating the workspace. False when a person granted it, and for grants made before Sokosumi recorded this.'
+        },
         createdAt: {
             type: 'string',
             format: 'date-time',
@@ -27410,6 +27414,7 @@ export const VendorGrantSchema = {
         'requestedByUserId',
         'resolvedAt',
         'resolvedById',
+        'grantedOnWorkspaceCreate',
         'createdAt',
         'updatedAt'
     ]

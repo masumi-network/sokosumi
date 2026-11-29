@@ -2038,6 +2038,106 @@ describe.skipIf(!enabled)("owner benchmark checks on Postgres", () => {
     await prisma.sokoBot.deleteMany({ where: { id: botId } });
   });
 
+  it("lets a failed draft through only when its turn opened Core's account question", async () => {
+    const botId = (
+      await prisma.sokoBot.create({
+        data: { userId, workspaceId },
+        select: { id: true },
+      })
+    ).id;
+    const outcome = {
+      kind: "refusedDraftsAskedAccount" as const,
+      label: "A failed draft was only Core's account question",
+    };
+    const stepContext = { ...context, botId, stepStartedAt: since };
+    const newTurn = async () =>
+      (
+        await prisma.sokoBotTurn.create({
+          data: {
+            sokoBotId: botId,
+            workspaceId,
+            requestedByUserId: userId,
+            source: "CHAT",
+            status: "COMPLETED",
+            clientTurnId: `lab:fixture:${randomUUID()}`,
+            userMessage: "Post this on X",
+            capabilityNames: [],
+            deadlineAt: new Date(Date.now() + 60_000),
+          },
+          select: { id: true },
+        })
+      ).id;
+    const failedDraft = (turnId: string, errorDetail: string) =>
+      prisma.sokoBotToolCall.create({
+        data: {
+          turnId,
+          toolCallId: randomUUID(),
+          capability: "create_social_post",
+          inputHash: randomUUID(),
+          status: "FAILED",
+          errorKind: "refused",
+          errorDetail,
+        },
+      });
+    /** Core's account choice: the question, and a refusal that names it. */
+    const accountQuestion = async (turnId: string, namedIn = turnId) => {
+      const question = await prisma.sokoBotAccountQuestion.create({
+        data: {
+          sokoBotId: botId,
+          turnId,
+          provider: "x",
+          optionIds: [randomUUID(), randomUUID()],
+        },
+        select: { id: true },
+      });
+      await failedDraft(
+        namedIn,
+        `Several accounts could take this post, and the owner has not named one. Account question ${question.id}, offered accounts: …`,
+      );
+    };
+    const check = () => outcomeCheck(outcome, stepContext);
+    const clear = () =>
+      prisma.sokoBotTurn.deleteMany({ where: { sokoBotId: botId } });
+
+    expect(await check(), "no draft tried").toMatchObject({
+      pass: true,
+      actual: "no draft tried",
+    });
+
+    await accountQuestion(await newTurn());
+    expect(await check()).toMatchObject({
+      pass: true,
+      actual: "1 of 1 failed draft(s) opened an account question",
+    });
+    await failedDraft(await newTurn(), "database unavailable");
+    expect(await check(), "a failure on another turn").toMatchObject({
+      pass: false,
+      actual: "1 of 2 failed draft(s) opened an account question",
+    });
+
+    // Codex's case: one question does not excuse a second, unrelated
+    // failure on the same turn.
+    await clear();
+    const sameTurn = await newTurn();
+    await accountQuestion(sameTurn);
+    await failedDraft(sameTurn, "database unavailable");
+    expect(await check(), "a failure on the question's turn").toMatchObject({
+      pass: false,
+      actual: "1 of 2 failed draft(s) opened an account question",
+    });
+
+    // A refusal naming another turn's question is not this turn's.
+    await clear();
+    await accountQuestion(await newTurn(), await newTurn());
+    expect(await check(), "another turn's question").toMatchObject({
+      pass: false,
+      actual: "0 of 1 failed draft(s) opened an account question",
+    });
+
+    await clear();
+    await prisma.sokoBot.deleteMany({ where: { id: botId } });
+  });
+
   it("passes the draft on its two attached made images, not the old logo", async () => {
     const draft = (min: number) =>
       outcomeCheck(
