@@ -6005,4 +6005,518 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       ),
     ).rejects.toThrow(/offset cannot be combined with a page cursor/);
   });
+
+  it("preserves 40-CJK-ID selections, filters/fields/approval checks, single socialPostId UUIDs, and max-CJK chunk cursors on PG16", async () => {
+    const world = await seed();
+    const testDay = day(15);
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage:
+          "Verify compact index-range exact-ID continuations on PG16.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+        intentId: null,
+        intentRevision: 0,
+      },
+      askedByKind: "OWNER" as const,
+      toolCallLimit: 60,
+    };
+    const runtimeOps = {
+      authorize: async () => authorized,
+      executeAuthorizedTool: (
+        toolInput: Parameters<typeof executeCmoRead>[0],
+      ) => executeCmoRead(toolInput, authorized as never),
+    };
+    const sessionId = randomUUID();
+
+    type PgRangesPage = {
+      strategy: { versionId?: string; approved: boolean };
+      pieces: {
+        id: string;
+        socialPostId?: string;
+        title?: string;
+        channel?: string;
+        draft?: string;
+        brief?: string;
+        partial?: boolean;
+        offset?: number;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      remainingIds?: string[];
+      note?: string;
+    };
+
+    const bigCarousel = (
+      id: string,
+      title: string,
+      overrides: Partial<CmoCalendarEntry> = {},
+    ): CmoCalendarEntry => ({
+      id,
+      date: testDay,
+      time: "09:00",
+      channel: "instagram",
+      format: "carousel",
+      title,
+      pillar: "Launches",
+      status: "idea",
+      brief: `Detailed launch carousel $29/mo ${"详细轮播文案说明".repeat(220)}`,
+      visual: `多语言视觉设计描述 ${"品牌视觉规范细节".repeat(220)}`,
+      draft: `Carousel caption: ${"完整多语言说明文案".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(40)}${i === 9 ? " 尾部定价$29" : ""}`,
+      ),
+      ...overrides,
+    });
+
+    // (a) 40 distinct 62-char CJK IDs with oversized first carousel: every chunk
+    // reports exact more: 39, and walking all continuations yields all 40 once.
+    const cjk40Ids = Array.from({ length: 40 }, (_, i) =>
+      `条目${String(i).padStart(2, "0")}${"中文多语言计划标识条目编号".repeat(5)}`.slice(
+        0,
+        62,
+      ),
+    );
+    const cjk40Proposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel(cjk40Ids[0]!, "PG CJK Carousel 0"),
+            ...cjk40Ids.slice(1).map((id, idx) => ({
+              id,
+              date: testDay,
+              time: "09:00",
+              channel: "instagram",
+              format: "post",
+              title: `PG CJK Piece ${idx + 1}`,
+              pillar: "Launches",
+              status: "idea" as const,
+              brief: `PG CJK brief ${idx + 1}`,
+            })),
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const cjkChunk1Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-pg-cjk40-chunk-1",
+      capability: "read_calendar" as const,
+      input: { versionId: cjk40Proposal.id, ids: cjk40Ids },
+    };
+    const cjkChunk1 = (await executeTool(
+      runtimeOps as never,
+      cjkChunk1Call as never,
+    )) as PgRangesPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(cjkChunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(cjkChunk1.matched).toBe(40);
+    expect(cjkChunk1.more).toBe(39);
+    expect(cjkChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(
+      await executeTool(runtimeOps as never, cjkChunk1Call as never),
+    ).toEqual(cjkChunk1);
+
+    const chunks = [cjkChunk1.pieces[0]!.chunk!];
+    let chunkCursor = cjkChunk1.pieces[0]!.nextCursor;
+    let listCursor = cjkChunk1.nextCursor;
+    let chunkIdx = 1;
+    while (chunkCursor && chunkIdx < 20) {
+      chunkIdx += 1;
+      const callInput = {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: `rc-pg-cjk40-chunk-${chunkIdx}`,
+        capability: "read_calendar" as const,
+        input: { cursor: chunkCursor },
+      };
+      const part = (await executeTool(
+        runtimeOps as never,
+        callInput as never,
+      )) as PgRangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(part), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(part.more).toBe(39);
+      expect(part.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+      expect(part.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+      expect(
+        await executeTool(runtimeOps as never, callInput as never),
+      ).toEqual(part);
+      chunks.push(part.pieces[0]!.chunk!);
+      chunkCursor = part.pieces[0]!.nextCursor;
+      listCursor = part.nextCursor;
+    }
+    expect(chunkIdx).toBeGreaterThan(1);
+    expect(chunkCursor).toBeUndefined();
+    const reconstructedCarousel = JSON.parse(chunks.join("")) as { id: string };
+    expect(reconstructedCarousel.id).toBe(cjk40Ids[0]);
+
+    const yieldedIds = [reconstructedCarousel.id];
+    let pageIdx = 0;
+    while (listCursor && pageIdx < 20) {
+      pageIdx += 1;
+      const callInput = {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: `rc-pg-cjk40-list-${pageIdx}`,
+        capability: "read_calendar" as const,
+        input: { cursor: listCursor },
+      };
+      const page = (await executeTool(
+        runtimeOps as never,
+        callInput as never,
+      )) as PgRangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(
+        await executeTool(runtimeOps as never, callInput as never),
+      ).toEqual(page);
+      yieldedIds.push(...page.pieces.map((p) => p.id));
+      listCursor = page.nextCursor;
+    }
+    expect(listCursor).toBeUndefined();
+    expect(yieldedIds).toEqual(cjk40Ids);
+
+    // (b) Filtered ids read (network: "instagram", 4 fields) preserves filter,
+    // fields, and fails closed when approved between pages (not "No piece matches").
+    const filterProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel("pg-filter-cover", "IG Cover"),
+            {
+              id: "pg-filter-offer",
+              date: testDay,
+              time: "10:00",
+              channel: "instagram",
+              format: "post",
+              title: "IG Offer",
+              pillar: "Launches",
+              status: "idea",
+              brief: "Should not appear in projected fields",
+              draft: "IG offer draft",
+            },
+            {
+              id: "pg-filter-offer",
+              date: testDay,
+              time: "11:00",
+              channel: "linkedin",
+              format: "post",
+              title: "LI Offer",
+              pillar: "Launches",
+              status: "idea",
+              brief: "LinkedIn brief",
+              draft: "LI offer draft",
+            },
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const filteredP1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-filter-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: filterProposal.id,
+          ids: ["pg-filter-cover", "pg-filter-offer"],
+          network: "instagram",
+          fields: ["title", "channel", "draft", "slides"],
+        },
+      } as never,
+    )) as PgRangesPage;
+    expect(filteredP1.more).toBe(1);
+    expect(filteredP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(filteredP1.note).toContain("read_calendar({ cursor: nextCursor })");
+
+    const filteredP2 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-filter-2",
+        capability: "read_calendar" as const,
+        input: { cursor: filteredP1.nextCursor },
+      } as never,
+    )) as PgRangesPage;
+    expect(filteredP2.pieces).toEqual([
+      {
+        id: "pg-filter-offer",
+        title: "IG Offer",
+        channel: "instagram",
+        draft: "IG offer draft",
+      },
+    ]);
+    expect(filteredP2.pieces[0]?.brief).toBeUndefined();
+
+    await approveMarketingStrategy({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      userId: world.ownerId,
+      strategyId: filterProposal.id,
+    });
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-pg-filter-after-approve",
+          capability: "read_calendar" as const,
+          input: { cursor: filteredP1.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // (c) Two pieces sharing planning ID "offer" linked to distinct socialPostId UUIDs:
+    // ids: ["cover", uuid1] keeps more: 1 on every chunk and returns ONLY uuid1.
+    const uuid1 = randomUUID();
+    const uuid2 = randomUUID();
+    const uuidProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel("pg-uuid-cover", "UUID Cover"),
+            {
+              id: "offer",
+              socialPostId: uuid1,
+              date: testDay,
+              time: "10:00",
+              channel: "instagram",
+              format: "post",
+              title: "Offer UUID One",
+              pillar: "Launches",
+              status: "idea",
+              brief: "Offer 1 brief",
+            },
+            {
+              id: "offer",
+              socialPostId: uuid2,
+              date: testDay,
+              time: "11:00",
+              channel: "instagram",
+              format: "post",
+              title: "Offer UUID Two",
+              pillar: "Launches",
+              status: "idea",
+              brief: "Offer 2 brief",
+            },
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const uuidChunk1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-uuid-1",
+        capability: "read_calendar" as const,
+        input: { versionId: uuidProposal.id, ids: ["pg-uuid-cover", uuid1] },
+      } as never,
+    )) as PgRangesPage;
+    expect(uuidChunk1.more).toBe(1);
+    expect(uuidChunk1.remainingIds).toEqual([uuid1]);
+
+    const uuidChunk2 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-uuid-2",
+        capability: "read_calendar" as const,
+        input: { cursor: uuidChunk1.pieces[0]!.nextCursor },
+      } as never,
+    )) as PgRangesPage;
+    expect(uuidChunk2.more).toBe(1);
+    expect(uuidChunk2.remainingIds).toEqual([uuid1]);
+
+    const uuidNext = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-uuid-3",
+        capability: "read_calendar" as const,
+        input: { cursor: uuidChunk2.nextCursor },
+      } as never,
+    )) as PgRangesPage;
+    expect(uuidNext.pieces).toHaveLength(1);
+    expect(uuidNext.pieces[0]?.socialPostId).toBe(uuid1);
+    expect(uuidNext.pieces[0]?.title).toBe("Offer UUID One");
+    expect(uuidNext.more).toBeUndefined();
+
+    // (d) 40 x 64-char CJK IDs + max-length CJK pillar/fields + duplicated oversized
+    // first entry: both cursors fit, chunk > 0, <= 15,500 B, lossless replay, zero loops.
+    const cjk64Ids = Array.from({ length: 40 }, (_, i) =>
+      `长项${String(i).padStart(2, "0")}${"中文多语言营销内容计划条目标识码".repeat(4)}`.slice(
+        0,
+        64,
+      ),
+    );
+    const maxCjkFields = [
+      "slides",
+      "draft",
+      "title",
+      ...Array.from({ length: 17 }, (_, i) =>
+        `字段${String(i).padStart(2, "0")}${"中文长字段名称标识".repeat(5)}`.slice(
+          0,
+          40,
+        ),
+      ),
+    ];
+    const maxCjkPillar = "支柱".repeat(40);
+    const extremeProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel(cjk64Ids[0]!, "PG Extreme Dup 0", {
+              pillar: maxCjkPillar,
+            }),
+            {
+              id: cjk64Ids[0]!,
+              date: testDay,
+              time: "10:00",
+              channel: "instagram",
+              format: "post",
+              title: "PG Extreme Dup 1",
+              pillar: maxCjkPillar,
+              status: "idea",
+              brief: "Extreme dup 1 brief",
+            },
+            ...cjk64Ids.slice(1).map((id, idx) => ({
+              id,
+              date: testDay,
+              time: "10:00",
+              channel: "instagram",
+              format: "post",
+              title: `PG Extreme Tail ${idx + 1}`,
+              pillar: maxCjkPillar,
+              status: "idea" as const,
+              brief: `Extreme tail brief ${idx + 1}`,
+            })),
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const extremeCall = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-pg-extreme-1",
+      capability: "read_calendar" as const,
+      input: {
+        versionId: extremeProposal.id,
+        ids: cjk64Ids,
+        network: "instagram",
+        pillar: maxCjkPillar,
+        status: "idea",
+        fields: maxCjkFields,
+      },
+    };
+    const extremeP1 = (await executeTool(
+      runtimeOps as never,
+      extremeCall as never,
+    )) as PgRangesPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(extremeP1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(extremeP1.pieces[0]?.partial).toBe(true);
+    expect(extremeP1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+    expect(extremeP1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeP1.more).toBe(40);
+    expect(
+      await executeTool(runtimeOps as never, extremeCall as never),
+    ).toEqual(extremeP1);
+
+    const extremeTitles: string[] = [];
+    let extCursor = extremeP1.nextCursor;
+    let extStep = 0;
+    while (extCursor && extStep < 20) {
+      extStep += 1;
+      const page = (await executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: `rc-pg-extreme-next-${extStep}`,
+          capability: "read_calendar" as const,
+          input: { cursor: extCursor },
+        } as never,
+      )) as PgRangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      extremeTitles.push(...page.pieces.map((p) => p.title!));
+      extCursor = page.nextCursor;
+    }
+    expect(extCursor).toBeUndefined();
+    expect(extremeTitles).toHaveLength(40);
+    expect(extremeTitles[0]).toBe("PG Extreme Dup 1");
+    expect(extremeTitles[39]).toBe("PG Extreme Tail 39");
+  });
 });

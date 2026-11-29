@@ -1713,4 +1713,352 @@ describe("executeCmoRead", () => {
       ),
     ).rejects.toThrow(/offset cannot be combined with a page cursor/);
   });
+
+  it("preserves full 40-CJK-ID selections, filters/fields/approval checks, single socialPostId UUIDs, and max-CJK chunk cursors via compact index ranges", async () => {
+    const versionId = "01960001-0001-7001-8001-000000001111";
+    let versionApprovedAt: Date | null = null;
+    mocks.workingStrategy.mockImplementation(async () => ({
+      id: versionId,
+      approvedAt: versionApprovedAt,
+    }));
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, requestedId: string) =>
+        projectId === "project-1" && requestedId === versionId
+          ? { id: versionId, approvedAt: versionApprovedAt }
+          : null,
+    );
+
+    type RangesPage = {
+      strategy: { versionId?: string; approved: boolean };
+      ids?: string[];
+      idsMore?: number;
+      pieces: {
+        id: string;
+        socialPostId?: string;
+        title?: string;
+        channel?: string;
+        draft?: string;
+        brief?: string;
+        partial?: boolean;
+        offset?: number;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      remainingIds?: string[];
+      remainingIdsMore?: number;
+      note?: string;
+    };
+
+    const bigCarouselOf = (id: string, title: string, extra = {}) => ({
+      ...piece(1, 8),
+      id,
+      title,
+      channel: "instagram",
+      format: "carousel",
+      brief: `轮播说明 ${"详细多语言轮播说明".repeat(200)}`,
+      visual: `视觉规范 ${"品牌多语言视觉规范".repeat(200)}`,
+      draft: `Carousel copy ${"完整多语言推广文案".repeat(280)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) => `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(38)}`,
+      ),
+      ...extra,
+    });
+
+    // (a) 40 distinct 62-char CJK IDs with oversized first carousel: every chunk
+    // reports exact more: 39, and walking all continuations yields all 40 once.
+    const cjk40Ids = Array.from({ length: 40 }, (_, i) =>
+      `条目${String(i).padStart(2, "0")}${"中文多语言计划标识条目编号".repeat(5)}`.slice(
+        0,
+        62,
+      ),
+    );
+    expect(cjk40Ids.every((id) => id.length === 62)).toBe(true);
+    const cjk40Calendar = [
+      bigCarouselOf(cjk40Ids[0]!, "CJK Carousel 0"),
+      ...cjk40Ids.slice(1).map((id, i) => ({
+        ...piece(i + 2, 8),
+        id,
+        title: `CJK Piece ${i + 1}`,
+        brief: `Brief ${i + 1}`,
+      })),
+    ];
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: cjk40Calendar,
+    });
+
+    const cjkChunk1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: cjk40Ids }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(cjkChunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(cjkChunk1.matched).toBe(40);
+    expect(cjkChunk1.more).toBe(39);
+    expect(cjkChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk1.note).toContain("read_calendar({ cursor: nextCursor })");
+
+    const carouselChunks = [cjkChunk1.pieces[0]!.chunk!];
+    let chunkCursor = cjkChunk1.pieces[0]!.nextCursor;
+    let listCursor = cjkChunk1.nextCursor;
+    let chunkSteps = 1;
+    while (chunkCursor && chunkSteps < 20) {
+      chunkSteps += 1;
+      const part = (await executeCmoRead(
+        call("read_calendar", { cursor: chunkCursor }),
+        authorized(),
+        NOW,
+      )) as RangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(part), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(part.more).toBe(39);
+      expect(part.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+      expect(part.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+      carouselChunks.push(part.pieces[0]!.chunk!);
+      chunkCursor = part.pieces[0]!.nextCursor;
+      listCursor = part.nextCursor;
+    }
+    expect(chunkSteps).toBeGreaterThan(1);
+    expect(chunkCursor).toBeUndefined();
+    const parsedCarousel = JSON.parse(carouselChunks.join("")) as {
+      id: string;
+    };
+    expect(parsedCarousel.id).toBe(cjk40Ids[0]);
+
+    const seenIds = [parsedCarousel.id];
+    let listSteps = 0;
+    while (listCursor && listSteps < 20) {
+      listSteps += 1;
+      const page = (await executeCmoRead(
+        call("read_calendar", { cursor: listCursor }),
+        authorized(),
+        NOW,
+      )) as RangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      seenIds.push(...page.pieces.map((p) => p.id));
+      listCursor = page.nextCursor;
+    }
+    expect(listCursor).toBeUndefined();
+    expect(seenIds).toEqual(cjk40Ids);
+
+    // (b) Filtered ids read (network: "instagram", fields: 4) preserves filter,
+    // fields, and approval/digest checks across nextCursor handoff.
+    const filterCover = bigCarouselOf("cover-ig", "IG Cover");
+    const offerIg = {
+      ...piece(2, 8),
+      id: "offer",
+      channel: "instagram",
+      title: "IG Offer",
+      brief: "Hidden brief",
+      draft: "IG draft copy",
+    };
+    const offerLi = {
+      ...piece(3, 8),
+      id: "offer",
+      channel: "linkedin",
+      title: "LI Offer",
+      brief: "Hidden LI brief",
+      draft: "LI draft copy",
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [filterCover, offerIg, offerLi],
+    });
+    const filteredP1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        ids: ["cover-ig", "offer"],
+        network: "instagram",
+        fields: ["title", "channel", "draft", "slides"],
+      }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(filteredP1.more).toBe(1);
+    expect(filteredP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(filteredP1.note).toContain("read_calendar({ cursor: nextCursor })");
+
+    const filteredP2 = (await executeCmoRead(
+      call("read_calendar", { cursor: filteredP1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(filteredP2.pieces).toEqual([
+      {
+        id: "offer",
+        title: "IG Offer",
+        channel: "instagram",
+        draft: "IG draft copy",
+      },
+    ]);
+    expect(filteredP2.pieces[0]?.brief).toBeUndefined();
+    expect(filteredP2.more).toBeUndefined();
+
+    // Approving the proposal between pages fails closed requesting restart.
+    versionApprovedAt = new Date(NOW.getTime() + 1_000);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: filteredP1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+    versionApprovedAt = null;
+
+    // (c) Two pieces sharing planning ID "offer" linked to distinct socialPostId UUIDs:
+    // requesting ["cover", uuid1] keeps more: 1 across chunks and returns ONLY uuid1.
+    const uuid1 = "01960001-0001-7001-8001-00000000aaa1";
+    const uuid2 = "01960001-0001-7001-8001-00000000aaa2";
+    const coverEntry = bigCarouselOf("cover", "Cover Carousel");
+    const offerPost1 = {
+      ...piece(2, 8),
+      id: "offer",
+      socialPostId: uuid1,
+      title: "Offer Post One",
+    };
+    const offerPost2 = {
+      ...piece(3, 8),
+      id: "offer",
+      socialPostId: uuid2,
+      title: "Offer Post Two",
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [coverEntry, offerPost1, offerPost2],
+    });
+    const uuidChunk1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ["cover", uuid1] }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(uuidChunk1.more).toBe(1);
+    expect(uuidChunk1.remainingIds).toEqual([uuid1]);
+    expect(uuidChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const uuidChunk2 = (await executeCmoRead(
+      call("read_calendar", { cursor: uuidChunk1.pieces[0]!.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(uuidChunk2.more).toBe(1);
+    expect(uuidChunk2.remainingIds).toEqual([uuid1]);
+    expect(uuidChunk2.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const uuidAfterCover = (await executeCmoRead(
+      call("read_calendar", { cursor: uuidChunk2.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(uuidAfterCover.pieces).toHaveLength(1);
+    expect(uuidAfterCover.pieces[0]?.socialPostId).toBe(uuid1);
+    expect(uuidAfterCover.pieces[0]?.title).toBe("Offer Post One");
+    expect(uuidAfterCover.more).toBeUndefined();
+
+    // (d) 40 x 64-char CJK IDs + max-length CJK fields/filters + duplicated oversized
+    // first entry: both cursors fit, chunk > 0, <= 15,500 B, lossless replay, zero loops.
+    const cjk64Ids = Array.from({ length: 40 }, (_, i) =>
+      `长项${String(i).padStart(2, "0")}${"中文多语言营销内容计划条目标识码".repeat(4)}`.slice(
+        0,
+        64,
+      ),
+    );
+    expect(cjk64Ids.every((id) => id.length === 64)).toBe(true);
+    const maxCjkFields = [
+      "slides",
+      "draft",
+      "title",
+      ...Array.from({ length: 17 }, (_, i) =>
+        `字段${String(i).padStart(2, "0")}${"中文长字段名称标识".repeat(5)}`.slice(
+          0,
+          40,
+        ),
+      ),
+    ];
+    const maxCjkNetwork = "平台".repeat(20);
+    const maxCjkPillar = "支柱".repeat(40);
+    const maxCjkStatus = "状态".repeat(20);
+    const extremeCalendar = [
+      bigCarouselOf(cjk64Ids[0]!, "Extreme Dup 0", {
+        channel: maxCjkNetwork,
+        pillar: maxCjkPillar,
+        status: maxCjkStatus,
+      }),
+      {
+        ...piece(2, 8),
+        id: cjk64Ids[0]!,
+        title: "Extreme Dup 1",
+        channel: maxCjkNetwork,
+        pillar: maxCjkPillar,
+        status: maxCjkStatus,
+      },
+      ...cjk64Ids.slice(1).map((id, i) => ({
+        ...piece(i + 3, 8),
+        id,
+        title: `Extreme Tail ${i + 1}`,
+        channel: maxCjkNetwork,
+        pillar: maxCjkPillar,
+        status: maxCjkStatus,
+      })),
+    ];
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: extremeCalendar,
+    });
+    const extremeChunk1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        ids: cjk64Ids,
+        network: maxCjkNetwork,
+        pillar: maxCjkPillar,
+        status: maxCjkStatus,
+        fields: maxCjkFields,
+      }),
+      authorized(),
+      NOW,
+    )) as RangesPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(extremeChunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(persistedToolResult(extremeChunk1, "read_calendar")).toEqual(
+      extremeChunk1,
+    );
+    expect(extremeChunk1.pieces[0]?.partial).toBe(true);
+    expect(extremeChunk1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+    expect(extremeChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeChunk1.more).toBe(40);
+
+    const extremeAfter0: string[] = [];
+    let extCursor = extremeChunk1.nextCursor;
+    let extSteps = 0;
+    while (extCursor && extSteps < 20) {
+      extSteps += 1;
+      const page = (await executeCmoRead(
+        call("read_calendar", { cursor: extCursor }),
+        authorized(),
+        NOW,
+      )) as RangesPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      extremeAfter0.push(...page.pieces.map((p) => p.title!));
+      extCursor = page.nextCursor;
+    }
+    expect(extCursor).toBeUndefined();
+    expect(extremeAfter0).toHaveLength(40);
+    expect(extremeAfter0[0]).toBe("Extreme Dup 1");
+    expect(extremeAfter0[39]).toBe("Extreme Tail 39");
+  });
 });
