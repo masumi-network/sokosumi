@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
+      "text": "By creating an account, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>.",
+      "signIn": "By continuing, you agree to the <terms>Terms of Service</terms> and the <privacy>Privacy Policy</privacy>."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Back to Sokosumi",
@@ -6143,7 +6144,7 @@
           "workingNow": "Working now",
           "activeAgo": "Active {time}",
           "ready": "Ready",
-          "team": "Your team's Soko Bots"
+          "team": "All Soko Bots"
         }
       },
       "show": "Show sidebar",
@@ -11396,6 +11397,8 @@
         "avatarLabel": "Picture",
         "spendNotice": "Uses your credits. Set a daily limit in its settings.",
         "spendNoticeOrganization": "Uses your organization's credits. Set a daily limit in its settings.",
+        "pictureSpendNotice": "{name} uses your credits while it works. You can set a daily limit in {name}'s settings.",
+        "pictureSpendNoticeOrganization": "{name} uses your organization's credits while it works. You can set a daily limit in {name}'s settings.",
         "stepName": "Name",
         "stepPicture": "Picture",
         "stepConnect": "Connect",

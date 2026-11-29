@@ -1,3 +1,5 @@
+import { ACTION_RESULT_CARD_KINDS } from "./result-previews.js";
+
 /** What Core writes above a reply for each action a turn took: its receipt.
  * Core owns the wording; Web reads it to tell receipts from the bot's words. */
 export const ACTION_LABELS: Record<string, string> = {
@@ -107,13 +109,17 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  * A receipt head as Core collapses it: the label, "Created 3 Tasks" for a
  * Task label, or "Updated social post (28×)" for any other.
  */
-const HEAD = `(?:Previously verified: )?(?:${RECEIPT_HEADS.map((head) => {
-  const label = escape(head);
-  const task = / task$/i.test(head)
-    ? `|${escape(head.slice(0, -5))} \\d+ Tasks`
-    : "";
-  return `${label}(?: \\(\\d+×\\))?${task}`;
-}).join("|")})`;
+const heads = (labels: readonly string[]) =>
+  labels
+    .map((head) => {
+      const label = escape(head);
+      const task = / task$/i.test(head)
+        ? `|${escape(head.slice(0, -5))} \\d+ Tasks`
+        : "";
+      return `${label}(?: \\(\\d+×\\))?${task}`;
+    })
+    .join("|");
+const HEAD = `(?:Previously verified: )?(?:${heads(RECEIPT_HEADS)})`;
 
 /**
  * A whole markdown link as Core writes one: escaped text that may span lines
@@ -134,17 +140,45 @@ const TARGET = String.raw`(?:${LINK}(?: → [^\n.]+| \(${LINK}\))?|\(${LINK}\))`
  * the period, or text that is not a link, makes the paragraph the bot's own.
  * Plain-name targets (a contact, an old file) read like prose, so they stay.
  */
-const RECEIPT = new RegExp(
-  String.raw`${HEAD}(?:(?: |: )${TARGET}(?:, ${TARGET})*)?\.(?:\n|$)`,
-  "y",
+const receipt = (head: string) =>
+  new RegExp(
+    String.raw`${head}(?:(?: |: )${TARGET}(?:, ${TARGET})*)?\.(?:\n|$)`,
+    "y",
+  );
+const RECEIPT = receipt(HEAD);
+
+/**
+ * A receipt this turn's own result card shows: Core attaches a card for
+ * these actions, so the card says what the line says. An earlier turn's
+ * ("Previously verified: …") has no card here.
+ */
+const CARD_RECEIPT = receipt(
+  `(?:${heads(
+    Object.entries(ACTION_RESULT_CARD_KINDS).flatMap(([action, kind]) =>
+      kind && ACTION_LABELS[action] ? [ACTION_LABELS[action]] : [],
+    ),
+  )})`,
 );
 
-function isReceiptParagraph(paragraph: string): boolean {
+/** The paragraph's receipt lines, or null when any of it is the bot's own. */
+function receiptLines(paragraph: string): string[] | null {
+  const lines: string[] = [];
   RECEIPT.lastIndex = 0;
   while (RECEIPT.lastIndex < paragraph.length) {
-    if (!RECEIPT.test(paragraph)) return false;
+    const match = RECEIPT.exec(paragraph);
+    if (!match) return null;
+    lines.push(match[0].trimEnd());
   }
-  return true;
+  return lines;
+}
+
+function isReceiptParagraph(paragraph: string): boolean {
+  return receiptLines(paragraph) !== null;
+}
+
+function isCardReceipt(line: string): boolean {
+  CARD_RECEIPT.lastIndex = 0;
+  return CARD_RECEIPT.test(line) && CARD_RECEIPT.lastIndex === line.length;
 }
 
 /**
@@ -159,4 +193,28 @@ export function withoutActionReceipts(content: string): string {
     (paragraph) => !isReceiptParagraph(paragraph),
   );
   return firstOwn > 0 ? paragraphs.slice(firstOwn).join("\n\n") : content;
+}
+
+/**
+ * A reply shown above its result cards: the receipts a card shows go, since
+ * the card says the same; a receipt for an action with no card ("Sent
+ * email.") stays, as do refusals and unknowns. Without cards, or when
+ * receipts are all it says, the reply stays whole.
+ */
+export function replyBesideCards(content: string, cards: number): string {
+  if (!cards) return content;
+  const paragraphs = content.trim().split(/\n{2,}/);
+  const firstOwn = paragraphs.findIndex(
+    (paragraph) => !isReceiptParagraph(paragraph),
+  );
+  if (firstOwn <= 0) return content;
+  const kept = paragraphs
+    .slice(0, firstOwn)
+    .map((paragraph) =>
+      (receiptLines(paragraph) ?? [])
+        .filter((line) => !isCardReceipt(line))
+        .join("\n"),
+    )
+    .filter(Boolean);
+  return [...kept, ...paragraphs.slice(firstOwn)].join("\n\n");
 }
