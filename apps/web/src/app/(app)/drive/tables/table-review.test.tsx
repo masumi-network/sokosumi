@@ -51,6 +51,7 @@ const f = vi.hoisted(() => {
     update: vi.fn(),
     get: vi.fn(),
     view: vi.fn(),
+    query: vi.fn(),
     invalidate: vi.fn(async () => {}),
     setQueryData: vi.fn(),
     cancelQueries: vi.fn(),
@@ -149,7 +150,7 @@ vi.mock("@/lib/services/data-table.client", () => ({
     projects: vi.fn(),
     get: (...args: unknown[]) => f.get(...args),
     view: (...args: unknown[]) => f.view(...args),
-    query: vi.fn(),
+    query: (...args: unknown[]) => f.query(...args),
     history: vi.fn(),
     agents: vi.fn(),
     list: vi.fn(),
@@ -1429,6 +1430,63 @@ it("opens Find and replace from the table menu, not on an archived table", async
   expect(
     screen.queryByRole("menuitem", { name: "findReplace.title" }),
   ).not.toBeInTheDocument();
+});
+
+it("downloads the shown rows as an Excel workbook named after the table", async () => {
+  f.query.mockResolvedValue({
+    rows: [{ ...f.row, values: { [f.column.id]: "007" } }],
+    nextCursor: null,
+  });
+  const blobs: Blob[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+    blobs.push(blob as Blob);
+    return "blob:xlsx";
+  });
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  render(<TableEditor id={f.column.tableId} />);
+  fireEvent.pointerDown(screen.getByRole("button", { name: "tableMenu" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "exportXlsx" }));
+
+  await waitFor(() => expect(click).toHaveBeenCalled());
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+    "Fixture table.xlsx",
+  );
+  expect(blobs[0]?.type).toBe(
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  );
+  expect(f.query).toHaveBeenCalledWith(
+    f.column.tableId,
+    expect.objectContaining({ archived: false, limit: 100 }),
+  );
+  vi.restoreAllMocks();
+});
+
+it("says a cell is too long for Excel and offers CSV instead of downloading", async () => {
+  f.query.mockResolvedValue({
+    rows: [{ ...f.row, values: { [f.column.id]: "a".repeat(32_768) } }],
+    nextCursor: null,
+  });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  render(<TableEditor id={f.column.tableId} />);
+  fireEvent.pointerDown(screen.getByRole("button", { name: "tableMenu" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "exportXlsx" }));
+
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("errors.xlsxCell"),
+  );
+  expect(click).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
 });
 
 it("archive and restore confirm in their own words, not Save", async () => {
