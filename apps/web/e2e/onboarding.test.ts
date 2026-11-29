@@ -192,14 +192,14 @@ for (const { name, ...viewport } of PROJECTS) {
       // drew them 8px wide in setup's narrow frame. DESIGN.md touch targets:
       // 40px below md (768), 32px from md up.
       const minTarget = viewport.width < 768 ? 40 : 32;
-      const owl = page.getByRole("button", { name: "Owl", exact: true });
+      const owl = page.getByRole("radio", { name: "Owl", exact: true });
       const owlBox = await owl.boundingBox();
       assert.ok(
         owlBox && owlBox.width >= minTarget && owlBox.height >= minTarget,
         `the Owl tile is at least ${minTarget}px square`,
       );
       await owl.click();
-      assert.equal(await owl.getAttribute("aria-pressed"), "true");
+      assert.equal(await owl.getAttribute("aria-checked"), "true");
       await shot("3-picture");
 
       // The rest of the look folds under More details. Open, every control
