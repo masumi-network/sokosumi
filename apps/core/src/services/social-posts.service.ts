@@ -345,6 +345,14 @@ export interface UpdateSocialPostInput
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at write time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
+  /** Optional live planning predicate checked inside the write transaction. */
+  expectedPlanningMatches?: (planning: unknown) => boolean;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -366,6 +374,14 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at schedule time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
+  /** Optional live planning predicate checked inside the schedule transaction. */
+  expectedPlanningMatches?: (planning: unknown) => boolean;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -1412,14 +1428,73 @@ function planningWithApplyOpId(
   return stored ? { planning: jsonInput({ ...stored, applyOpId }) } : {};
 }
 
+async function requireExpectedStrategyAndPlanning(
+  tx: Prisma.TransactionClient,
+  post: { marketingStrategyId: string | null; planning: unknown },
+  input: {
+    expectedMarketingStrategyId?: string;
+    expectedApprovedStrategy?: boolean;
+    expectedApprovedAtMs?: number;
+    expectedPlanningMatches?: (planning: unknown) => boolean;
+  },
+): Promise<void> {
+  if (
+    input.expectedMarketingStrategyId !== undefined &&
+    post.marketingStrategyId !== input.expectedMarketingStrategyId
+  ) {
+    throw conflict(REVISION_CONFLICT_MESSAGE, {
+      kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+    });
+  }
+  if (
+    input.expectedApprovedStrategy ||
+    input.expectedApprovedAtMs !== undefined
+  ) {
+    const strategyId =
+      input.expectedMarketingStrategyId ?? post.marketingStrategyId;
+    if (!strategyId) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    const strategy = await tx.marketingStrategy.findUnique({
+      where: { id: strategyId },
+      select: { approvedAt: true },
+    });
+    if (
+      !strategy?.approvedAt ||
+      (input.expectedApprovedAtMs !== undefined &&
+        strategy.approvedAt.getTime() !== input.expectedApprovedAtMs)
+    ) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+  }
+  if (
+    input.expectedPlanningMatches &&
+    !input.expectedPlanningMatches(post.planning)
+  ) {
+    throw conflict(REVISION_CONFLICT_MESSAGE, {
+      kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+    });
+  }
+}
+
 async function writeWithRevision(
-  input: GetSocialPostInput,
+  input: GetSocialPostInput & { expectedMarketingStrategyId?: string },
   revision: number,
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
-    where: { id: input.postId, revision },
+    where: {
+      id: input.postId,
+      revision,
+      ...(input.expectedMarketingStrategyId !== undefined
+        ? { marketingStrategyId: input.expectedMarketingStrategyId }
+        : {}),
+    },
     data: { ...data, revision: { increment: 1 } },
   });
   if (result.count === 0) {
@@ -1824,6 +1899,7 @@ export async function updateSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  await requireExpectedStrategyAndPlanning(tx, post, input);
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
   const data: Prisma.SocialPostUncheckedUpdateManyInput = repairingDisabledPost
@@ -2150,6 +2226,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  await requireExpectedStrategyAndPlanning(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
     throw conflict(

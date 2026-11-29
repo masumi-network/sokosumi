@@ -1200,7 +1200,13 @@ describe("advanceCmoMedia", () => {
     );
     expect(scheduleSocialPost).not.toHaveBeenCalled();
     expect(postUpdateMany).toHaveBeenCalledWith({
-      where: { id: "post-1", status: "DRAFT", revision: 4 },
+      where: {
+        id: "post-1",
+        status: "DRAFT",
+        revision: 4,
+        marketingStrategyId: "version-1",
+        marketingStrategy: { approvedAt: { not: null } },
+      },
       data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
     });
   });
@@ -1241,6 +1247,152 @@ describe("advanceCmoMedia", () => {
       },
     });
     await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+  });
+
+  it("refuses to attach or schedule an in-flight job when the post moved to a new approval, its script changed, or updateSocialPost conflicts", async () => {
+    const oldPiece = piece({
+      id: "tv-1",
+      socialPostId: "post-tv-1",
+      channel: "youtube",
+      format: "talking_video",
+      visual: undefined,
+      script: "Old talking video script for version 1.",
+      presenter: "maya",
+      voice: "Aria",
+    });
+    const oldKey = cmoVisualKey(oldPiece);
+    jobFindMany.mockResolvedValue([
+      {
+        id: "job-old-video",
+        idempotencyKey: `cmo-media:version-1:tv-1:0:talking:${oldKey}:1`,
+        status: "SUCCEEDED",
+        prompt: "old video",
+        asset: { id: "video-asset-old" },
+      },
+    ]);
+    ensureDriveFile.mockResolvedValue({
+      id: "file-old-mp4",
+      name: "old.mp4",
+      pathname: "drive/old.mp4",
+      mimeType: "video/mp4",
+      size: 2048,
+    });
+    const future = new Date(Date.now() + 86_400_000);
+
+    // Case 1: post moved to version-2 with a new script -> neither attach nor schedule runs.
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-tv-1",
+      provider: "youtube",
+      text: "Written caption.",
+      media: [],
+      revision: 5,
+      status: "DRAFT",
+      scheduledAt: future,
+      marketingStrategyId: "version-2",
+      marketingStrategy: { approvedAt: new Date() },
+      planning: {
+        id: "tv-1",
+        title: "Talking video",
+        format: "talking_video",
+        script: "New talking video script for version 2.",
+        presenter: "maya",
+        voice: "Aria",
+      },
+    });
+    await advanceCmoMedia({ ...context, connected: new Set(["youtube"]) }, [
+      oldPiece,
+    ]);
+    expect(postFindUnique).toHaveBeenCalledTimes(1);
+    expect(updateSocialPost).not.toHaveBeenCalled();
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    // Case 2: same versionId but strategy was demoted (approvedAt: null) -> refused.
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-tv-1",
+      provider: "youtube",
+      text: "Written caption.",
+      media: [],
+      revision: 5,
+      status: "DRAFT",
+      scheduledAt: future,
+      marketingStrategyId: "version-1",
+      marketingStrategy: { approvedAt: null },
+      planning: {
+        id: "tv-1",
+        title: "Talking video",
+        format: "talking_video",
+        script: "Old talking video script for version 1.",
+        presenter: "maya",
+        voice: "Aria",
+      },
+    });
+    await advanceCmoMedia({ ...context, connected: new Set(["youtube"]) }, [
+      oldPiece,
+    ]);
+    expect(postFindUnique).toHaveBeenCalledTimes(2);
+    expect(updateSocialPost).not.toHaveBeenCalled();
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    // Case 3: same versionId & approved at read time, but script changed on live planning -> refused.
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-tv-1",
+      provider: "youtube",
+      text: "Written caption.",
+      media: [],
+      revision: 5,
+      status: "DRAFT",
+      scheduledAt: future,
+      marketingStrategyId: "version-1",
+      marketingStrategy: { approvedAt: new Date() },
+      planning: {
+        id: "tv-1",
+        title: "Talking video",
+        format: "talking_video",
+        script: "Edited script on same approval.",
+        presenter: "maya",
+        voice: "Aria",
+      },
+    });
+    await advanceCmoMedia({ ...context, connected: new Set(["youtube"]) }, [
+      oldPiece,
+    ]);
+    expect(postFindUnique).toHaveBeenCalledTimes(3);
+    expect(updateSocialPost).not.toHaveBeenCalled();
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    // Case 4: updateSocialPost throws 409 conflict at mutation time -> swallowed, never schedules.
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-tv-1",
+      provider: "youtube",
+      text: "Written caption.",
+      media: [],
+      revision: 5,
+      status: "DRAFT",
+      scheduledAt: future,
+      marketingStrategyId: "version-1",
+      marketingStrategy: { approvedAt: new Date() },
+      planning: {
+        id: "tv-1",
+        title: "Talking video",
+        format: "talking_video",
+        script: "Old talking video script for version 1.",
+        presenter: "maya",
+        voice: "Aria",
+      },
+    });
+    const { HTTPException } = await import("hono/http-exception");
+    updateSocialPost.mockRejectedValueOnce(new HTTPException(409));
+    await advanceCmoMedia({ ...context, connected: new Set(["youtube"]) }, [
+      oldPiece,
+    ]);
+    expect(updateSocialPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedMarketingStrategyId: "version-1",
+        expectedApprovedStrategy: true,
+        expectedPlanningMatches: expect.any(Function),
+      }),
+    );
     expect(scheduleSocialPost).not.toHaveBeenCalled();
   });
 

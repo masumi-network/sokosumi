@@ -14,6 +14,8 @@ import {
 } from "@/helpers/cmo-post-plan";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
+import type { CmoApplyPost } from "./cmo-apply-changes.service";
+
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
 const {
@@ -1285,12 +1287,121 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     );
     expect(
       hasSourceResultTruncation({
+        coverage: { completeness: "TRUNCATED", omittedCount: 0 },
+        rows: [{ subject: "Price list" }],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        coverage: { completeness: "NOT_CHECKED", omittedCount: 0 },
+        rows: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        total: 50,
+        rows: [{ id: "row-1" }],
+        nextCursor: "row-20",
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        roomId: "room-1",
+        truncated: true,
+        messages: [{ id: "m-1", content: "x".repeat(4_000), truncated: true }],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
         truncated: false,
         hasMore: false,
         more: 0,
         omittedCount: 0,
+        nextCursor: null,
+        coverage: { completeness: "COMPLETE", omittedCount: 0 },
         text: "Complete price list: $19/month.",
       }),
     ).toBe(false);
+  });
+
+  it("reconciles unsent video copies when the parent video is already published and preserves retained copies on source swaps", () => {
+    const baseEntry: CmoCalendarEntry = {
+      id: "tv-pub",
+      date: "2026-12-02",
+      time: "09:00",
+      channel: "youtube",
+      format: "talking_video",
+      title: "Walkthrough video",
+      brief: "Walkthrough video",
+      script: "Walkthrough video script.",
+      alsoOn: ["linkedin"],
+      status: "draft",
+    };
+    const liCopyPost: CmoApplyPost = {
+      id: "post-li-copy",
+      provider: "linkedin",
+      status: "SCHEDULED",
+      scheduledAt: new Date("2026-12-02T09:00:00Z"),
+      timezone: "UTC",
+      text: "Authored LinkedIn caption.",
+      media: [],
+      planning: {
+        id: "tv-pub@linkedin",
+        videoOf: "tv-pub",
+        title: "Walkthrough video",
+        format: "talking_video",
+        script: "Walkthrough video script.",
+      },
+      socialConnectionId: "conn-li-2",
+      publishedExternalId: null,
+      revision: 2,
+    };
+    // Finding 3: published parent is absent from `posts` (only in existingEntryIds),
+    // yet removing linkedin from alsoOn still emits a cancel op for its unsent copy.
+    const opsPublishedParent = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, alsoOn: undefined }],
+      posts: [liCopyPost],
+      existingEntryIds: new Set(["tv-pub"]),
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPublishedParent).toEqual([
+      expect.objectContaining({
+        kind: "cancel",
+        entryId: "tv-pub",
+        post: liCopyPost,
+      }),
+    ]);
+
+    // Finding 6: swapping source video YouTube -> Instagram while keeping LinkedIn
+    // swaps only the parent and keeps the existing LinkedIn copy untouched.
+    const ytParentPost: CmoApplyPost = {
+      ...liCopyPost,
+      id: "post-yt-parent",
+      provider: "youtube",
+      socialConnectionId: "conn-yt-1",
+      planning: {
+        id: "tv-pub",
+        title: "Walkthrough video",
+        format: "talking_video",
+        script: "Walkthrough video script.",
+        alsoOn: ["linkedin"],
+      },
+    };
+    const opsSourceSwap = cmoChangeOps({
+      base: [baseEntry],
+      candidate: [{ ...baseEntry, channel: "instagram" }],
+      posts: [ytParentPost, liCopyPost],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsSourceSwap).toHaveLength(1);
+    expect(opsSourceSwap[0]).toMatchObject({
+      kind: "swap",
+      entryId: "tv-pub",
+      post: ytParentPost,
+      provider: "instagram",
+    });
   });
 });

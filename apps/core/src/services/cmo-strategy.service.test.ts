@@ -23,7 +23,7 @@ import {
   postCreateMany,
   postFindFirst,
   postFindMany,
-  postUpdate,
+  postUpdateMany,
   projectFindFirst,
   projectUpdate,
   referenceFindMany,
@@ -1102,7 +1102,7 @@ describe("saving versions", () => {
         "p1 has a picture and no style",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
     });
 
     it("refuses a reference another piece of the month already uses", async () => {
@@ -1139,7 +1139,7 @@ describe("saving versions", () => {
         "Describe the scene only",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
       // cmo-v8 saves it as before.
       await expect(save(styledVisual, false)).resolves.toBeDefined();
       await expect(
@@ -1242,8 +1242,8 @@ describe("saving versions", () => {
       { turnId: "turn-2", part: "pieces" },
     );
 
-    expect(postUpdate).toHaveBeenCalledWith({
-      where: { id: postId },
+    expect(postUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: postId }),
       data: {
         planning: {
           id: "a",
@@ -1511,12 +1511,12 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-fb" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: "p-fb" }),
         data: expect.objectContaining({ status: "CANCELED" }),
       });
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: "p-yt" }),
         data: expect.objectContaining({
           planning: expect.objectContaining({ videoOf: "tv", script }),
         }),
@@ -1551,8 +1551,8 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({ id: "p-yt" }),
         data: expect.objectContaining({
           planning: expect.objectContaining({
             videoOf: "tv",
@@ -1561,7 +1561,7 @@ describe("saving versions", () => {
           }),
         }),
       });
-      const planning = postUpdate.mock.lastCall?.[0]?.data.planning;
+      const planning = postUpdateMany.mock.lastCall?.[0]?.data.planning;
       expect(planning?.videoOf).toBe("tv");
       expect(planning).not.toHaveProperty("alsoOn");
     });

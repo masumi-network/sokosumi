@@ -266,6 +266,10 @@ describe("a talking video's post planned again", () => {
         update: async (input: (typeof updates)[number]) => {
           updates.push(input);
         },
+        updateMany: async (input: (typeof updates)[number]) => {
+          updates.push(input);
+          return { count: 1 };
+        },
         createMany: async () => undefined,
       },
       projectSocialConnection: { findMany: async () => [] },
@@ -336,6 +340,14 @@ describe("a video in other shapes", () => {
         }) => {
           if (input.data.status === "CANCELED") canceled.push(input.where.id);
           else if (input.data.planning) updated.push(input.data.planning);
+        },
+        updateMany: async (input: {
+          where: { id: string };
+          data: { status?: string; planning?: Record<string, unknown> };
+        }) => {
+          if (input.data.status === "CANCELED") canceled.push(input.where.id);
+          else if (input.data.planning) updated.push(input.data.planning);
+          return { count: 1 };
         },
         createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
           created.push(...data);

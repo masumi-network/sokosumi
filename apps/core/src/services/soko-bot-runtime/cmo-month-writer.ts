@@ -86,6 +86,7 @@ import {
   cmoWriterSitePages,
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
+import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import {
   findStyleReferences,
   infographicSuits,
@@ -98,7 +99,7 @@ import {
   SokoBotRuntimeConflictError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { chargeCheck } from "./cmo";
+import { chargeCheck, loadCmoProductionTurnSnapshot } from "./cmo";
 import {
   assignCmoPoints,
   cmoMarksPoints,
@@ -569,17 +570,35 @@ export async function writeCmoMonthPieces(
     throw new SokoBotRuntimeValidationError(
       "write_month_pieces works in a production run only. Write a piece in chat yourself.",
     );
+  const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+    turn.clientTurnId,
+    authorized.turn.sokoBotId,
+  );
+  const turnSnapshot = await loadCmoProductionTurnSnapshot(authorized.turn.id);
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   if (!cuso) throw new SokoBotRuntimeValidationError("This bot is no Cuso.");
   const connected = await cmoConnectedChannels(cuso.projectId);
   const read = () =>
     readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
-  const { version, strategy, pending, postRevisions, failedMedia } =
+  const { version, approvedAt, strategy, pending, postRevisions, failedMedia } =
     await read();
   if (!strategy)
     throw new SokoBotRuntimeValidationError(
       "No strategy is approved: there is no month to write.",
     );
+  if (
+    turnApprovedAtMs !== undefined &&
+    (!version || approvedAt?.getTime() !== turnApprovedAtMs)
+  ) {
+    throw new SokoBotRuntimeConflictError(
+      "The approved strategy changed before production ran; wait for the new approval's production run.",
+    );
+  }
+  if (turnSnapshot && (!version || version.id !== turnSnapshot.versionId)) {
+    throw new SokoBotRuntimeConflictError(
+      "The approved strategy changed before production ran; wait for the new approval's production run.",
+    );
+  }
   const sourceVersionId = version?.id;
   const expectedPostRevisions = new Map(postRevisions ?? []);
   const copyIdsOf = new Map<string, string[]>();
@@ -996,15 +1015,19 @@ export async function writeCmoMonthPieces(
           );
         }
         const draftRevision = expectedRev ?? post.revision;
-        await child("update_social_post", {
-          projectId: cuso.projectId,
-          postId: piece.id,
-          revision: draftRevision,
-          text: written.draft,
-          ...(written.firstComment?.trim()
-            ? { firstComment: written.firstComment }
-            : {}),
-        });
+        await child(
+          "update_social_post",
+          {
+            projectId: cuso.projectId,
+            postId: piece.id,
+            revision: draftRevision,
+            text: written.draft,
+            ...(written.firstComment?.trim()
+              ? { firstComment: written.firstComment }
+              : {}),
+          },
+          sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : undefined,
+        );
         if (expectedRev !== undefined) {
           expectedPostRevisions.set(piece.id, draftRevision + 1);
         }

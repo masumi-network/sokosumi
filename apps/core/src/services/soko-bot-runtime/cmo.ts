@@ -71,6 +71,8 @@ import {
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
 import {
+  CMO_PRODUCTION_SNAPSHOT_EVENT,
+  type CmoProductionTurnSnapshot,
   cmoPraiseOnly,
   cmoProofPoints,
 } from "@/services/cmo-production.service";
@@ -81,6 +83,7 @@ import {
 } from "@/services/cmo-site-pages.service";
 import {
   cmoTurnExecutesPlan,
+  parseCmoProductionTurnApprovedAtMs,
   saveCmoStrategy,
 } from "@/services/cmo-strategy.service";
 import {
@@ -556,6 +559,125 @@ export function namesAnyEntry(
   return named.split(", ").some((id) => ids.has(id.trim()));
 }
 
+/** Loads the latest production turn snapshot (version, approval time, post revisions) if recorded. */
+export async function loadCmoProductionTurnSnapshot(
+  turnId: string,
+): Promise<CmoProductionTurnSnapshot | null> {
+  if (typeof prisma.sokoBotRuntimeEvent?.findFirst !== "function") return null;
+  const row = await prisma.sokoBotRuntimeEvent.findFirst({
+    where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
+    orderBy: [{ startIndex: "desc" }],
+    select: { data: true },
+  });
+  const data = row?.data as
+    | Partial<CmoProductionTurnSnapshot>
+    | null
+    | undefined;
+  if (
+    !data ||
+    typeof data.versionId !== "string" ||
+    typeof data.approvedAtMs !== "number" ||
+    !data.postRevisions ||
+    typeof data.postRevisions !== "object"
+  ) {
+    return null;
+  }
+  return {
+    versionId: data.versionId,
+    approvedAtMs: data.approvedAtMs,
+    postRevisions: data.postRevisions,
+  };
+}
+
+async function loadDirectProductionTurnGuards(
+  turnId: string,
+  sokoBotId: string,
+  turn: { clientTurnId: string | null; createdAt?: Date } | null,
+): Promise<{
+  baseVersionId?: string;
+  expectedApprovedAtMs?: number;
+  expectedPostRevisions?: Record<string, number>;
+  expectedPostUnchangedSince?: {
+    defaultAt: Date;
+    byPostId?: ReadonlyMap<string, Date>;
+  };
+}> {
+  const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+    turn?.clientTurnId,
+    sokoBotId,
+  );
+  const isProductionTurn =
+    turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) ?? false;
+  if (!isProductionTurn) {
+    return {};
+  }
+  const snapshot = await loadCmoProductionTurnSnapshot(turnId);
+  const revisions: Record<string, number> = {
+    ...(snapshot?.postRevisions ?? {}),
+  };
+  const ownWriteAt = new Map<string, Date>();
+  if (typeof prisma.sokoBotToolCall?.findMany === "function") {
+    const priorCalls = await prisma.sokoBotToolCall.findMany({
+      where: {
+        turnId,
+        status: "COMPLETED",
+        capability: { in: ["get_social_post", "update_social_post"] },
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      select: {
+        capability: true,
+        targetId: true,
+        observedVersion: true,
+        result: true,
+        updatedAt: true,
+      },
+    });
+    for (const call of priorCalls) {
+      const res = call.result as {
+        id?: unknown;
+        revision?: unknown;
+        planning?: { id?: unknown } | null;
+      } | null;
+      const postId =
+        typeof res?.id === "string" ? res.id : (call.targetId ?? undefined);
+      const rev =
+        typeof res?.revision === "number"
+          ? res.revision
+          : call.observedVersion && /^\d+$/.test(call.observedVersion)
+            ? Number(call.observedVersion)
+            : undefined;
+      if (postId && rev !== undefined) {
+        revisions[postId] = rev;
+        if (typeof res?.planning?.id === "string") {
+          revisions[res.planning.id] = rev;
+        }
+        ownWriteAt.set(postId, call.updatedAt);
+        if (typeof res?.planning?.id === "string") {
+          ownWriteAt.set(res.planning.id, call.updatedAt);
+        }
+      }
+    }
+  }
+  const hasRevisions = Object.keys(revisions).length > 0;
+  return {
+    ...(snapshot?.versionId ? { baseVersionId: snapshot.versionId } : {}),
+    ...(snapshot?.approvedAtMs !== undefined
+      ? { expectedApprovedAtMs: snapshot.approvedAtMs }
+      : turnApprovedAtMs !== undefined
+        ? { expectedApprovedAtMs: turnApprovedAtMs }
+        : {}),
+    ...(hasRevisions ? { expectedPostRevisions: revisions } : {}),
+    ...(!snapshot && turn?.createdAt
+      ? {
+          expectedPostUnchangedSince: {
+            defaultAt: turn.createdAt,
+            ...(ownWriteAt.size > 0 ? { byPostId: ownWriteAt } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 export async function saveCmoRecord(
   runtime: RuntimeOperations,
   authorized: AuthorizedSokoBotRuntime,
@@ -683,7 +805,7 @@ export async function saveCmoRecord(
         // A rhythm or production run builds on the approved version.
         const turn = await prisma.sokoBotTurn.findUnique({
           where: { id: authorized.turn.id },
-          select: { source: true, clientTurnId: true },
+          select: { source: true, clientTurnId: true, createdAt: true },
         });
         const executing = turn ? cmoTurnExecutesPlan(turn) : false;
         if (pieces) {
@@ -696,15 +818,21 @@ export async function saveCmoRecord(
               `save_strategy saved nothing: an ad on competitor searches takes only keywords research_competitor_keywords returned (the search and its alsoSearchedAs, spelled the same). Not among them: ${unread.join(", ")}. Take them out, or give a general ad its own entry without campaignId "${COMPETITOR_SEARCHES_CAMPAIGN}".`,
             );
         }
-        const turnApprovedAtMs = (() => {
-          if (!pieces || input.cmoBaseVersionId) return undefined;
-          const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${authorized.turn.sokoBotId}:`;
-          if (!turn?.clientTurnId?.startsWith(prefix)) return undefined;
-          const raw = turn.clientTurnId.slice(prefix.length).split(":")[0];
-          if (!raw || !/^\d{10,}$/.test(raw)) return undefined;
-          const ms = Number(raw);
-          return Number.isSafeInteger(ms) ? ms : undefined;
-        })();
+        const directProductionGuards =
+          pieces && !input.cmoBaseVersionId && !input.cmoExpectedPostRevisions
+            ? await loadDirectProductionTurnGuards(
+                authorized.turn.id,
+                authorized.turn.sokoBotId,
+                turn,
+              )
+            : {};
+        const effectiveBaseVersionId =
+          input.cmoBaseVersionId ?? directProductionGuards.baseVersionId;
+        const effectiveExpectedApprovedAtMs =
+          directProductionGuards.expectedApprovedAtMs;
+        const effectiveExpectedPostRevisions =
+          input.cmoExpectedPostRevisions ??
+          directProductionGuards.expectedPostRevisions;
         const saved = await write((tx) =>
           saveCmoStrategy(
             where,
@@ -713,14 +841,20 @@ export async function saveCmoRecord(
               turnId: authorized.turn.id,
               part,
               executing,
-              ...(input.cmoBaseVersionId
-                ? { baseVersionId: input.cmoBaseVersionId }
+              ...(effectiveBaseVersionId
+                ? { baseVersionId: effectiveBaseVersionId }
                 : {}),
-              ...(turnApprovedAtMs !== undefined
-                ? { expectedApprovedAtMs: turnApprovedAtMs }
+              ...(effectiveExpectedApprovedAtMs !== undefined
+                ? { expectedApprovedAtMs: effectiveExpectedApprovedAtMs }
                 : {}),
-              ...(input.cmoExpectedPostRevisions
-                ? { expectedPostRevisions: input.cmoExpectedPostRevisions }
+              ...(effectiveExpectedPostRevisions
+                ? { expectedPostRevisions: effectiveExpectedPostRevisions }
+                : {}),
+              ...(directProductionGuards.expectedPostUnchangedSince
+                ? {
+                    expectedPostUnchangedSince:
+                      directProductionGuards.expectedPostUnchangedSince,
+                  }
                 : {}),
               ...(input.cmoCandidateId
                 ? { candidateId: input.cmoCandidateId }
@@ -736,6 +870,34 @@ export async function saveCmoRecord(
             tx,
           ),
         );
+        if (
+          pieces &&
+          !input.cmoExpectedPostRevisions &&
+          turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          saved.approvedAt &&
+          typeof prisma.socialPost?.findMany === "function"
+        ) {
+          const freshPosts = await prisma.socialPost.findMany({
+            where: { marketingStrategyId: saved.id },
+            select: { id: true, revision: true, planning: true },
+          });
+          const nextRevisions: Record<string, number> = {};
+          for (const row of freshPosts) {
+            nextRevisions[row.id] = row.revision;
+            const entryId = (row.planning as { id?: unknown } | null)?.id;
+            if (typeof entryId === "string")
+              nextRevisions[entryId] = row.revision;
+          }
+          await new RuntimeEventLog(authorized.turn.id, input.sessionId)
+            .append(
+              runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, {
+                versionId: saved.id,
+                approvedAtMs: saved.approvedAt.getTime(),
+                postRevisions: nextRevisions,
+              }),
+            )
+            .catch(() => {});
+        }
         const approved = saved.approvedAt !== null;
         // Fields sent empty were filler: say they stayed, so nobody reads
         // the call as having cleared them.

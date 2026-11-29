@@ -9134,6 +9134,52 @@ describe("SokoBotRuntimeService chat reading", () => {
       fromYou: false,
     });
   });
+
+  it("marks clipped messages (>4000 chars) and paged rooms with truncated/hasMore flags", async () => {
+    chatRoomFindFirstMock.mockResolvedValue({ id: "room_1", name: "Sales" });
+    chatMessageFindManyMock.mockResolvedValue([
+      {
+        id: "m-long",
+        content: `${"Pricing detail. ".repeat(300)} Wholesale price: $19/month.`,
+        createdAt: new Date("2026-08-27T10:02:00.000Z"),
+        senderUser: { name: "Ada" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+      {
+        id: "m-short",
+        content: "Short note",
+        createdAt: new Date("2026-08-27T10:01:00.000Z"),
+        senderUser: { name: "Ben" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+      {
+        id: "m-overflow",
+        content: "Older message past limit",
+        createdAt: new Date("2026-08-27T10:00:00.000Z"),
+        senderUser: { name: "Ben" },
+        senderCoworker: null,
+        senderSokoBot: null,
+      },
+    ]);
+
+    const result = (await new SokoBotRuntimeService()["readChat"](
+      { turn: SCOPE_TURN } as never,
+      { roomId: "room_1", limit: 2 },
+    )) as {
+      truncated?: boolean;
+      hasMore?: boolean;
+      messages: { id: string; content: string; truncated?: boolean }[];
+    };
+
+    expect(result.truncated).toBe(true);
+    expect(result.hasMore).toBe(true);
+    expect(result.messages).toHaveLength(2);
+    expect(result.messages[0]?.content.length).toBe(4_000);
+    expect(result.messages[0]?.truncated).toBe(true);
+    expect(result.messages[1]?.truncated).toBeUndefined();
+  });
 });
 
 describe("post_chat chain depth", () => {

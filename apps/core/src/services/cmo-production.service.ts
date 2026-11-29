@@ -33,6 +33,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
@@ -609,11 +610,21 @@ export async function cmoHiredAt(
   return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
+/** Runtime event kind capturing the approved strategy and post revisions a production turn started from. */
+export const CMO_PRODUCTION_SNAPSHOT_EVENT = "cmo.production.snapshot";
+
+export type CmoProductionTurnSnapshot = {
+  versionId: string;
+  approvedAtMs: number;
+  postRevisions: Record<string, number>;
+};
+
 async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
   title = `Make ${cuso.businessName}'s month`,
+  snapshot?: CmoProductionTurnSnapshot,
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -651,6 +662,13 @@ async function startProductionRun(
       destinationRoomId: bot.sharedRoomId,
     },
   });
+  if (snapshot && started.turnId && started.sessionId) {
+    await new RuntimeEventLog(started.turnId, started.sessionId)
+      .appendUnless(runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, snapshot), [
+        CMO_PRODUCTION_SNAPSHOT_EVENT,
+      ])
+      .catch(() => {});
+  }
   const { reconciliationLeaseToken } = started;
   if (
     reconciliationLeaseToken &&
@@ -1040,6 +1058,7 @@ export async function advanceCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
     failedMedia,
     runs,
     working,
@@ -1082,6 +1101,14 @@ export async function advanceCmoProduction(
       );
     });
   if (!strategy || !approvedAt || working) return current;
+  const turnSnapshot: CmoProductionTurnSnapshot | undefined =
+    version && approvedAt
+      ? {
+          versionId: version.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: Object.fromEntries(postRevisions),
+        }
+      : undefined;
   // A made month is reviewed for its pillars, skills and voice, and the
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
@@ -1104,6 +1131,7 @@ export async function advanceCmoProduction(
           message,
           clientTurnId,
           `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          turnSnapshot,
         ),
     });
     return current;
@@ -1129,7 +1157,13 @@ export async function advanceCmoProduction(
     coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
-    startProductionRun(cuso, message, `${runId}${current.ready}`),
+    startProductionRun(
+      cuso,
+      message,
+      `${runId}${current.ready}`,
+      undefined,
+      turnSnapshot,
+    ),
   );
   if (started && restart)
     recordCoreError(

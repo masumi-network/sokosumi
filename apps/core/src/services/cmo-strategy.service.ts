@@ -133,6 +133,24 @@ export function cmoTurnExecutesPlan(turn: {
 }
 
 /**
+ * Extracts the approval timestamp (ms) embedded in a CMO production turn's
+ * `clientTurnId` (`cmo:production:<sokoBotId>:<approvedAtMs>:...`), or
+ * `undefined` if not a version-stamped production turn.
+ */
+export function parseCmoProductionTurnApprovedAtMs(
+  clientTurnId: string | null | undefined,
+  sokoBotId: string,
+): number | undefined {
+  if (!clientTurnId) return undefined;
+  const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${sokoBotId}:`;
+  if (!clientTurnId.startsWith(prefix)) return undefined;
+  const raw = clientTurnId.slice(prefix.length).split(":")[0];
+  if (!raw || !/^\d{10,}$/.test(raw)) return undefined;
+  const ms = Number(raw);
+  return Number.isSafeInteger(ms) ? ms : undefined;
+}
+
+/**
  * The version a turn reads and builds on: while it executes, the approved
  * one (executing rhythms and production never run without one, so only the
  * approval reminder falls back to the waiting draft); otherwise the newest.
@@ -1648,6 +1666,11 @@ export async function saveCmoStrategy(
     expectedApprovedAtMs?: number;
     /** Core-internal (cmo-month-writer): expected post revisions captured when production read the month. */
     expectedPostRevisions?: Readonly<Record<string, number>>;
+    /** Core-internal (direct production save_strategy): fallback timestamp guard when no snapshot exists. */
+    expectedPostUnchangedSince?: {
+      defaultAt: Date;
+      byPostId?: ReadonlyMap<string, Date>;
+    };
     /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
     candidateId?: string;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
@@ -1746,6 +1769,9 @@ export async function saveCmoStrategy(
             : { userId: where.userId },
         ...(options.expectedPostRevisions
           ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
+        ...(options.expectedPostUnchangedSince
+          ? { expectedPostUnchangedSince: options.expectedPostUnchangedSince }
           : {}),
       });
       return keepFilePieces(

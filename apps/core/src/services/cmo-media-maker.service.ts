@@ -14,6 +14,7 @@ import {
   type PictureKind,
   REFERENCE_KINDS,
   SOKO_BOT_VOICEOVER_VOICES,
+  socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import {
   CMO_CHANNELS,
@@ -28,7 +29,11 @@ import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 
 import { LIMITS } from "@/config/constants";
-import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
+import {
+  mediaInputsChanged,
+  planningMetaOf,
+  postWritten,
+} from "@/helpers/cmo-post-plan";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
@@ -2236,12 +2241,15 @@ async function attachFile(
       revision: true,
       status: true,
       scheduledAt: true,
+      marketingStrategyId: true,
+      marketingStrategy: { select: { approvedAt: true } },
       planning: true,
     },
   });
   // Cuso may schedule a post before its picture is made; it still gets it.
   if (!post || (post.status !== "DRAFT" && post.status !== "SCHEDULED"))
     return false;
+  if (!postMatchesMediaContext(context, piece, post)) return false;
   const media = parseSocialPostMedia(post.media, post.id);
   if (media.some((item) => item.pathname === file.pathname)) return true;
   const kind = socialPostMediaKindForMime(file.mimeType);
@@ -2253,23 +2261,40 @@ async function attachFile(
     userId: drive.userId,
     organizationId: drive.organizationId,
   };
-  const updated = await updateSocialPost({
-    ...scope,
-    revision: post.revision,
-    media: [
-      ...media,
-      {
-        pathname: file.pathname,
-        fileUrl: (await head(file.pathname)).url,
-        name: file.name,
-        size: file.size,
-        mimeType: file.mimeType,
-        kind,
-      },
-    ],
-  });
+  let updated: Awaited<ReturnType<typeof updateSocialPost>>;
+  try {
+    updated = await updateSocialPost({
+      ...scope,
+      revision: post.revision,
+      expectedMarketingStrategyId: context.versionId,
+      expectedApprovedStrategy: true,
+      expectedPlanningMatches: (planning) =>
+        planningMatchesMediaPiece(planning, piece),
+      media: [
+        ...media,
+        {
+          pathname: file.pathname,
+          fileUrl: (await head(file.pathname)).url,
+          name: file.name,
+          size: file.size,
+          mimeType: file.mimeType,
+          kind,
+        },
+      ],
+    });
+  } catch (error) {
+    if (error instanceof HTTPException && error.status === 409) {
+      return false;
+    }
+    throw error;
+  }
   if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
-    await schedule(context, scope, { ...post, revision: updated.revision });
+    await schedule(
+      context,
+      scope,
+      { ...post, revision: updated.revision },
+      piece,
+    );
   return true;
 }
 
@@ -2534,6 +2559,65 @@ export async function finishCmoChatPicture(input: {
   return { passed: true, file: { id: file.id, name: file.name } };
 }
 
+const RENDER_PLANNING_KEYS = [
+  "visual",
+  "visualFileIds",
+  "slides",
+  "styleReferenceId",
+  "pictureKind",
+  "headline",
+  "slideHeadlines",
+  "script",
+  "presenter",
+  "voice",
+  "shortFormat",
+  "hookLine",
+  "languageCode",
+] as const;
+
+function planningMatchesMediaPiece(
+  planning: unknown,
+  piece: CmoMediaPiece,
+): boolean {
+  if (!planning || typeof planning !== "object" || Array.isArray(planning)) {
+    return true;
+  }
+  const parsed = socialPostPlanningSchema.safeParse(planning).data;
+  const record = planning as Record<string, unknown>;
+  const hasRenderField = RENDER_PLANNING_KEYS.some(
+    (key) => record[key] !== undefined,
+  );
+  if (!parsed && !hasRenderField) return true;
+  return !mediaInputsChanged(
+    parsed ?? (record as Parameters<typeof mediaInputsChanged>[0]),
+    piece,
+  );
+}
+
+function postMatchesMediaContext(
+  context: MediaContext,
+  piece: CmoMediaPiece,
+  post: {
+    marketingStrategyId?: string | null;
+    marketingStrategy?: { approvedAt: Date | null } | null;
+    planning: unknown;
+  },
+): boolean {
+  if (
+    post.marketingStrategyId !== undefined &&
+    post.marketingStrategyId !== context.versionId
+  ) {
+    return false;
+  }
+  if (
+    post.marketingStrategy !== undefined &&
+    post.marketingStrategy?.approvedAt == null
+  ) {
+    return false;
+  }
+  return planningMatchesMediaPiece(post.planning, piece);
+}
+
 /** Schedules a draft post that has all its pictures, on a connected network. */
 async function scheduleWhenComplete(
   context: MediaContext,
@@ -2550,10 +2634,13 @@ async function scheduleWhenComplete(
       revision: true,
       status: true,
       scheduledAt: true,
+      marketingStrategyId: true,
+      marketingStrategy: { select: { approvedAt: true } },
       planning: true,
     },
   });
   if (!post || post.status !== "DRAFT") return;
+  if (!postMatchesMediaContext(context, piece, post)) return;
   await schedule(
     context,
     {
@@ -2564,6 +2651,7 @@ async function scheduleWhenComplete(
       organizationId: drive.organizationId,
     },
     post,
+    piece,
   );
 }
 
@@ -2586,16 +2674,26 @@ async function schedule(
     text: string;
     revision: number;
     scheduledAt: Date | null;
+    marketingStrategyId?: string | null;
+    marketingStrategy?: { approvedAt: Date | null } | null;
     planning: unknown;
   },
+  piece?: CmoMediaPiece,
 ): Promise<void> {
+  if (piece && !postMatchesMediaContext(context, piece, post)) return;
   const written = postWritten(post, planningMetaOf(post.planning));
   if (!written || !context.connected.has(post.provider)) return;
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.
   if (isCmoOwnerConfirmedChannel(post.provider)) {
     await prisma.socialPost.updateMany({
-      where: { id: post.id, status: "DRAFT", revision: post.revision },
+      where: {
+        id: post.id,
+        status: "DRAFT",
+        revision: post.revision,
+        marketingStrategyId: context.versionId,
+        marketingStrategy: { approvedAt: { not: null } },
+      },
       data: { status: "NEEDS_APPROVAL", revision: { increment: 1 } },
     });
     return;
@@ -2605,6 +2703,14 @@ async function schedule(
     ...scope,
     revision: post.revision,
     scheduledAt: post.scheduledAt,
+    expectedMarketingStrategyId: context.versionId,
+    expectedApprovedStrategy: true,
+    ...(piece
+      ? {
+          expectedPlanningMatches: (planning) =>
+            planningMatchesMediaPiece(planning, piece),
+        }
+      : {}),
   }).catch((error: unknown) => {
     if (!(error instanceof HTTPException)) throw error;
     // A post's refusal can quote its text, so only its status and name.

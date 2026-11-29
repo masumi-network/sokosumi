@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   startCmoProduction: vi.fn(),
   draftProblems: vi.fn(),
   chargeCheck: vi.fn(),
+  loadCmoProductionTurnSnapshot: vi.fn(),
   referenceFindMany: vi.fn(),
   styles: { on: true },
 }));
@@ -68,7 +69,10 @@ vi.mock("@/services/reference-library.service", async (original) => ({
 vi.mock("@/services/cmo-plan-review.service", () => ({
   cmoDraftProblems: m.draftProblems,
 }));
-vi.mock("./cmo", () => ({ chargeCheck: m.chargeCheck }));
+vi.mock("./cmo", () => ({
+  chargeCheck: m.chargeCheck,
+  loadCmoProductionTurnSnapshot: m.loadCmoProductionTurnSnapshot,
+}));
 // No site captured and no industry research yet.
 vi.mock("@/services/cmo-site-pages.service", async (original) => ({
   ...(await original<typeof import("@/services/cmo-site-pages.service")>()),
@@ -176,6 +180,7 @@ beforeEach(() => {
   });
   m.getSocialPost.mockResolvedValue({ revision: 3 });
   m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+  m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
   m.findStyleReferences.mockResolvedValue([
     { id: "ref-used" },
     { id: "ref-a" },
@@ -524,6 +529,7 @@ describe("writeCmoMonthPieces", () => {
       })
       .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
     m.generateText.mockImplementation(async () => {
       now += 90_000;
       return { output: { pieces: [written("p1")] } };
@@ -550,6 +556,7 @@ describe("writeCmoMonthPieces", () => {
       })
       .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
     m.generateText.mockImplementation(
       async ({ prompt }: { prompt: string }) => ({
         output: {
@@ -583,6 +590,7 @@ describe("writeCmoMonthPieces", () => {
       })
       .mockResolvedValue({ strategy, pending: [], failedMedia: new Set() });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
     m.generateText
       .mockRejectedValueOnce(new Error("Gateway answered 502"))
       .mockResolvedValue({
@@ -606,6 +614,7 @@ describe("writeCmoMonthPieces", () => {
       failedMedia: new Set(),
     });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
     m.generateText.mockRejectedValue(
       Object.assign(new Error("The operation was aborted due to timeout"), {
         name: "TimeoutError",
@@ -626,6 +635,7 @@ describe("writeCmoMonthPieces", () => {
       failedMedia: new Set(),
     });
     m.draftProblems.mockResolvedValue({ problems: [], costUsd: 0 });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValue(null);
     m.generateText.mockRejectedValue(new Error("Invalid schema"));
     expectCoreLog("warn", "A chunk of the month wrote nothing");
     expectCoreLog("error", "Core's month writer wrote nothing");
@@ -939,6 +949,60 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
       .filter((call) => call.capability === "update_social_post");
     expect(draftCalls).toHaveLength(0);
     expect(result.refused.map((item) => item.id).sort()).toEqual(["p1", "p2"]);
+  });
+
+  it("refuses a stale production turn at entry when approval was replaced and binds update_social_post to sourceVersionId", async () => {
+    const oldApprovalMs = 1_795_900_000_000;
+    const newApprovalMs = 1_795_900_060_000;
+    m.turnFindUnique.mockResolvedValue({
+      clientTurnId: `cmo:production:bot-1:${oldApprovalMs}:1:0`,
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      version: { id: "strat-v2", monthReview: null },
+      approvedAt: new Date(newApprovalMs),
+      strategy,
+      pending: [piece("p1")],
+      postRevisions: new Map([["p1", 0]]),
+      failedMedia: new Set(),
+    });
+    const tools = runtime();
+    await expect(
+      writeCmoMonthPieces(tools as never, input, authorized),
+    ).rejects.toThrow(/approved strategy changed before production ran/);
+    expect(m.generateText).not.toHaveBeenCalled();
+    expect(tools.executeTool).not.toHaveBeenCalled();
+
+    // When the turn's approval matches, update_social_post receives cmoBaseVersionId.
+    m.turnFindUnique.mockResolvedValue({
+      clientTurnId: `cmo:production:bot-1:${newApprovalMs}:1:0`,
+    });
+    m.readCmoProduction.mockResolvedValueOnce({
+      version: { id: "strat-v2", monthReview: null },
+      approvedAt: new Date(newApprovalMs),
+      strategy,
+      pending: [piece("p1")],
+      postRevisions: new Map([["p1", 3]]),
+      failedMedia: new Set(),
+    });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("p1", { draft: "Fresh approved caption." })],
+      },
+      usage: { inputTokens: 100, outputTokens: 50 },
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 3,
+      marketingStrategyId: "strat-v2",
+    });
+    await writeCmoMonthPieces(tools as never, input, authorized);
+    const updateCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0]).toMatchObject({
+      cmoBaseVersionId: "strat-v2",
+      input: expect.objectContaining({ postId: "p1", revision: 3 }),
+    });
   });
 });
 

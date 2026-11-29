@@ -37,6 +37,7 @@ import { projectSocialConnectionSchema } from "@/schemas/project-social-connecti
 import { socialPostSchema } from "@/schemas/social-post.schema";
 import { cmoExecutionRefusal } from "@/services/cmo-billing.service";
 import { cmoMakesVariedMonth } from "@/services/cmo-media-maker.service";
+import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
 import {
   listProjectSocialConnections,
   requireScopedProject,
@@ -758,6 +759,20 @@ export async function executeSocialTool(
                   )) !== checkedAgainst.stamp
                 )
                   throw new MonthPostsChangedError();
+                let productionApprovedAtMs: number | undefined;
+                if (
+                  !input.cmoBaseVersionId &&
+                  typeof tx.sokoBotTurn?.findUnique === "function"
+                ) {
+                  const turnRow = await tx.sokoBotTurn.findUnique({
+                    where: { id: authorized.turn.id },
+                    select: { clientTurnId: true },
+                  });
+                  productionApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+                    turnRow?.clientTurnId,
+                    authorized.turn.sokoBotId,
+                  );
+                }
                 return updateSocialPost(
                   {
                     ...params,
@@ -765,6 +780,17 @@ export async function executeSocialTool(
                     media,
                     threadParts,
                     sokoBotId: authorized.turn.sokoBotId,
+                    ...(input.cmoBaseVersionId
+                      ? {
+                          expectedMarketingStrategyId: input.cmoBaseVersionId,
+                          expectedApprovedStrategy: true,
+                        }
+                      : productionApprovedAtMs !== undefined
+                        ? {
+                            expectedApprovedStrategy: true,
+                            expectedApprovedAtMs: productionApprovedAtMs,
+                          }
+                        : {}),
                   },
                   tx,
                 );

@@ -147,6 +147,8 @@ export type CmoPlannedOp =
       entryId: string;
       post: CmoApplyPost;
       entry: CmoCalendarEntry;
+      /** Base strategy entry before the owner's change, so update delta-applies only changed fields. */
+      baseEntry?: CmoCalendarEntry;
       /** True when wording changed (rewrites caption to draft); false for production-only edits. */
       rewrite?: boolean;
     }
@@ -155,6 +157,8 @@ export type CmoPlannedOp =
       entryId: string;
       entry: CmoCalendarEntry;
       provider: string;
+      /** Preferred active connection id (e.g. preserved from a replaced copy on the same provider). */
+      preferredConnectionId?: string | null;
     }
   | {
       kind: "swap";
@@ -241,6 +245,43 @@ function wantedVideoTargets(
   return { parentFormat, targets };
 }
 
+type VideoCopyTarget = ReturnType<typeof cmoVideoCopies>[number];
+
+function matchVideoCopies(
+  entryId: string,
+  copies: readonly CmoApplyPost[],
+  targets: readonly VideoCopyTarget[],
+): {
+  matched: Array<{ copy: CmoApplyPost; target: VideoCopyTarget }>;
+  removed: CmoApplyPost[];
+  matchedTargetIds: Set<string>;
+} {
+  const matchedTargetIds = new Set<string>();
+  const matched: Array<{ copy: CmoApplyPost; target: VideoCopyTarget }> = [];
+  const removed: CmoApplyPost[] = [];
+  for (const copy of copies) {
+    const copyPlan = planningOf(copy);
+    const target = targets.find((candidate) => {
+      const targetId = videoCopyId(entryId, candidate.name);
+      if (matchedTargetIds.has(targetId)) return false;
+      if (copyPlan?.id === targetId && copy.provider === candidate.channel) {
+        return true;
+      }
+      return (
+        copy.provider === candidate.channel &&
+        (copyPlan?.format ?? "") === candidate.format
+      );
+    });
+    if (target) {
+      matchedTargetIds.add(videoCopyId(entryId, target.name));
+      matched.push({ copy, target });
+    } else {
+      removed.push(copy);
+    }
+  }
+  return { matched, removed, matchedTargetIds };
+}
+
 /**
  * What the new calendar changes on the upcoming posts, entry by entry
  * against the approved calendar: an entry gone or skipped cancels its post
@@ -308,13 +349,75 @@ export function cmoChangeOps(input: {
       (next.channel !== old.channel || next.format !== old.format)
     ) {
       ops.push({ kind: "swap", entryId, post, entry: next, provider });
+      const oldProvider = socialPostProvider(old.channel) ?? provider;
+      const oldWanted = wantedVideoTargets(old, oldProvider, videoShapes);
+      const nextWanted = wantedVideoTargets(next, provider, videoShapes);
+      const { matched, removed, matchedTargetIds } = matchVideoCopies(
+        entryId,
+        copies,
+        nextWanted.targets,
+      );
       const canceledCopyIds = new Set<string>();
-      for (const copy of copies) {
+      const canceledConnectionByProvider = new Map<string, string>();
+      for (const copy of removed) {
         ops.push({ kind: "cancel", entryId, post: copy });
         const copyId = planningOf(copy)?.id;
         if (copyId) canceledCopyIds.add(copyId);
+        if (
+          copy.socialConnectionId &&
+          !canceledConnectionByProvider.has(copy.provider)
+        ) {
+          canceledConnectionByProvider.set(
+            copy.provider,
+            copy.socialConnectionId,
+          );
+        }
       }
-      const nextWanted = wantedVideoTargets(next, provider, videoShapes);
+      // Retained cross-post destinations stay on their existing posts so they
+      // preserve their bound Social account and authored caption.
+      const at = plannedAt(next, input.timeZone);
+      const needsWords = worded(old, next);
+      const prodChanged = productionChanged(old, next);
+      for (const { copy, target } of matched) {
+        if (at && (next.date !== old.date || next.time !== old.time)) {
+          ops.push({ kind: "move", entryId, post: copy, scheduledAt: at });
+        }
+        const nextCopyEntry = buildVideoCopyEntry(
+          next,
+          provider,
+          nextWanted.parentFormat,
+          target,
+        );
+        const matchingOldTarget = oldWanted.targets.find(
+          (candidate) =>
+            videoCopyId(entryId, candidate.name) === nextCopyEntry.id ||
+            (candidate.channel === target.channel &&
+              candidate.format === target.format),
+        );
+        const oldCopyEntry = matchingOldTarget
+          ? buildVideoCopyEntry(
+              old,
+              oldProvider,
+              oldWanted.parentFormat,
+              matchingOldTarget,
+            )
+          : undefined;
+        const copyMetaChanged =
+          oldCopyEntry !== undefined
+            ? oldCopyEntry.videoOfTalking !== nextCopyEntry.videoOfTalking ||
+              oldCopyEntry.format !== nextCopyEntry.format
+            : false;
+        if (needsWords || prodChanged || copyMetaChanged) {
+          ops.push({
+            kind: "update",
+            entryId: nextCopyEntry.id,
+            post: copy,
+            entry: nextCopyEntry,
+            baseEntry: oldCopyEntry ?? old,
+            rewrite: needsWords,
+          });
+        }
+      }
       for (const target of nextWanted.targets) {
         const copyEntry = buildVideoCopyEntry(
           next,
@@ -322,15 +425,20 @@ export function cmoChangeOps(input: {
           nextWanted.parentFormat,
           target,
         );
+        if (matchedTargetIds.has(copyEntry.id)) continue;
         if (
           !blockedCopyKeys.has(videoCopyKey(entryId, copyEntry.id)) ||
           canceledCopyIds.has(copyEntry.id)
         ) {
+          const preferredConnectionId = canceledConnectionByProvider.get(
+            target.channel,
+          );
           ops.push({
             kind: "create",
             entryId: copyEntry.id,
             entry: copyEntry,
             provider: target.channel,
+            ...(preferredConnectionId ? { preferredConnectionId } : {}),
           });
         }
       }
@@ -377,28 +485,13 @@ export function cmoChangeOps(input: {
       provider: string;
     }> = [];
     if (alsoOnChanged) {
-      const matchedTargetIds = new Set<string>();
-      keptCopies = [];
-      for (const copy of copies) {
-        const copyPlan = planningOf(copy);
-        const matched = nextWanted.targets.find((target) => {
-          const targetId = videoCopyId(entryId, target.name);
-          if (matchedTargetIds.has(targetId)) return false;
-          if (copyPlan?.id === targetId && copy.provider === target.channel) {
-            return true;
-          }
-          return (
-            copy.provider === target.channel &&
-            (copyPlan?.format ?? "") === target.format
-          );
-        });
-        if (matched) {
-          matchedTargetIds.add(videoCopyId(entryId, matched.name));
-          keptCopies.push(copy);
-        } else {
-          removedCopies.push(copy);
-        }
-      }
+      const { matched, removed, matchedTargetIds } = matchVideoCopies(
+        entryId,
+        copies,
+        nextWanted.targets,
+      );
+      keptCopies = matched.map((item) => item.copy);
+      removedCopies.push(...removed);
       for (const target of nextWanted.targets) {
         const copyId = videoCopyId(entryId, target.name);
         if (
@@ -434,6 +527,7 @@ export function cmoChangeOps(input: {
         entryId,
         post,
         entry: next,
+        baseEntry: old,
         rewrite: needsWords,
       });
     }
@@ -446,12 +540,117 @@ export function cmoChangeOps(input: {
       });
     }
   }
+  // Reconcile unsent video copies whose parent is already published or
+  // otherwise not in `mains`, leaving the published source untouched.
+  for (const [entryId, copies] of copiesOf) {
+    if (matchedEntryIds.has(entryId)) continue;
+    const old = before.get(entryId);
+    if (!old) continue;
+    matchedEntryIds.add(entryId);
+    const next = after.get(entryId);
+    if (!next || next.status === "skipped") {
+      for (const copy of copies) {
+        ops.push({ kind: "cancel", entryId, post: copy });
+      }
+      continue;
+    }
+    const provider = socialPostProvider(next.channel);
+    if (!provider) {
+      for (const copy of copies) {
+        ops.push({ kind: "cancel", entryId, post: copy });
+      }
+      continue;
+    }
+    const oldProvider = socialPostProvider(old.channel) ?? provider;
+    const oldWanted = wantedVideoTargets(old, oldProvider, videoShapes);
+    const nextWanted = wantedVideoTargets(next, provider, videoShapes);
+    const oldWantedIds = new Set(
+      oldWanted.targets.map((target) => videoCopyId(entryId, target.name)),
+    );
+    const { matched, removed, matchedTargetIds } = matchVideoCopies(
+      entryId,
+      copies,
+      nextWanted.targets,
+    );
+    for (const copy of removed) {
+      ops.push({ kind: "cancel", entryId, post: copy });
+    }
+    const at = plannedAt(next, input.timeZone);
+    if (at && (next.date !== old.date || next.time !== old.time)) {
+      for (const { copy } of matched) {
+        ops.push({ kind: "move", entryId, post: copy, scheduledAt: at });
+      }
+    }
+    for (const target of nextWanted.targets) {
+      const copyId = videoCopyId(entryId, target.name);
+      if (
+        matchedTargetIds.has(copyId) ||
+        oldWantedIds.has(copyId) ||
+        blockedCopyKeys.has(videoCopyKey(entryId, copyId))
+      ) {
+        continue;
+      }
+      const copyEntry = buildVideoCopyEntry(
+        next,
+        provider,
+        nextWanted.parentFormat,
+        target,
+      );
+      ops.push({
+        kind: "create",
+        entryId: copyEntry.id,
+        entry: copyEntry,
+        provider: target.channel,
+      });
+    }
+  }
   for (const entry of input.candidate) {
     const provider = socialPostProvider(entry.channel);
-    if (!provider || !upcoming(entry, today)) continue;
+    if (!provider) continue;
+    const old = before.get(entry.id);
+    // Parent already exists as a published/non-editable post with no unsent
+    // copies yet: still create any newly added alsoOn destinations without
+    // touching the published parent.
+    if (
+      old &&
+      blockedEntryIds.has(entry.id) &&
+      !matchedEntryIds.has(entry.id)
+    ) {
+      if (entry.status !== "skipped") {
+        const oldProvider = socialPostProvider(old.channel) ?? provider;
+        const oldWantedIds = new Set(
+          wantedVideoTargets(old, oldProvider, videoShapes).targets.map(
+            (target) => videoCopyId(entry.id, target.name),
+          ),
+        );
+        const nextWanted = wantedVideoTargets(entry, provider, videoShapes);
+        for (const target of nextWanted.targets) {
+          const copyId = videoCopyId(entry.id, target.name);
+          if (
+            oldWantedIds.has(copyId) ||
+            blockedCopyKeys.has(videoCopyKey(entry.id, copyId))
+          ) {
+            continue;
+          }
+          const copyEntry = buildVideoCopyEntry(
+            entry,
+            provider,
+            nextWanted.parentFormat,
+            target,
+          );
+          ops.push({
+            kind: "create",
+            entryId: copyEntry.id,
+            entry: copyEntry,
+            provider: target.channel,
+          });
+        }
+      }
+      continue;
+    }
+    if (!upcoming(entry, today)) continue;
     if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
       continue;
-    const old = before.get(entry.id);
     if (old && (old.status === "published" || !materiallyChanged(old, entry)))
       continue;
     matchedEntryIds.add(entry.id);
@@ -477,13 +676,27 @@ export function cmoChangeOps(input: {
   return ops;
 }
 
+const CORE_PLANNING_META_KEYS = new Set([
+  "id",
+  "applyOpId",
+  "applyCreateOpId",
+  "textAuthored",
+  "videoOf",
+  "videoOfTalking",
+]);
+
 /**
- * The plan a post takes from its changed entry: applies explicit calendar
- * removals cleanly while preserving ONLY Core-owned tracking and copy-link
- * metadata (`id`, `applyOpId`, `applyCreateOpId`, `textAuthored`, `videoOf`,
- * `videoOfTalking`).
+ * The plan a post takes from its changed entry: when `baseEntry` is supplied,
+ * delta-applies ONLY the fields that actually changed between `baseEntry` and
+ * `entry` (including explicit removals) onto live `stored` planning so
+ * unrelated production work on Social (e.g. presenter/voice) is preserved.
+ * Core-owned tracking and copy-link metadata stay intact either way.
  */
-function entryPlanning(entry: CmoCalendarEntry, stored: unknown) {
+function entryPlanning(
+  entry: CmoCalendarEntry,
+  stored: unknown,
+  baseEntry?: CmoCalendarEntry,
+) {
   const kept = socialPostPlanningSchema.safeParse(stored).data;
   const format = entry.videoOf
     ? entry.format
@@ -495,6 +708,54 @@ function entryPlanning(entry: CmoCalendarEntry, stored: unknown) {
     ...entry,
     format,
   });
+  if (baseEntry && kept) {
+    const baseFormat = baseEntry.videoOf
+      ? baseEntry.format
+      : planEntryFormat({
+          ...baseEntry,
+          channel: socialPostProvider(baseEntry.channel) ?? baseEntry.channel,
+        });
+    const baseParsed = socialPostPlanningSchema.parse({
+      ...baseEntry,
+      format: baseFormat,
+    });
+    const merged: Record<string, unknown> = { ...kept };
+    const nextRecord = parsed as Record<string, unknown>;
+    const baseRecord = baseParsed as Record<string, unknown>;
+    const keys = new Set([
+      ...Object.keys(baseRecord),
+      ...Object.keys(nextRecord),
+    ]);
+    for (const key of keys) {
+      if (CORE_PLANNING_META_KEYS.has(key)) continue;
+      if (JSON.stringify(baseRecord[key]) !== JSON.stringify(nextRecord[key])) {
+        if (nextRecord[key] === undefined) {
+          delete merged[key];
+        } else {
+          merged[key] = nextRecord[key];
+        }
+      }
+    }
+    if (baseParsed.videoOfTalking !== parsed.videoOfTalking) {
+      if (parsed.videoOfTalking === undefined) {
+        delete merged.videoOfTalking;
+      } else {
+        merged.videoOfTalking = parsed.videoOfTalking;
+      }
+    }
+    return {
+      ...(merged as typeof parsed),
+      id: kept.id ?? entry.id,
+      ...(kept.applyOpId !== undefined ? { applyOpId: kept.applyOpId } : {}),
+      ...(kept.applyCreateOpId !== undefined
+        ? { applyCreateOpId: kept.applyCreateOpId }
+        : {}),
+      ...(kept.textAuthored !== undefined
+        ? { textAuthored: kept.textAuthored }
+        : {}),
+      ...(kept.videoOf !== undefined ? { videoOf: kept.videoOf } : {}),
+    };
+  }
   const fresh = Object.fromEntries(
     Object.entries(parsed).filter(([, value]) => value !== undefined),
   ) as typeof parsed;
@@ -801,7 +1062,7 @@ async function runOp(
         workspaceId,
         postId: op.post.id,
         revision: op.post.revision,
-        planning: entryPlanning(op.entry, op.post.planning),
+        planning: entryPlanning(op.entry, op.post.planning, op.baseEntry),
         applyOpId: opId,
         rewrite: op.rewrite ?? true,
         expectedCopyRevisions: expectedCopyRevisions ?? {},
@@ -838,6 +1099,7 @@ async function runOp(
       const connectionId = await resolveActiveConnectionId(
         projectId,
         op.provider,
+        op.preferredConnectionId ?? null,
       );
       const post = await create(
         op.entry,
@@ -2282,10 +2544,14 @@ export async function applyCmoChange(input: {
     const refusedSwapEntryIds = new Set<string>();
     const refusedCreateEntryIds = new Set<string>();
     for (const planned of ops) {
+      const linkedParentId =
+        "post" in planned ? planningOf(planned.post)?.videoOf : undefined;
       if (
-        planned.kind === "cancel" &&
-        planningOf(planned.post)?.videoOf === planned.entryId &&
-        refusedSwapEntryIds.has(planned.entryId)
+        linkedParentId &&
+        (planned.kind === "cancel" ||
+          planned.kind === "move" ||
+          planned.kind === "update") &&
+        refusedSwapEntryIds.has(linkedParentId)
       ) {
         refused.push(
           `${cmoApplyReceipt(planned, timeZone)}: not done, the main post swap was refused`,
@@ -3033,7 +3299,24 @@ export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
     record.isTruncated === true ||
     record.hasMore === true ||
     record.partial === true ||
-    record.clipped === true
+    record.clipped === true ||
+    record.cut === true
+  ) {
+    return true;
+  }
+  if (
+    (typeof record.completeness === "string" &&
+      record.completeness !== "COMPLETE") ||
+    record.availability === "QUERY_FAILED" ||
+    record.availability === "DISCONNECTED" ||
+    (typeof record.failedSources === "number" && record.failedSources > 0)
+  ) {
+    return true;
+  }
+  if (
+    record.nextCursor !== undefined &&
+    record.nextCursor !== null &&
+    record.nextCursor !== ""
   ) {
     return true;
   }
@@ -3042,6 +3325,11 @@ export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
     (typeof record.more === "number" && record.more > 0)
   ) {
     return true;
+  }
+  for (const [key, entry] of Object.entries(record)) {
+    if (key.endsWith("More") && typeof entry === "number" && entry > 0) {
+      return true;
+    }
   }
   if (
     (typeof record.omittedCount === "number" && record.omittedCount > 0) ||
