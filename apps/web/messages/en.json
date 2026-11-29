@@ -8034,7 +8034,9 @@
           "365": "365 days",
           "all": "All"
         },
+        "all": "All",
         "empty": "No page change was tracked in this period.",
+        "emptyFiltered": "No tracked page change matches these filters.",
         "customer": "Customer",
         "page": "Page",
         "suggestion": "Suggestion",
@@ -8048,6 +8050,7 @@
         "notYet": "Not yet",
         "windowRange": "{start} to {end}",
         "readyOn": "Data final on {date}",
+        "closingEvidence": "{row} · {device}: baseline {baseline}, rechecked {checked}",
         "sources": {
           "cuso_done": "Marked done",
           "audit_recheck": "Audit recheck"
@@ -10144,6 +10147,8 @@
         "replyBadge": "Thread reply"
       },
       "Toolbar": {
+        "more": "More composer options",
+        "emojiAndStickers": "Emoji & stickers",
         "mention": "Mention coworker",
         "attach": "Attach file",
         "dropToAttach": "Drop files to attach",
@@ -10356,6 +10361,9 @@
         "sendToSelfSuccess": "Sent to yourself",
         "sendToSelfError": "Failed to send to yourself",
         "sendToSelfOpen": "Open"
+      },
+      "ReplyPrivately": {
+        "action": "Reply privately"
       },
       "MentionAll": {
         "label": "Everyone"
@@ -12478,7 +12486,8 @@
         "mine": "Nobody you have talked to yet. Everyone you email or meet shows up here.",
         "recent": "Nobody was added in the last two weeks.",
         "list": "This list is empty. Select people in All contacts and add them here.",
-        "archived": "No archived contacts. People you archive show up here, ready to restore."
+        "archived": "No archived contacts. People you archive show up here, ready to restore.",
+        "quiet": "Nobody has gone quiet. People you have not talked to in 60 days show up here."
       },
       "views": {
         "label": "Contact views",
@@ -13071,6 +13080,17 @@
         "import": "Import",
         "cancel": "Cancel",
         "done": "Done"
+      },
+      "quiet": {
+        "title": "Gone quiet",
+        "hint": "People you talked to before, not in the last 60 days, with no follow-up planned.",
+        "open": "{count, plural, =1 {1 gone quiet} other {# gone quiet}}",
+        "followUp": "Follow up next week",
+        "followUpShort": "Next week",
+        "followUpFor": " for {name}",
+        "followUpOn": "Follow-up {date}",
+        "followUpSet": "Follow-up with {name} planned for next week",
+        "lastTalked": "Last talked {when}"
       }
     },
     "Fundraising": {
@@ -14272,6 +14292,7 @@
         "graphLabel": "SEO activity, newest first",
         "auditRun": "Audit results",
         "checkRun": "Check results",
+        "crawlRun": "Crawl results",
         "recheckRun": "Recheck results",
         "analysisRequested": "Check requested",
         "metricsSynced": "Statistics synced",
@@ -14279,6 +14300,7 @@
         "scopeChanged": "Page selection changed",
         "pageChanged": "Page change recorded",
         "checkSummary": "{checked, plural, one {# test} other {# tests}}",
+        "crawlSummary": "{read, plural, one {# page read} other {# pages read}}",
         "sourceDetails": "Details",
         "resultsSaved": "Results saved",
         "incomplete": "Some requested work could not be completed.",
@@ -14329,6 +14351,7 @@
         "links": "Backlink overview",
         "audit_lite": "Custom check",
         "audit_full": "Full audit",
+        "crawl_next": "Next 500 pages",
         "keywords": "Keywords, one per line",
         "competitors": "Competitor URLs, one per line",
         "country": "Search country",
@@ -14708,16 +14731,20 @@
         "sortWorst": "{column}, worst first"
       },
       "planMessage": {
+        "handoffLead": "Use the selected audit to work through these steps in order. Check the current page before editing. For changes already implemented, verify the result before doing more work.",
         "title": "Your plan",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
+        "overview": "Audit overview & figures",
         "direction": "Direction:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
         "wording": "Suggested wording",
         "check": "How you will know it worked",
+        "stepDetails": "Details & how to verify",
         "stepActions": "Actions for this step",
+        "supporting": "Plan scope and assumptions",
         "later": "What I did not choose, and why",
         "revisit": "What would change this plan",
         "window": "Target month: {month}",
@@ -15885,6 +15912,22 @@
           "duplicateTitles": "Duplicate titles",
           "orphans": "Orphan pages",
           "javascript": "Page groups that need JavaScript"
+        },
+        "next": {
+          "button": "Crawl the next 500 pages",
+          "busy": "Another check runs now. Wait until it finishes.",
+          "title": "Crawl the next 500 pages?",
+          "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
+          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "confirm": "Start the crawl",
+          "cancel": "Cancel",
+          "started": "The crawl of the next pages started.",
+          "heading": "Next pages",
+          "audited": "Pages audited in full",
+          "pickedFor": "Picked for: {reasons}",
+          "findings": "{count, plural, =0 {No issues} one {# issue} other {# issues}}",
+          "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
+          "skipped": "Picked but not audited"
         }
       }
     },

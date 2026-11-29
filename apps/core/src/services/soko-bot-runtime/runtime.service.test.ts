@@ -6,7 +6,15 @@ import { marketingStrategyPlanSchema } from "@sokosumi/soko-bot";
 import { socialProviderUnavailableMessage } from "@sokosumi/utils";
 import JSZip from "jszip";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { badRequest } from "@/helpers/error";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
@@ -71,6 +79,7 @@ const {
   transactionJobCountMock,
   coworkerFindManyMock,
   userFindManyMock,
+  evalLaneFindUniqueMock,
   integrationListMock,
   mcpServerListMock,
   transactionBotFindUniqueOrThrowMock,
@@ -217,6 +226,7 @@ const {
   transactionJobCountMock: vi.fn(),
   coworkerFindManyMock: vi.fn(),
   userFindManyMock: vi.fn(),
+  evalLaneFindUniqueMock: vi.fn(),
   integrationListMock: vi.fn(),
   mcpServerListMock: vi.fn(async () => [] as unknown[]),
   transactionBotFindUniqueOrThrowMock: vi.fn(),
@@ -572,6 +582,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirstMock },
     fileChunk: { findMany: files.chunks },
+    evalLane: { findUnique: evalLaneFindUniqueMock },
     fileResource: {
       findUnique: files.resourceFindUnique,
       findFirst: files.resourceFindFirst,
@@ -825,7 +836,13 @@ vi.mock("@/helpers/vendor-grants", () => ({
 vi.mock("@/helpers/job", () => ({
   createAgentJobForUser: createAgentJobForUserMock,
 }));
-vi.mock("@/helpers/agent", () => ({ toMasumiAgent: vi.fn() }));
+vi.mock("@/helpers/agent", () => ({
+  toMasumiAgent: vi.fn(),
+  getAgentApiBaseUrl: (agent: {
+    apiBaseUrl: string | null;
+    metadataOverride?: { apiBaseUrl?: string | null } | null;
+  }) => agent.metadataOverride?.apiBaseUrl ?? agent.apiBaseUrl,
+}));
 vi.mock("@/helpers/task-event-charge", () => ({
   applyGuardedTaskStatusUpdate: applyGuardedTaskStatusUpdateMock,
 }));
@@ -2761,12 +2778,21 @@ describe("SokoBotRuntimeService authorization", () => {
     });
     const { where } = taskCountMock.mock.calls[0][0];
     // The description a reader sees: a hit only in the hidden `seo_audit` line is no hit.
+    // The same rule applies to the continuation's `seo_crawl_next` line.
     const visibleDescription = (word: string) => ({
       OR: [
         {
           description: { contains: word, mode: "insensitive", not: null },
           NOT: {
-            description: { contains: "seo\\_audit", mode: "insensitive" },
+            OR: [
+              { description: { contains: "seo\\_audit", mode: "insensitive" } },
+              {
+                description: {
+                  contains: "seo\\_crawl\\_next",
+                  mode: "insensitive",
+                },
+              },
+            ],
           },
         },
       ],
@@ -10226,6 +10252,36 @@ describe("get_agent_input_schema", () => {
       input: { agentId: "01960001-0001-7001-8001-0000000000aa" },
     });
   }
+
+  it("in an eval lane, never calls a real Agent's API, and answers for the stand-in", async () => {
+    armTurn();
+    evalLaneFindUniqueMock.mockResolvedValue({ lane: 1 });
+    // Every later test must see no lane, whatever happens here.
+    onTestFinished(() => {
+      evalLaneFindUniqueMock.mockReset();
+    });
+    agentFindFirstMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-0000000000aa",
+      name: "Real Agent",
+      status: "ONLINE",
+      blockchainIdentifier: null,
+      apiBaseUrl: "https://agent.example.com",
+      metadataOverride: null,
+    });
+    await expect(ask("call_real_agent_in_lane")).rejects.toThrow(
+      /not available in this workspace/,
+    );
+    const { EVAL_AGENT_BASE_URL } = await import("@/lib/evals/fake-agent");
+    agentFindFirstMock.mockResolvedValue({
+      id: "01960001-0001-7001-8001-0000000000aa",
+      name: "Eval Agent",
+      status: "ONLINE",
+      blockchainIdentifier: null,
+      apiBaseUrl: EVAL_AGENT_BASE_URL,
+      metadataOverride: null,
+    });
+    await expect(ask("call_eval_agent_in_lane")).resolves.toBeTruthy();
+  });
 
   it("says an Agent is offline rather than missing", async () => {
     // The bot had the id right; being told "not found" sent it hunting for
