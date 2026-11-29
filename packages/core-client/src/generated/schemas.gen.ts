@@ -20585,6 +20585,57 @@ export const MoveDriveItemRequestSchema = {
     ]
 } as const;
 
+export const DriveFileExistingTranscriptSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        pathname: {
+            type: 'string'
+        },
+        sizeBytes: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        contentRevision: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'pathname',
+        'sizeBytes',
+        'contentRevision'
+    ]
+} as const;
+
+export const DriveFileTranscriptSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        pathname: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'pathname'
+    ]
+} as const;
+
 export const RenameDriveFileRequestSchema = {
     type: 'object',
     properties: {

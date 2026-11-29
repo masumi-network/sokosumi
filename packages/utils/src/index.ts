@@ -721,6 +721,12 @@ export {
   videoShapesFor,
 } from "./video-recipes.js";
 export {
+  isTranscribableRecording,
+  TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
+  transcriptName,
+  VOICE_TRANSCRIPTION_MAX_BYTES,
+} from "./voice-transcription.js";
+export {
   isEmptyOrValidWebsiteUrl,
   isValidHttpUrl,
   normalizeWebsiteUrl,

@@ -883,6 +883,8 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     },
   },
   drive_delete_folder: { body: { scope: "me", folderPath: "drafts" } },
+  drive_transcript: { pathname: "drive/users/u/call.m4a" },
+  drive_transcribe: { body: { pathname: "drive/users/u/call.m4a" } },
   drive_move: {
     body: {
       scope: "me",
