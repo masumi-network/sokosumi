@@ -16,6 +16,7 @@ import {
   everyNetworkStrategy,
 } from "./cmo-strategy-every-network.js";
 import { weeklyStrategy } from "./cmo-strategy-weekly.js";
+import { CMO_UI_SHOTS } from "./cmo-ui-shots-skill.js";
 import {
   CMO_VARIED_PRODUCTION_SKILL,
   claimsStrategy,
@@ -773,4 +774,5 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_PLAYBOOKS,
   CMO_TOOL_HIGHLIGHTS,
   CMO_VIDEO_SHAPES,
+  CMO_UI_SHOTS,
 ];
