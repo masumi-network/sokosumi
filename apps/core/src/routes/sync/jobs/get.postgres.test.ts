@@ -1,8 +1,17 @@
+import { CMO_SOKO_BOT_VERSION_ID } from "@sokosumi/soko-bot";
 import { makeJobStatusChannelName } from "@sokosumi/utils";
 import { Hono } from "hono";
 import { err, ok } from "neverthrow";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 import type { Network } from "@/lib/network";
 import { expectCoreLog } from "@/test/core-log";
@@ -64,12 +73,56 @@ const clock = new Date("2026-11-29T12:00:00Z");
 const deadline = new Date("2026-11-30T12:00:00Z");
 const times = { createdAt: clock, updatedAt: clock };
 const workspaceId = "25050000-0000-7000-8000-000000000001";
+const projectId = "25050000-0000-7000-8000-000000000002";
+const organizationWorkspaceId = "25050000-0000-7000-8000-000000000003";
+const organizationId = "job-sync-organization";
 const ownerId = "job-sync-owner";
 const cursorKey = "purchase-diff-sync:v2";
+const preprodCursorKey = `preprod:${cursorKey}`;
 const hook = (network: Network) => `https://${network}.example.test/jobs`;
 const recipient = (network: Network) => `${network}@example.test`;
+const terms = {
+  mainnet: {
+    backfill: "aa11",
+    poll: "aa22",
+    refund: "aa33",
+    sellerVkey: "ccdd",
+    inputHash: "ffaa",
+    pollExternalId: "poll-purchase",
+    refundExternalId: "refund",
+  },
+  preprod: {
+    backfill: "bb11",
+    poll: "bb22",
+    refund: "bb33",
+    sellerVkey: "ddee",
+    inputHash: "ffbb",
+    // A Mainnet lookup finds a different purchase with this external id.
+    pollExternalId: "refund",
+    refundExternalId: "preprod-refund",
+  },
+} as const;
+
+async function fundProject(db: NetworkDb) {
+  await db.transaction.create({
+    data: {
+      id: "project-grant",
+      amount: 500n,
+      organizationId,
+      sourceCreditBucket: {
+        create: {
+          id: "project-bucket",
+          amount: 500n,
+          organizationId,
+          projectId,
+        },
+      },
+    },
+  });
+}
 
 async function seed(db: NetworkDb, network: Network) {
+  const purchaseTerms = terms[network];
   await db.agent.create({
     data: {
       id: "agent",
@@ -96,30 +149,43 @@ async function seed(db: NetworkDb, network: Network) {
     },
   });
   for (const [id, blockchainIdentifier] of [
-    ["backfill", "aa11"],
-    ["poll-purchase", "aa22"],
-    ["refund", "aa33"],
+    ["backfill", purchaseTerms.backfill],
+    ["poll-purchase", purchaseTerms.poll],
+    ["refund", purchaseTerms.refund],
   ] as const) {
+    const projectRefund = network === "preprod" && id === "refund";
     await db.transaction.create({
-      data: { id, amount: -100n, userId: ownerId, ...times },
+      data: {
+        id,
+        amount: -100n,
+        userId: ownerId,
+        ...(projectRefund && {
+          organizationId,
+          creditConsumptions: {
+            create: { bucketId: "project-bucket", amount: 100n },
+          },
+        }),
+        ...times,
+      },
     });
     await db.job.create({
       data: {
         id,
         agentId: "agent",
         agentJobId: id,
-        workspaceId,
+        workspaceId: projectRefund ? organizationWorkspaceId : workspaceId,
         ownerId,
         jobType: "PAID",
         blockchainIdentifier,
         transactionId: id,
         identifierFromPurchaser: id,
-        sellerVkey: "ccdd",
+        sellerVkey: purchaseTerms.sellerVkey,
         payByTime: deadline,
         submitResultTime: deadline,
         unlockTime: deadline,
         externalDisputeUnlockTime: deadline,
         ...(id === "poll-purchase" && { paymentSourceType: "Web3CardanoV2" }),
+        ...(projectRefund && { organizationId, projectId }),
         ...times,
       },
     });
@@ -129,7 +195,14 @@ async function seed(db: NetworkDb, network: Network) {
           id: "backfill-input",
           jobId: id,
           status: "INITIATED",
-          input: { create: { id, input: "{}", inputHash: "ffaa", ...times } },
+          input: {
+            create: {
+              id,
+              input: "{}",
+              inputHash: purchaseTerms.inputHash,
+              ...times,
+            },
+          },
           ...times,
         },
       });
@@ -138,7 +211,10 @@ async function seed(db: NetworkDb, network: Network) {
         data: {
           id,
           jobId: id,
-          externalId: id,
+          externalId:
+            id === "refund"
+              ? purchaseTerms.refundExternalId
+              : purchaseTerms.pollExternalId,
           onChainStatus: id === "refund" ? "REFUND_WITHDRAWN" : "FUNDS_LOCKED",
           ...times,
         },
@@ -147,14 +223,20 @@ async function seed(db: NetworkDb, network: Network) {
   }
 }
 
-function payment(id: string, blockchainIdentifier: string, state: string) {
+function payment(
+  id: string,
+  blockchainIdentifier: string,
+  state: string,
+  network: Network = "mainnet",
+) {
   const epoch = String(deadline.getTime());
+  const { inputHash, sellerVkey } = terms[network];
   return {
     id,
     blockchainIdentifier,
-    inputHash: "ffaa",
+    inputHash,
     agentIdentifier: "aabb",
-    SellerWallet: { walletVkey: "ccdd" },
+    SellerWallet: { walletVkey: sellerVkey },
     metadata: JSON.stringify({ inputData: {}, jobId: "backfill" }),
     payByTime: epoch,
     submitResultTime: epoch,
@@ -217,7 +299,33 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
         },
       });
       await seed(mainnet.networkDb, "mainnet");
-      if (preprod) await seed(preprod.networkDb, "preprod");
+      if (preprod) {
+        // An ended Cuso's Project still has credits to drain if a refund reaches it.
+        await shared.organization.create({
+          data: {
+            id: organizationId,
+            name: "Jobs",
+            slug: organizationId,
+            workspace: {
+              create: {
+                id: organizationWorkspaceId,
+                projects: { create: { id: projectId, name: "Funded Project" } },
+              },
+            },
+          },
+        });
+        await shared.sokoBot.create({
+          data: {
+            workspaceId: organizationWorkspaceId,
+            projectId,
+            versionId: CMO_SOKO_BOT_VERSION_ID,
+            archivedAt: clock,
+          },
+        });
+        await fundProject(mainnet.networkDb);
+        await fundProject(preprod.networkDb);
+        await seed(preprod.networkDb, "preprod");
+      }
       service = (await import("@/services/job-sync.service")).jobSyncService;
       const { default: mount } = await import("./get");
       const sync = new Hono();
@@ -243,34 +351,55 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
       vi.setSystemTime(clock);
       try {
         const main = mainnet.networkDb;
+        let preprodResultAtPoll: string | null | undefined;
         state.purchase.mockImplementation(
           async (network: Network, identifier: string) => {
             state.order.push(`${network}:${identifier}`);
-            if (identifier === "aa11") {
+            if (identifier === terms[network].backfill) {
               const db = network === "mainnet" ? main : preprod?.networkDb;
               expect(
                 await db?.creditBucket.count({
                   where: { referenceType: "REFUND" },
                 }),
               ).toBe(0);
-              return ok(payment("backfilled", identifier, "FundsLocked"));
+              return ok(
+                payment("backfilled", identifier, "FundsLocked", network),
+              );
             }
             if (network === "preprod") {
               const stored = await preprod?.networkDb.jobPurchase.findUnique({
                 where: { jobId: "poll-purchase" },
               });
-              expect(stored?.resultHash).toBe("preprod-diff-result");
+              preprodResultAtPoll = stored?.resultHash;
             }
-            return ok(payment("poll-purchase", identifier, "ResultSubmitted"));
+            return ok(
+              payment(
+                terms[network].pollExternalId,
+                identifier,
+                "ResultSubmitted",
+                network,
+              ),
+            );
           },
         );
         state.diff.mockImplementation(async (network: Network) => {
           state.order.push(`${network}:diff`);
           return network === "mainnet"
-            ? err(new Error("temporary payment diff failure"))
+            ? ok([
+                payment(
+                  "backfilled",
+                  terms.mainnet.backfill,
+                  "RefundWithdrawn",
+                ),
+              ])
             : ok([
                 {
-                  ...payment("poll-purchase", "aa22", "FundsLocked"),
+                  ...payment(
+                    terms.preprod.pollExternalId,
+                    terms.preprod.poll,
+                    "FundsLocked",
+                    "preprod",
+                  ),
                   resultHash: "preprod-diff-result",
                 },
               ]);
@@ -305,7 +434,14 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
         ]);
         expect(
           await main.jobPurchase.findUnique({ where: { jobId: "backfill" } }),
-        ).toMatchObject({ externalId: "backfilled" });
+        ).toMatchObject({
+          externalId: "backfilled",
+          onChainStatus: "REFUND_WITHDRAWN",
+        });
+        const backfilledJob = await main.job.findUniqueOrThrow({
+          where: { id: "backfill" },
+        });
+        expect(backfilledJob.refundedTransactionId).toEqual(expect.any(String));
         expect(
           await main.jobPurchase.findUnique({
             where: { jobId: "poll-purchase" },
@@ -314,8 +450,16 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
         expect(
           await main.creditBucket.findMany({
             where: { referenceType: "REFUND" },
+            orderBy: { referenceId: "asc" },
           }),
-        ).toMatchObject([{ referenceId: "refund", amount: 100n }]);
+        ).toMatchObject([
+          {
+            referenceId: "backfill",
+            amount: 100n,
+            sourceTransactionId: backfilledJob.refundedTransactionId,
+          },
+          { referenceId: "refund", amount: 100n },
+        ]);
         expect(await main.link.count()).toBe(1);
         const before = await mainnet.sharedDb.syncMetadata.findUnique({
           where: { key: cursorKey },
@@ -323,29 +467,42 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
         expect(before).not.toBeNull();
 
         if (preprod) {
-          const mainLedger = () =>
+          const ledger = (db: NetworkDb) =>
             Promise.all([
-              main.transaction.findMany({ orderBy: { id: "asc" } }),
-              main.creditBucket.findMany({ orderBy: { id: "asc" } }),
-              main.creditConsumption.findMany({ orderBy: { id: "asc" } }),
+              db.transaction.findMany({ orderBy: { id: "asc" } }),
+              db.creditBucket.findMany({ orderBy: { id: "asc" } }),
+              db.creditConsumption.findMany({ orderBy: { id: "asc" } }),
             ]);
-          const mainLedgerBefore = await mainLedger();
+          const mainLedgerBefore = await ledger(main);
+          const preprodLedgerBefore = await ledger(preprod.networkDb);
           state.order.length = 0;
           const preprodRun = await service.syncUnfinishedJobs({
             scope: preprod,
             ...options(),
           });
+          const { refundJob } = await import("@/services/job-refund");
+          const scope = preprod;
+          await scope.netTransactionOnce(
+            (tx) => refundJob(scope, "refund", tx),
+            { timeout: 20_000 },
+          );
           for (const work of state.pending) await work;
           expect(state.order).toEqual([
-            "preprod:aa11",
+            "preprod:bb11",
             "preprod:diff",
-            "preprod:aa22",
+            "preprod:bb22",
             "preprod:agent",
             "email",
           ]);
-          expect(await preprod.networkDb.creditBucket.count()).toBe(0);
+          expect(state.diff).toHaveBeenCalledWith(
+            "preprod",
+            new Date("2026-10-30T12:00:00Z"),
+            null,
+          );
+          expect(preprodResultAtPoll).toBe("preprod-diff-result");
+          expect(await ledger(main)).toEqual(mainLedgerBefore);
+          expect(await ledger(preprod.networkDb)).toEqual(preprodLedgerBefore);
           expect(preprodRun.unfinishedFound).toBe(3);
-          expect(await mainLedger()).toEqual(mainLedgerBefore);
           expect(
             await preprod.networkDb.job.findUnique({ where: { id: "refund" } }),
           ).toMatchObject({ refundedTransactionId: null });
@@ -373,7 +530,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
           ).toBeNull();
           expect(
             await mainnet.sharedDb.syncMetadata.findUnique({
-              where: { key: `preprod:${cursorKey}` },
+              where: { key: preprodCursorKey },
             }),
           ).not.toBeNull();
           expect(
@@ -408,7 +565,7 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
         expect(state.emails).toHaveBeenCalledTimes(preprod ? 2 : 1);
 
         const first = {
-          ...payment("backfilled", "aa11", "FundsLocked"),
+          ...payment("backfilled", "aa11", "RefundWithdrawn"),
           resultHash: "saved-prefix",
         };
         const second = {
@@ -435,9 +592,95 @@ describe.runIf(process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" && !!url)(
           stableThrough: new Date(clock.getTime() - 300_000).toISOString(),
           version: 1,
         });
+        state.diff.mockResolvedValueOnce(
+          err(new Error("temporary payment diff failure")),
+        );
+        await service.syncUnfinishedJobs({ scope: mainnet, ...options() });
+        expect(
+          await mainnet.sharedDb.syncMetadata.findUnique({
+            where: { key: cursorKey },
+          }),
+        ).toEqual(parked);
       } finally {
         vi.useRealTimers();
       }
     }, 30_000);
+
+    it.runIf(onSplitLayout)(
+      "resumes, resets and repairs only the Preprod purchase diff cursor",
+      async () => {
+        const scope = preprod;
+        if (!scope) throw new Error("Expected a Preprod scope");
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(clock);
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        const { syncPurchasesFromDiff } = await import(
+          "@/services/job-purchase-diff.service"
+        );
+        const metadata = scope.sharedDb.syncMetadata;
+        const lastSyncedAt = new Date("2026-11-29T10:00:00Z");
+        const changedAt = new Date("2026-11-29T10:15:00Z");
+        const cursorId = JSON.stringify({
+          changedAt: changedAt.toISOString(),
+          cursorId: "preprod-resume",
+          stableThrough: "2026-11-29T11:00:00.000Z",
+          version: 1,
+        });
+        const read = (key: string) =>
+          metadata.findUniqueOrThrow({ where: { key } });
+        const mainnetCursor = await metadata.upsert({
+          where: { key: cursorKey },
+          create: { key: cursorKey, lastSyncedAt: new Date(0) },
+          update: {},
+        });
+        await metadata.upsert({
+          where: { key: preprodCursorKey },
+          create: { key: preprodCursorKey, lastSyncedAt, cursorId },
+          update: { lastSyncedAt, cursorId },
+        });
+        state.diff.mockResolvedValue(ok([]));
+        const run = async (resetCursor?: boolean) => {
+          await syncPurchasesFromDiff({
+            scope,
+            ...options(),
+            ...(resetCursor && { resetCursor }),
+            applyPurchase: vi.fn(),
+          });
+          expect(await read(cursorKey)).toEqual(mainnetCursor);
+          expect((await read(preprodCursorKey)).cursorId).toBeNull();
+        };
+        await run();
+        expect(state.diff).toHaveBeenLastCalledWith(
+          "preprod",
+          changedAt,
+          "preprod-resume",
+        );
+
+        await metadata.update({
+          where: { key: preprodCursorKey },
+          data: { lastSyncedAt, cursorId },
+        });
+        await run(true);
+        expect(state.diff).toHaveBeenLastCalledWith(
+          "preprod",
+          new Date(0),
+          null,
+        );
+
+        await metadata.update({
+          where: { key: preprodCursorKey },
+          data: { lastSyncedAt, cursorId: "corrupt" },
+        });
+        expectCoreLog("error", "The stored purchase diff cursor is invalid");
+        await run();
+        expect(state.diff).toHaveBeenLastCalledWith(
+          "preprod",
+          new Date("2026-11-29T09:55:00Z"),
+          null,
+        );
+      },
+    );
   },
 );

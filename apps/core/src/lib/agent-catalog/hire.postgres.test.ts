@@ -848,25 +848,32 @@ it.skipIf(!enabled)(
         purchases: [{ jobId: job.id, externalId: "fixture-purchase" }],
         debit: -convertCreditsToCents(job.credits),
       });
-      if (onSplitLayout) {
-        // The hire commits on this layout (ticket 25) and posts the same
-        // purchase as today's; the refund is the Job sync's slice (25-5).
-        const today = JSON.parse(
-          readFileSync(
-            new URL("./masumi-mainnet-jobs.http.json", import.meta.url),
-            "utf8",
-          ),
-        ) as unknown[];
-        expect(JSON.parse(JSON.stringify(node.requests))).toEqual(
-          today.slice(0, 1),
-        );
-        return;
-      }
+      // The hire and refund post the same requests and preserve the same
+      // credits and purchase state on both layouts (ticket 25).
+      const where = { jobId: job.id };
+      const purchase = await networkDb.jobPurchase.findUniqueOrThrow({ where });
+      const ledger = () =>
+        Promise.all([
+          networkDb.transaction.findMany({ orderBy: { id: "asc" } }),
+          networkDb.creditBucket.findMany({ orderBy: { id: "asc" } }),
+          networkDb.creditConsumption.findMany({ orderBy: { id: "asc" } }),
+        ]);
+      const before = await ledger();
       const refund = await app.request(
         "https://example.com/v1/jobs/" + job.id + "/refund",
         { method: "POST", headers },
       );
       expect(refund.status).toBe(200);
+      expect(await refund.json()).toMatchObject({
+        data: { id: job.id, credits: job.credits, status: "refund_pending" },
+      });
+      const updated = await networkDb.jobPurchase.findUniqueOrThrow({ where });
+      expect(updated).toEqual({
+        ...purchase,
+        updatedAt: updated.updatedAt,
+        nextAction: "SET_REFUND_REQUESTED_REQUESTED",
+      });
+      expect(await ledger()).toEqual(before);
       expect(node.requests).toHaveLength(2);
       await expect(
         JSON.stringify(node.requests, null, 2) + "\n",

@@ -1655,23 +1655,28 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(JSON.stringify(coreLogEvents())).not.toContain("PRIVATE-MARKER");
   });
 
-  it("records a split refund deadlock without opening a Sentry issue", async () => {
-    vi.stubEnv("DATABASE_SCHEMA_SHARED", "shared");
-    vi.stubEnv("DATABASE_SCHEMA_MAINNET", "mainnet");
-    expectCoreLog("error", "Could not reconcile a job's refund");
-    mockInitialJobQueries({ pendingLocalRefunds: [createJob()] });
-    refundJobMock.mockRejectedValueOnce(
-      Object.assign(
+  it.each([
+    { layout: "split", shared: "shared", mainnet: "mainnet", captured: 0 },
+    { layout: "today's", shared: "public", mainnet: "public", captured: 1 },
+  ])(
+    "reports $captured refund deadlocks to Sentry on $layout layout",
+    async ({ shared, mainnet, captured }) => {
+      vi.stubEnv("DATABASE_SCHEMA_SHARED", shared);
+      vi.stubEnv("DATABASE_SCHEMA_MAINNET", mainnet);
+      expectCoreLog("error", "Could not reconcile a job's refund");
+      mockInitialJobQueries({ pendingLocalRefunds: [createJob()] });
+      const deadlock = Object.assign(
         new Error("Raw query failed. Code: `40P01`. deadlock detected"),
         { code: "P2010" },
-      ),
-    );
+      );
+      refundJobMock.mockRejectedValueOnce(deadlock);
 
-    await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
+      await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
 
-    expect(refundJobMock).toHaveBeenCalledOnce();
-    expect(captureExceptionMock).not.toHaveBeenCalled();
-  });
+      expect(refundJobMock).toHaveBeenCalledOnce();
+      expect(captureExceptionMock).toHaveBeenCalledTimes(captured);
+    },
+  );
 
   it("skips new events and notifications when the agent status hash is unchanged", async () => {
     mockInitialJobQueries({
