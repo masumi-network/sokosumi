@@ -10798,4 +10798,757 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       catalogSpy.mockRestore();
     }
   });
+
+  it("creates recurring X posts via applyCmoChange on a new month whether outgoing delivery is on the calendar or only on the Social row", async () => {
+    const world = await seed();
+    await prisma.socialPost.deleteMany({
+      where: { marketingStrategyId: world.baseId },
+    });
+    // Outgoing month "2026-10" has:
+    // - monthly-roundup-cal: calendar status "published" + PUBLISHED Social row
+    // - monthly-roundup-row: calendar status "idea" + ONLY Social row PUBLISHED
+    // - monthly-failed-old: FAILED Social row from outgoing month
+    const outCalEntry: CmoCalendarEntry = {
+      ...entry("monthly-roundup-cal", 4, "x", "October roundup"),
+      status: "published",
+      draft: "October roundup copy.",
+    };
+    const outRowEntry: CmoCalendarEntry = {
+      ...entry("monthly-roundup-row", 5, "x", "October row-only roundup"),
+      status: "idea",
+      draft: "October row-only copy.",
+    };
+    const outFailedEntry: CmoCalendarEntry = {
+      ...entry("monthly-failed-old", 6, "x", "October failed X post"),
+      status: "idea",
+      draft: "October failed copy.",
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput({
+          ...plan([outCalEntry, outRowEntry, outFailedEntry]),
+          month: "2026-10",
+          channels: [{ channel: "x", cadence: "3 a week" }],
+        }),
+      },
+      select: { updatedAt: true },
+    });
+    await prisma.socialPost.createMany({
+      data: [
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          marketingStrategyId: world.baseId,
+          provider: "x",
+          text: "October roundup copy.",
+          status: "PUBLISHED",
+          publishedAt: new Date("2026-10-25T09:00:00Z"),
+          scheduledAt: new Date("2026-10-25T09:00:00Z"),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          planning: jsonInput({
+            id: "monthly-roundup-cal",
+            title: outCalEntry.title,
+            format: "post",
+            textAuthored: true,
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          marketingStrategyId: world.baseId,
+          provider: "x",
+          text: "October row-only copy.",
+          status: "PUBLISHED",
+          publishedAt: new Date("2026-10-26T09:00:00Z"),
+          scheduledAt: new Date("2026-10-26T09:00:00Z"),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          planning: jsonInput({
+            id: "monthly-roundup-row",
+            title: outRowEntry.title,
+            format: "post",
+            textAuthored: true,
+          }),
+        },
+      ],
+    });
+    const oldFailedPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "x",
+        text: "October failed copy.",
+        status: "FAILED",
+        lastError: "Rate limited in October",
+        scheduledAt: new Date("2026-10-27T09:00:00Z"),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "monthly-failed-old",
+          title: outFailedEntry.title,
+          format: "post",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    // New month "2026-11" reuses all three planning IDs on X with new upcoming dates & copy.
+    const nextMonthCandidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput({
+          ...plan([
+            {
+              ...entry("monthly-roundup-cal", 4, "x", "November roundup"),
+              status: "idea",
+              draft: "November roundup copy.",
+            },
+            {
+              ...entry("monthly-roundup-row", 5, "x", "November row-only"),
+              status: "idea",
+              draft: "November row-only copy.",
+            },
+            {
+              ...entry("monthly-failed-old", 6, "x", "November fresh X post"),
+              status: "idea",
+              draft: "November fresh copy.",
+            },
+          ]),
+          month: "2026-11",
+          channels: [{ channel: "x", cadence: "3 a week" }],
+        }),
+      },
+      select: { id: true },
+    });
+
+    const applied = await applyCmoChange({
+      candidateId: nextMonthCandidate.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseRow.updatedAt.toISOString(),
+      },
+    });
+    if (!applied.applied) {
+      throw new Error(`applyCmoChange failed: ${applied.reason}`);
+    }
+    expect(applied.receipts).toHaveLength(3);
+    expect(applied.refused).toHaveLength(0);
+
+    // All three new-month X drafts exist on the approved November strategy.
+    const nextDrafts = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: nextMonthCandidate.id,
+        provider: "x",
+        status: "DRAFT",
+      },
+      select: { planning: true, text: true },
+    });
+    expect(nextDrafts).toHaveLength(3);
+    const createdIds = nextDrafts
+      .map((row) => (row.planning as { id?: string } | null)?.id)
+      .sort();
+    expect(createdIds).toEqual([
+      "monthly-failed-old",
+      "monthly-roundup-cal",
+      "monthly-roundup-row",
+    ]);
+
+    // Outgoing month's FAILED row stayed behind on demoted October strategy.
+    expect(
+      (
+        await prisma.socialPost.findUniqueOrThrow({
+          where: { id: oldFailedPost.id },
+          select: { marketingStrategyId: true },
+        })
+      ).marketingStrategyId,
+    ).toBe(world.baseId);
+  });
+
+  it("promotes a YouTube copy cleanly after a failed Instagram Reel: zero dupes when published, preserves caption and 2nd channel when draft", async () => {
+    const world = await seed();
+    await prisma.socialPost.deleteMany({
+      where: { marketingStrategyId: world.baseId },
+    });
+    const ytSuffix1 = randomUUID().slice(0, 8);
+    const ytSuffix2 = randomUUID().slice(0, 8);
+    await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "youtube",
+        status: "active",
+        externalAccountId: `yt1-${ytSuffix1}`,
+        composioConnectedAccountId: `ca-yt1-${ytSuffix1}`,
+        activeExternalAccountKey: `youtube:yt1-${ytSuffix1}`,
+        displayName: "YouTube Primary Channel",
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(Date.now() - 10_000),
+      },
+    });
+    const ytChannel2 = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "youtube",
+        status: "active",
+        externalAccountId: `yt2-${ytSuffix2}`,
+        composioConnectedAccountId: `ca-yt2-${ytSuffix2}`,
+        activeExternalAccountKey: `youtube:yt2-${ytSuffix2}`,
+        displayName: "YouTube Brand Channel 2",
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    const reelPubYt: CmoCalendarEntry = {
+      ...entry("reel-promote-pub", 5, "instagram", "Published YT copy demo"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Walk through the setup in twenty seconds flat.",
+      alsoOn: ["youtube"],
+    };
+    const reelDraftYt: CmoCalendarEntry = {
+      ...entry("reel-promote-draft", 6, "instagram", "Draft YT copy demo"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Show the faster workflow in twenty seconds.",
+      alsoOn: ["youtube"],
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput({
+          ...plan([reelPubYt, reelDraftYt]),
+          channels: [
+            { channel: "instagram", cadence: "2 a week" },
+            { channel: "youtube", cadence: "2 a week" },
+          ],
+        }),
+      },
+      select: { updatedAt: true },
+    });
+    await prisma.socialPost.createMany({
+      data: [
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          marketingStrategyId: world.baseId,
+          provider: "instagram",
+          text: "Failed IG Reel 1.",
+          status: "FAILED",
+          lastError: "IG publish failed",
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          planning: jsonInput({
+            id: "reel-promote-pub",
+            title: reelPubYt.title,
+            format: "reel",
+            shortFormat: "voiceover",
+            script: reelPubYt.script,
+            alsoOn: ["youtube"],
+            textAuthored: true,
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          marketingStrategyId: world.baseId,
+          provider: "youtube",
+          socialConnectionId: ytChannel2.id,
+          text: "Already published YouTube Short.",
+          status: "PUBLISHED",
+          publishedAt: new Date(),
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          planning: jsonInput({
+            id: "reel-promote-pub@youtube",
+            videoOf: "reel-promote-pub",
+            title: reelPubYt.title,
+            format: "short",
+            shortFormat: "voiceover",
+            script: reelPubYt.script,
+            textAuthored: true,
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          marketingStrategyId: world.baseId,
+          provider: "instagram",
+          text: "Failed IG Reel 2.",
+          status: "FAILED",
+          lastError: "IG publish failed",
+          scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          planning: jsonInput({
+            id: "reel-promote-draft",
+            title: reelDraftYt.title,
+            format: "reel",
+            shortFormat: "voiceover",
+            script: reelDraftYt.script,
+            alsoOn: ["youtube"],
+            textAuthored: true,
+          }),
+        },
+      ],
+    });
+    const authoredYtCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "youtube",
+        socialConnectionId: ytChannel2.id,
+        text: "Owner authored caption for YouTube channel 2.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "reel-promote-draft@youtube",
+          videoOf: "reel-promote-draft",
+          title: reelDraftYt.title,
+          format: "short",
+          shortFormat: "voiceover",
+          script: reelDraftYt.script,
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    const candidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput({
+          ...plan([
+            {
+              ...reelPubYt,
+              channel: "youtube",
+              format: "short",
+              alsoOn: [],
+            },
+            {
+              ...reelDraftYt,
+              channel: "youtube",
+              format: "short",
+              alsoOn: [],
+            },
+          ]),
+          channels: [
+            { channel: "instagram", cadence: "2 a week" },
+            { channel: "youtube", cadence: "2 a week" },
+          ],
+        }),
+      },
+      select: { id: true },
+    });
+    const applied = await applyCmoChange({
+      candidateId: candidate.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseRow.updatedAt.toISOString(),
+      },
+    });
+    if (!applied.applied) {
+      throw new Error(`applyCmoChange failed: ${applied.reason}`);
+    }
+
+    // 2a: Published YouTube copy stamped published on candidate, ZERO duplicate YouTube drafts!
+    const approvedStrategy = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: candidate.id },
+      select: { plan: true },
+    });
+    expect(
+      parseMarketingPlan(approvedStrategy.plan)?.calendar.find(
+        (item) => item.id === "reel-promote-pub",
+      )?.status,
+    ).toBe("published");
+    expect(
+      await prisma.socialPost.findMany({
+        where: {
+          marketingStrategyId: candidate.id,
+          provider: "youtube",
+          planning: { path: ["id"], equals: "reel-promote-pub" },
+          status: { not: "CANCELED" },
+        },
+      }),
+    ).toHaveLength(0);
+
+    // 2b: Draft YouTube copy canceled atomically; promoted primary preserves
+    // BOTH the owner's selected 2nd YouTube channel AND authored caption!
+    expect(
+      (
+        await prisma.socialPost.findUniqueOrThrow({
+          where: { id: authoredYtCopy.id },
+          select: { status: true },
+        })
+      ).status,
+    ).toBe("CANCELED");
+    const promotedDrafts = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: candidate.id,
+        provider: "youtube",
+        planning: { path: ["id"], equals: "reel-promote-draft" },
+        status: "DRAFT",
+      },
+      select: { socialConnectionId: true, text: true, planning: true },
+    });
+    expect(promotedDrafts).toHaveLength(1);
+    expect(promotedDrafts[0]?.socialConnectionId).toBe(ytChannel2.id);
+    expect(promotedDrafts[0]?.text).toBe(
+      "Owner authored caption for YouTube channel 2.",
+    );
+    expect(
+      (promotedDrafts[0]?.planning as { textAuthored?: boolean } | null)
+        ?.textAuthored,
+    ).toBe(true);
+  });
+
+  it("plans a newly added YouTube alsoOn destination during manual approveMarketingStrategy on an already-published Instagram Reel", async () => {
+    const world = await seed();
+    await prisma.socialPost.deleteMany({
+      where: { marketingStrategyId: world.baseId },
+    });
+    const reelPublished: CmoCalendarEntry = {
+      ...entry("reel-pub-add-yt", 5, "instagram", "Published Reel"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Walk through our onboarding flow in twenty seconds.",
+    };
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput({
+          ...plan([reelPublished]),
+          channels: [
+            { channel: "instagram", cadence: "2 a week" },
+            { channel: "youtube", cadence: "2 a week" },
+          ],
+        }),
+      },
+    });
+    await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "instagram",
+        text: "Published Instagram Reel.",
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "reel-pub-add-yt",
+          title: reelPublished.title,
+          format: "reel",
+          shortFormat: "voiceover",
+          script: reelPublished.script,
+          textAuthored: true,
+        }),
+      },
+    });
+
+    const candidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput({
+          ...plan([
+            {
+              ...reelPublished,
+              alsoOn: ["youtube"],
+            },
+          ]),
+          channels: [
+            { channel: "instagram", cadence: "2 a week" },
+            { channel: "youtube", cadence: "2 a week" },
+          ],
+        }),
+      },
+      select: { id: true },
+    });
+    await approveMarketingStrategy({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      userId: world.ownerId,
+      strategyId: candidate.id,
+    });
+
+    const approvedStrategy = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: candidate.id },
+      select: { plan: true },
+    });
+    expect(
+      parseMarketingPlan(approvedStrategy.plan)?.calendar.find(
+        (item) => item.id === "reel-pub-add-yt",
+      )?.status,
+    ).toBe("published");
+    // ZERO duplicate Instagram primary drafts on candidate.
+    expect(
+      await prisma.socialPost.findMany({
+        where: {
+          marketingStrategyId: candidate.id,
+          provider: "instagram",
+          status: { not: "CANCELED" },
+        },
+      }),
+    ).toHaveLength(0);
+    // ONE newly created YouTube Short copy draft on candidate!
+    const ytCopies = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: candidate.id,
+        provider: "youtube",
+        status: "DRAFT",
+      },
+      select: { planning: true },
+    });
+    expect(ytCopies).toHaveLength(1);
+    expect(ytCopies[0]?.planning).toMatchObject({
+      id: "reel-pub-add-yt@youtube",
+      videoOf: "reel-pub-add-yt",
+      format: "short",
+    });
+  });
+
+  it("persists detached mixed-carousel cover slot across a capacity-limited wake in Postgres so the next wake dispatches slot 0", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const styleRef = "01a1e700-0000-7000-8000-000000000001";
+    const oldCarouselEntry: CmoCalendarEntry = {
+      id: "meta-cap-pg",
+      date: day(5),
+      time: "10:00",
+      channel: "meta_ads",
+      format: "carousel_ad",
+      title: "Launch carousel ad",
+      styleReferenceId: styleRef,
+      visual: "Product showcase carousel",
+      slides: ["Slide one", "Slide two"],
+      slideHeadlines: ["Old cover", "Old slide 2"],
+      draft: "Try our faster workflow today.",
+      status: "draft",
+    };
+    const newCarouselEntry: CmoCalendarEntry = {
+      ...oldCarouselEntry,
+      slideHeadlines: ["New cover", "New slide 2"],
+    };
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput({
+          ...plan([newCarouselEntry]),
+          channels: [{ channel: "meta_ads", cadence: "2 a week" }],
+        }),
+      },
+    });
+    const copyFile = await prisma.fileResource.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sourceKind: "DRIVE_UPLOAD",
+        sourceScope: "ORGANIZATION",
+        sourceId: `marketing/${randomUUID()}.md`,
+        ownerUserId: world.ownerId,
+        displayName: "meta-cap-pg.md",
+        normalizedName: "meta-cap-pg.md",
+        mimeType: "text/markdown",
+        lifecycle: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    const ownerCard1 = await prisma.fileResource.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sourceKind: "DRIVE_UPLOAD",
+        sourceScope: "ORGANIZATION",
+        sourceId: `drive/organizations/${world.organizationId}/owner-uploads/${randomUUID()}.png`,
+        ownerUserId: world.ownerId,
+        displayName: "owner-card-1.png",
+        normalizedName: "owner-card-1.png",
+        mimeType: "image/png",
+        lifecycle: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    const oldKey = cmoVisualKey(oldCarouselEntry);
+    const oldStudioJob0 = await prisma.projectImageJob.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        requestedByUserId: world.ownerId,
+        kind: "GENERATE",
+        model: "test-model",
+        prompt: "Old cover studio render",
+        settings: jsonInput({ aspectRatio: "1:1" }),
+        referenceAssetIds: [],
+        status: "SUCCEEDED",
+        idempotencyKey: `cmo-media:${world.baseId}:meta-cap-pg:0:image:${oldKey}:1`,
+      },
+      select: { id: true },
+    });
+    await prisma.projectImageAsset.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        jobId: oldStudioJob0.id,
+        rootId: randomUUID(),
+        version: 1,
+        model: "test-model",
+        prompt: "Old cover studio render",
+        settings: jsonInput({ aspectRatio: "1:1" }),
+        blobPathname: `studio/${randomUUID()}.png`,
+        contentType: "image/png",
+        width: 1024,
+        height: 1024,
+        bytes: 1234,
+        checksum: "oldcover0",
+      },
+    });
+    const studioFileName = studioAssetFileName(
+      "Old cover studio render",
+      oldStudioJob0.id,
+      "image/png",
+    );
+    const oldStudioCard0 = await prisma.fileResource.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sourceKind: "DRIVE_UPLOAD",
+        sourceScope: "ORGANIZATION",
+        sourceId: ownerDrivePathname({
+          organizationId: world.organizationId,
+          userId: world.ownerId,
+          folder: IMAGE_STUDIO_DRIVE_FOLDER,
+          name: studioFileName,
+        }),
+        ownerUserId: world.ownerId,
+        displayName: studioFileName,
+        normalizedName: studioFileName,
+        mimeType: "image/png",
+        lifecycle: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    await prisma.marketingStrategyFile.create({
+      data: {
+        marketingStrategyId: world.baseId,
+        entryId: "meta-cap-pg",
+        fileResourceId: copyFile.id,
+        mediaFileIds: [oldStudioCard0.id, ownerCard1.id],
+      },
+    });
+    // Fill project concurrency to capacity (12 RUNNING jobs) for Pass 1.
+    const fillerJobs = await prisma.projectImageJob.createManyAndReturn({
+      data: Array.from({ length: 12 }, (_, idx) => ({
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        requestedByUserId: world.ownerId,
+        kind: "GENERATE" as const,
+        model: "test-model",
+        prompt: `Busy job ${idx}`,
+        settings: jsonInput({ aspectRatio: "1:1" }),
+        referenceAssetIds: [],
+        status: "RUNNING" as const,
+        idempotencyKey: `busy-filler:${world.baseId}:${idx}`,
+      })),
+      select: { id: true },
+    });
+
+    const cuso = await findCusoForBot(bot.id);
+    expect(cuso).not.toBeNull();
+    const cusoFilesSvc = await import("@/services/cuso-project-files.service");
+    const jobsSvc = await import("@/services/image-studio-jobs.service");
+    const catalogSvc = await import("@/lib/image-studio/fal-catalog-refresh");
+    const cusoDriveSpy = vi.spyOn(cusoFilesSvc, "cusoDrive").mockResolvedValue({
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      projectId: world.projectId,
+    });
+    const createImageJobSpy = vi
+      .spyOn(jobsSvc, "createImageJob")
+      .mockResolvedValue({ id: randomUUID() } as never);
+    const catalogSpy = vi
+      .spyOn(catalogSvc, "ensureImageCatalogFresh")
+      .mockResolvedValue(undefined);
+
+    try {
+      // Pass 1 (at capacity): detaches old slot 0, keeps ownerCard1, starts 0 jobs.
+      const prodPass1 = await readCmoProduction(cuso!, {
+        connected: new Set(["x"]),
+        subscribed: true,
+        now: new Date(),
+      });
+      const piecePass1 = prodPass1.pieces.find(
+        (item) => item.id === "meta-cap-pg",
+      );
+      await advanceCmoMedia(
+        {
+          cuso: cuso!,
+          versionId: world.baseId,
+          connected: new Set(["x"]),
+        },
+        [piecePass1!],
+      );
+      expect(
+        (
+          await prisma.marketingStrategyFile.findUniqueOrThrow({
+            where: {
+              marketingStrategyId_entryId: {
+                marketingStrategyId: world.baseId,
+                entryId: "meta-cap-pg",
+              },
+            },
+            select: { mediaFileIds: true },
+          })
+        ).mediaFileIds,
+      ).toEqual([ownerCard1.id]);
+      expect(createImageJobSpy).not.toHaveBeenCalled();
+
+      // Free Studio capacity; Pass 2 MUST dispatch slot 0 (cover), NOT slot 1!
+      await prisma.projectImageJob.deleteMany({
+        where: { id: { in: fillerJobs.map((row) => row.id) } },
+      });
+      const prodPass2 = await readCmoProduction(cuso!, {
+        connected: new Set(["x"]),
+        subscribed: true,
+        now: new Date(),
+      });
+      const piecePass2 = prodPass2.pieces.find(
+        (item) => item.id === "meta-cap-pg",
+      );
+      await advanceCmoMedia(
+        {
+          cuso: cuso!,
+          versionId: world.baseId,
+          connected: new Set(["x"]),
+        },
+        [piecePass2!],
+      );
+      expect(createImageJobSpy).toHaveBeenCalledTimes(1);
+      expect(createImageJobSpy.mock.calls[0]?.[0]).toMatchObject({
+        idempotencyKey: `cmo-media:${world.baseId}:meta-cap-pg:0:image:${cmoVisualKey(newCarouselEntry)}:1`,
+      });
+    } finally {
+      cusoDriveSpy.mockRestore();
+      createImageJobSpy.mockRestore();
+      catalogSpy.mockRestore();
+    }
+  });
 });

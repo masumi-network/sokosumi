@@ -357,18 +357,24 @@ export async function approveMarketingStrategy(
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
     const parsedVersionPlan = parseMarketingPlan(version.plan);
-    const entries = (parsedVersionPlan?.calendar ?? []).filter(
+    const parsedReplacedPlan = parseMarketingPlan(replaced?.plan);
+    const sameMonth =
+      !parsedVersionPlan?.month ||
+      !parsedReplacedPlan?.month ||
+      parsedVersionPlan.month === parsedReplacedPlan.month;
+    const carryEntries = (parsedVersionPlan?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
-        entry.status !== "published" &&
-        entry.status !== "skipped",
+        entry.status !== "skipped" &&
+        (entry.status !== "published" || (entry.alsoOn?.length ?? 0) > 0),
     );
     if (replaced) {
       await carryOverMadePieces(tx, {
         from: replaced,
         toId: version.id,
         projectId: input.projectId,
-        entries,
+        entries: carryEntries,
+        sameMonth,
       });
     }
     const publishedDelivery = await loadScopedPublishedDelivery(tx, {
@@ -377,6 +383,14 @@ export async function approveMarketingStrategy(
       targetPlan: parsedVersionPlan,
       replacedStrategy: replaced,
     });
+    const approvedCalendar =
+      parsedVersionPlan && publishedDelivery.primaryKeys.size > 0
+        ? parsedVersionPlan.calendar.map((entry) =>
+            isEntryPublishedInDelivery(entry, publishedDelivery)
+              ? { ...entry, status: "published" as const }
+              : entry,
+          )
+        : (parsedVersionPlan?.calendar ?? []);
     const planToApprove =
       parsedVersionPlan &&
       publishedDelivery.primaryKeys.size > 0 &&
@@ -387,19 +401,18 @@ export async function approveMarketingStrategy(
       )
         ? jsonInput({
             ...parsedVersionPlan,
-            calendar: parsedVersionPlan.calendar.map((entry) =>
-              isEntryPublishedInDelivery(entry, publishedDelivery)
-                ? { ...entry, status: "published" as const }
-                : entry,
-            ),
+            calendar: approvedCalendar,
           })
         : undefined;
-    const entriesToPlan =
-      publishedDelivery.primaryKeys.size > 0
-        ? entries.filter(
-            (entry) => !isEntryPublishedInDelivery(entry, publishedDelivery),
-          )
-        : entries;
+    // Keep upcoming published primaries with `alsoOn` destinations so newly
+    // added linked copies still get planned while the delivered primary itself
+    // is skipped inside `planMarketingStrategyPosts`.
+    const entriesToPlan = approvedCalendar.filter(
+      (entry) =>
+        entry.date >= today &&
+        entry.status !== "skipped" &&
+        (entry.status !== "published" || (entry.alsoOn?.length ?? 0) > 0),
+    );
     await tx.marketingStrategy.updateMany({
       where: { projectId: input.projectId, approvedAt: { not: null } },
       data: { approvedAt: null, approvedByUserId: null },
@@ -584,6 +597,15 @@ export async function loadScopedPublishedDelivery(
             planning.format ?? "video",
           ),
         );
+        // Promoting an already-delivered linked video copy to primary must not
+        // create a duplicate draft on that destination either.
+        primaryKeys.add(
+          publishedPrimaryKey(
+            planning.videoOf,
+            row.provider,
+            planning.format ?? "video",
+          ),
+        );
       } else {
         primaryKeys.add(
           publishedPrimaryKey(
@@ -666,9 +688,11 @@ export async function carryOverMadePieces(
     toId: string;
     projectId?: string;
     entries: CarryOverEntry[];
+    sameMonth?: boolean;
   },
 ): Promise<void> {
   if (input.from.id === input.toId) return;
+  const sameMonth = input.sameMonth ?? true;
   const titles = new Map(input.entries.map((entry) => [entry.id, entry.title]));
   const same = (entryId: string, title: string | undefined) => {
     const kept = titles.get(entryId);
@@ -706,6 +730,7 @@ export async function carryOverMadePieces(
     }
     if (post.status === "FAILED" || post.status === "MISSED") {
       if (
+        sameMonth &&
         failedOrMissedPostMatchesEntries(
           post,
           input.entries,
@@ -1279,6 +1304,14 @@ export async function planMarketingStrategyPosts(
           id: videoCopyId(planning.id, target.name),
           channel: target.channel,
           format: target.format,
+          // A linked copy's own delivery status is tracked in
+          // `publishedDelivery.copyKeys`, never inherited from a published primary.
+          status:
+            entry.status === "skipped"
+              ? ("skipped" as const)
+              : entry.status === "published"
+                ? ("idea" as const)
+                : entry.status,
           alsoOn: undefined,
           // The marks of the owner's change ops belong to the post they made.
           applyOpId: undefined,

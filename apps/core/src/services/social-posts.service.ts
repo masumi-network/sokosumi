@@ -2636,6 +2636,12 @@ export interface CreatePlannedSocialPostInput
    * `planning.id` (prevents duplicate active drafts if production raced an apply).
    */
   baseMarketingStrategyId?: string;
+  /**
+   * Whether `marketingStrategyId` and `baseMarketingStrategyId` belong to the
+   * same plan month. When false, settled base rows (`PUBLISHED`/`FAILED`/`MISSED`)
+   * belong to the outgoing month and never block creating the new month's post.
+   */
+  baseStrategySameMonth?: boolean;
 }
 
 /**
@@ -2676,6 +2682,41 @@ export async function createPlannedSocialPost(
     });
     if (made) return mapSocialPost(made);
     if (input.baseMarketingStrategyId) {
+      let sameMonthAsBase = input.baseStrategySameMonth;
+      if (sameMonthAsBase === undefined) {
+        const strategyTable = (
+          tx as {
+            marketingStrategy?: {
+              findMany?: Prisma.TransactionClient["marketingStrategy"]["findMany"];
+            };
+          }
+        ).marketingStrategy;
+        if (typeof strategyTable?.findMany === "function") {
+          const strategies = await strategyTable.findMany({
+            where: {
+              id: {
+                in: [input.marketingStrategyId, input.baseMarketingStrategyId],
+              },
+            },
+            select: { id: true, plan: true },
+          });
+          const monthOf = (id: string) => {
+            const plan = strategies.find((row) => row.id === id)?.plan;
+            return plan &&
+              typeof plan === "object" &&
+              "month" in plan &&
+              typeof plan.month === "string"
+              ? plan.month
+              : null;
+          };
+          const targetMonth = monthOf(input.marketingStrategyId);
+          const baseMonth = monthOf(input.baseMarketingStrategyId);
+          sameMonthAsBase =
+            !targetMonth || !baseMonth || targetMonth === baseMonth;
+        } else {
+          sameMonthAsBase = true;
+        }
+      }
       const existing = await tx.socialPost.findMany({
         where: {
           projectId: input.projectId,
@@ -2702,15 +2743,16 @@ export async function createPlannedSocialPost(
         ) {
           return false;
         }
-        // A settled FAILED/MISSED/PUBLISHED row on the base strategy for a
-        // different destination or format does not carry over and must not
-        // block creating a replacement post on the new destination.
+        // A settled FAILED/MISSED/PUBLISHED row on the base strategy from an
+        // outgoing month or for a different destination/format does not carry
+        // over and must not block creating a new post.
         if (
           row.marketingStrategyId === input.baseMarketingStrategyId &&
           (row.status === "FAILED" ||
             row.status === "MISSED" ||
             row.status === "PUBLISHED") &&
-          (row.provider !== input.provider ||
+          (!sameMonthAsBase ||
+            row.provider !== input.provider ||
             (parsed.format ?? "post") !== (input.planning.format ?? "post"))
         ) {
           return false;

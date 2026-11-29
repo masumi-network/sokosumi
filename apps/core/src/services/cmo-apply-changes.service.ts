@@ -322,6 +322,10 @@ export function cmoChangeOps(input: {
   existingEntryIds?: ReadonlySet<string>;
   /** `${videoOf}|${copyId}` keys that already have any non-canceled videoOf copy on the base strategy. */
   existingCopyKeys?: ReadonlySet<string>;
+  /** Entry IDs whose target candidate `(provider, normalizedFormat)` is already published in related versions. */
+  publishedEntryIds?: ReadonlySet<string>;
+  /** Whether `base` and `candidate` belong to the same plan month (defaults to true). */
+  sameMonth?: boolean;
   /** Whether the Project's live Cuso posts videos in extra shapes (cmo-video-shapes). */
   videoShapes?: boolean;
   timeZone: string;
@@ -329,6 +333,8 @@ export function cmoChangeOps(input: {
 }): CmoPlannedOp[] {
   const today = input.now.toISOString().slice(0, 10);
   const videoShapes = Boolean(input.videoShapes);
+  const sameMonth = input.sameMonth ?? true;
+  const publishedEntryIds = input.publishedEntryIds ?? new Set<string>();
   const before = new Map(input.base.map((entry) => [entry.id, entry]));
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
@@ -379,41 +385,50 @@ export function cmoChangeOps(input: {
         nextWanted.targets,
       );
       const needsWords = worded(old, next);
-      const promotedCopy =
-        provider !== post.provider
-          ? removed.find((copy) => {
-              const copyPlan = planningOf(copy);
-              if (copy.provider !== provider || copyPlan?.videoOf !== entryId) {
-                return false;
-              }
-              return (
-                copyPlan.format === nextWanted.parentFormat ||
-                copyPlan.format === next.format
-              );
-            })
-          : undefined;
-      const preferredSwapConnectionId =
-        provider === post.provider
-          ? post.socialConnectionId
-          : (promotedCopy?.socialConnectionId ?? null);
-      const preservedSwapText =
-        promotedCopy &&
-        !next.draft?.trim() &&
-        !needsWords &&
-        postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
-          ? promotedCopy.text
-          : undefined;
-      ops.push({
-        kind: "swap",
-        entryId,
-        post,
-        entry: next,
-        provider,
-        ...(preferredSwapConnectionId
-          ? { preferredConnectionId: preferredSwapConnectionId }
-          : {}),
-        ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
-      });
+      if (publishedEntryIds.has(entryId)) {
+        // Target destination is already published (e.g. a published videoOf copy
+        // promoted to primary): cancel the replaced primary without duplicating.
+        ops.push({ kind: "cancel", entryId, post });
+      } else {
+        const promotedCopy =
+          provider !== post.provider
+            ? removed.find((copy) => {
+                const copyPlan = planningOf(copy);
+                if (
+                  copy.provider !== provider ||
+                  copyPlan?.videoOf !== entryId
+                ) {
+                  return false;
+                }
+                return (
+                  copyPlan.format === nextWanted.parentFormat ||
+                  copyPlan.format === next.format
+                );
+              })
+            : undefined;
+        const preferredSwapConnectionId =
+          provider === post.provider
+            ? post.socialConnectionId
+            : (promotedCopy?.socialConnectionId ?? null);
+        const preservedSwapText =
+          promotedCopy &&
+          !next.draft?.trim() &&
+          !needsWords &&
+          postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
+            ? promotedCopy.text
+            : undefined;
+        ops.push({
+          kind: "swap",
+          entryId,
+          post,
+          entry: next,
+          provider,
+          ...(preferredSwapConnectionId
+            ? { preferredConnectionId: preferredSwapConnectionId }
+            : {}),
+          ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
+        });
+      }
       const canceledCopyIds = new Set<string>();
       const canceledConnectionByTarget = new Map<string, string>();
       const canceledConnectionsByProvider = new Map<string, Set<string>>();
@@ -660,12 +675,62 @@ export function cmoChangeOps(input: {
     for (const copyId of matchedTargetIds) {
       blockedCopyKeys.add(videoCopyKey(entryId, copyId));
     }
-    for (const copy of removed) {
-      ops.push({ kind: "cancel", entryId, post: copy });
-    }
     const at = plannedAt(next, input.timeZone);
     const needsWords = worded(old, next);
     const prodChanged = copyProductionChanged(old, next);
+    // When the previous primary is absent (e.g. FAILED) and the candidate
+    // promotes an editable videoOf copy to become the new primary, swap that
+    // copy directly so its selected Social channel and authored caption survive
+    // atomically instead of canceling it and creating a blank replacement.
+    const oldSamePiecePublished =
+      sameMonth &&
+      old.status === "published" &&
+      oldProvider === provider &&
+      publishedPrimaryKey(old.id, oldProvider, old.format) ===
+        publishedPrimaryKey(next.id, provider, next.format);
+    const canPromoteRemovedCopy =
+      upcoming(next, today) &&
+      !blockedEntryIds.has(entryId) &&
+      !publishedEntryIds.has(entryId) &&
+      !oldSamePiecePublished &&
+      (!sameMonth || materiallyChanged(old, next)) &&
+      provider !== oldProvider;
+    const promotedCopy = canPromoteRemovedCopy
+      ? removed.find((copy) => {
+          const copyPlan = planningOf(copy);
+          if (copy.provider !== provider || copyPlan?.videoOf !== entryId) {
+            return false;
+          }
+          return (
+            copyPlan.format === nextWanted.parentFormat ||
+            copyPlan.format === next.format
+          );
+        })
+      : undefined;
+    if (promotedCopy) {
+      matchedPrimaryEntryIds.add(entryId);
+      const preservedSwapText =
+        !next.draft?.trim() &&
+        !needsWords &&
+        postWritten(promotedCopy, planningMetaOf(promotedCopy.planning))
+          ? promotedCopy.text
+          : undefined;
+      ops.push({
+        kind: "swap",
+        entryId,
+        post: promotedCopy,
+        entry: next,
+        provider,
+        ...(promotedCopy.socialConnectionId
+          ? { preferredConnectionId: promotedCopy.socialConnectionId }
+          : {}),
+        ...(preservedSwapText ? { preservedText: preservedSwapText } : {}),
+      });
+    }
+    for (const copy of removed) {
+      if (copy === promotedCopy) continue;
+      ops.push({ kind: "cancel", entryId, post: copy });
+    }
     for (const { copy, target } of matched) {
       if (at && (next.date !== old.date || next.time !== old.time)) {
         ops.push({ kind: "move", entryId, post: copy, scheduledAt: at });
@@ -738,6 +803,7 @@ export function cmoChangeOps(input: {
     const old = before.get(entry.id);
     const oldProvider = old ? socialPostProvider(old.channel) : null;
     const oldSamePiecePublished =
+      sameMonth &&
       old?.status === "published" &&
       oldProvider === provider &&
       publishedPrimaryKey(old.id, oldProvider, old.format) ===
@@ -784,9 +850,16 @@ export function cmoChangeOps(input: {
       continue;
     }
     if (!upcoming(entry, today)) continue;
-    if (matchedPrimaryEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
+    if (
+      matchedPrimaryEntryIds.has(entry.id) ||
+      blockedEntryIds.has(entry.id) ||
+      publishedEntryIds.has(entry.id)
+    )
       continue;
-    if (old && (oldSamePiecePublished || !materiallyChanged(old, entry)))
+    if (
+      old &&
+      (oldSamePiecePublished || (sameMonth && !materiallyChanged(old, entry)))
+    )
       continue;
     matchedPrimaryEntryIds.add(entry.id);
     ops.push({ kind: "create", entryId: entry.id, entry, provider });
@@ -1075,6 +1148,7 @@ async function runOp(
   scope: ApplyScope,
   candidateId: string,
   baseVersionId: string,
+  sameMonth: boolean,
   op: CmoPlannedOp,
   opId: string,
   timeZone: string,
@@ -1115,7 +1189,10 @@ async function runOp(
       organizationId,
       marketingStrategyId: candidateId,
       ...(guardBaseStrategyId
-        ? { baseMarketingStrategyId: guardBaseStrategyId }
+        ? {
+            baseMarketingStrategyId: guardBaseStrategyId,
+            baseStrategySameMonth: sameMonth,
+          }
         : {}),
       provider,
       socialConnectionId,
@@ -1261,7 +1338,11 @@ async function runOp(
             ? op.post.socialConnectionId
             : null),
       );
-      if (!connectionId) {
+      if (
+        !connectionId &&
+        (op.provider !== op.post.provider ||
+          op.post.socialConnectionId !== null)
+      ) {
         throw conflict(
           `${op.provider} has no active account connected to this Project`,
         );
@@ -1270,7 +1351,7 @@ async function runOp(
         op.entry,
         op.provider,
         connectionId,
-        undefined,
+        planningOf(op.post)?.videoOf ? baseVersionId : undefined,
         op.preservedText,
       );
       try {
@@ -2322,7 +2403,15 @@ async function loadNonCanceledBasePostKeys(
   candidatePlan: MarketingStrategyPlan,
   basePlan: MarketingStrategyPlan,
   videoShapes: boolean,
-): Promise<{ entryIds: Set<string>; copyKeys: Set<string> }> {
+): Promise<{
+  entryIds: Set<string>;
+  copyKeys: Set<string>;
+  publishedEntryIds: Set<string>;
+}> {
+  const sameMonth =
+    !basePlan.month ||
+    !candidatePlan.month ||
+    basePlan.month === candidatePlan.month;
   const ancestorIds = await loadBaseStrategyAncestorIds(
     projectId,
     marketingStrategyId,
@@ -2360,14 +2449,16 @@ async function loadNonCanceledBasePostKeys(
   );
   const entryIds = new Set<string>();
   const copyKeys = new Set<string>();
+  const publishedEntryIds = new Set<string>();
   for (const row of rows) {
     if (
       (row.status === "FAILED" || row.status === "MISSED") &&
-      !failedOrMissedPostMatchesEntries(
-        row,
-        activeCandidateEntries,
-        videoShapes,
-      )
+      (!sameMonth ||
+        !failedOrMissedPostMatchesEntries(
+          row,
+          activeCandidateEntries,
+          videoShapes,
+        ))
     ) {
       continue;
     }
@@ -2384,6 +2475,7 @@ async function loadNonCanceledBasePostKeys(
     if (!provider) continue;
     if (isEntryPublishedInDelivery(entry, publishedDelivery)) {
       entryIds.add(entry.id);
+      publishedEntryIds.add(entry.id);
     }
     const wanted = wantedVideoTargets(entry, provider, videoShapes);
     for (const target of wanted.targets) {
@@ -2397,7 +2489,7 @@ async function loadNonCanceledBasePostKeys(
       }
     }
   }
-  return { entryIds, copyKeys };
+  return { entryIds, copyKeys, publishedEntryIds };
 }
 
 /**
@@ -2468,6 +2560,8 @@ export async function applyCmoChange(input: {
   if (!base || !basePlan || !nextPlan)
     return { applied: false, reason: "no approved month to change" };
   const timeZone = await planTimeZone(candidate.projectId);
+  const sameMonth =
+    !basePlan.month || !nextPlan.month || basePlan.month === nextPlan.month;
   const videoShapes = [...basePlan.calendar, ...nextPlan.calendar].some(
     (entry) => (entry.alsoOn?.length ?? 0) > 0,
   )
@@ -2506,6 +2600,8 @@ export async function applyCmoChange(input: {
       posts: previewPosts,
       existingEntryIds: previewExisting.entryIds,
       existingCopyKeys: previewExisting.copyKeys,
+      publishedEntryIds: previewExisting.publishedEntryIds,
+      sameMonth,
       videoShapes,
       timeZone,
       now,
@@ -2648,6 +2744,8 @@ export async function applyCmoChange(input: {
     posts,
     existingEntryIds: existing.entryIds,
     existingCopyKeys: existing.copyKeys,
+    publishedEntryIds: existing.publishedEntryIds,
+    sameMonth,
     videoShapes,
     timeZone,
     now,
@@ -2995,6 +3093,7 @@ export async function applyCmoChange(input: {
           scope,
           input.candidateId,
           base.id,
+          sameMonth,
           op,
           logged.opId,
           timeZone,

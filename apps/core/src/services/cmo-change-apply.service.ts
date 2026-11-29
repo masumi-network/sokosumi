@@ -398,6 +398,10 @@ export async function commitCmoChangeApply(input: {
         candidatePostKeys.add(`${planning.videoOf ?? ""}|${planning.id}`);
       }
     }
+    const sameMonth =
+      !fresh.plan?.month ||
+      !candidate.plan.month ||
+      fresh.plan.month === candidate.plan.month;
     if (candidatePostKeys.size > 0) {
       const basePosts = await tx.socialPost.findMany({
         where: {
@@ -406,19 +410,22 @@ export async function commitCmoChangeApply(input: {
         },
         select: { status: true, provider: true, planning: true },
       });
-      const hasSettledBase = basePosts.some(
-        (row) =>
-          row.status === "FAILED" ||
-          row.status === "MISSED" ||
-          row.status === "PUBLISHED",
-      );
+      const hasSettledBase =
+        sameMonth &&
+        basePosts.some(
+          (row) =>
+            row.status === "FAILED" ||
+            row.status === "MISSED" ||
+            row.status === "PUBLISHED",
+        );
       const shapes = hasSettledBase ? await resolveCandidateShapes() : false;
       const overlaps = basePosts.some((row) => {
         if (
           (row.status === "FAILED" ||
             row.status === "MISSED" ||
             row.status === "PUBLISHED") &&
-          !failedOrMissedPostMatchesEntries(row, candidateEntries, shapes)
+          (!sameMonth ||
+            !failedOrMissedPostMatchesEntries(row, candidateEntries, shapes))
         ) {
           return false;
         }
@@ -451,25 +458,27 @@ export async function commitCmoChangeApply(input: {
       },
       data: { marketingStrategyId: input.candidateId },
     });
-    const failedBasePosts = await tx.socialPost.findMany({
-      where: {
-        marketingStrategyId: log.baseVersionId,
-        status: { in: ["FAILED", "MISSED"] },
-      },
-      select: { id: true, provider: true, planning: true },
-    });
-    if (failedBasePosts.length > 0) {
-      const shapes = await resolveCandidateShapes();
-      const matchingFailedIds = failedBasePosts
-        .filter((post) =>
-          failedOrMissedPostMatchesEntries(post, candidateEntries, shapes),
-        )
-        .map((post) => post.id);
-      if (matchingFailedIds.length > 0) {
-        await tx.socialPost.updateMany({
-          where: { id: { in: matchingFailedIds } },
-          data: { marketingStrategyId: input.candidateId },
-        });
+    if (sameMonth) {
+      const failedBasePosts = await tx.socialPost.findMany({
+        where: {
+          marketingStrategyId: log.baseVersionId,
+          status: { in: ["FAILED", "MISSED"] },
+        },
+        select: { id: true, provider: true, planning: true },
+      });
+      if (failedBasePosts.length > 0) {
+        const shapes = await resolveCandidateShapes();
+        const matchingFailedIds = failedBasePosts
+          .filter((post) =>
+            failedOrMissedPostMatchesEntries(post, candidateEntries, shapes),
+          )
+          .map((post) => post.id);
+        if (matchingFailedIds.length > 0) {
+          await tx.socialPost.updateMany({
+            where: { id: { in: matchingFailedIds } },
+            data: { marketingStrategyId: input.candidateId },
+          });
+        }
       }
     }
     const publishedDelivery = await loadScopedPublishedDelivery(tx, {

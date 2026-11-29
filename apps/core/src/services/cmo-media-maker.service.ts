@@ -187,6 +187,13 @@ export function cmoPicksPictures(
  */
 export const CMO_STYLE_REJECTED = "Style check: ";
 /**
+ * Persisted marker on a superseded Studio image job whose Drive file was
+ * detached from a piece during stale-media cleanup so subsequent wakes (even
+ * after a capacity-limited pass that started zero jobs) still regenerate the
+ * exact detached slot.
+ */
+const CMO_SUPERSEDED_DETACHED = "Superseded picture detached";
+/**
  * A picture that passed keeps that on its job, so it is judged once, with
  * where its logo goes: ": logo drawn" when the model drew it in, else the
  * plain corner Core places it on. Plain "Style passed" (before 2026-11-21)
@@ -618,6 +625,10 @@ export interface CmoMediaJob {
   assetJobId?: string | null;
   /** The style check turned the finished picture down: the next try starts. */
   rejected: boolean;
+  /** True once stale-media cleanup detached this superseded job's file. */
+  detached?: boolean;
+  /** The replacement visual key this superseded job was detached for, if recorded. */
+  detachedForKey?: string;
   /**
    * The try, from its key: "1", "2" … for one picture at a time; "p1" to "p5"
    * for a cmo-v11 picture's alternatives and "r1" for its remake.
@@ -793,17 +804,14 @@ function extractShortStillScene(prompt: string): string {
   return normalized;
 }
 
-function stringSetsEqual(
+function stringArraysEqual(
   left: readonly string[],
   right: readonly string[],
 ): boolean {
-  const a = new Set(left);
-  const b = new Set(right);
-  if (a.size !== b.size) return false;
-  for (const item of a) {
-    if (!b.has(item)) return false;
-  }
-  return true;
+  return (
+    left.length === right.length &&
+    left.every((item, index) => item === right[index])
+  );
 }
 
 function shortStillMatchesScene(
@@ -820,7 +828,7 @@ function shortStillMatchesScene(
   if (job.referenceFileIds === undefined) {
     return expectedRefs.length === 0;
   }
-  return stringSetsEqual(job.referenceFileIds, expectedRefs);
+  return stringArraysEqual(job.referenceFileIds, expectedRefs);
 }
 
 function legacyJobMatchesPiece(
@@ -1032,6 +1040,113 @@ function pickerAction(
   return { kind: "failed" };
 }
 
+/**
+ * The exact slot indices that still need media on `piece`, shared by both
+ * `cmoMediaState` and `advanceCmoMedia` so cleanup, dispatch, retries, and
+ * failure reporting always agree on which carousel card is missing.
+ */
+function missingSlotsForPiece(
+  piece: CmoMediaPiece,
+  jobs: readonly CmoMediaJob[],
+  options: {
+    removedSlots?: readonly number[];
+    attachedPathnames?: ReadonlySet<string>;
+    drive?: Pick<CusoDrive, "organizationId" | "userId">;
+  } = {},
+): number[] {
+  const total = slotsOf(piece);
+  const missingCount = Math.max(0, total - piece.media.length);
+  if (missingCount === 0) return [];
+  if (cmoPieceIsVideo(piece)) return [0];
+  const currentKey = cmoVisualKey(piece);
+  const pieceId = mediaPieceId(piece);
+  const ownImageJobs = jobs.filter(
+    (job) => job.pieceId === pieceId && job.step === "image",
+  );
+  const isSlotFilledByCurrentJob = (slot: number): boolean => {
+    const currentSucceeded = ownImageJobs.filter(
+      (job) =>
+        job.slot === slot &&
+        job.visualKey === currentKey &&
+        !job.rejected &&
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId !== null,
+    );
+    if (currentSucceeded.length === 0) return false;
+    if (options.attachedPathnames && options.drive) {
+      return currentSucceeded.some((job) =>
+        jobStudioDrivePathnames(job, options.drive!).some((pathname) =>
+          options.attachedPathnames!.has(pathname),
+        ),
+      );
+    }
+    return slot < piece.media.length;
+  };
+  const chosen = new Set<number>();
+  const addSlot = (slot: number) => {
+    if (slot >= 0 && slot < total && chosen.size < missingCount) {
+      chosen.add(slot);
+    }
+  };
+  // 1. Slots explicitly detached during the current cleanup pass.
+  for (const slot of options.removedSlots ?? []) {
+    addSlot(slot);
+  }
+  // 2. Any slot (0..total-1) with unattached current-brief image jobs.
+  for (let slot = 0; slot < total && chosen.size < missingCount; slot += 1) {
+    if (chosen.has(slot)) continue;
+    const hasCurrent = ownImageJobs.some(
+      (job) => job.slot === slot && job.visualKey === currentKey,
+    );
+    if (!hasCurrent || isSlotFilledByCurrentJob(slot)) continue;
+    addSlot(slot);
+  }
+  // 3. Slots persisted as detached during an earlier cleanup pass (survives
+  //    capacity-limited wakes that started zero current-brief jobs).
+  for (let slot = 0; slot < total && chosen.size < missingCount; slot += 1) {
+    if (chosen.has(slot)) continue;
+    const hasDetached = ownImageJobs.some(
+      (job) => job.slot === slot && job.detached === true,
+    );
+    if (!hasDetached || isSlotFilledByCurrentJob(slot)) continue;
+    addSlot(slot);
+  }
+  // 4. Fallback for superseded succeeded Studio jobs whose file is not attached
+  //    (covers pre-marker rows and direct unit fixtures).
+  for (let slot = 0; slot < total && chosen.size < missingCount; slot += 1) {
+    if (chosen.has(slot)) continue;
+    const superseded = ownImageJobs.filter(
+      (job) =>
+        job.slot === slot &&
+        job.visualKey !== currentKey &&
+        job.status === ProjectImageJobStatus.SUCCEEDED &&
+        job.assetId !== null,
+    );
+    if (superseded.length === 0 || isSlotFilledByCurrentJob(slot)) continue;
+    if (
+      options.attachedPathnames &&
+      options.drive &&
+      superseded.some((job) =>
+        jobStudioDrivePathnames(job, options.drive!).some((pathname) =>
+          options.attachedPathnames!.has(pathname),
+        ),
+      )
+    ) {
+      continue;
+    }
+    addSlot(slot);
+  }
+  // 5. Fill any remaining missing slots from the tail.
+  for (
+    let slot = total - 1;
+    slot >= 0 && chosen.size < missingCount;
+    slot -= 1
+  ) {
+    addSlot(slot);
+  }
+  return [...chosen].sort((a, b) => a - b);
+}
+
 /** Where a piece's media stands, without changing anything. */
 export function cmoMediaState(
   piece: CmoMediaPiece,
@@ -1040,7 +1155,7 @@ export function cmoMediaState(
   if (!cmoPieceNeedsMedia(piece) || piece.media.length >= slotsOf(piece))
     return "made";
   if (!hasBrief(piece)) return "no_visual";
-  for (let slot = piece.media.length; slot < slotsOf(piece); slot += 1) {
+  for (const slot of missingSlotsForPiece(piece, jobs)) {
     const action = cmoSlotAction(piece, slotJobs(piece, slot, jobs));
     if (action.kind === "failed") return "failed";
   }
@@ -1224,6 +1339,18 @@ export async function listCmoMediaJobs(
         ...(row.asset?.prompt ? { assetPrompt: row.asset.prompt } : {}),
         ...(row.asset?.jobId ? { assetJobId: row.asset.jobId } : {}),
         rejected: row.error?.startsWith(CMO_STYLE_REJECTED) ?? false,
+        ...(row.error?.startsWith(CMO_SUPERSEDED_DETACHED)
+          ? {
+              detached: true,
+              ...(row.error.startsWith(`${CMO_SUPERSEDED_DETACHED}:`)
+                ? {
+                    detachedForKey: row.error.slice(
+                      `${CMO_SUPERSEDED_DETACHED}:`.length,
+                    ),
+                  }
+                : {}),
+            }
+          : {}),
         attempt: attempt ?? "1",
         createdAt: row.createdAt,
       },
@@ -1876,35 +2003,13 @@ export async function advanceCmoMedia(
     removedSlots: readonly number[] | undefined,
   ): Promise<number[]> => {
     const total = slotsOf(piece);
-    const missingCount = Math.max(0, total - piece.media.length);
-    if (missingCount === 0) return [];
-    if (removedSlots && removedSlots.length > 0) {
-      const slots = new Set<number>();
-      for (const slot of removedSlots) {
-        if (slot >= 0 && slot < total) slots.add(slot);
-      }
-      for (
-        let slot = piece.media.length + slots.size;
-        slot < total && slots.size < missingCount;
-        slot += 1
-      ) {
-        slots.add(slot);
-      }
-      return [...slots].sort((a, b) => a - b);
-    }
-    // Check whether an earlier slot (< piece.media.length) has a current-key
-    // replacement job from a previous mixed-carousel cleanup pass that has not
-    // yet been inserted back into its slot.
-    const currentKey = cmoVisualKey(piece);
-    const earlierPendingSlots: number[] = [];
-    if (!cmoPieceIsVideo(piece) && piece.media.length > 0) {
-      let attachedPathnames: Set<string> | null = null;
-      const getAttachedPathnames = async (): Promise<Set<string>> => {
-        if (attachedPathnames) return attachedPathnames;
-        if (piece.socialPostId) {
-          attachedPathnames = new Set(piece.media);
-          return attachedPathnames;
-        }
+    if (piece.media.length >= total) return [];
+    if (cmoPieceIsVideo(piece)) return [0];
+    let attachedPathnames: Set<string> | undefined;
+    if (piece.media.length > 0) {
+      if (piece.socialPostId) {
+        attachedPathnames = new Set(piece.media);
+      } else {
         const fileRows = await prisma.fileResource.findMany({
           where: {
             id: { in: [...piece.media] },
@@ -1913,47 +2018,13 @@ export async function advanceCmoMedia(
           select: { sourceId: true },
         });
         attachedPathnames = new Set(fileRows.map((row) => row.sourceId));
-        return attachedPathnames;
-      };
-      for (let slot = 0; slot < piece.media.length; slot += 1) {
-        const slotCurrentJobs = jobs.filter(
-          (job) =>
-            job.pieceId === mediaPieceId(piece) &&
-            job.slot === slot &&
-            job.step === "image" &&
-            job.visualKey === currentKey,
-        );
-        if (slotCurrentJobs.length === 0) continue;
-        const currentPaths = new Set<string>();
-        for (const job of slotCurrentJobs) {
-          if (
-            !job.rejected &&
-            job.status === ProjectImageJobStatus.SUCCEEDED &&
-            job.assetId !== null
-          ) {
-            for (const pathname of jobStudioDrivePathnames(job, drive)) {
-              currentPaths.add(pathname);
-            }
-          }
-        }
-        if (currentPaths.size > 0) {
-          const attached = await getAttachedPathnames();
-          if ([...currentPaths].some((pathname) => attached.has(pathname))) {
-            continue;
-          }
-        }
-        earlierPendingSlots.push(slot);
       }
     }
-    const result = [...earlierPendingSlots];
-    for (
-      let slot = piece.media.length + earlierPendingSlots.length;
-      slot < total && result.length < missingCount;
-      slot += 1
-    ) {
-      result.push(slot);
-    }
-    return result.sort((a, b) => a - b);
+    return missingSlotsForPiece(piece, jobs, {
+      removedSlots,
+      attachedPathnames,
+      drive,
+    });
   };
   for (const rawPiece of wanted) {
     let piece = rawPiece;
@@ -2019,6 +2090,13 @@ export async function advanceCmoMedia(
                 media: nextMediaFileIds,
                 fileMediaFileIds: nextMediaFileIds,
                 ...(nextUpdatedAt ? { fileUpdatedAt: nextUpdatedAt } : {}),
+              };
+            },
+            (nextMediaPathnames, nextRevision) => {
+              piece = {
+                ...piece,
+                media: nextMediaPathnames,
+                socialPostRevision: nextRevision,
               };
             },
           );
@@ -2266,14 +2344,19 @@ export function cmoPictureOutdated(
   const own = jobs.filter(
     (job) => job.pieceId === piece.id && job.step === "image",
   );
-  return (
-    !own.some((job) => job.visualKey === key) &&
-    own.some(
-      (job) =>
-        job.status === ProjectImageJobStatus.SUCCEEDED &&
-        job.assetId !== null &&
-        !job.rejected,
-    )
+  // Check per slot so a current-brief job on one carousel slot never prevents
+  // detaching an obsolete Studio card still attached on another slot.
+  const currentSlots = new Set(
+    own.filter((job) => job.visualKey === key).map((job) => job.slot),
+  );
+  return own.some(
+    (job) =>
+      job.visualKey !== key &&
+      job.status === ProjectImageJobStatus.SUCCEEDED &&
+      job.assetId !== null &&
+      !job.rejected &&
+      job.detachedForKey !== key &&
+      !currentSlots.has(job.slot),
   );
 }
 
@@ -2376,18 +2459,13 @@ function jobStudioDrivePathnames(
   );
 }
 
-/**
- * Drive pathnames of every superseded succeeded Studio image job for `piece`.
- * Used before detaching outdated pictures so cleanup never removes an
- * owner-supplied replacement image.
- */
-export function supersededStudioImagePathnames(
+function supersededStudioImageJobIndex(
   piece: CmoMediaPiece,
   jobs: readonly CmoMediaJob[],
   drive: Pick<CusoDrive, "organizationId" | "userId">,
-): Set<string> {
+): Map<string, Array<{ id: string; slot: number }>> {
   const key = cmoVisualKey(piece);
-  const pathnames = new Set<string>();
+  const byPath = new Map<string, Array<{ id: string; slot: number }>>();
   for (const job of jobs) {
     if (
       job.pieceId !== piece.id ||
@@ -2400,10 +2478,28 @@ export function supersededStudioImagePathnames(
       continue;
     }
     for (const pathname of jobStudioDrivePathnames(job, drive)) {
-      pathnames.add(pathname);
+      const list = byPath.get(pathname);
+      if (list) {
+        list.push({ id: job.id, slot: job.slot });
+      } else {
+        byPath.set(pathname, [{ id: job.id, slot: job.slot }]);
+      }
     }
   }
-  return pathnames;
+  return byPath;
+}
+
+/**
+ * Drive pathnames of every superseded succeeded Studio image job for `piece`.
+ * Used before detaching outdated pictures so cleanup never removes an
+ * owner-supplied replacement image.
+ */
+export function supersededStudioImagePathnames(
+  piece: CmoMediaPiece,
+  jobs: readonly CmoMediaJob[],
+  drive: Pick<CusoDrive, "organizationId" | "userId">,
+): Set<string> {
+  return new Set(supersededStudioImageJobIndex(piece, jobs, drive).keys());
 }
 
 /**
@@ -2459,14 +2555,39 @@ async function withoutOutdatedPictures(
   const nextRevisions = new Map<string, number>();
   const nextFileUpdatedAt = new Map<string, Date>();
   for (const piece of outdatedCandidates) {
-    const supersededPaths = supersededStudioImagePathnames(piece, jobs, drive);
+    const supersededByPath = supersededStudioImageJobIndex(piece, jobs, drive);
+    const supersededPaths = new Set(supersededByPath.keys());
+    const currentKey = cmoVisualKey(piece);
+    const markJobsDetached = async (pathnames: readonly string[]) => {
+      const jobIds = [
+        ...new Set(
+          pathnames.flatMap(
+            (pathname) =>
+              supersededByPath.get(pathname)?.map((item) => item.id) ?? [],
+          ),
+        ),
+      ];
+      if (jobIds.length === 0) return;
+      await prisma.projectImageJob.updateMany({
+        where: { id: { in: jobIds } },
+        data: { error: `${CMO_SUPERSEDED_DETACHED}:${currentKey}` },
+      });
+    };
+    const slotForSupersededPath = (pathname: string, fallbackIndex: number) => {
+      const matches = supersededByPath.get(pathname);
+      if (!matches || matches.length === 0) return fallbackIndex;
+      const slots = [...new Set(matches.map((item) => item.slot))];
+      return slots.length === 1 ? slots[0]! : fallbackIndex;
+    };
     if (piece.socialPostId) {
       const removedSlots: number[] = [];
+      const removedPathnames: string[] = [];
       const keptPathnames: string[] = [];
       for (let index = 0; index < piece.media.length; index += 1) {
         const pathname = piece.media[index]!;
         if (supersededPaths.has(pathname)) {
-          removedSlots.push(index);
+          removedSlots.push(slotForSupersededPath(pathname, index));
+          removedPathnames.push(pathname);
         } else {
           keptPathnames.push(pathname);
         }
@@ -2483,6 +2604,7 @@ async function withoutOutdatedPictures(
       let nextMediaPayload: Prisma.InputJsonValue = [];
       let nextKeptPathnames = keptPathnames;
       let nextRemovedSlots = removedSlots;
+      let nextRemovedPathnames = removedPathnames;
       if (keptPathnames.length > 0) {
         const livePost = await prisma.socialPost.findUnique({
           where: { id: piece.socialPostId },
@@ -2503,9 +2625,11 @@ async function withoutOutdatedPictures(
         }
         const liveMedia = parseSocialPostMedia(livePost.media, livePost.id);
         const liveRemovedSlots: number[] = [];
+        const liveRemovedPathnames: string[] = [];
         const keptRefs = liveMedia.filter((item, index) => {
           if (supersededPaths.has(item.pathname)) {
-            liveRemovedSlots.push(index);
+            liveRemovedSlots.push(slotForSupersededPath(item.pathname, index));
+            liveRemovedPathnames.push(item.pathname);
             return false;
           }
           return true;
@@ -2514,6 +2638,7 @@ async function withoutOutdatedPictures(
         nextMediaPayload = jsonInput(keptRefs);
         nextKeptPathnames = keptRefs.map((item) => item.pathname);
         nextRemovedSlots = liveRemovedSlots;
+        nextRemovedPathnames = liveRemovedPathnames;
       }
       const dropped = await prisma.socialPost.updateMany({
         where: {
@@ -2532,6 +2657,7 @@ async function withoutOutdatedPictures(
         },
       });
       if (dropped.count === 1) {
+        await markJobsDetached(nextRemovedPathnames);
         keptMediaByPiece.set(piece.id, nextKeptPathnames);
         removedSlotsByPiece.set(piece.id, nextRemovedSlots);
         nextRevisions.set(piece.id, expectedRevision + 1);
@@ -2542,12 +2668,14 @@ async function withoutOutdatedPictures(
     }
     const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
     const removedSlots: number[] = [];
+    const removedPathnames: string[] = [];
     const keptMediaFileIds: string[] = [];
     for (let index = 0; index < expectedMediaFileIds.length; index += 1) {
       const id = expectedMediaFileIds[index]!;
       const pathname = filePathById.get(id);
       if (pathname !== undefined && supersededPaths.has(pathname)) {
-        removedSlots.push(index);
+        removedSlots.push(slotForSupersededPath(pathname, index));
+        removedPathnames.push(pathname);
       } else {
         keptMediaFileIds.push(id);
       }
@@ -2565,6 +2693,7 @@ async function withoutOutdatedPictures(
       nextUpdatedAt,
     });
     if (dropped) {
+      await markJobsDetached(removedPathnames);
       keptMediaByPiece.set(piece.id, keptMediaFileIds);
       removedSlotsByPiece.set(piece.id, removedSlots);
       if (nextUpdatedAt) nextFileUpdatedAt.set(piece.id, nextUpdatedAt);
@@ -2809,11 +2938,20 @@ async function attach(
   /** Set for a styled picture: it is checked, then gets the brand's logo. */
   style: StyleBrand | null,
   onFileAttached?: (nextMediaFileIds: string[], nextUpdatedAt?: Date) => void,
+  onPostAttached?: (nextMediaPathnames: string[], nextRevision: number) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const shaped = await videoInNetworkShape(context.cuso.projectId, piece, job);
   if (!shaped) return false;
-  return await attachFile(context, drive, piece, shaped, style, onFileAttached);
+  return await attachFile(
+    context,
+    drive,
+    piece,
+    shaped,
+    style,
+    onFileAttached,
+    onPostAttached,
+  );
 }
 
 /**
@@ -2855,6 +2993,7 @@ async function attachFile(
   job: CmoMediaJob,
   style: StyleBrand | null,
   onFileAttached?: (nextMediaFileIds: string[], nextUpdatedAt?: Date) => void,
+  onPostAttached?: (nextMediaPathnames: string[], nextRevision: number) => void,
 ): Promise<boolean> {
   if (!job.assetId) return false;
   const finished = style
@@ -2893,9 +3032,11 @@ async function attachFile(
     );
     if (!saved) return false;
   }
+  const targetSlots = slotsOf(piece);
   if (!piece.socialPostId) {
     const expectedMediaFileIds = [...(piece.fileMediaFileIds ?? piece.media)];
     if (expectedMediaFileIds.includes(file.id)) return true;
+    if (expectedMediaFileIds.length >= targetSlots) return false;
     const insertAt = Math.min(job.slot, expectedMediaFileIds.length);
     const nextMediaFileIds = [
       ...expectedMediaFileIds.slice(0, insertAt),
@@ -2939,6 +3080,18 @@ async function attachFile(
   if (!postMatchesMediaContext(context, piece, post)) return false;
   const media = parseSocialPostMedia(post.media, post.id);
   if (media.some((item) => item.pathname === file.pathname)) return true;
+  // Mirror MarketingStrategyFile's observed-media guard: if the post's media
+  // changed since this piece was loaded (e.g. owner added/reordered cards) or
+  // the carousel is already at capacity, abort so we never append an extra card.
+  if (
+    media.length >= targetSlots ||
+    !stringArraysEqual(
+      media.map((item) => item.pathname),
+      piece.media,
+    )
+  ) {
+    return false;
+  }
   const kind = socialPostMediaKindForMime(file.mimeType);
   if (!kind) return false;
   const scope = {
@@ -2979,7 +3132,11 @@ async function attachFile(
     }
     throw error;
   }
-  if (post.status === "DRAFT" && updated.media.length >= slotsOf(piece))
+  onPostAttached?.(
+    updated.media.map((item) => item.pathname),
+    updated.revision,
+  );
+  if (post.status === "DRAFT" && updated.media.length === targetSlots)
     await schedule(
       context,
       scope,

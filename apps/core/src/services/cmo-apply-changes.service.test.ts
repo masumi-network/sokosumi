@@ -1741,5 +1741,95 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         (op) => op.kind === "create" && op.provider === "tiktok",
       ),
     ).toHaveLength(0);
+
+    // Finding 1 (f3007cccce): recurring X post in a new month (`sameMonth: false`)
+    // creates a fresh draft even when outgoing month marked the same ID published.
+    const outgoingPublishedX = entry("monthly-roundup", "2026-11-28", "x", {
+      status: "published",
+      draft: "November roundup.",
+    });
+    const incomingNewMonthX = entry("monthly-roundup", "2026-12-28", "x", {
+      status: "idea",
+      draft: "December roundup.",
+    });
+    const crossMonthOps = cmoChangeOps({
+      base: [outgoingPublishedX],
+      candidate: [incomingNewMonthX],
+      posts: [],
+      sameMonth: false,
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(crossMonthOps).toEqual([
+      expect.objectContaining({
+        kind: "create",
+        entryId: "monthly-roundup",
+        provider: "x",
+      }),
+    ]);
+
+    // Finding 2a (f3007cccce): promoting a YouTube copy after the primary Reel
+    // fails creates zero duplicate drafts when the YouTube copy already published.
+    const failedReelWithYtBase: CmoCalendarEntry = {
+      ...failedReelBase,
+      id: "failed-reel-promote-yt",
+      alsoOn: ["youtube"],
+    };
+    const promotedYtCandidate: CmoCalendarEntry = {
+      ...failedReelWithYtBase,
+      channel: "youtube",
+      format: "short",
+      alsoOn: [],
+    };
+    const opsPublishedYtPromote = cmoChangeOps({
+      base: [failedReelWithYtBase],
+      candidate: [promotedYtCandidate],
+      posts: [],
+      existingEntryIds: new Set(["failed-reel-promote-yt"]),
+      publishedEntryIds: new Set(["failed-reel-promote-yt"]),
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPublishedYtPromote).toEqual([]);
+
+    // Finding 2b (f3007cccce): promoting an editable authored YouTube copy on
+    // the owner's 2nd channel after the primary Reel fails swaps that copy
+    // atomically, preserving both its selected channel and authored caption.
+    const ytDraftCopy: CmoApplyPost = {
+      id: "post-copy-yt-2",
+      provider: "youtube",
+      socialConnectionId: "conn-yt-2",
+      status: "DRAFT",
+      revision: 3,
+      text: "Owner authored YouTube Short caption.",
+      scheduledAt: new Date("2026-12-12T10:00:00Z"),
+      planning: {
+        id: "failed-reel-promote-yt@youtube",
+        videoOf: "failed-reel-promote-yt",
+        title: "Launch demo",
+        format: "short",
+        shortFormat: "voiceover",
+        script: failedReelWithYtBase.script,
+        textAuthored: true,
+      },
+      publishedExternalId: null,
+    };
+    const opsPromoteDraftYt = cmoChangeOps({
+      base: [failedReelWithYtBase],
+      candidate: [promotedYtCandidate],
+      posts: [ytDraftCopy],
+      timeZone: "UTC",
+      now: new Date("2026-12-01T00:00:00Z"),
+    });
+    expect(opsPromoteDraftYt).toEqual([
+      expect.objectContaining({
+        kind: "swap",
+        entryId: "failed-reel-promote-yt",
+        post: ytDraftCopy,
+        provider: "youtube",
+        preferredConnectionId: "conn-yt-2",
+        preservedText: "Owner authored YouTube Short caption.",
+      }),
+    ]);
   });
 });
