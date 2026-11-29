@@ -20696,7 +20696,7 @@
     "outcome": {
       "threw": {
         "name": "PrismaClientKnownRequestError",
-        "message": "Invalid input value: invalid input syntax for type uuid: \"\""
+        "message": "Raw query failed. Code: `22P02`. Message: `invalid input syntax for type uuid: \"\"`"
       }
     },
     "captured": [],
