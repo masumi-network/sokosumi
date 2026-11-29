@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { getSokoBotVersion } from "@sokosumi/soko-bot";
+import { getSokoBotVersion, type ReplayScenario } from "@sokosumi/soko-bot";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
@@ -13,6 +13,7 @@ import { JevTurnClassifier } from "./classifier";
 import {
   buildRouteDecisionReceipt,
   receiptToReplayScenario,
+  routeCandidatesForTurn,
 } from "./decision-receipts";
 import {
   formatReplayComparisonMarkdown,
@@ -351,5 +352,184 @@ describe("requireRealJevPlanEvaluator", () => {
       }),
     ).rejects.toBeInstanceOf(RealJevUnavailableError);
     expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves pending proposals and approval semantics in baseline replay (matching production JevTurnClassifier)", async () => {
+    const seenRequests: Array<{
+      pendingProposals: unknown;
+      questionKeys: string[];
+    }> = [];
+    const scriptedJev: ReplayJevEvaluator = async ({ state, questions }) => {
+      seenRequests.push({
+        pendingProposals:
+          typeof state === "object" &&
+          state !== null &&
+          "pendingProposals" in state
+            ? state.pendingProposals
+            : undefined,
+        questionKeys: Object.keys(questions),
+      });
+      return {
+        answers: new Map<string, JevAnswer>([
+          [
+            "route",
+            {
+              type: "choice",
+              choice: "CLARIFY",
+              probabilities: { CLARIFY: 0.7, MANAGE_WORK: 0.3 },
+            },
+          ],
+          [
+            "writeScope",
+            {
+              type: "choice",
+              choice: "WORK",
+              probabilities: { WORK: 0.9 },
+            },
+          ],
+          ["confirmsPending", { type: "boolean", probability: 0.96 }],
+          ["withdrawsPending", { type: "boolean", probability: 0.02 }],
+        ]),
+        costUsd: 0.00004,
+      };
+    };
+
+    const approvalScenario: ReplayScenario = {
+      id: "pending-approval-confirm",
+      kind: "route",
+      source: "unit-test",
+      candidates: routeCandidatesForTurn({ version: getSokoBotVersion("v37") }),
+      input: {
+        message: "Yes, go ahead",
+        previousReply: "Should I hire the external agent for 50 credits?",
+        pendingProposals: ["Hire external agent for 50 credits"],
+        pendingIntents: [
+          {
+            id: "intent_hire_approval",
+            desiredOutcome: "Hire external agent for 50 credits",
+            route: "HIRE_AGENT",
+            requiresApproval: true,
+          },
+        ],
+        profile: "soko-bot",
+      },
+    };
+    const directConfirmScenario: ReplayScenario = {
+      id: "pending-direct-confirm",
+      kind: "route",
+      source: "unit-test",
+      candidates: routeCandidatesForTurn({ version: getSokoBotVersion("v37") }),
+      input: {
+        message: "Yes, go ahead",
+        previousReply: "Should I reschedule the post to Thursday?",
+        pendingProposals: ["Reschedule the post to Thursday"],
+        profile: "soko-bot",
+      },
+    };
+
+    const run = await runDecisionReplay({
+      scenarios: [approvalScenario, directConfirmScenario],
+      policy: REPLAY_POLICIES["route-baseline"]!,
+      jev: scriptedJev,
+      concurrency: 1,
+    });
+
+    expect(seenRequests).toEqual([
+      {
+        pendingProposals: ["Hire external agent for 50 credits"],
+        questionKeys: expect.arrayContaining([
+          "confirmsPending",
+          "withdrawsPending",
+        ]),
+      },
+      {
+        pendingProposals: ["Reschedule the post to Thursday"],
+        questionKeys: expect.arrayContaining([
+          "confirmsPending",
+          "withdrawsPending",
+        ]),
+      },
+    ]);
+    // Approval-required pending intent stays CLARIFY with CONTINUE + requiresApproval.
+    expect(run.receipts[0]?.fallback.effectiveChoice).toBe("CLARIFY");
+    expect(run.receipts[0]?.aux).toMatchObject({
+      continuation: "CONTINUE",
+      selectedIntentId: "intent_hire_approval",
+      requiresApproval: true,
+    });
+    // Non-approval string pending proposal resolves via confirmation to MANAGE_WORK.
+    expect(run.receipts[1]?.fallback.effectiveChoice).toBe("MANAGE_WORK");
+    expect(run.receipts[1]?.aux).toMatchObject({
+      continuation: "CONTINUE",
+    });
+  });
+
+  it("replays an exported disappearing hire target as stale instead of available", async () => {
+    const version = getSokoBotVersion("v37");
+    const preCandidates = routeCandidatesForTurn({
+      version,
+      hasHireableAgent: true,
+    });
+    const classified = await new JevTurnClassifier(async () =>
+      jevRoute("HIRE_AGENT"),
+    ).classify("Hire the marketplace researcher", {
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: ["agent_1"],
+      taskIds: [],
+      jobIds: [],
+    });
+    const recordedReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_disappearing_hire",
+      message: "Hire the marketplace researcher",
+      classification: classified,
+      version,
+      source: "CHAT",
+      personAsked: false,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: false,
+      grantedCapabilities: ["hire_agent", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    const exported = receiptToReplayScenario(recordedReceipt);
+    expect(exported.availableAtExecution).not.toContain("HIRE_AGENT");
+
+    const scriptedJev: ReplayJevEvaluator = async () => ({
+      answers: new Map<string, JevAnswer>([
+        [
+          "route",
+          {
+            type: "choice",
+            choice: "HIRE_AGENT",
+            probabilities: { HIRE_AGENT: 0.94, CLARIFY: 0.06 },
+          },
+        ],
+        [
+          "writeScope",
+          {
+            type: "choice",
+            choice: "WORK",
+            probabilities: { WORK: 0.95 },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    const candidateRun = await runDecisionReplay({
+      scenarios: [exported],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: scriptedJev,
+    });
+    expect(candidateRun.receipts[0]?.validation).toMatchObject({
+      status: "stale",
+      rejectedChoice: "HIRE_AGENT",
+    });
+    expect(candidateRun.receipts[0]?.fallback).toMatchObject({
+      applied: true,
+      reason: "stale_option",
+      effectiveChoice: "CLARIFY",
+    });
   });
 });

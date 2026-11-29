@@ -2626,6 +2626,20 @@ export class SokoBotControlPlane {
             hasCoworker: classifierContext.coworkerIds.length > 0,
           })
         : undefined;
+    const classifierPendingIntents = pendingIntents.map((intent) => ({
+      id: intent.id,
+      desiredOutcome: intent.desiredOutcome,
+      targetIds: Array.isArray(intent.targetIds)
+        ? intent.targetIds.filter(
+            (id): id is string =>
+              typeof id === "string" && classifierContext.taskIds.includes(id),
+          )
+        : [],
+      expiresAt: intent.expiresAt.toISOString(),
+      route: intent.originatingTurn.route ?? "CLARIFY",
+      writeScope: storedWriteScope(intent.originatingTurn.classification),
+      requiresApproval: intent.decisions.length > 0,
+    }));
     const classification: ClassificationResult = input.presetRoute
       ? presetClassificationResult(message, input.presetRoute)
       : await withEvaluationActor(
@@ -2637,23 +2651,7 @@ export class SokoBotControlPlane {
                 previousTurn?.status === "COMPLETED"
                   ? previousTurn.finalAnswer
                   : null,
-              pendingIntents: pendingIntents.map((intent) => ({
-                id: intent.id,
-                desiredOutcome: intent.desiredOutcome,
-                targetIds: Array.isArray(intent.targetIds)
-                  ? intent.targetIds.filter(
-                      (id): id is string =>
-                        typeof id === "string" &&
-                        classifierContext.taskIds.includes(id),
-                    )
-                  : [],
-                expiresAt: intent.expiresAt.toISOString(),
-                route: intent.originatingTurn.route ?? "CLARIFY",
-                writeScope: storedWriteScope(
-                  intent.originatingTurn.classification,
-                ),
-                requiresApproval: intent.decisions.length > 0,
-              })),
+              pendingIntents: classifierPendingIntents,
             }),
         );
     // Every Task the name matches is a candidate. Several matches used to
@@ -2831,6 +2829,7 @@ export class SokoBotControlPlane {
           pendingProposals: pendingIntents.map(
             (intent) => intent.desiredOutcome,
           ),
+          pendingIntents: classifierPendingIntents,
           classification,
           version,
           source,

@@ -47,10 +47,25 @@ export const decisionCandidateSchema = z.object({
 });
 export type DecisionCandidate = z.infer<typeof decisionCandidateSchema>;
 
+export const decisionPendingIntentSnapshotSchema = z.object({
+  id: z.string().min(1).max(120),
+  desiredOutcome: z.string().max(500),
+  route: z.string().min(1).max(120),
+  writeScope: z.string().max(64).optional(),
+  requiresApproval: z.boolean(),
+});
+export type DecisionPendingIntentSnapshot = z.infer<
+  typeof decisionPendingIntentSnapshotSchema
+>;
+
 export const decisionInputSnapshotSchema = z.object({
   message: z.string().max(4_000).optional(),
   previousReply: z.string().max(1_500).nullable().optional(),
   pendingProposals: z.array(z.string().max(500)).max(12).optional(),
+  pendingIntents: z
+    .array(decisionPendingIntentSnapshotSchema)
+    .max(12)
+    .optional(),
   profile: z.enum(["soko-bot", "cmo"]).optional(),
   turnSource: z.string().max(64).optional(),
   personAsked: z.boolean().optional(),
@@ -62,6 +77,8 @@ export const decisionValidationSchema = z.object({
   status: z.enum(DECISION_VALIDATION_STATUSES),
   rejectedChoice: z.string().max(120).optional(),
   reason: z.string().max(400).optional(),
+  /** Candidate IDs still executable at dispatch re-check, when captured. */
+  availableAtExecution: z.array(z.string().min(1).max(120)).max(32).optional(),
   checkedAt: z.string(),
 });
 export type DecisionValidation = z.infer<typeof decisionValidationSchema>;
@@ -302,6 +319,14 @@ export function resolveSelectorDecision(
     };
   }
 
+  const validationWithExecution: DecisionValidation =
+    params.availableAtExecution
+      ? {
+          ...validation,
+          availableAtExecution: [...params.availableAtExecution],
+        }
+      : validation;
+
   return {
     schemaVersion: 1,
     receiptId: params.receiptId,
@@ -319,7 +344,7 @@ export function resolveSelectorDecision(
     ...(params.aux ? { aux: { ...params.aux } } : {}),
     abstain,
     ...(abstainReason ? { abstainReason } : {}),
-    validation,
+    validation: validationWithExecution,
     fallback,
     latencyMs: Math.max(0, Math.round(params.latencyMs)),
     costUsd: Math.max(0, params.costUsd),

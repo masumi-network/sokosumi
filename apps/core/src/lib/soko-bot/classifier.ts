@@ -645,7 +645,10 @@ export function unwrapTitleTags(message: string): string {
 }
 
 export class JevTurnClassifier implements TurnClassifier {
-  constructor(private readonly evaluate: RouteEvaluator = evaluateWithJev) {}
+  constructor(
+    private readonly evaluate: RouteEvaluator = evaluateWithJev,
+    private readonly now: () => Promise<Date> | Date = databaseNow,
+  ) {}
 
   /** Retries a failed or hung call; a malformed answer is not retried. */
   private async evaluateWithRetry(
@@ -690,7 +693,7 @@ export class JevTurnClassifier implements TurnClassifier {
 
     let pending = context.pendingIntents ?? [];
     if (pending.length > 0) {
-      const now = (await databaseNow()).getTime();
+      const now = (await this.now()).getTime();
       pending = pending
         .filter((intent) => Date.parse(intent.expiresAt) > now)
         .map((intent) => ({

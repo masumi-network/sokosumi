@@ -74,6 +74,7 @@ describe("resolveSelectorDecision", () => {
     expect(receipt.validation).toMatchObject({
       status: "stale",
       rejectedChoice: "DELEGATE_TASK",
+      availableAtExecution: ["MANAGE_WORK", "CLARIFY"],
     });
     expect(receipt.fallback).toEqual({
       applied: true,

@@ -8,14 +8,17 @@ import {
   type ReplaySummary,
   replayScenarioSchema,
   resolveSelectorDecision,
+  type SokoBotRoute,
   scoreReplayCase,
   summarizeReplayRun,
+  type TurnClassification,
 } from "@sokosumi/soko-bot";
 import type { JSONValue } from "ai";
 import pLimit from "p-limit";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { planJevMode } from "@/lib/plan-jev";
 import {
+  type ClassifierContextSummary,
   JevTurnClassifier,
   type RouteEvaluator,
   routeQuestions,
@@ -129,12 +132,47 @@ function choiceFromAnswers(
   return { choice: answer.choice, probabilities: { ...answer.probabilities } };
 }
 
+const REPLAY_PENDING_EXPIRES_AT = "2999-01-01T00:00:00.000Z";
+
 function routeStateFromScenario(scenario: ReplayScenario) {
+  const pendingProposals = scenario.input.pendingProposals?.length
+    ? [...scenario.input.pendingProposals]
+    : (scenario.input.pendingIntents?.map((intent) => intent.desiredOutcome) ??
+      []);
   return {
     message: unwrapTitleTags(scenario.input.message ?? "").slice(0, 8_000),
     previousReply: scenario.input.previousReply?.slice(0, 1_500) ?? null,
-    pendingProposals: [...(scenario.input.pendingProposals ?? [])],
+    pendingProposals,
   };
+}
+
+function pendingIntentsFromScenario(
+  scenario: ReplayScenario,
+): NonNullable<ClassifierContextSummary["pendingIntents"]> {
+  if (scenario.input.pendingIntents?.length) {
+    return scenario.input.pendingIntents.map((intent) => ({
+      id: intent.id,
+      desiredOutcome: intent.desiredOutcome,
+      route: intent.route as SokoBotRoute,
+      ...(intent.writeScope
+        ? {
+            writeScope: intent.writeScope as TurnClassification["writeScope"],
+          }
+        : {}),
+      expiresAt: REPLAY_PENDING_EXPIRES_AT,
+      requiresApproval: intent.requiresApproval,
+    }));
+  }
+  if (scenario.input.pendingProposals?.length) {
+    return scenario.input.pendingProposals.map((proposal, index) => ({
+      id: `replay-pending-${index + 1}`,
+      desiredOutcome: proposal,
+      route: "MANAGE_WORK" as SokoBotRoute,
+      expiresAt: REPLAY_PENDING_EXPIRES_AT,
+      requiresApproval: false,
+    }));
+  }
+  return [];
 }
 
 function answersMapToRecord(answers: Map<string, JevAnswer>) {
@@ -185,9 +223,11 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
         throw error;
       }
     };
-    const classifier = new JevTurnClassifier(adapter);
+    const classifier = new JevTurnClassifier(adapter, () => new Date());
+    const pendingIntents = pendingIntentsFromScenario(scenario);
     const result = await classifier.classify(scenario.input.message ?? "", {
       previousReply: scenario.input.previousReply ?? null,
+      ...(pendingIntents.length > 0 ? { pendingIntents } : {}),
       projectIds: [],
       coworkerIds: [],
       agentIds: [],
@@ -218,7 +258,7 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
       candidates: [...scenario.candidates],
       offeredCandidateIds:
         raw?.offeredCandidateIds ??
-        Object.keys(routeQuestions(false).route.criteria),
+        Object.keys(routeQuestions(pendingIntents.length > 0).route.criteria),
       choice: rawChoice,
       confidence:
         rawChoice !== null && Object.hasOwn(probabilities, rawChoice)
@@ -233,6 +273,15 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
           : {}),
         ...(result.classification.unsureRoute
           ? { unsureRoute: result.classification.unsureRoute }
+          : {}),
+        ...(result.classification.continuation
+          ? { continuation: result.classification.continuation }
+          : {}),
+        ...(result.classification.selectedIntentId
+          ? { selectedIntentId: result.classification.selectedIntentId }
+          : {}),
+        ...(result.classification.requiresApproval
+          ? { requiresApproval: true }
           : {}),
       },
       abstain: result.failed || (raw?.abstained ?? false),

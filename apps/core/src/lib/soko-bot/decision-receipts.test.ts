@@ -224,10 +224,91 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
       status: "stale",
       rejectedChoice: "HIRE_AGENT",
     });
+    expect(receipt.validation.availableAtExecution).toBeDefined();
+    expect(receipt.validation.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(receipt.validation.availableAtExecution).toContain("CLARIFY");
     expect(receipt.fallback).toMatchObject({
       applied: true,
       reason: "stale_option",
     });
+
+    // Exporting that receipt preserves the execution-time availability snapshot
+    // so replay keeps HIRE_AGENT unavailable at dispatch instead of restoring it.
+    const exported = receiptToReplayScenario(receipt);
+    expect(
+      exported.candidates.find((c) => c.id === "HIRE_AGENT")?.available,
+    ).toBe(true);
+    expect(exported.availableAtExecution).toBeDefined();
+    expect(exported.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(exported.availableAtExecution).toContain("CLARIFY");
+
+    // Legacy receipts that stored status="stale" + rejectedChoice without
+    // validation.availableAtExecution also keep the stale choice excluded on export.
+    const legacyReceipt = {
+      ...receipt,
+      validation: {
+        status: receipt.validation.status,
+        rejectedChoice: receipt.validation.rejectedChoice,
+        reason: receipt.validation.reason,
+        checkedAt: receipt.validation.checkedAt,
+      },
+    };
+    const legacyExported = receiptToReplayScenario(legacyReceipt);
+    expect(legacyExported.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(legacyExported.availableAtExecution).toContain("CLARIFY");
+  });
+
+  it("captures pending proposal text and structured pendingIntents on receipts and preserves them on export", async () => {
+    const version = getSokoBotVersion("v37");
+    const pendingIntents = [
+      {
+        id: "intent_approve_1",
+        desiredOutcome: "Launch the paid campaign",
+        route: "HIRE_AGENT" as const,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        requiresApproval: true,
+      },
+    ];
+    const classified = await new JevTurnClassifier(
+      async () => jevRoute("CLARIFY"),
+      () => new Date("2026-11-27T06:00:00.000Z"),
+    ).classify("Yes, go ahead", {
+      pendingIntents,
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: [],
+      taskIds: [],
+      jobIds: [],
+    });
+    const receipt = buildRouteDecisionReceipt({
+      turnId: "turn_pending",
+      message: "Yes, go ahead",
+      pendingProposals: pendingIntents.map((i) => i.desiredOutcome),
+      pendingIntents,
+      classification: classified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      grantedCapabilities: ["list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    expect(receipt.input.pendingProposals).toEqual([
+      "Launch the paid campaign",
+    ]);
+    expect(receipt.input.pendingIntents).toEqual([
+      {
+        id: "intent_approve_1",
+        desiredOutcome: "Launch the paid campaign",
+        route: "HIRE_AGENT",
+        requiresApproval: true,
+      },
+    ]);
+    const exported = receiptToReplayScenario(receipt);
+    expect(exported.input.pendingProposals).toEqual([
+      "Launch the paid campaign",
+    ]);
+    expect(exported.input.pendingIntents).toEqual(receipt.input.pendingIntents);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

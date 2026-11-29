@@ -25,7 +25,11 @@ import prisma from "@/lib/db/prisma";
 import { SOKO_BOT_HIREABLE_AGENT_WHERE } from "@/lib/soko-bot/agent-search";
 import { wellFormed } from "@/lib/soko-bot/well-formed";
 import { HOLDOUT_PREFIX } from "@/services/evals/ownerbench/holdout";
-import { type ClassificationResult, routeQuestions } from "./classifier";
+import {
+  type ClassificationResult,
+  type ClassifierContextSummary,
+  routeQuestions,
+} from "./classifier";
 import { RuntimeEventLog, runtimeEvent } from "./turn-loop";
 
 const MAX_RECEIPT_MESSAGE = 4_000;
@@ -170,6 +174,7 @@ export interface BuildRouteDecisionReceiptInput {
   message: string;
   previousReply?: string | null;
   pendingProposals?: readonly string[];
+  pendingIntents?: ClassifierContextSummary["pendingIntents"];
   classification: ClassificationResult;
   version: SokoBotVersion;
   source: string;
@@ -233,6 +238,24 @@ export function buildRouteDecisionReceipt(
     ? "read_only_clarify"
     : undefined;
 
+  const dispatchCheck = routeExecutableAtDispatch(
+    effectiveRoute,
+    params.grantedCapabilities,
+    params.liveHasHireableAgent,
+  );
+  const availableAtExecution = candidates
+    .filter((candidate) => candidate.available)
+    .map((candidate) => candidate.id)
+    .filter((id) => {
+      if (id === "HIRE_AGENT" && params.liveHasHireableAgent === false) {
+        return false;
+      }
+      if (!dispatchCheck.ok && id === effectiveRoute) {
+        return false;
+      }
+      return true;
+    });
+
   if (params.classification.failed) {
     abstain = true;
     abstainReason = abstainReason ?? "Classifier unavailable; reads only.";
@@ -261,21 +284,30 @@ export function buildRouteDecisionReceipt(
     fallbackApplied = true;
     fallbackReason = "invalid_choice";
     fallbackPolicy = "host_capability_gate";
-  } else {
-    const dispatchCheck = routeExecutableAtDispatch(
-      effectiveRoute,
-      params.grantedCapabilities,
-      params.liveHasHireableAgent,
-    );
-    if (!dispatchCheck.ok) {
-      validationStatus = "stale";
-      rejectedChoice = effectiveRoute;
-      validationReason = dispatchCheck.reason;
-      fallbackApplied = true;
-      fallbackReason = "stale_option";
-      fallbackPolicy = "host_capability_gate";
-    }
+  } else if (!dispatchCheck.ok) {
+    validationStatus = "stale";
+    rejectedChoice = effectiveRoute;
+    validationReason = dispatchCheck.reason;
+    fallbackApplied = true;
+    fallbackReason = "stale_option";
+    fallbackPolicy = "host_capability_gate";
   }
+
+  const scrubbedPendingIntents = params.pendingIntents?.length
+    ? params.pendingIntents.slice(0, 12).map((intent) => ({
+        id: intent.id.slice(0, 120),
+        desiredOutcome: scrubBounded(intent.desiredOutcome, 500) ?? "",
+        route: intent.route,
+        ...(intent.writeScope ? { writeScope: intent.writeScope } : {}),
+        requiresApproval: intent.requiresApproval,
+      }))
+    : undefined;
+  const scrubbedPendingProposals = params.pendingProposals?.length
+    ? params.pendingProposals
+        .slice(0, 12)
+        .map((proposal) => scrubBounded(proposal, 500) ?? "")
+        .filter(Boolean)
+    : scrubbedPendingIntents?.map((i) => i.desiredOutcome).filter(Boolean);
 
   const input: DecisionInputSnapshot = {
     ...(scrubBounded(params.message, MAX_RECEIPT_MESSAGE)
@@ -288,13 +320,11 @@ export function buildRouteDecisionReceipt(
             null,
         }
       : {}),
-    ...(params.pendingProposals?.length
-      ? {
-          pendingProposals: params.pendingProposals
-            .slice(0, 12)
-            .map((proposal) => scrubBounded(proposal, 500) ?? "")
-            .filter(Boolean),
-        }
+    ...(scrubbedPendingProposals?.length
+      ? { pendingProposals: scrubbedPendingProposals }
+      : {}),
+    ...(scrubbedPendingIntents?.length
+      ? { pendingIntents: scrubbedPendingIntents }
       : {}),
     profile: params.version.profile === "cmo" ? "cmo" : "soko-bot",
     turnSource: params.source,
@@ -349,6 +379,7 @@ export function buildRouteDecisionReceipt(
         status: validationStatus,
         ...(rejectedChoice ? { rejectedChoice } : {}),
         ...(validationReason ? { reason: validationReason } : {}),
+        availableAtExecution,
         checkedAt: now,
       },
       fallback: {
@@ -472,12 +503,26 @@ export function receiptToReplayScenario(
   if (receipt.input.profile) tags.push(receipt.input.profile);
   if (receipt.fallback.applied) tags.push("fallback");
   if (outcome?.routeDisagreed) tags.push("route-disagreed");
+  const availableAtExecution =
+    receipt.validation.availableAtExecution !== undefined
+      ? [...receipt.validation.availableAtExecution]
+      : receipt.validation.status === "stale" &&
+          receipt.validation.rejectedChoice
+        ? receipt.candidates
+            .filter(
+              (candidate) =>
+                candidate.available &&
+                candidate.id !== receipt.validation.rejectedChoice,
+            )
+            .map((candidate) => candidate.id)
+        : undefined;
   return replayScenarioSchema.parse({
     id: `receipt:${receipt.kind}:${receipt.receiptId}`,
     kind: receipt.kind,
     source: options?.source ?? "receipt-export",
     tags,
     candidates: receipt.candidates,
+    ...(availableAtExecution !== undefined ? { availableAtExecution } : {}),
     input: receipt.input,
     ...(options?.expect ? { expect: options.expect } : {}),
     observedOutcome: {
