@@ -440,7 +440,12 @@ describe("Marketing strategy routes", () => {
           provider: "x",
           socialConnectionId: null,
           text: "We launch today.",
-          planning: { id: "x-1", title: "Launch day", format: "text" },
+          planning: {
+            id: "x-1",
+            title: "Launch day",
+            format: "text",
+            textAuthored: true,
+          },
         }),
       ],
     });
