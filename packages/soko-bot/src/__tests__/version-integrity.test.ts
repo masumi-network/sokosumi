@@ -117,4 +117,34 @@ describe("version integrity", () => {
       expect(a).toBe(b);
     },
   );
+
+  it("keeps strongOwnerChat off on every registered version and enforces CMO + strongModel when opted in", () => {
+    expect(
+      VERSIONS.filter((version) => version.strongOwnerChat === true),
+    ).toEqual([]);
+
+    const v36 = getSokoBotVersion("v36");
+    expect(
+      versionIntegrityProblems(
+        { ...v36, strongOwnerChat: true },
+        everyTurn(v36),
+      ),
+    ).toContain("strongOwnerChat is only supported on CMO versions");
+
+    const cmoV9 = getSokoBotVersion("cmo-v9");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV9, strongOwnerChat: true },
+        everyTurn(cmoV9),
+      ),
+    ).toContain("strongOwnerChat requires strongModel");
+
+    const cmoV25 = getSokoBotVersion("cmo-v25");
+    expect(
+      versionIntegrityProblems(
+        { ...cmoV25, strongOwnerChat: true },
+        everyTurn(cmoV25),
+      ),
+    ).toEqual([]);
+  });
 });

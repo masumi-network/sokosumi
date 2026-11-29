@@ -28,6 +28,13 @@ export interface SokoBotVersion {
    * Omit to run every turn on `model`.
    */
   strongModel?: string;
+  /**
+   * CMO only (R11-C): run direct owner/member CHAT turns on `strongModel`
+   * instead of waiting for Jev to classify them as complex. Routines, presets,
+   * background runs, assistant hops, and non-CMO versions stay unchanged.
+   * Omitted on all live versions until measured.
+   */
+  strongOwnerChat?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**

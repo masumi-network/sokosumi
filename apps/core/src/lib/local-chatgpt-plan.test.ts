@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertLocalChatGptPlanAllowed,
   chatGptPlanRequestBody,
+  createChatGptPlanLanguageModel,
   localChatGptPlanEnabled,
   localChatGptPlanModel,
 } from "./local-chatgpt-plan";
@@ -26,11 +28,19 @@ describe("local ChatGPT plan", () => {
         NODE_ENV: "production",
       }),
     ).toThrow(/local only/);
+    expect(() =>
+      assertLocalChatGptPlanAllowed(
+        { VERCEL_ENV: "preview" },
+        "SOKO_BOT_JUDGE_RUNNER=chatgpt-plan",
+      ),
+    ).toThrow(/SOKO_BOT_JUDGE_RUNNER=chatgpt-plan is local only/);
   });
 
-  it("keeps the Gateway for every model when off", () => {
+  it("keeps the Gateway for every model when off, while createChatGptPlanLanguageModel wraps an explicit slug", () => {
     expect(localChatGptPlanModel("google/gemini-3.8-flash")).toBeNull();
     expect(localChatGptPlanModel("openai/gpt-6-luna")).toBeNull();
+    const wrapped = createChatGptPlanLanguageModel("openai/gpt-6.2-sol");
+    expect(wrapped.modelId).toBe("gpt-6.2-sol");
   });
 
   it("sends a stateless streamed body without refused fields", () => {
