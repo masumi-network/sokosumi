@@ -20,12 +20,26 @@ import { expectCoreLog } from "@/test/core-log";
 import { recordStatements } from "@/test/record-statements";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
-const flag = vi.hoisted(() => ({ on: false }));
+const { flag, hasAdminRole } = await vi.hoisted(async () => ({
+  flag: { on: false },
+  hasAdminRole: (await import("@sokosumi/utils")).hasAdminRole,
+}));
 vi.mock("@/lib/network", async (original) => {
   const network = await original<typeof import("@/lib/network")>();
   return {
     ...network,
     isPreprodOn: () => flag.on,
+    // The access rule reads the same switch.
+    canUsePreprodInWorkspace: (
+      ...args: Parameters<typeof network.canUsePreprodInWorkspace>
+    ) => {
+      const [user, role, workspace] = args;
+      return (
+        flag.on &&
+        (hasAdminRole(role) ||
+          (workspace.organization ?? user).preprodEnabled === true)
+      );
+    },
     requireNetworkOn: (value: unknown) =>
       flag.on ? network.requireNetwork(value) : network.requireNetworkOn(value),
   };
@@ -103,6 +117,8 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
         name: "Turn reader",
         email: `${userId}@example.test`,
         emailVerified: true,
+        // A Preprod turn proceeds only while its asker keeps access (30-3).
+        preprodEnabled: network === "preprod",
         createdAt: new Date(),
         updatedAt: new Date(),
       },
@@ -784,8 +800,11 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     },
   );
 
+  // 30-3 (coordinator's correction of decision e): a pause does not withdraw
+  // work that already ran, so the expired turn is charged once, as a Mainnet
+  // one is; a raise (a reset Preprod) charges nothing.
   it.skipIf(onSplitLayout).each(["pause", "raise"] as const)(
-    "settles without charging when %s commits after expiry admission",
+    "settles an expired turn when a %s commits after expiry admission",
     async (action) => {
       flag.on = true;
       onTestFinished(() => {
@@ -820,21 +839,21 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
 
       await expect(controlPlane.expireTurn(turn.id)).resolves.toBe(true);
       await Promise.all(background.splice(0));
+      const charged = action === "pause" ? 1 : 0;
       expect
         .soft(
           await mainnet.networkDb.sokoBotUsage.count({
             where: { referenceId: turn.id },
           }),
         )
-        .toBe(0);
+        .toBe(charged);
       expect
         .soft(
-          await mainnet.networkDb.transaction.findMany({
+          await mainnet.networkDb.transaction.count({
             where: { userId, amount: { lt: 0 } },
-            select: { amount: true },
           }),
         )
-        .toEqual([]);
+        .toBe(charged);
       expect(await loadTurn(turn.id)).toMatchObject({
         status: "FAILED",
         errorKind:

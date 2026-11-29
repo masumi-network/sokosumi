@@ -896,6 +896,11 @@ describe.skipIf(!enabled)(
           const payer = await person("Preprod wallet owner", [
             { name: "crossing", cents: PRICE / 2n, expiresInDays: 30 },
           ]);
+          // A Preprod turn finishes only while its asker keeps access (30-3).
+          await prisma.user.update({
+            where: { id: payer.memberId },
+            data: { preprodEnabled: true },
+          });
           const id = await turn(payer, "admitted", "preprod");
           await prisma.sokoBotTurn.update({
             where: { id },
