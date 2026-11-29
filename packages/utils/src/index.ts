@@ -534,6 +534,8 @@ export {
 } from "./social-account-avatar.js";
 export { SOCIAL_BETA_ORGANIZATION_SLUG } from "./social-beta.js";
 export {
+  clipSocialPostText,
+  isSocialPostWritten,
   isSocialProviderEnabled,
   isXLongPostSubscription,
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -549,6 +551,7 @@ export {
   type SocialPostMediaKind,
   type SocialPostMediaRef,
   type SocialPostMediaValidationReason,
+  type SocialPostPlanningTextMeta,
   type SocialPostProvider,
   type SocialProviderWorkspace,
   socialPostAcceptedFormats,
@@ -558,6 +561,7 @@ export {
   socialPostMediaRequirementMessage,
   socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,

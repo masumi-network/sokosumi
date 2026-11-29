@@ -62,6 +62,23 @@ vi.mock("@/lib/actions/seo/set-audit-archived", () => ({
 vi.mock("@/lib/actions/seo/save-brief", () => ({
   saveSeoBriefAction: saveGoal,
 }));
+// The audit's report Task: no file, so a plan's PDF link says so instead of reading Core.
+vi.mock("@/lib/clients/core.browser.client", () => ({
+  coreClient: {
+    getTaskById: vi.fn(async (id: string) => ({
+      data: {
+        id,
+        assigneeId: null,
+        ownerId: "owner",
+        projectId: null,
+        visibility: "PUBLIC",
+        status: "COMPLETED",
+        archivedAt: null,
+        files: [],
+      },
+    })),
+  },
+}));
 vi.mock("@/lib/auth/auth.client", () => ({
   useSession: () => ({
     // A null viewer is a session the client has not read yet.
@@ -9411,6 +9428,31 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     workspace = seoTestCheckedAudit();
   const audit = workspace.observations[0]!;
   const pageUrl = workspace.pages[0]!.url;
+  // Two days of search numbers: a traffic figure and a clicks picture above the plan. The requested window
+  // runs past the last day Google reported, and the audit is a day later again.
+  const metric = seoTestMetric();
+  workspace.metrics = [
+    {
+      ...metric,
+      to: "2026-01-05",
+      value: 3,
+      points: [
+        { date: "2026-01-01", value: 1 },
+        { date: "2026-01-02", value: 2 },
+      ],
+    },
+    {
+      ...metric,
+      id: "sync:impressions",
+      key: "impressions",
+      to: "2026-01-05",
+      value: 9,
+      points: [
+        { date: "2026-01-01", value: 4 },
+        { date: "2026-01-02", value: 5 },
+      ],
+    },
+  ];
   audit.kind = "audit_full";
   audit.issues = 1;
   audit.planCandidates = [];
@@ -9484,6 +9526,33 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     fix,
     { ...fix, id: "other", findingIds: [], title: "Shorten the page title" },
   ];
+  // The audit's own Search Console read asked for a window that ends after the synced statistics' last day
+  // (Jan 2) and after the audit (Jan 3). A refetch delivers its days as text.
+  audit.sourceTaskId = "task-1";
+  workspace.auditSearchConsole = [
+    {
+      taskId: "task-1",
+      propertyId: "sc-domain:example.com",
+      from: "2025-12-30T00:00:00.000Z" as unknown as Date,
+      to: "2026-01-05T00:00:00.000Z" as unknown as Date,
+      pageUrls: [pageUrl],
+      measuredPages: [],
+      coverage: "complete",
+      clicks: 1,
+      impressions: 2,
+      ctr: 0.5,
+      averagePosition: 3,
+      propertyTotals: {
+        clicks: 9,
+        impressions: 675,
+        ctr: 9 / 675,
+        averagePosition: 6.7,
+      },
+      opportunities: [],
+      previous: null,
+      queries: { rows: [], truncated: false },
+    },
+  ];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) =>
@@ -9498,26 +9567,51 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     card.getByText("The audit found two prices on the home page."),
   ).toBeVisible();
   // The written plan is the one result of the tab: no second plan, no verdict, no row for an action.
-  const writePlan = vi.spyOn(navigator.clipboard, "writeText");
-  await user.click(
-    card.getByRole("button", { name: "Copy agent instructions" }),
-  );
-  const copiedPlan = writePlan.mock.lastCall?.[0];
-  expect(copiedPlan).toContain("1. Give the page one price");
-  expect(copiedPlan).toContain(pageUrl);
-  expect(copiedPlan).toContain("Make the markup price match the page");
-  expect(copiedPlan).toContain("2. Read the next audit");
-  expect(copiedPlan).toContain("Next check: No price finding.");
-  expect(copiedPlan).not.toContain("Shorten the page title");
+  // No copy of the whole plan: each step holds the instructions for its own action.
+  expect(
+    card.queryByRole("button", { name: "Copy agent instructions" }),
+  ).toBeNull();
   expect(screen.queryByRole("region", { name: "Recommended plan" })).toBeNull();
   expect(screen.queryByTestId("seo-agent-verdict")).toBeNull();
   expect(screen.queryByText("Shorten the page title")).toBeNull();
-  // A proposal that is no action stays under the plan, in a list with its title.
+  // The search figures and the chart sit above the plan, outside it.
+  const search = screen.getByRole("region", { name: "Search performance" });
   expect(
-    within(
-      screen.getByRole("list", { name: "The agent proposes" }),
-    ).getAllByRole("listitem"),
-  ).toHaveLength(1);
+    search.compareDocumentPosition(screen.getByTestId("seo-plan-message")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(card.queryByText("Audit overview & figures")).toBeNull();
+  // The audit's own read is on show: the line names the window it asked for, as a window, and neither the
+  // synced statistics' last reported day nor the day of the audit.
+  expect(
+    within(search).getByText(
+      /Google Search window Dec 30, 2025 to Jan 5, 2026/,
+    ),
+  ).toBeVisible();
+  expect(
+    within(search).getByRole("heading", {
+      name: "Web search performance for the entire property",
+    }),
+  ).toBeVisible();
+  await user.click(within(search).getByText("View search trend"));
+  expect(
+    within(screen.getByTestId("seo-agent-graphics")).getByText(
+      "Google Search data through Jan 2, 2026",
+    ),
+  ).toBeVisible();
+  expect(within(search).queryByText(/data through Jan 5/)).toBeNull();
+  expect(
+    screen
+      .getByTestId("seo-agent-graphics")
+      .compareDocumentPosition(screen.getByTestId("seo-plan-message")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  // A proposal that is no action stays under the plan, in a list with its title: the stale statistics step
+  // and the competitor check. The action no step names is not among them.
+  const proposals = within(
+    screen.getByRole("list", { name: "The agent proposes" }),
+  ).getAllByRole("listitem");
+  expect(proposals).toHaveLength(2);
   expect(
     screen.getByRole("heading", { name: "The agent proposes" }),
   ).toBeVisible();
@@ -9525,33 +9619,55 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
   ).toEqual(["Give the page one price", "Read the next audit"]);
-  await user.click(steps.getByText("Details & how to verify"));
-  expect(
-    steps.getByText("A search result can show the wrong price today."),
-  ).toBeVisible();
-  // The step takes the rating of the issue its action fixes.
-  expect(steps.getByText("High impact")).toBeVisible();
+  // Each step is one disclosure: its summary toggles a body that holds the action and its copy.
   const firstFold = steps
     .getByText("Give the page one price")
     .closest("details")!;
+  expect(steps.queryAllByText("Details")).toHaveLength(0);
+  expect(
+    within(firstFold).getByText(
+      "A search result can show the wrong price today.",
+    ),
+  ).toBeVisible();
+  // The ranked step supplies both the instruction and the verification.
+  expect(
+    within(firstFold).queryByText("Make the markup price match the page"),
+  ).toBeNull();
+  expect(
+    within(firstFold).getByText("How you will know it worked"),
+  ).toBeVisible();
+  expect(
+    within(firstFold).getByText("The next audit reads one price."),
+  ).toBeVisible();
+  // The step takes the rating of the issue its action fixes.
+  expect(steps.getByText("High impact")).toBeVisible();
+  const writePlan = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(
+    within(firstFold).getByRole("button", {
+      name: "Copy agent instructions: Give the page one price",
+    }),
+  );
+  const copiedAction = writePlan.mock.lastCall?.[0];
+  expect(copiedAction).toContain("Give the page one price");
+  expect(copiedAction).toContain(`Page: ${pageUrl}`);
+  expect(copiedAction).toContain(
+    "The markup says 6.99 and the page shows 9.99.",
+  );
+  expect(copiedAction).toContain(
+    "How you will know it worked: The next audit reads one price.",
+  );
+  expect(copiedAction).not.toContain("Make the markup price match the page");
+  expect(copiedAction).not.toContain("Read the next audit");
+  expect(copiedAction).not.toContain("Shorten the page title");
   const nextToggle = steps.getByText("Read the next audit").closest("summary")!;
   expect(firstFold.open).toBe(true);
   expect(nextToggle.closest("details")!.open).toBe(false);
   await user.click(nextToggle);
   expect(nextToggle.closest("details")!.open).toBe(true);
   expect(firstFold.open).toBe(true);
-  // Opening a step and opening its action are separate controls.
-  const step = within(firstFold).getByRole("button", {
-    name: "Open action details",
-  });
-  await user.click(step);
   expect(
-    within(await screen.findByRole("dialog")).getAllByText(
-      "Make the markup price match the page",
-    ).length,
-  ).toBeGreaterThan(0);
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(step).toHaveFocus());
+    within(firstFold).queryByRole("button", { name: "Open action details" }),
+  ).toBeNull();
   // A question about the plan names its first step. It goes into the chat field: nothing is sent.
   await user.click(card.getByRole("button", { name: "Why this order?" }));
   expect(
@@ -9586,12 +9702,303 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     canRequestAnalysis: false,
     canSyncMetrics: false,
   };
+  // Without the audit's own read, the synced statistics are on show and name their last reported day.
+  workspace.auditSearchConsole = undefined;
+  for (const metric of workspace.metrics) {
+    metric.previous = { from: "2025-12-29", to: "2025-12-31", value: 1 };
+  }
   renderWorkspace(workspace);
   expect(
     await screen.findByRole("region", { name: "Your plan" }),
   ).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("region", { name: "Search performance" }),
+    ).getByText("Google Search data through Jan 3, 2026"),
+  ).toBeVisible();
+  expect(screen.getByTestId("seo-agent-figures")).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
+});
+
+it("keeps the clicks chart behind the trend control when totals are missing", async () => {
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  audit.auditPlan = {
+    summary: "Check the price.",
+    steps: [
+      {
+        action: "Check the price",
+        why: "Two prices were recorded.",
+        nextCheck: "Verify the price on the home page.",
+        actionIds: [],
+      },
+    ],
+  };
+  workspace.metrics = [
+    {
+      ...seoTestMetric(),
+      points: [
+        { date: "2026-01-01", value: 0 },
+        { date: "2026-01-02", value: 1 },
+      ],
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => connectedSeoResponse(workspace, url)),
+  );
+  renderWorkspace(workspace);
+  const plot = await screen.findByTestId("seo-agent-graphics");
+  const disclosure = plot.closest("details");
+  expect(disclosure).toBeInstanceOf(HTMLDetailsElement);
+  expect(disclosure?.open).toBe(false);
+});
+
+it("keeps an older plan's guide action out of the home step, in its text and in its copied instructions", async () => {
+  const user = userEvent.setup(),
+    workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  const home = workspace.pages[0]!.url;
+  const guide = "https://example.com/guides/cycle-count";
+  // v1 and v2 plans linked every page a finding touched under one step: both pages share SD-06.
+  workspace.pages.push({
+    ...workspace.pages[0]!,
+    id: "0c8d1c1e-5a55-4a43-9a41-0f2f4f7f2b11",
+    url: guide,
+    label: "",
+    relationship: "related",
+  });
+  workspace.scope = {
+    ...workspace.scope,
+    pageIds: [...workspace.scope.pageIds, workspace.pages[1]!.id],
+  };
+  workspace.scopes[0] = {
+    ...workspace.scopes[0]!,
+    pageIds: workspace.scope.pageIds,
+  };
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  // The audit's own Search Console read, with no synced metrics: the search figures name its window. The
+  // client refetch delivers the days as text, so the fixture does too.
+  audit.sourceTaskId = "task-1";
+  workspace.auditSearchConsole = [
+    {
+      taskId: "task-1",
+      propertyId: "sc-domain:example.com",
+      from: "2026-10-28T00:00:00.000Z" as unknown as Date,
+      to: "2026-11-27T00:00:00.000Z" as unknown as Date,
+      pageUrls: [home, guide],
+      measuredPages: [],
+      coverage: "complete",
+      clicks: 1,
+      impressions: 2,
+      ctr: 0.5,
+      averagePosition: 3,
+      propertyTotals: {
+        clicks: 9,
+        impressions: 675,
+        ctr: 9 / 675,
+        averagePosition: 6.7,
+      },
+      opportunities: [],
+      previous: null,
+      queries: { rows: [], truncated: false },
+    },
+  ];
+  audit.auditPlan = {
+    summary: "Two pages share one structured data problem.",
+    alternative: {
+      option: "Make the main content load faster on phones, on every page",
+      whyNot:
+        "The speed results come from one lab run, with no data from real visitors.",
+    },
+    revisit: "Check the guide's position at the next audit.",
+    steps: [
+      {
+        kind: "fix",
+        pageUrl: home,
+        action: "Choose one price for the home page",
+        why: "The home page shows two prices.",
+        nextCheck: "The home page shows one price.",
+        actionIds: ["sd06-home", "sd06-guide"],
+      },
+      {
+        kind: "measure",
+        pageUrl: guide,
+        action: "Repeat the mobile lab measurement on the guide",
+        why: "Only one mobile lab result is available.",
+        nextCheck: "Compare the mobile measurements for this URL.",
+        actionIds: ["sd06-guide"],
+      },
+      {
+        kind: "offsite",
+        action: "Ask the app lists to review the site",
+        why: "Only two sites link in.",
+        nextCheck: "The site appears for its name.",
+        actionIds: [],
+      },
+    ],
+  };
+  const sd06 = {
+    id: "sd06",
+    observationId: audit.id,
+    pageUrl: home,
+    device: "mobile" as const,
+    rowId: "SD-06",
+    title: "Structured data matches the page",
+    severity: "major" as const,
+    evidence: [],
+    sourceRef: "json-ld",
+    observedAt: audit.observedAt,
+  };
+  workspace.findings.push(sd06, { ...sd06, pageUrl: guide });
+  const action = {
+    observationId: audit.id,
+    findingIds: ["sd06"],
+    why: "The structured data describes the home page.",
+    effort: "low" as const,
+    edit: null,
+    taskId: null,
+    status: "recommended" as const,
+    kind: "fix" as const,
+    evidence: [],
+  };
+  workspace.actions = [
+    {
+      ...action,
+      id: "sd06-home",
+      pageUrl: home,
+      title: "Match the home page price",
+      expectedEffect: "One price on the home page.",
+    },
+    {
+      ...action,
+      id: "sd06-guide",
+      status: "verified",
+      pageUrl: guide,
+      title: "Fix the structured data so it describes the guide",
+      expectedEffect: "The guide's data names the guide.",
+      evidence: ["FAQPage entity https://example.com/ on the guide"],
+      decision: {
+        kind: "content_opportunity" as const,
+        alternative: "Leave the shared template.",
+        nextCheck: "Read the guide's JSON-LD.",
+      },
+    },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/chat")
+        ? Response.json({ sharing: "personal", turns: [] })
+        : connectedSeoResponse(workspace, url),
+    ),
+  );
+  renderWorkspace(workspace);
+  const card = within(await screen.findByRole("region", { name: "Your plan" }));
+  // The audit's read names its window; the three dates stay apart: window end Nov 27, audit Nov 28.
+  const search = screen.getByRole("region", { name: "Search performance" });
+  expect(
+    within(search).getByText(
+      /Google Search window Oct 28, 2026 to Nov 27, 2026/,
+    ),
+  ).toBeVisible();
+  expect(within(search).queryByText(/data through/)).toBeNull();
+  const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
+  const first = steps
+    .getByText("Choose one price for the home page")
+    .closest("details")!;
+  // The home step's whole text holds the home action only: the guide's action, its page and its words
+  // are not part of it, though the older plan named both under this step.
+  expect(first.textContent).toContain("Choose one price for the home page");
+  expect(first.textContent).toContain("The home page shows one price.");
+  expect(first.textContent).not.toContain("describes the guide");
+  expect(first.textContent).not.toContain(guide);
+  expect(first.textContent).not.toContain("FAQPage entity");
+  expect(first.textContent).not.toContain("Read the guide's JSON-LD.");
+  // The copied instructions of the home action are that action alone, exactly.
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  await user.click(
+    within(first).getByRole("button", {
+      name: "Copy agent instructions: Choose one price for the home page",
+    }),
+  );
+  const homeCopy = write.mock.lastCall?.[0];
+  expect(homeCopy).toBe(
+    [
+      "Choose one price for the home page",
+      `Page: ${home}`,
+      "The home page shows two prices.",
+      "How you will know it worked: The home page shows one price.",
+    ].join("\n\n"),
+  );
+  // The guide's action sits under the step for the guide, with its own page, check and instructions.
+  await user.click(
+    steps.getByText("Repeat the mobile lab measurement on the guide"),
+  );
+  const second = steps
+    .getByText("Repeat the mobile lab measurement on the guide")
+    .closest("details")!;
+  expect(second.open).toBe(true);
+  expect(second.textContent).not.toContain(
+    "Fix the structured data so it describes the guide",
+  );
+  expect(second.textContent).toContain(
+    "Only one mobile lab result is available.",
+  );
+  expect(second.textContent).not.toContain("Read the guide's JSON-LD.");
+  expect(second.textContent).not.toContain("Match the home page price");
+  await user.click(
+    within(second).getByRole("button", {
+      name: "Copy agent instructions: Repeat the mobile lab measurement on the guide",
+    }),
+  );
+  expect(write.mock.lastCall?.[0]).toBe(
+    [
+      "Repeat the mobile lab measurement on the guide",
+      `Page: ${guide}`,
+      "Only one mobile lab result is available.",
+      "How you will know it worked: Compare the mobile measurements for this URL.",
+    ].join("\n\n"),
+  );
+  // Both actions are placed, so none waits outside the plan.
+  expect(card.queryByRole("button", { name: /more action/ })).toBeNull();
+  // A step without an action keeps a body with its own text and instructions, and nothing invented.
+  await user.click(steps.getByText("Ask the app lists to review the site"));
+  const third = steps
+    .getByText("Ask the app lists to review the site")
+    .closest("details")!;
+  expect(third.open).toBe(true);
+  expect(third.textContent).toContain("The site appears for its name.");
+  expect(third.textContent).not.toContain("Expected effect:");
+  expect(
+    within(third).queryByRole("button", { name: "Open action details" }),
+  ).toBeNull();
+  await user.click(
+    within(third).getByRole("button", {
+      name: "Copy agent instructions: Ask the app lists to review the site",
+    }),
+  );
+  expect(write.mock.lastCall?.[0]).toBe(
+    [
+      "Ask the app lists to review the site",
+      "Only two sites link in.",
+      "How you will know it worked: The site appears for its name.",
+    ].join("\n\n"),
+  );
+  // The speed alternative is a note on what was not chosen, never an instruction to copy.
+  for (const call of write.mock.calls)
+    expect(call[0]).not.toContain("load faster on phones");
+  expect(card.queryByText("What would change this plan")).toBeNull();
+  expect(card.queryByText("Revisit the plan")).toBeNull();
+  expect(
+    card.queryByText(
+      "Make the main content load faster on phones, on every page",
+    ),
+  ).toBeNull();
 });
 
 describe("SEO site crawl page links", () => {

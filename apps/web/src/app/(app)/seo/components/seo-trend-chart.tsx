@@ -45,6 +45,8 @@ interface SeoTrendChartProps {
   positionNote?: string;
   /** The metric's source and key, which choose the Google updates shaded behind it. */
   series: Pick<ProjectSeoMetric, "source" | "key">;
+  /** A shorter plot on a phone, where the chart shares the first screen with what follows it. */
+  compact?: boolean;
 }
 
 /** Share of a day band a bar fills; the rest is the gap between bars. */
@@ -78,6 +80,7 @@ export function SeoTrendChart({
   joinReads,
   positionNote,
   series,
+  compact = false,
   report = false,
 }: SeoTrendChartProps) {
   const t = useSeoResultTranslations("App.Seo.overview", report);
@@ -170,6 +173,7 @@ export function SeoTrendChart({
   const focus = active === null ? null : model.points[active];
   const labelled = [...new Set([0, Math.floor(last / 2), last])];
   const barWidth = model.band * BAR_FILL;
+  const plotHeight = compact ? "h-32 sm:h-48" : "h-48";
   const plottedChanges = model.changes.filter(
     (change): change is typeof change & { x: number } => change.x !== null,
   );
@@ -226,7 +230,10 @@ export function SeoTrendChart({
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2">
           <div
             aria-hidden
-            className="text-muted-foreground relative h-48 min-w-8 text-right text-xs tabular-nums"
+            className={cn(
+              "text-muted-foreground relative min-w-8 text-right text-xs tabular-nums",
+              plotHeight,
+            )}
           >
             {model.ticks.map((tick) => (
               <span
@@ -239,7 +246,7 @@ export function SeoTrendChart({
             ))}
           </div>
           <div
-            className="relative h-48 touch-pan-y"
+            className={cn("relative touch-pan-y", plotHeight)}
             onPointerMove={handlePointerMove}
             onPointerDown={handlePointerMove}
           >

@@ -1503,7 +1503,8 @@
       }
     },
     "TermsNotice": {
-      "text": "Mit dem Erstellen eines Kontos stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu."
+      "text": "Mit dem Erstellen eines Kontos stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu.",
+      "signIn": "Wenn du fortfährst, stimmst du den <terms>Nutzungsbedingungen</terms> und der <privacy>Datenschutzrichtlinie</privacy> zu."
     },
     "OAuthHandBack": {
       "backToSokosumi": "Zurück zu Sokosumi",
@@ -6143,7 +6144,7 @@
           "workingNow": "Arbeitet gerade",
           "activeAgo": "Aktiv {time}",
           "ready": "Bereit",
-          "team": "Soko Bots deines Teams"
+          "team": "Alle Soko Bots"
         }
       },
       "show": "Seitenleiste einblenden",
@@ -11420,6 +11421,8 @@
         "avatarLabel": "Bild",
         "spendNotice": "Verbraucht deine Credits. Ein Tageslimit setzt du in den Einstellungen.",
         "spendNoticeOrganization": "Verbraucht die Credits deiner Organisation. Ein Tageslimit setzt du in den Einstellungen.",
+        "pictureSpendNotice": "{name} verbraucht bei der Arbeit deine Credits. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
+        "pictureSpendNoticeOrganization": "{name} verbraucht bei der Arbeit die Credits deiner Organisation. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
         "stepName": "Name",
         "stepPicture": "Bild",
         "stepConnect": "Verbinden",
@@ -14029,6 +14032,7 @@
         "problem": "{check}. Gefunden: {found}",
         "copyFix": "Änderung kopieren",
         "copyInstructions": "Anweisungen für Agenten kopieren",
+        "copyInstructionsFor": "Anweisungen für Agenten kopieren: {title}",
         "copyPage": "Seite",
         "copyTarget": "Was zu ändern ist",
         "copied": "In die Zwischenablage kopiert",
@@ -14767,22 +14771,16 @@
         "sortWorst": "{column}, schlechteste zuerst"
       },
       "planMessage": {
-        "handoffLead": "Arbeite die Schritte des ausgewählten Audits der Reihe nach ab. Prüfe die aktuelle Seite vor jeder Änderung. Prüfe bei bereits umgesetzten Änderungen zuerst das Ergebnis.",
         "title": "Dein Plan",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
-        "overview": "Audit-Überblick & Kennzahlen",
+        "overview": "Audit-Überblick",
         "direction": "Richtung:",
         "steps": "Schritte des Plans",
         "order": "Warum an dieser Stelle:",
         "ideas": "Ideen zum Ausprobieren",
         "wording": "Vorgeschlagener Wortlaut",
         "check": "Woran du erkennst, dass es gewirkt hat",
-        "stepDetails": "Details & Überprüfung",
-        "stepActions": "Aktionen zu diesem Schritt",
-        "supporting": "Umfang und Annahmen des Plans",
-        "later": "Was ich nicht gewählt habe und warum",
-        "revisit": "Was diesen Plan ändern würde",
         "window": "Zielmonat: {month}",
         "rest": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
         "more": "Mehr Details",
@@ -14876,6 +14874,10 @@
           "searches": "{partial, select, yes {{total, plural, one {# Suche} other {# Suchen}} pro Monat für {keywords, number} von {of, number} Keywords} other {{total, plural, one {# Suche} other {# Suchen}} pro Monat}}",
           "traffic": "{clicks, plural, one {# Klick} other {# Klicks}} · {impressions, plural, one {# Impression} other {# Impressionen}}"
         },
+        "searchPerformance": "Suchleistung",
+        "searchThrough": "Google-Suchdaten bis {day}",
+        "searchWindow": "Google-Suchzeitraum {from} bis {to}",
+        "viewSearchTrend": "Suchtrend ansehen",
         "nothingNext": "Es steht nichts an. Google-Statistiken werden für die ausgewählten Seiten automatisch geladen und bei Bedarf aktualisiert.",
         "steps": {
           "refresh": {
