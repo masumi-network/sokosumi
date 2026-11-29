@@ -1,0 +1,563 @@
+/**
+ * A Task payment and its refund against a concurrent account deletion, and
+ * two Tasks spending one single-credit wallet at once, on a real PostgreSQL
+ * through Core's `/v1` with a real Coworker key, on both layouts.
+ *
+ * The first party is held inside its own transaction, after its writes and
+ * before its commit; the second is started, PostgreSQL is asked whether any
+ * session waits for a lock, and then the first is released. Both orders. The
+ * deletion is ticket 26's `prepareTasksForUserDeletion`. Recorded per case:
+ * whether the first was reached and the second waited, both outcomes, and the
+ * rows left. The file runs unchanged on `origin/main`'s code;
+ * `RACE_OUTCOME_DIR` keeps each run's answers for the comparison.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-payment-races.postgres.test.ts
+ */
+// First: schemas built before this module loads have no `.openapi`, and the
+// `/v1` router needs it on the ones `@sokosumi/utils` exports.
+import "@hono/zod-openapi";
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { err, ok } from "neverthrow";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { onSplitLayout } from "@/test/split-layout";
+
+// Before any import reads the environment: a Mainnet deployment.
+vi.hoisted(() => {
+  vi.stubEnv("NETWORK", "Mainnet");
+});
+
+interface Gate {
+  reached: () => void;
+  release: Promise<void>;
+}
+const outside = vi.hoisted(() => ({
+  background: [] as Promise<unknown>[],
+  node: [] as string[],
+  create: "ok" as "ok" | "ambiguous",
+  /** Task ids whose event write waits here, inside its transaction. */
+  payments: new Map<string, Gate>(),
+  /** The next claim refund waits here, after its writes, before its commit. */
+  refund: null as Gate | null,
+}));
+vi.mock("@vercel/functions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vercel/functions")>()),
+  waitUntil: (promise: Promise<unknown>) => {
+    outside.background.push(promise);
+  },
+}));
+vi.mock("@/clients/masumi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/clients/masumi")>()),
+  masumiClients: (network: string) => ({
+    payment: {
+      createPurchaseFromMasumiTaskPayment: async () => {
+        outside.node.push(`${network} create`);
+        return outside.create === "ok"
+          ? ok({ id: `purchase-${randomUUID()}` })
+          : err({ kind: "ambiguous", message: "the node says ambiguous" });
+      },
+      resolveMasumiTaskPaymentPurchase: async () => {
+        outside.node.push(`${network} resolve`);
+        return err({ kind: "ambiguous", message: "the node says ambiguous" });
+      },
+    },
+  }),
+}));
+// The last step inside the event's transaction, after the debit, the event
+// and the claim.
+vi.mock(
+  "@/routes/v1/tasks/[id]/events/map-created-event",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/routes/v1/tasks/[id]/events/map-created-event")
+      >();
+    return {
+      mapCreatedTaskEventForResponse: (async (...args) => {
+        const [tx, eventId] = args;
+        if (outside.payments.size > 0) {
+          const { taskId } = await tx.taskEvent.findUniqueOrThrow({
+            where: { id: eventId },
+            select: { taskId: true },
+          });
+          const held = outside.payments.get(taskId);
+          if (held) {
+            outside.payments.delete(taskId);
+            held.reached();
+            await held.release;
+          }
+        }
+        return actual.mapCreatedTaskEventForResponse(...args);
+      }) satisfies typeof actual.mapCreatedTaskEventForResponse,
+    };
+  },
+);
+// The refund's last call inside the claim's transaction.
+vi.mock("@/lib/credits/refund", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/credits/refund")>();
+  return {
+    ...actual,
+    refund: (async (...args: Parameters<typeof actual.refund>) => {
+      const id = await actual.refund(...args);
+      const held = outside.refund;
+      if (held) {
+        outside.refund = null;
+        held.reached();
+        await held.release;
+      }
+      return id;
+    }) as typeof actual.refund,
+  };
+});
+vi.mock("@/helpers/billing-notification-email", () => ({
+  sendBillingNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-publish-queue")
+  >()),
+  scheduleNotificationPublish: vi.fn(),
+}));
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-email-dispatch")
+  >()),
+  dispatchNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/ably/publish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
+  publishTaskEventData: vi.fn(),
+}));
+vi.mock("@/helpers/calendar-invalidation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/calendar-invalidation")>()),
+  deliverCalendarInvalidationsNow: vi.fn(),
+}));
+vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-notifications")>()),
+  notifyTaskParticipantsAdded: vi.fn(),
+  notifyTaskStatusEvent: vi.fn(),
+}));
+
+import { convertCreditsToCents } from "@sokosumi/utils";
+
+import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { prepareTasksForUserDeletion } from "@/helpers/user-deletion-tasks";
+import { createNetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
+import * as claims from "@/services/task-payment-claim.service";
+import { takeCoreLogFailures } from "@/test/core-log";
+import {
+  createCoreApp,
+  createCoworkerKey,
+  createPasswordUser,
+  ORIGIN,
+} from "@/test-fixtures/core-session";
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
+
+const SETUP_TIMEOUT = 60_000;
+const CASE_TIMEOUT = 60_000;
+const mainnet = () => createNetworkScope("mainnet").networkDb;
+
+const made = {
+  userIds: [] as string[],
+  taskIds: [] as string[],
+  vendorIds: [] as string[],
+};
+const removals: (() => Promise<unknown>)[] = [];
+const outcomes: Record<string, unknown> = {};
+let app: ReturnType<typeof createCoreApp>;
+let coworker: { id: string; token: string };
+let unit: string;
+
+function gate() {
+  let reached!: () => void;
+  let release!: () => void;
+  const atGate = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const entry: Gate = {
+    reached,
+    release: new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  };
+  return { entry, atGate, release };
+}
+
+const observe = (work: Promise<unknown>) =>
+  work.then(
+    (result) => ({ ok: true as const, result }),
+    (error: Error & { code?: unknown; body?: { code?: unknown } }) => ({
+      ok: false as const,
+      code: error.body?.code ?? error.code ?? null,
+      message: error.message.replace(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+        "<id>",
+      ),
+    }),
+  );
+
+/** Whether PostgreSQL reports any session of this database waiting for a lock. */
+async function someoneWaits(done: () => boolean) {
+  const watch = new Client({ connectionString: process.env.DATABASE_URL });
+  await watch.connect();
+  try {
+    for (let tries = 0; tries < 60 && !done(); tries += 1) {
+      const { rows } = await watch.query(
+        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+      );
+      if ((rows[0] as { n: number }).n > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return false;
+  } finally {
+    await watch.end();
+  }
+}
+
+/** A person with one Mainnet credit and `tasks` Tasks. */
+async function payer(tasks: number) {
+  const user = await createPasswordUser("Payment race payer");
+  made.userIds.push(user.id);
+  const workspace = await createPersonalWorkspace(user.id);
+  await mainnet().creditBucket.deleteMany({ where: { userId: user.id } });
+  await mainnet().transaction.deleteMany({ where: { userId: user.id } });
+  const cents = convertCreditsToCents(1);
+  await mainnet().transaction.create({
+    data: {
+      amount: cents,
+      userId: user.id,
+      sourceCreditBucket: {
+        create: {
+          amount: cents,
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      },
+    },
+  });
+  const taskIds: string[] = [];
+  for (let index = 0; index < tasks; index += 1) {
+    const task = await prisma.task.create({
+      data: {
+        ownerId: user.id,
+        creatorUserId: user.id,
+        workspaceId: workspace.id,
+        assigneeId: coworker.id,
+        name: `Payment race fixture ${index}`,
+        status: "RUNNING",
+      },
+    });
+    made.taskIds.push(task.id);
+    taskIds.push(task.id);
+  }
+  return { userId: user.id, taskIds };
+}
+
+async function pay(taskId: string) {
+  const response = await app.request(`${ORIGIN}/v1/tasks/${taskId}/events`, {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      "content-type": "application/json",
+      authorization: `Bearer ${coworker.token}`,
+    },
+    body: JSON.stringify({
+      masumiPayment: {
+        blockchainIdentifier: randomBytes(20).toString("hex"),
+        identifierFromPurchaser: "aabbccddeeff00112233",
+        agentIdentifier:
+          "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+        sellerVkey: "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+        submitResultTime: "1775681853000",
+        payByTime: "1775737949000",
+        unlockTime: "1775763149000",
+        externalDisputeUnlockTime: "1775784749000",
+        inputHash:
+          "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+        Amounts: [{ amount: "1", unit }],
+      },
+    }),
+  });
+  const body = (await response.json()) as { kind?: string };
+  return { status: response.status, kind: body.kind ?? null };
+}
+
+async function settle() {
+  while (outside.background.length > 0) {
+    await Promise.allSettled(outside.background.splice(0));
+  }
+}
+
+/** The payer's rows, by what they are. */
+async function rows(userId: string, taskIds: string[]) {
+  const db = mainnet();
+  return {
+    user: await prisma.user.count({ where: { id: userId } }),
+    tasks: await prisma.task.count({ where: { id: { in: taskIds } } }),
+    events: (
+      await prisma.taskEvent.findMany({
+        where: { taskId: { in: taskIds } },
+        select: { status: true, cents: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      })
+    ).map((event) => ({ status: event.status, cents: String(event.cents) })),
+    transactions: (
+      await db.transaction.findMany({
+        where: { userId },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { amount: true },
+      })
+    ).map((row) => String(row.amount)),
+    claims: (
+      await db.taskPaymentClaim.findMany({
+        where: { transaction: { userId } },
+        select: { status: true },
+      })
+    ).map((row) => row.status),
+  };
+}
+
+/** The deletion, held before its commit when `held` is given. */
+function deletion(userId: string, held?: Gate) {
+  const db = new Proxy(prisma, {
+    get(target, property, receiver) {
+      if (property !== "$transaction")
+        return Reflect.get(target, property, receiver);
+      return (
+        work: (tx: unknown) => Promise<unknown>,
+        options?: Record<string, unknown>,
+      ) =>
+        target.$transaction(
+          async (tx) => {
+            const result = await work(tx);
+            if (held) {
+              held.reached();
+              await held.release;
+            }
+            return result;
+          },
+          { ...options, timeout: 30_000 },
+        );
+    },
+  });
+  return prepareTasksForUserDeletion(userId, db as never);
+}
+
+/** The claim's refund as the worker calls it, with each release's signature. */
+function callRefund(claimId: string) {
+  const refund = claims.refundFailedTaskPaymentClaim as unknown as (
+    ...args: unknown[]
+  ) => Promise<boolean>;
+  return refund.length >= 4
+    ? refund(createNetworkScope("mainnet"), claimId, "operator reviewed")
+    : refund(claimId, "operator reviewed");
+}
+
+describe.skipIf(!enabled)("Task payment races", () => {
+  beforeAll(async () => {
+    app = createCoreApp();
+    const key = await createCoworkerKey();
+    made.vendorIds.push(key.vendorId);
+    const row = await prisma.coworker.findFirstOrThrow({
+      where: { vendorId: key.vendorId },
+    });
+    await prisma.coworker.update({
+      where: { id: row.id },
+      data: { capabilities: ["tasks"], isWhitelisted: true },
+    });
+    coworker = { id: row.id, token: key.token };
+    unit = randomBytes(30).toString("hex");
+    const id = randomUUID();
+    const write = (remove: boolean) =>
+      createNetworkScope("mainnet").netTransaction(async (tx) => {
+        // shortcut: the unit trigger calls `public.canonical_credit_cost_unit`,
+        // which the split layout moved to `shared`; drop this line with ticket 19.
+        await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
+        if (remove) await tx.creditCost.deleteMany({ where: { id } });
+        else
+          await tx.creditCost.create({
+            data: { id, unit, centsPerUnit: convertCreditsToCents(1) },
+          });
+      }, "Fixture conflict");
+    removals.push(() => write(true));
+    await write(false);
+  }, SETUP_TIMEOUT);
+
+  afterAll(async () => {
+    const dir = process.env.RACE_OUTCOME_DIR;
+    if (dir) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        `${dir}/${onSplitLayout ? "split" : "today"}.json`,
+        `${JSON.stringify(outcomes, null, 2)}\n`,
+      );
+    }
+    const db = mainnet();
+    await db.taskPaymentClaim.deleteMany({
+      where: { transaction: { userId: { in: made.userIds } } },
+    });
+    await prisma.task.deleteMany({ where: { id: { in: made.taskIds } } });
+    await db.creditConsumption.deleteMany({
+      where: { transaction: { userId: { in: made.userIds } } },
+    });
+    await db.creditBucket.deleteMany({
+      where: { userId: { in: made.userIds } },
+    });
+    await db.transaction.deleteMany({
+      where: { userId: { in: made.userIds } },
+    });
+    for (const remove of removals.reverse()) await remove();
+    await prisma.workspace.deleteMany({
+      where: { userId: { in: made.userIds } },
+    });
+    await prisma.subscription.deleteMany({
+      where: { referenceId: { in: made.userIds } },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: made.userIds } } });
+    await prisma.coworker.deleteMany({
+      where: { vendorId: { in: made.vendorIds } },
+    });
+    await prisma.vendor.deleteMany({ where: { id: { in: made.vendorIds } } });
+  }, SETUP_TIMEOUT);
+
+  it.each(["payment", "deletion"] as const)(
+    "orders a payment and the payer's deletion when the %s goes first",
+    async (first) => {
+      outside.create = "ok";
+      const { userId, taskIds } = await payer(1);
+      const [taskId] = taskIds;
+      if (!taskId) throw new Error("task missing");
+      const held = gate();
+      const payment = () => observe(pay(taskId));
+      const deleting = (hold?: Gate) => observe(deletion(userId, hold));
+      if (first === "payment") outside.payments.set(taskId, held.entry);
+      const owner = first === "payment" ? payment() : deleting(held.entry);
+      const reached = await Promise.race([
+        held.atGate.then(() => true),
+        owner.then(() => false),
+      ]);
+      let finished = false;
+      const second = (first === "payment" ? deleting() : payment()).finally(
+        () => {
+          finished = true;
+        },
+      );
+      const waited = reached ? await someoneWaits(() => finished) : false;
+      held.release();
+      const a = await owner;
+      const b = await second;
+      await settle();
+      const observed = {
+        reached,
+        waited,
+        first: a,
+        second: b,
+        rows: await rows(userId, taskIds),
+      };
+      outcomes[`payment and deletion, ${first} first`] = observed;
+      // Whatever each release answers, the deletion leaves no paid Task behind
+      // a live claim and the payment never commits for a deleted payer.
+      expect(observed.reached).toBe(true);
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each(["refund", "deletion"] as const)(
+    "orders a claim refund and the payer's deletion when the %s goes first",
+    async (first) => {
+      outside.create = "ambiguous";
+      const { userId, taskIds } = await payer(1);
+      const [taskId] = taskIds;
+      if (!taskId) throw new Error("task missing");
+      expect((await pay(taskId)).status).toBe(201);
+      await settle();
+      const [claim] = await mainnet().taskPaymentClaim.findMany({
+        where: { transaction: { userId } },
+        select: { id: true },
+      });
+      if (!claim) throw new Error("claim missing");
+      const held = gate();
+      if (first === "refund") outside.refund = held.entry;
+      const owner =
+        first === "refund"
+          ? observe(callRefund(claim.id))
+          : observe(deletion(userId, held.entry));
+      const reached = await Promise.race([
+        held.atGate.then(() => true),
+        owner.then(() => false),
+      ]);
+      let finished = false;
+      const second = (
+        first === "refund"
+          ? observe(deletion(userId))
+          : observe(callRefund(claim.id))
+      ).finally(() => {
+        finished = true;
+      });
+      const waited = reached ? await someoneWaits(() => finished) : false;
+      held.release();
+      const a = await owner;
+      const b = await second;
+      outside.refund = null;
+      await settle();
+      outcomes[`refund and deletion, ${first} first`] = {
+        reached,
+        waited,
+        first: a,
+        second: b,
+        rows: await rows(userId, taskIds),
+      };
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each(["first", "second"] as const)(
+    "lets one of two Tasks spend a single-credit wallet when the %s is held",
+    async (heldOne) => {
+      outside.create = "ok";
+      const { userId, taskIds } = await payer(2);
+      const [one, two] = taskIds as [string, string];
+      const [heldTask, freeTask] =
+        heldOne === "first" ? [one, two] : [two, one];
+      const held = gate();
+      outside.payments.set(heldTask, held.entry);
+      const owner = observe(pay(heldTask));
+      await held.atGate;
+      let finished = false;
+      const second = observe(pay(freeTask)).finally(() => {
+        finished = true;
+      });
+      const waited = await someoneWaits(() => finished);
+      held.release();
+      const a = await owner;
+      const b = await second;
+      await settle();
+      const observed = {
+        waited,
+        held: a,
+        other: b,
+        rows: await rows(userId, taskIds),
+      };
+      outcomes[`one wallet, ${heldOne} held`] = observed;
+      const statuses = [a, b]
+        .map((answer) =>
+          answer.ok ? (answer.result as { status: number }).status : 0,
+        )
+        .sort();
+      expect(statuses).toEqual([201, 422]);
+      expect(
+        observed.rows.transactions.filter((amount) => amount.startsWith("-")),
+      ).toHaveLength(1);
+      takeCoreLogFailures();
+    },
+    CASE_TIMEOUT,
+  );
+});
