@@ -207,6 +207,145 @@ describe("chooseTurnModel", () => {
       ).reason,
     ).toBe("default");
   });
+
+  it("promotes direct CMO owner chat turns to strongModel when strongOwnerChat is enabled", () => {
+    const cmoStrong = {
+      ...routed,
+      profile: "cmo" as const,
+      strongOwnerChat: true as const,
+    };
+
+    // Simple, normal, clarify, and missing-complexity direct owner chats all promote.
+    for (const classification of [
+      { route: "MANAGE_WORK" as const, complexity: complexity("SIMPLE", 0.05) },
+      {
+        route: "DIRECT_RESPONSE" as const,
+        complexity: complexity("NORMAL", 0.2),
+      },
+      { route: "CLARIFY" as const },
+    ]) {
+      const picked = chooseTurnModel(
+        input({
+          version: cmoStrong,
+          ownerChat: true,
+          classification,
+        }),
+      );
+      expect(picked).toEqual({
+        model: "openai/strong",
+        reason: "owner_chat",
+      });
+      // Promoting to strongModel also drops the low-effort cap on light turns.
+      expect(
+        turnReasoningEffortOptions({
+          version: cmoStrong,
+          model: picked.model,
+          complexity: classification.complexity?.label,
+        }),
+      ).toEqual({});
+    }
+
+    // Preserves higher-specificity reasons and cmoStrategyStepTurn exemption.
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoStrong,
+          ownerChat: true,
+          classification: {
+            route: "MANAGE_WORK",
+            complexity: complexity("COMPLEX", 0.7),
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/strong", reason: "complex" });
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoStrong,
+          ownerChat: true,
+          clientTurnId: "cmo:strategy:step:bot:1",
+          preset: true,
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // Non-ownerChat, presets, background child turns, unflagged CMO, non-CMO,
+    // and versions without strongModel stay on the default model.
+    expect(
+      chooseTurnModel(input({ version: cmoStrong, ownerChat: false })),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    expect(chooseTurnModel(input({ version: cmoStrong }))).toEqual({
+      model: "openai/gpt-6-luna",
+      reason: "default",
+    });
+    expect(
+      chooseTurnModel(
+        input({ version: cmoStrong, ownerChat: true, preset: true }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoStrong,
+          ownerChat: true,
+          background: true,
+          clientTurnId: "cmo:production:bot:1:0",
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    expect(
+      chooseTurnModel(
+        input({
+          version: { ...routed, profile: "cmo" as const },
+          ownerChat: true,
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    expect(
+      chooseTurnModel(
+        input({
+          version: { ...routed, strongOwnerChat: true as const },
+          ownerChat: true,
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+    expect(
+      chooseTurnModel(
+        input({
+          version: {
+            model: "openai/gpt-6-luna",
+            profile: "cmo" as const,
+            strongOwnerChat: true as const,
+          },
+          ownerChat: true,
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // owner_chat does not count as a STRONG_REASON for complex_thread carry-over.
+    expect(
+      chooseTurnModel(
+        input({
+          version: cmoStrong,
+          ownerChat: false,
+          previous: {
+            modelReason: "owner_chat",
+            createdAt: new Date(NOW.getTime() - 5 * 60_000),
+          },
+          classification: {
+            route: "DIRECT_RESPONSE",
+            complexity: complexity("NORMAL", 0.1),
+            signals: {
+              refersToEarlier: 0.9,
+              statesPreference: 0,
+              aboutMail: 0,
+              aboutTasks: 0,
+            },
+          },
+        }),
+      ),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+  });
 });
 
 describe("turnRunModel", () => {
