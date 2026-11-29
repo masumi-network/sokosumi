@@ -13,7 +13,6 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   assertMainnetScope,
-  createNetworkScope,
   type NetworkScope,
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
@@ -180,6 +179,7 @@ export async function prepareTurnActionResultPreviews(
         removedKey && removed.has(removedKey)
           ? chatResultSnapshotSchema.parse({
               workspaceId: turn.workspaceId,
+              ...(scope.network === "preprod" ? { network: "preprod" } : {}),
               reference,
               data: {
                 id: existing?.snapshot.data.id ?? randomUUID(),
@@ -190,8 +190,7 @@ export async function prepareTurnActionResultPreviews(
             })
           : await resolveChatResultReference(
               {
-                // shortcut: 30-3 adds scoped Job preview authorization in the settlement snapshot.
-                networkScope: createNetworkScope("mainnet"),
+                networkScope: scope,
                 reference,
                 actor: {
                   userId: actingUserId,

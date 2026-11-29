@@ -162,6 +162,8 @@ const chatResultRemovedRecordSchema = z.object({
 /** Private persisted JSON. Only the protected result endpoints expose its data. */
 export const chatResultSnapshotSchema = z.object({
   workspaceId: z.string(),
+  /** Set by a Preprod turn only; a snapshot without it is Mainnet's. */
+  network: z.literal("preprod").optional(),
   reference: chatResultReferenceSchema,
   data: z.discriminatedUnion("state", [
     chatResultAvailableSchema,

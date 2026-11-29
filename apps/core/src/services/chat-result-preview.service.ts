@@ -45,6 +45,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
+import { isPreprodOn } from "@/lib/network";
 import {
   savedScheduleSummaryForUser,
   seoMonitorDescriptionForUser,
@@ -1112,7 +1113,14 @@ export async function resolveChatResultReference(
       break;
     }
   }
-  const snapshot = { workspaceId: actor.workspaceId, reference: ref, data };
+  const snapshot = {
+    workspaceId: actor.workspaceId,
+    ...(input.networkScope.network === "preprod"
+      ? { network: "preprod" as const }
+      : {}),
+    reference: ref,
+    data,
+  };
   // The existing tool ledger stores at most 16 KB. Keep the card intact rather
   // than letting its JSON become the generic truncated-text result wrapper.
   for (const field of ["summary", "question"] as const) {
@@ -1143,12 +1151,20 @@ export async function hydrateChatResultSnapshots(
   scope?: ChatResultHydrationScope,
   turnScope?: NetworkScope,
 ): Promise<ChatResultPreview[]> {
-  // shortcut: passive result hydration stays on Mainnet until 30-3 tags outputs.
-  const networkScope = turnScope ?? createNetworkScope("mainnet");
+  const mainnet = createNetworkScope("mainnet");
   const resolved =
     scope ?? (await preloadChatResultHydration(snapshots, viewerUserId));
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
+      // A snapshot reads only the Network that recorded it; untagged is Mainnet.
+      const networkScope =
+        turnScope ??
+        (snapshot.network !== "preprod"
+          ? mainnet
+          : isPreprodOn()
+            ? createNetworkScope("preprod")
+            : null);
+      if (!networkScope) return { id: snapshot.data.id, state: "unavailable" };
       if (snapshot.data.state === "unavailable") {
         try {
           const current = await resolveChatResultReference({
