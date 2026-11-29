@@ -295,8 +295,10 @@ export function environmentMismatch(
   if (beforeMode && afterMode && beforeMode !== afterMode)
     return `the runs used different judges (${beforeMode} vs ${afterMode}); re-score both under the same judge`;
   // B8: variants lower every score, so a variants run never meets a
-  // same-words run.
+  // same-words run, and an export whose flag was coerced to null is unknown.
   const [wordingBefore, wordingAfter] = [baseline, candidate].map(wordingMode);
+  if (wordingBefore === "unknown" || wordingAfter === "unknown")
+    return `wording mode is unknown (${wordingBefore} vs ${wordingAfter}); re-export the run before comparing`;
   if (wordingBefore !== wordingAfter)
     return `the runs use different wordings (${wordingBefore} vs ${wordingAfter}); compare a wording-variants run only with another`;
   return null;

@@ -6,6 +6,9 @@
  * not trusted until two different runtimes agree on it.
  */
 
+import { HOLDOUT_PREFIX } from "./holdout";
+import { wordingForRepeat } from "./journey-variants";
+
 /** The slice of one run's report this reads (`sokosumi evals show RUN_ID --json`). */
 /** A run's label when the run itself was found invalid (e.g. a refused external call). */
 export const INVALID_RUN_PREFIX = "INVALID:";
@@ -37,6 +40,7 @@ export interface ParityReport {
   cases: {
     caseId: string;
     results: {
+      repeat?: number;
       status: string;
       output?: unknown;
     }[];
@@ -46,8 +50,8 @@ export interface ParityReport {
 interface Side {
   /** `adapter/models` of the scored repeats; null when a result lacks it. */
   runtime: string | null;
-  /** Per scored repeat: status and the 1-based steps that failed. */
-  repeats: { status: string; failedSteps: number[] }[];
+  /** Per scored repeat: 1-based repeat index (when recorded), status, and failed 1-based steps. */
+  repeats: { repeat?: number; status: string; failedSteps: number[] }[];
 }
 
 export interface ParityRow {
@@ -60,7 +64,15 @@ export interface ParityRow {
 
 const SCORED = new Set(["PASSED", "FAILED"]);
 
-function side(results: readonly { status: string; output?: unknown }[]): Side {
+function validRepeat(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1
+    ? value
+    : undefined;
+}
+
+function side(
+  results: readonly { repeat?: number; status: string; output?: unknown }[],
+): Side {
   const scored = results.filter((result) => SCORED.has(result.status));
   const runtimes = new Set(
     scored.map((result) => {
@@ -81,7 +93,9 @@ function side(results: readonly { status: string; output?: unknown }[]): Side {
             steps?: { index: number; passed?: boolean }[];
           } | null
         )?.steps ?? [];
+      const repeat = validRepeat(result.repeat);
       return {
+        ...(repeat !== undefined ? { repeat } : {}),
         status: result.status,
         failedSteps: steps
           .filter((step) => !step.passed)
@@ -93,18 +107,46 @@ function side(results: readonly { status: string; output?: unknown }[]): Side {
 
 const adapterOf = (runtime: string) => runtime.split("/")[0];
 
-/** The repeats' outcomes, order ignored: `PASSED` or `FAILED at 2,3`. */
-function outcomes(value: Side): string[] {
-  return value.repeats
-    .map((repeat) =>
-      repeat.status === "PASSED"
-        ? "PASSED"
-        : `FAILED at ${repeat.failedSteps.join(",") || "?"}`,
-    )
-    .sort();
+function repeatOutcome(repeat: {
+  status: string;
+  failedSteps: number[];
+}): string {
+  return repeat.status === "PASSED"
+    ? "PASSED"
+    : `FAILED at ${repeat.failedSteps.join(",") || "?"}`;
 }
 
-function compare(a: Side, b: Side): Pick<ParityRow, "verdict" | "reason"> {
+/** The repeats' outcomes, order ignored: `PASSED` or `FAILED at 2,3`. */
+function outcomes(value: Side): string[] {
+  return value.repeats.map(repeatOutcome).sort();
+}
+
+/**
+ * Repeats grouped by B8 wording index `(repeat - 1) % 3` so a failure moving
+ * from one wording to another across runtimes registers as divergent. Returns
+ * null when any scored repeat is missing a valid 1-based repeat number.
+ */
+function wordingOutcomes(value: Side): string[] | null {
+  const entries: { wording: number; outcome: string }[] = [];
+  for (const repeat of value.repeats) {
+    if (repeat.repeat === undefined) return null;
+    entries.push({
+      wording: wordingForRepeat(repeat.repeat, true),
+      outcome: repeatOutcome(repeat),
+    });
+  }
+  entries.sort(
+    (left, right) =>
+      left.wording - right.wording || left.outcome.localeCompare(right.outcome),
+  );
+  return entries.map((entry) => `w${entry.wording}: ${entry.outcome}`);
+}
+
+function compare(
+  a: Side,
+  b: Side,
+  groupByWording: boolean,
+): Pick<ParityRow, "verdict" | "reason"> {
   if (a.repeats.length === 0 || b.repeats.length === 0)
     return { verdict: "unverified", reason: "no scored result on one side" };
   if (!a.runtime || !b.runtime)
@@ -114,6 +156,21 @@ function compare(a: Side, b: Side): Pick<ParityRow, "verdict" | "reason"> {
       verdict: "unverified",
       reason: `both ran on ${adapterOf(a.runtime)}`,
     };
+  if (groupByWording) {
+    const left = wordingOutcomes(a);
+    const right = wordingOutcomes(b);
+    if (!left || !right)
+      return {
+        verdict: "unverified",
+        reason: "repeat number not recorded for wording variants",
+      };
+    return left.join("|") === right.join("|")
+      ? { verdict: "agree", reason: left.join("; ") }
+      : {
+          verdict: "divergent",
+          reason: `${a.runtime}: ${left.join("; ")} vs ${b.runtime}: ${right.join("; ")}`,
+        };
+  }
   const left = outcomes(a);
   const right = outcomes(b);
   return left.join("|") === right.join("|")
@@ -124,12 +181,25 @@ function compare(a: Side, b: Side): Pick<ParityRow, "verdict" | "reason"> {
       };
 }
 
-/** Whether a run sent B8's wording variants or the original owner steps. */
+/**
+ * Whether a run sent B8's wording variants or the original owner steps.
+ * Legacy reports without a `wordingVariants` key used the original wording;
+ * an explicit `null` (or non-boolean) means the export lost the flag.
+ */
 export function wordingMode(
   report: ParityReport,
-): "wording variants" | "same words" {
-  const models = report.run?.models as { wordingVariants?: unknown } | null;
-  return models?.wordingVariants === true ? "wording variants" : "same words";
+): "wording variants" | "same words" | "unknown" {
+  const models = report.run?.models;
+  if (!models || typeof models !== "object" || Array.isArray(models)) {
+    return "same words";
+  }
+  if (!Object.hasOwn(models, "wordingVariants")) {
+    return "same words";
+  }
+  const flag = (models as { wordingVariants?: unknown }).wordingVariants;
+  if (flag === true) return "wording variants";
+  if (flag === false || flag === undefined) return "same words";
+  return "unknown";
 }
 
 /** The owner journeys of two runs side by side: agree, divergent or unverified. */
@@ -145,10 +215,14 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
   );
   const wordingA = wordingMode(a);
   const wordingB = wordingMode(b);
-  const wordingMismatch =
-    wordingA !== wordingB
-      ? `different wordings (${wordingA} vs ${wordingB})`
-      : null;
+  const wordingProblem =
+    wordingA === "unknown" || wordingB === "unknown"
+      ? `wording mode unknown (${wordingA} vs ${wordingB})`
+      : wordingA !== wordingB
+        ? `different wordings (${wordingA} vs ${wordingB})`
+        : null;
+  const variantMode =
+    wordingProblem === null && wordingA === "wording variants";
   return ids.map((caseId) => {
     const sideA = side(left.get(caseId) ?? []);
     const sideB = side(right.get(caseId) ?? []);
@@ -156,9 +230,13 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
       caseId,
       a: sideA,
       b: sideB,
-      ...(wordingMismatch
-        ? { verdict: "unverified" as const, reason: wordingMismatch }
-        : compare(sideA, sideB)),
+      ...(wordingProblem
+        ? { verdict: "unverified" as const, reason: wordingProblem }
+        : compare(
+            sideA,
+            sideB,
+            variantMode && !caseId.startsWith(HOLDOUT_PREFIX),
+          )),
     };
   });
 }

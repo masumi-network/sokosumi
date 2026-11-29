@@ -369,7 +369,7 @@ describe("versionDelta", () => {
 
     // B8: a wording-variants run meets only another wording-variants run.
     const real = "local-chatgpt-plan-real-jev";
-    const withWording = (wordingVariants: boolean): ParityReport => {
+    const withWording = (wordingVariants: boolean | null): ParityReport => {
       const report = run(real);
       return {
         ...report,
@@ -388,6 +388,10 @@ describe("versionDelta", () => {
     expect(compare(withWording(false), withWording(true))).toMatchObject({
       meetsBar: false,
       environmentProblem: expect.stringContaining("different wordings"),
+    });
+    expect(compare(withWording(null), withWording(false))).toMatchObject({
+      meetsBar: false,
+      environmentProblem: expect.stringContaining("wording mode is unknown"),
     });
     expect(compare(withWording(true), withWording(true))).toMatchObject({
       meetsBar: true,

@@ -1,10 +1,14 @@
+import type { EvalRun } from "@sokosumi/database";
 import { describe, expect, it } from "vitest";
+import { toEvalRunDto } from "@/routes/v1/admin/evals/helpers";
+import { evalRunSchema } from "@/schemas/eval.schema";
 import { journeyParity, type ParityReport } from "./parity";
 
 const local = { adapter: "in-process", models: "chatgpt-plan" };
 const deployed = { adapter: "sandbox", models: "gateway" };
 
 type Repeat = {
+  repeat?: number | null;
   status: string;
   failed?: number[];
   runtime?: typeof local | null;
@@ -18,7 +22,8 @@ function report(
     ...(run ? { run } : {}),
     cases: Object.entries(cases).map(([caseId, repeats]) => ({
       caseId,
-      results: repeats.map(({ status, failed = [], runtime }) => ({
+      results: repeats.map(({ repeat, status, failed = [], runtime }, idx) => ({
+        ...(repeat === null ? {} : { repeat: repeat ?? idx + 1 }),
         status,
         output: {
           ...(runtime === null ? {} : { runtime: runtime ?? local }),
@@ -141,5 +146,224 @@ describe("journeyParity", () => {
       ),
     );
     expect(bothVariants[0]?.verdict).toBe("agree");
+  });
+
+  it("preserves wordingVariants boolean through API serialization and rejects explicit null exports as unverified", () => {
+    const now = new Date("2026-11-29T00:00:00.000Z");
+    const dbRun: EvalRun = {
+      id: "run_variants_1",
+      createdAt: now,
+      startedAt: now,
+      finishedAt: now,
+      trigger: "MANUAL",
+      status: "COMPLETED",
+      suites: ["soko-bot"],
+      caseIds: ["owner-a"],
+      repeats: 3,
+      commitSha: "abc1234",
+      commitMessage: "test",
+      prNumber: 8611,
+      environment: "preprod",
+      label: null,
+      startedByUserId: "user_1",
+      models: {
+        sokoBotVersionId: "v40",
+        wordingVariants: true,
+        ignoredObject: { nested: 1 },
+      },
+    };
+    const serialized = evalRunSchema.parse(toEvalRunDto(dbRun));
+    expect(serialized.models.wordingVariants).toBe(true);
+    expect(serialized.models.sokoBotVersionId).toBe("v40");
+    expect(serialized.models.ignoredObject).toBeNull();
+
+    const threeLocal: Repeat[] = [
+      { status: "PASSED" },
+      { status: "PASSED" },
+      { status: "PASSED" },
+    ];
+    const threeDeployed: Repeat[] = [
+      { status: "PASSED", runtime: deployed },
+      { status: "PASSED", runtime: deployed },
+      { status: "PASSED", runtime: deployed },
+    ];
+    const exportedVariants = report(
+      { "owner-a": threeDeployed },
+      { models: serialized.models },
+    );
+
+    // Local original wording vs API-exported variants -> unverified.
+    expect(
+      journeyParity(
+        report(
+          { "owner-a": threeLocal },
+          { models: { sokoBotVersionId: "v40" } },
+        ),
+        exportedVariants,
+      )[0],
+    ).toMatchObject({
+      verdict: "unverified",
+      reason: "different wordings (same words vs wording variants)",
+    });
+
+    // Local variants vs API-exported variants -> agree.
+    expect(
+      journeyParity(
+        report(
+          { "owner-a": threeLocal },
+          { models: { wordingVariants: true } },
+        ),
+        exportedVariants,
+      )[0]?.verdict,
+    ).toBe("agree");
+
+    // Older API export with explicit null flag -> unverified against both modes.
+    const olderNullExport = report(
+      { "owner-a": threeDeployed },
+      { models: { sokoBotVersionId: "v40", wordingVariants: null } },
+    );
+    expect(
+      journeyParity(
+        report(
+          { "owner-a": threeLocal },
+          { models: { wordingVariants: false } },
+        ),
+        olderNullExport,
+      )[0],
+    ).toMatchObject({
+      verdict: "unverified",
+      reason: "wording mode unknown (same words vs unknown)",
+    });
+    expect(
+      journeyParity(
+        report(
+          { "owner-a": threeLocal },
+          { models: { wordingVariants: true } },
+        ),
+        olderNullExport,
+      )[0],
+    ).toMatchObject({
+      verdict: "unverified",
+      reason: "wording mode unknown (wording variants vs unknown)",
+    });
+
+    // Legacy report without the wordingVariants key still matches original wording.
+    expect(
+      journeyParity(
+        report(
+          { "owner-a": threeLocal },
+          { models: { sokoBotVersionId: "v39" } },
+        ),
+        report(
+          { "owner-a": threeDeployed },
+          { models: { sokoBotVersionId: "v39", wordingVariants: false } },
+        ),
+      )[0]?.verdict,
+    ).toBe("agree");
+  });
+
+  it("groups dev wording-variant outcomes by wording (repeat - 1) % 3 and marks missing repeat unverified", () => {
+    // Local failed repeat 2 (w1) step 1; sandbox failed repeat 1 (w0) step 1 -> divergent.
+    const movedWording = journeyParity(
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED" },
+            { repeat: 2, status: "FAILED", failed: [1] },
+            { repeat: 3, status: "PASSED" },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "FAILED", failed: [1], runtime: deployed },
+            { repeat: 2, status: "PASSED", runtime: deployed },
+            { repeat: 3, status: "PASSED", runtime: deployed },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(movedWording[0]?.verdict).toBe("divergent");
+    expect(movedWording[0]?.reason).toContain("w1: FAILED at 1");
+    expect(movedWording[0]?.reason).toContain("w0: FAILED at 1");
+
+    // Both runtimes failed the same wording (repeat 2 -> w1, step 1) -> agree.
+    const sameWording = journeyParity(
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED" },
+            { repeat: 2, status: "FAILED", failed: [1] },
+            { repeat: 3, status: "PASSED" },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED", runtime: deployed },
+            { repeat: 2, status: "FAILED", failed: [1], runtime: deployed },
+            { repeat: 3, status: "PASSED", runtime: deployed },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(sameWording[0]?.verdict).toBe("agree");
+
+    // Missing repeat number on a dev variant run -> unverified.
+    const missingRepeat = journeyParity(
+      report(
+        {
+          "owner-a": [
+            { repeat: null, status: "PASSED" },
+            { repeat: null, status: "FAILED", failed: [1] },
+            { repeat: null, status: "PASSED" },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED", runtime: deployed },
+            { repeat: 2, status: "FAILED", failed: [1], runtime: deployed },
+            { repeat: 3, status: "PASSED", runtime: deployed },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(missingRepeat[0]).toMatchObject({
+      verdict: "unverified",
+      reason: "repeat number not recorded for wording variants",
+    });
+
+    // Held-out journeys have no wording variants and stay order-independent.
+    const holdoutVariants = journeyParity(
+      report(
+        {
+          "owner-holdout-a": [
+            { repeat: 1, status: "PASSED" },
+            { repeat: 2, status: "FAILED", failed: [1] },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-holdout-a": [
+            { repeat: 1, status: "FAILED", failed: [1], runtime: deployed },
+            { repeat: 2, status: "PASSED", runtime: deployed },
+          ],
+        },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(holdoutVariants[0]?.verdict).toBe("agree");
   });
 });
