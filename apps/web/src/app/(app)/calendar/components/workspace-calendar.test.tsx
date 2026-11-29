@@ -191,29 +191,61 @@ describe("WorkspaceCalendar", () => {
     expect(getWorkspaceCalendarMock).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["week", "agenda"] as const)(
-    "says the %s is loading, not empty, while later pages are still coming",
-    (view) => {
-      // The next page never answers, so the period stays half loaded.
-      getWorkspaceCalendarMock.mockReturnValue(new Promise(() => {}));
-      render(
-        <NuqsTestingAdapter
-          searchParams={`?view=${view}&date=2026-08-18&timezone=UTC`}
-        >
-          <WorkspaceCalendar
-            initialDate="2026-08-18"
-            items={[]}
-            pagination={CALENDAR_PAGE.pagination}
-            range={CALENDAR_PAGE.range}
-            sources={SOURCES}
-          />
-        </NuqsTestingAdapter>,
-      );
+  function renderHalfLoaded(view: "week" | "agenda") {
+    // The next page never answers, so the period stays half loaded.
+    getWorkspaceCalendarMock.mockReturnValue(new Promise(() => {}));
+    return render(
+      <NuqsTestingAdapter
+        searchParams={`?view=${view}&date=2026-08-18&timezone=UTC`}
+      >
+        <WorkspaceCalendar
+          initialDate="2026-08-18"
+          items={[]}
+          pagination={CALENDAR_PAGE.pagination}
+          range={CALENDAR_PAGE.range}
+          sources={SOURCES}
+        />
+      </NuqsTestingAdapter>,
+    );
+  }
 
-      expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
-      expect(screen.getAllByText("agenda.loading").length).toBeGreaterThan(0);
-    },
-  );
+  it("says the week is loading, not empty, while it drains later pages", () => {
+    renderHalfLoaded("week");
+
+    expect(getWorkspaceCalendarMock).toHaveBeenCalled();
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent(
+      "agenda.loading",
+    );
+  });
+
+  it("offers Load more, not empty or loading, while the agenda waits for the user", () => {
+    renderHalfLoaded("agenda");
+
+    expect(getWorkspaceCalendarMock).not.toHaveBeenCalled();
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+    expect(screen.queryByText("agenda.loading")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "agenda.loadMore" }),
+    ).toBeEnabled();
+    // Registered before any loading starts, so its first update is read.
+    expect(screen.getByTestId("calendar-load-status")).toHaveTextContent("");
+  });
+
+  it("says the agenda is loading once its next page is requested", async () => {
+    const user = userEvent.setup();
+    renderHalfLoaded("agenda");
+    const status = screen.getByTestId("calendar-load-status");
+
+    await user.click(screen.getByRole("button", { name: "agenda.loadMore" }));
+
+    expect(getWorkspaceCalendarMock).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: "cursor-2" }),
+    );
+    expect(screen.getByTestId("calendar-load-status")).toBe(status);
+    expect(status).toHaveTextContent("agenda.loading");
+    expect(screen.queryByText("empty.title")).not.toBeInTheDocument();
+  });
 
   it("renders Calendar items received after the initial client render", async () => {
     const { rerender } = render(

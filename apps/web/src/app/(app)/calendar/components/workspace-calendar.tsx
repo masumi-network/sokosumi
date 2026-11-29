@@ -770,7 +770,7 @@ function CalendarView({
         <h2 className="text-muted-foreground px-3 text-xs font-medium">
           {t("agenda.upcoming")}
         </h2>
-        {items.length === 0 ? (
+        {items.length === 0 && emptyState ? (
           <div className="bg-background text-muted-foreground rounded-lg border border-border p-8 text-center text-sm">
             {emptyState}
           </div>
@@ -1201,14 +1201,6 @@ function WorkspaceCalendarView({
     </>
   );
 
-  // Later pages may still hold this period: say so rather than "nothing".
-  const emptyOrLoading =
-    nextCursor && !loadMoreError ? (
-      <span role="status">{t("agenda.loading")}</span>
-    ) : (
-      emptyState
-    );
-
   useUrlTimezone(state.timezone, timeZone, renderedTimezone, setState);
   useCalendarMobileAgendaDefault(isMobile, socialOnly);
 
@@ -1265,6 +1257,20 @@ function WorkspaceCalendarView({
   // but status itself, so pressing one does not hide the others.
   const inShownPeriod = (item: WorkspaceCalendarEntry) =>
     isInPeriod(getCalendarItemDateKey(item.scheduledAt, timeZone), date, view);
+  // Later pages may still hold this period, so never call it empty then.
+  // Grids drain them on their own; the agenda loads one when asked.
+  const morePages = nextCursor !== null && !loadMoreError;
+  const periodEmpty =
+    view === "agenda"
+      ? visibleItems.length === 0
+      : !visibleItems.some(inShownPeriod);
+  const loadingPeriod =
+    periodEmpty && morePages && (view !== "agenda" || isLoadingRuns);
+  const emptyOrLoading = loadingPeriod
+    ? t("agenda.loading")
+    : morePages
+      ? null
+      : emptyState;
   const statusCounts = new Map<
     Exclude<SocialPostStatusValue, "DRAFT">,
     number
@@ -1773,9 +1779,13 @@ function WorkspaceCalendarView({
             statuses={SOCIAL_POST_STATUSES}
           />
         ) : null}
+        {/* Mounted before loading starts, so its first message is read. */}
+        <p className="sr-only" data-testid="calendar-load-status" role="status">
+          {loadingPeriod ? t("agenda.loading") : null}
+        </p>
         {/* The grid's period, not the whole loaded range: an empty week next
             to a busy one still says so. */}
-        {view !== "agenda" && !visibleItems.some(inShownPeriod) ? (
+        {view !== "agenda" && periodEmpty && emptyOrLoading ? (
           <div className="bg-card-background text-muted-foreground rounded-xl p-8 text-center text-sm">
             {emptyOrLoading}
           </div>
