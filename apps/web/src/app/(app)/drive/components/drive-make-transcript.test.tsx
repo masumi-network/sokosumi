@@ -37,7 +37,7 @@ function renderPanel(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DriveMakeTranscript
         pathname={PATH}
@@ -48,6 +48,7 @@ function renderPanel(
       />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -93,6 +94,7 @@ describe("DriveMakeTranscript", () => {
         store,
         folder: "Calls",
         name: "Kickoff call transcript.md",
+        pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
       }),
     );
     expect(fetch).toHaveBeenCalledWith(
@@ -142,11 +144,56 @@ describe("DriveMakeTranscript", () => {
         name: "Kickoff call transcript.md",
       }),
     );
+    const user = userEvent.setup();
     renderPanel();
-    await userEvent.click(await screen.findByRole("button", { name: "make" }));
+    await screen.findByRole("button", { name: "make" });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await user.tab();
+    await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("region", { name: "text" }),
     ).toHaveTextContent("We agreed to ship on Friday.");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "exists:Kickoff call transcript.md",
+    );
+  });
+
+  it("shows the replaced text when the transcript changes while open", async () => {
+    mocks.lookup.mockResolvedValue({
+      id: "t-1",
+      displayName: "Kickoff call transcript.md",
+      sizeBytes: 60,
+      contentRevision: 1,
+    });
+    const { client } = renderPanel();
+    await screen.findByText(/ship on Friday/);
+    mocks.lookup.mockResolvedValue({
+      id: "t-1",
+      displayName: "Kickoff call transcript.md",
+      sizeBytes: 60,
+      contentRevision: 2,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Moved to Monday.")),
+    );
+    await client.invalidateQueries();
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "text" })).toHaveTextContent(
+        "Moved to Monday.",
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "copy" }));
+    expect(mocks.copy).toHaveBeenCalledWith("Moved to Monday.");
+  });
+
+  it("says when it cannot check for a transcript, and retries", async () => {
+    mocks.lookup.mockRejectedValueOnce(new Error("offline"));
+    renderPanel();
+    expect(await screen.findByRole("alert")).toHaveTextContent("lookupFailed");
+    expect(screen.queryByRole("button", { name: "make" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "retry" }));
+    expect(await screen.findByRole("button", { name: "make" })).toBeVisible();
   });
 
   it("links out when the transcript cannot be read here", async () => {

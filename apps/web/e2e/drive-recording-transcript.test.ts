@@ -95,6 +95,25 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         await viewer.getByRole("button", { name: "Transcribe" }).count(),
         0,
       );
+      // Nothing in the viewer or the transcript panel scrolls sideways.
+      const sideways = await viewer.evaluate((root) =>
+        [
+          document.documentElement,
+          root,
+          ...root.querySelectorAll(
+            "[data-testid=drive-recording-transcript] *",
+          ),
+        ]
+          // Truncated text clips on purpose; anything else that is wider
+          // than its box sticks out or scrolls.
+          .filter(
+            (el) =>
+              el.scrollWidth - el.clientWidth > 1 &&
+              !["hidden", "clip"].includes(getComputedStyle(el).overflowX),
+          )
+          .map((el) => el.getAttribute("data-testid") ?? el.tagName),
+      );
+      assert.deepEqual(sideways, [], `scrolls sideways: ${sideways}`);
       await viewer.getByRole("link", { name: "Open in Files" }).click();
       await page.waitForURL(/\/drive\/files\//);
       await page
@@ -103,10 +122,6 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
       await shot(page, size, "3-transcript");
 
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      assert.ok(overflow <= 1, `page scrolls sideways by ${overflow}px`);
       assert.deepEqual(errors, []);
       await context.close();
     });

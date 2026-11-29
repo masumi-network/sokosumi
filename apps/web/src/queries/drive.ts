@@ -60,8 +60,9 @@ export const driveQueryKeys = {
   dataRoomQuestions: (store: FileStore, roomId: string) =>
     driveKey(store, "data-room", roomId, "questions"),
   folders: (store: FileStore) => driveKey(store, "folders"),
-  folderFile: (store: FileStore, folder: string, name: string) =>
-    driveKey(store, "folder-file", folder, name),
+  /** `match`: the file's name, or its exact pathname when looked up by one. */
+  folderFile: (store: FileStore, folder: string, match: string) =>
+    driveKey(store, "folder-file", folder, match),
   googleSheet: (store: FileStore, resourceId: string) =>
     driveKey(store, "google-sheet", resourceId),
   labels: (store: FileStore) => driveKey(store, "labels"),

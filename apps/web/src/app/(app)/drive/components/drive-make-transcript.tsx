@@ -40,6 +40,8 @@ interface TranscriptFile {
   name: string;
   /** Unknown right after a save; small then, as one recording's words are. */
   sizeBytes: number | null;
+  /** Bumped when the file is replaced in place; null right after a save. */
+  revision: number | null;
 }
 
 type TranscriptState =
@@ -52,7 +54,10 @@ function stateFromError(error: unknown): TranscriptState {
     return { status: "error", key: "failed" };
   if (error.status === 409)
     return error.file
-      ? { status: "exists", file: { ...error.file, sizeBytes: null } }
+      ? {
+          status: "exists",
+          file: { ...error.file, sizeBytes: null, revision: null },
+        }
       : { status: "error", key: "taken" };
   if (error.status === 413) return { status: "error", key: "tooLarge" };
   if (error.kind === "no_speech") return { status: "error", key: "noSpeech" };
@@ -62,6 +67,12 @@ function stateFromError(error: unknown): TranscriptState {
 /** `drive/<kind>/<owner>/Calls/a.m4a` → `Calls`, as Drive search takes it. */
 function folderOf(pathname: string): string {
   return pathname.split("/").slice(3, -1).join("/");
+}
+
+/** Where Core saves the transcript: named from the stored path, as Core does. */
+function transcriptPathOf(pathname: string): string {
+  const slash = pathname.lastIndexOf("/");
+  return `${pathname.slice(0, slash)}/${transcriptName(pathname.slice(slash + 1))}`;
 }
 
 /**
@@ -84,16 +95,21 @@ export function DriveMakeTranscript({
   store: FileStore;
 }) {
   const t = useTranslations("App.Drive.Transcript");
-  const queryClient = useQueryClient();
   const [state, setState] = useState<TranscriptState>({ status: "idle" });
-  const hintId = useId();
   const transcribable = isTranscribableRecording(mimeType, name);
   const folder = folderOf(pathname);
-  const target = transcriptName(name);
+  // Matched by Core's exact path: `call.m4a` must never show `Call.m4a`'s.
+  const targetPath = transcriptPathOf(pathname);
   const lookup = useScopedQuery({
-    ...splitDriveQueryKey(driveQueryKeys.folderFile(store, folder, target)),
+    ...splitDriveQueryKey(driveQueryKeys.folderFile(store, folder, targetPath)),
     queryFn: ({ signal }) =>
-      fetchFolderFile({ store, folder, name: target, signal }),
+      fetchFolderFile({
+        store,
+        folder,
+        name: transcriptName(name),
+        pathname: targetPath,
+        signal,
+      }),
     enabled: transcribable,
   });
   if (!transcribable) return null;
@@ -103,30 +119,80 @@ export function DriveMakeTranscript({
         id: lookup.data.id,
         name: lookup.data.displayName,
         sizeBytes: lookup.data.sizeBytes ?? null,
+        revision: lookup.data.contentRevision,
       }
     : null;
-  const file =
-    state.status === "saved" || state.status === "exists" ? state.file : found;
+  const result =
+    state.status === "saved" || state.status === "exists" ? state : null;
+  // Fresh catalog data for the same file beats the save response: it knows
+  // the revision, so a replaced transcript is read again.
+  const file = result && result.file.id !== found?.id ? result.file : found;
 
-  if (file)
-    return (
-      <TranscriptPanel
-        key={file.id}
-        file={file}
-        store={store}
-        savedNow={state.status === "saved"}
-      />
-    );
-  if (lookup.isPending)
-    return (
-      <Panel heading={t("title")}>
-        <div className="flex flex-col gap-2 p-4" aria-hidden>
-          <Skeleton className="h-4 w-11/12" />
-          <Skeleton className="h-4 w-3/4" />
-        </div>
-      </Panel>
-    );
+  return (
+    <>
+      {file ? (
+        <TranscriptPanel
+          key={`${file.id}:${file.revision}`}
+          file={file}
+          store={store}
+        />
+      ) : lookup.isPending ? (
+        <Panel heading={t("title")}>
+          <div className="flex flex-col gap-2 p-4" aria-hidden>
+            <Skeleton className="h-4 w-11/12" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        </Panel>
+      ) : lookup.isError ? (
+        <Panel heading={t("title")}>
+          <div className="flex flex-col items-start gap-3 p-4">
+            <p className="text-sm text-pretty" role="alert">
+              {t("lookupFailed")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              loading={lookup.isFetching}
+              onClick={() => void lookup.refetch()}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        </Panel>
+      ) : (
+        <EmptyPanel
+          pathname={pathname}
+          sizeBytes={sizeBytes}
+          store={store}
+          state={state}
+          onStateChange={setState}
+        />
+      )}
+      {/* Mounted throughout, so a save or a found transcript is announced. */}
+      <p className="sr-only" role="status">
+        {result ? t(result.status, { name: result.file.name }) : null}
+      </p>
+    </>
+  );
+}
 
+/** No transcript yet: what Transcribe does, and why it failed. */
+function EmptyPanel({
+  pathname,
+  sizeBytes,
+  store,
+  state,
+  onStateChange: setState,
+}: {
+  pathname: string;
+  sizeBytes: number | null;
+  store: FileStore;
+  state: TranscriptState;
+  onStateChange: (state: TranscriptState) => void;
+}) {
+  const t = useTranslations("App.Drive.Transcript");
+  const queryClient = useQueryClient();
+  const hintId = useId();
   const tooLarge =
     sizeBytes !== null && sizeBytes > VOICE_TRANSCRIPTION_MAX_BYTES;
 
@@ -135,7 +201,10 @@ export function DriveMakeTranscript({
     try {
       const saved = await transcribeDriveRecording(pathname);
       void invalidateDrive(queryClient, store);
-      setState({ status: "saved", file: { ...saved, sizeBytes: null } });
+      setState({
+        status: "saved",
+        file: { ...saved, sizeBytes: null, revision: null },
+      });
     } catch (error) {
       setState(stateFromError(error));
     }
@@ -217,11 +286,9 @@ function Panel({
 function TranscriptPanel({
   file,
   store,
-  savedNow,
 }: {
   file: TranscriptFile;
   store: FileStore;
-  savedNow: boolean;
 }) {
   const t = useTranslations("App.Drive.Transcript");
   const readable =
@@ -267,11 +334,6 @@ function TranscriptPanel({
         </>
       }
     >
-      {savedNow ? (
-        <p className="sr-only" role="status">
-          {t("saved", { name: file.name })}
-        </p>
-      ) : null}
       {ready ? (
         // Focusable so a keyboard can scroll a long transcript.
         <div

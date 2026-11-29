@@ -141,8 +141,8 @@ export async function fetchFileSearchPage(input: {
 }
 
 /**
- * The file named `name` (any case) filed directly in `folder` (the root when
- * empty), or null: a folder's `README.md`, a recording's transcript. Its own
+ * The file named `name` (any case, or at exactly `pathname`) filed directly
+ * in `folder` (the root when empty), or null: a folder's `README.md`, a recording's transcript. Its own
  * read, so a file sorted past the first page of a long folder is still found.
  * Cost: Core runs its filename, full-text and metadata retrieval over this
  * one folder's direct files (Postgres only); an explicit name sort is never
@@ -155,6 +155,8 @@ export async function fetchFolderFile(input: {
   store: FileStore;
   folder: string;
   name: string;
+  /** Match this Drive pathname exactly instead of the name in any case. */
+  pathname?: string;
   signal?: AbortSignal;
 }): Promise<FileResource | null> {
   const response = await getDriveSearch({
@@ -174,8 +176,10 @@ export async function fetchFolderFile(input: {
 
   const name = input.name.toLowerCase();
   return (
-    response.data.data.items.find(
-      (item) => item.displayName.toLowerCase() === name,
+    response.data.data.items.find((item) =>
+      input.pathname
+        ? item.pathname === input.pathname
+        : item.displayName.toLowerCase() === name,
     ) ?? null
   );
 }

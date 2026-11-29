@@ -118,4 +118,36 @@ describe("fetchFolderFile", () => {
     ).resolves.toBeNull();
     expect(searchMock.mock.lastCall?.[0].query.folder).toBeUndefined();
   });
+
+  it("matches the exact pathname when given, so Call.m4a never reads call.m4a's transcript", async () => {
+    searchMock.mockResolvedValue({
+      data: {
+        data: {
+          items: [
+            {
+              id: "upper",
+              displayName: "Call transcript.md",
+              pathname: "drive/users/u/Calls/Call transcript.md",
+            },
+          ],
+        },
+      },
+    });
+    await expect(
+      fetchFolderFile({
+        store: { scope: "me" },
+        folder: "Calls",
+        name: "call transcript.md",
+        pathname: "drive/users/u/Calls/call transcript.md",
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      fetchFolderFile({
+        store: { scope: "me" },
+        folder: "Calls",
+        name: "Call transcript.md",
+        pathname: "drive/users/u/Calls/Call transcript.md",
+      }),
+    ).resolves.toMatchObject({ id: "upper" });
+  });
 });

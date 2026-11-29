@@ -11392,7 +11392,10 @@
         "openInFiles": "In Dateien öffnen",
         "text": "Text des Transkripts",
         "loadFailed": "Das Transkript kann hier nicht angezeigt werden. Öffne es in Dateien, um es zu lesen.",
-        "tooLong": "Dieses Transkript ist zu lang für diese Ansicht. Öffne es in Dateien, um es zu lesen."
+        "tooLong": "Dieses Transkript ist zu lang für diese Ansicht. Öffne es in Dateien, um es zu lesen.",
+        "exists": "{name} liegt bereits in diesem Ordner.",
+        "lookupFailed": "Es konnte nicht geprüft werden, ob es ein Transkript dieser Aufnahme gibt.",
+        "retry": "Erneut versuchen"
       }
     },
     "SokoBot": {

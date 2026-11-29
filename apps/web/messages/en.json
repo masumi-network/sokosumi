@@ -11392,7 +11392,10 @@
         "openInFiles": "Open in Files",
         "text": "Transcript text",
         "loadFailed": "Couldn't show the transcript here. Open it in Files to read it.",
-        "tooLong": "This transcript is too long to show here. Open it in Files to read it."
+        "tooLong": "This transcript is too long to show here. Open it in Files to read it.",
+        "exists": "{name} is already in this folder.",
+        "lookupFailed": "Couldn't check for a transcript of this recording.",
+        "retry": "Try again"
       }
     },
     "SokoBot": {

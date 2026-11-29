@@ -11392,7 +11392,10 @@
         "openInFiles": "Abrir en Archivos",
         "text": "Texto de la transcripción",
         "loadFailed": "No se puede mostrar la transcripción aquí. Ábrela en Archivos para leerla.",
-        "tooLong": "Esta transcripción es demasiado larga para mostrarla aquí. Ábrela en Archivos para leerla."
+        "tooLong": "Esta transcripción es demasiado larga para mostrarla aquí. Ábrela en Archivos para leerla.",
+        "exists": "{name} ya está en esta carpeta.",
+        "lookupFailed": "No se pudo comprobar si hay una transcripción de esta grabación.",
+        "retry": "Reintentar"
       }
     },
     "SokoBot": {
