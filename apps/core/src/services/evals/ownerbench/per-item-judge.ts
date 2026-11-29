@@ -302,6 +302,23 @@ async function reconstructMissingJourneyMetadata(input: {
   return extra;
 }
 
+const FATAL_JUDGE_ERROR_NAMES = new Set([
+  "ChatGptPlanLimitError",
+  "AiGatewayBudgetError",
+  "ChatGptPlanGatewayCallError",
+]);
+
+function isQuotaOrGuardStop(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current != null; depth += 1) {
+    if (current instanceof Error && FATAL_JUDGE_ERROR_NAMES.has(current.name))
+      return true;
+    current =
+      current instanceof Error && "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
 /**
  * Re-scores a finished owner-benchmark run report under the per-item 3-vote
  * judge without mutating Postgres, preserving real `ERROR`/`SKIPPED` results,
@@ -319,6 +336,7 @@ export async function rejudgeEvalRunReport<
   judgeFn?: PerItemJudgeFn;
   backfillMetadata?: BackfillJourneyMetadataFn;
   concurrency?: number;
+  onFatalError?: (error: unknown) => void;
   onProgress?: (event: {
     completed: number;
     total: number;
@@ -435,6 +453,7 @@ export async function rejudgeEvalRunReport<
   let completed = 0;
   let holdoutCounter = 0;
   const holdoutIndexByCase = new Map<string, number>();
+  let fatalError: unknown = null;
 
   await Promise.all(
     tasks.map((task) =>
@@ -443,25 +462,50 @@ export async function rejudgeEvalRunReport<
         const turnIds = storedTurnIdsOf(task.result);
         const checksPass = checksPassedOf(task.result.checks);
         let judged: Awaited<ReturnType<PerItemJudgeFn>> | null = null;
-        if (turnIds.length > 0) {
-          judged = await judgeFn({
-            journey: task.journey,
-            split: task.split,
-            turnIds,
-            roomLog: journeyRoomLog(steps),
-          }).catch(() => null);
+        let stopMessage: string | null = null;
+        if (fatalError !== null) {
+          stopMessage =
+            fatalError instanceof Error
+              ? `Re-judging stopped early: ${fatalError.message}`
+              : "Re-judging stopped early after a fatal judge error";
+        } else if (turnIds.length > 0) {
+          try {
+            judged = await judgeFn({
+              journey: task.journey,
+              split: task.split,
+              turnIds,
+              roomLog: journeyRoomLog(steps),
+            });
+          } catch (error) {
+            if (isQuotaOrGuardStop(error)) {
+              if (fatalError === null) {
+                fatalError = error;
+                input.onFatalError?.(error);
+              }
+              stopMessage =
+                error instanceof Error
+                  ? error.message
+                  : "The per-item judge hit a fatal quota or guard stop";
+            }
+            judged = null;
+          }
         }
-        const status = scoredJourneyStatus(
-          checksPass,
-          turnIds.length > 0,
-          judged?.verdict ?? null,
-        );
+        const status =
+          stopMessage !== null
+            ? "ERROR"
+            : scoredJourneyStatus(
+                checksPass,
+                turnIds.length > 0,
+                judged?.verdict ?? null,
+              );
         const prevOutput =
           task.result.output &&
           typeof task.result.output === "object" &&
           !Array.isArray(task.result.output)
             ? (task.result.output as Record<string, unknown>)
             : {};
+        // Never leave stale votes/reasons from an earlier judge on a failed replacement.
+        const { judgeItems: _staleJudgeItems, ...cleanPrevOutput } = prevOutput;
         const backfilled =
           task.rescuedJudgeError && status !== "ERROR" && backfillMetadata
             ? await backfillMetadata({
@@ -479,12 +523,13 @@ export async function rejudgeEvalRunReport<
           judgeModel: judged?.model ?? null,
           error:
             status === "ERROR"
-              ? "The per-item judge was unavailable, so the journey is unscored"
+              ? (stopMessage ??
+                "The per-item judge was unavailable, so the journey is unscored")
               : task.rescuedJudgeError
                 ? null
                 : task.result.error,
           output: {
-            ...prevOutput,
+            ...cleanPrevOutput,
             ...backfilled,
             judgeMode: "per-item",
             ...(judged ? { judgeItems: judged.items } : {}),

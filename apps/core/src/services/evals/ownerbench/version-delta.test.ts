@@ -547,4 +547,81 @@ describe("versionDelta", () => {
     expect(matched.environmentProblem).toBeNull();
     expect(matched.meetsBar).toBe(true);
   });
+
+  it("refuses to compare runs or reports that mix different judge models", () => {
+    const withJudgeModel = (
+      devModel: string,
+      holdoutModel = devModel,
+    ): ParityReport => ({
+      run: { environment: "mainnet" },
+      cases: [
+        {
+          caseId: "owner-a",
+          results: [
+            {
+              status: "PASSED",
+              judgeModel: devModel,
+              output: {
+                judgeMode: "per-item",
+                score: { stepsPassed: 1 },
+                totals: {
+                  tokenTurns: 1,
+                  inputTokens: 100,
+                  inputTokensPerTurn: 100,
+                },
+              },
+            },
+          ],
+        },
+        {
+          caseId: "owner-holdout-a",
+          results: [1, 2, 3].map(() => ({
+            status: "PASSED",
+            judgeModel: holdoutModel,
+            output: {
+              judgeMode: "per-item",
+              score: { stepsPassed: 1 },
+              totals: {
+                tokenTurns: 1,
+                inputTokens: 100,
+                inputTokensPerTurn: 100,
+              },
+            },
+          })),
+        },
+      ],
+    });
+
+    const acrossArms = versionDeltaBySet(
+      withJudgeModel("claude-code:claude-opus-5-5"),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(acrossArms.environmentProblem).toContain(
+      "different judge models (claude-code:claude-opus-5-5 vs chatgpt-plan:gpt-6.2-astra)",
+    );
+    expect(acrossArms.meetsBar).toBe(false);
+
+    const withinReport = versionDeltaBySet(
+      withJudgeModel(
+        "claude-code:claude-opus-5-5",
+        "chatgpt-plan:gpt-6.2-astra",
+      ),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(withinReport.environmentProblem).toContain("mixes judge models");
+    expect(withinReport.meetsBar).toBe(false);
+
+    const sameModel = versionDeltaBySet(
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(sameModel.environmentProblem).toBeNull();
+    expect(sameModel.meetsBar).toBe(true);
+  });
 });

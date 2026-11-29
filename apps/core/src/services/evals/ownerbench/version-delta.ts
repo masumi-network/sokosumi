@@ -223,11 +223,24 @@ function judgeModesIn(report: ParityReport): Set<"holistic" | "per-item"> {
   return modes;
 }
 
+function judgeModelsIn(report: ParityReport): Set<string> {
+  const models = new Set<string>();
+  for (const evalCase of report.cases) {
+    if (!evalCase.caseId.startsWith("owner-")) continue;
+    for (const result of evalCase.results) {
+      if (result.status !== "PASSED" && result.status !== "FAILED") continue;
+      const raw = result.judgeModel?.trim();
+      if (raw) models.add(raw);
+    }
+  }
+  return models;
+}
+
 /**
  * Why two runs can't be compared, or null. Both must come from the same
- * environment and the same judge mode (holistic vs per-item), and a plan run's
- * must use real Jev: the stand-in routes unlike production, so it is never
- * fleet evidence.
+ * environment, the same judge mode (holistic vs per-item), and the same
+ * recorded judge model, and a plan run's must use real Jev: the stand-in
+ * routes unlike production, so it is never fleet evidence.
  */
 export function environmentMismatch(
   baseline: ParityReport,
@@ -249,6 +262,13 @@ export function environmentMismatch(
   const afterMode = afterModes?.values().next().value;
   if (beforeMode && afterMode && beforeMode !== afterMode)
     return `the runs used different judges (${beforeMode} vs ${afterMode}); re-score both under the same judge`;
+  const [beforeModels, afterModels] = [baseline, candidate].map(judgeModelsIn);
+  if ((beforeModels?.size ?? 0) > 1 || (afterModels?.size ?? 0) > 1)
+    return `a report mixes judge models (${[...(beforeModels ?? []), ...(afterModels ?? [])].join(", ")}); score every journey under one judge model`;
+  const beforeModel = beforeModels?.values().next().value;
+  const afterModel = afterModels?.values().next().value;
+  if (beforeModel && afterModel && beforeModel !== afterModel)
+    return `the runs used different judge models (${beforeModel} vs ${afterModel}); re-score both under the same judge model`;
   return null;
 }
 

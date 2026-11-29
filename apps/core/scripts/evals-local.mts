@@ -70,7 +70,15 @@ if (values.plan) {
   process.env.SOKO_BOT_PLAN_REAL_JEV ??= "1";
 }
 
-if (values.rejudge) {
+const reportRunId = values.report?.trim();
+if (values.report !== undefined) {
+  if (!reportRunId) throw new Error("--report requires a non-empty RUN_ID");
+  if (!values["json-out"]) throw new Error("--report needs --json-out");
+}
+
+const rejudgeRunId = values.rejudge?.trim();
+if (values.rejudge !== undefined) {
+  if (!rejudgeRunId) throw new Error("--rejudge requires a non-empty RUN_ID");
   if (!values["json-out"]) throw new Error("--rejudge needs --json-out");
   const requestedJudge = values.judge ?? "per-item";
   if (requestedJudge !== "per-item")
@@ -107,13 +115,12 @@ async function writeReport(runId: string, path: string) {
   await writeReportJson(await getEvalRunReport(runId), path);
 }
 
-if (values.report) {
-  if (!values["json-out"]) throw new Error("--report needs --json-out");
-  await writeReport(values.report, values["json-out"]);
+if (values.report !== undefined) {
+  await writeReport(reportRunId!, values["json-out"]!);
   process.exit(0);
 }
 
-if (values.rejudge) {
+if (values.rejudge !== undefined) {
   // Re-judging never calls the paid AI Gateway (not even real Jev), even if
   // `--plan` or `SOKO_BOT_PLAN_REAL_JEV=1` was also set in the environment.
   delete process.env.SOKO_BOT_PLAN_REAL_JEV;
@@ -149,7 +156,7 @@ if (values.rejudge) {
   const { runOutputLines } = await import(
     "@/services/evals/ownerbench/run-output"
   );
-  const report = await getEvalRunReport(values.rejudge);
+  const report = await getEvalRunReport(rejudgeRunId!);
   // A run the outbound guard invalidated (or one that never completed)
   // measured the world, not the bot: re-judging it would launder it.
   const { invalidRunReason } = await import(
@@ -158,14 +165,18 @@ if (values.rejudge) {
   const invalid = invalidRunReason(report);
   if (invalid) {
     console.error(
-      `Run ${values.rejudge} is not valid (${invalid}); not re-judged.`,
+      `Run ${rejudgeRunId} is not valid (${invalid}); not re-judged.`,
     );
     await prisma.$disconnect();
     process.exit(2);
   }
+  let fatalError: unknown = null;
   const rescored = await rejudgeEvalRunReport({
     report,
     journeys: [...OWNER_JOURNEYS, ...holdoutJourneys()],
+    onFatalError: (error) => {
+      fatalError ??= error;
+    },
     onProgress: ({ completed, total, label, status }) => {
       console.log(`  [${completed}/${total}] ${label}\t${status}`);
     },
@@ -177,6 +188,28 @@ if (values.rejudge) {
       "\nThe run holds held-out journeys: share only ownerbench-compare's totals, never per-case held-out output.",
     );
   await writeReportJson(rescored, values["json-out"]!);
+  const fatalMessage = fatalError instanceof Error ? fatalError.message : null;
+  const incompleteJudges = flatResults.filter(
+    (result) =>
+      result.status === "ERROR" &&
+      typeof result.error === "string" &&
+      (result.error.startsWith("The per-item judge was unavailable") ||
+        result.error.startsWith("Re-judging stopped early") ||
+        (fatalMessage !== null && result.error === fatalMessage)),
+  ).length;
+  if (fatalError !== null || incompleteJudges > 0) {
+    const detail =
+      fatalError instanceof Error
+        ? fatalError.message
+        : fatalError
+          ? String(fatalError)
+          : `${incompleteJudges} journey(s) could not be judged`;
+    console.error(
+      `Re-judging incomplete (${incompleteJudges} unscored journey(s)): ${detail}. Partial report written to ${values["json-out"]!}.`,
+    );
+    await prisma.$disconnect();
+    process.exit(1);
+  }
   await prisma.$disconnect();
   process.exit(0);
 }

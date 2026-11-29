@@ -592,4 +592,81 @@ describe("rejudgeEvalRunReport", () => {
     });
     expect(rescored.cases[0]?.states).toEqual(["PASSED", "ERROR"]);
   });
+
+  it("stops admitting queued journeys on quota exhaustion and strips stale prior judgeItems on failed replacements", async () => {
+    const staleItems = [
+      {
+        id: "old_item",
+        kind: "requirement",
+        passCount: 3,
+        voteCount: 3,
+        majorityPass: true,
+        votes: [{ pass: true, reason: "old claude reason" }],
+      },
+    ];
+    const makeRow = (id: string, repeat: number) => ({
+      id,
+      caseId: devJourney.id,
+      repeat,
+      status: "PASSED",
+      turnId: `t-${repeat}`,
+      checks: [{ label: "1. ok", pass: true, actual: "ok" }],
+      judge: PASS_VERDICT,
+      judgeModel: "claude-code:claude-opus-5-5",
+      output: {
+        jev: "real",
+        judgeMode: "per-item",
+        judgeItems: staleItems,
+        steps: [
+          { index: 0, kind: "owner", label: "ask", turnIds: [`t-${repeat}`] },
+        ],
+      },
+      error: null,
+      durationMs: 100,
+    });
+    const limitErr = new Error("ChatGPT plan usage limit reached.");
+    limitErr.name = "ChatGptPlanLimitError";
+    const wrapped = new Error(limitErr.message, { cause: limitErr });
+    const judgeFn = vi.fn(async () => {
+      throw wrapped;
+    });
+    const onFatalError = vi.fn();
+
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: { id: "run-quota", environment: "local-chatgpt-plan-real-jev" },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["PASSED", "PASSED", "PASSED"],
+            passRate: 1,
+            results: [makeRow("r1", 1), makeRow("r2", 2), makeRow("r3", 3)],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      concurrency: 1,
+      judgeFn,
+      onFatalError,
+    });
+
+    // Stopped immediately on row 1; rows 2 and 3 never called judgeFn.
+    expect(judgeFn).toHaveBeenCalledTimes(1);
+    expect(onFatalError).toHaveBeenCalledTimes(1);
+    expect(rescored.cases[0]?.states).toEqual(["ERROR", "ERROR", "ERROR"]);
+    for (const row of rescored.cases[0]?.results ?? []) {
+      expect(row.status).toBe("ERROR");
+      expect(row.judge).toBeNull();
+      expect(row.judgeModel).toBeNull();
+      expect(
+        (row.output as Record<string, unknown>).judgeItems,
+      ).toBeUndefined();
+    }
+    expect(rescored.cases[0]?.results[0]?.error).toContain(
+      "ChatGPT plan usage limit reached",
+    );
+    expect(rescored.cases[0]?.results[1]?.error).toContain(
+      "Re-judging stopped early",
+    );
+  });
 });

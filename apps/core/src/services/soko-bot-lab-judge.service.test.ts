@@ -49,6 +49,7 @@ import { runChatGptPlanJudge } from "@/lib/soko-bot/chatgpt-plan-judge";
 import { runClaudeCodeJudge } from "@/lib/soko-bot/claude-code-judge";
 import {
   generateSokoBotJudgeText,
+  isFatalJudgeError,
   judgeEvalChainPerItem,
   judgeEvalScenarioTurn,
   judgeSokoBotLabTurn,
@@ -694,23 +695,33 @@ describe("per-item 3-vote chain judge", () => {
       expect(generateText).not.toHaveBeenCalled();
       expect(prisma.sokoBotModelCall.create).not.toHaveBeenCalled();
 
-      // Plan usage limit must stop immediately without wasting a retry.
+      // Plan usage limit must stop immediately without wasting retries or admitting queued votes.
       vi.mocked(runChatGptPlanJudge).mockClear();
-      vi.mocked(runChatGptPlanJudge).mockRejectedValue(
-        new ChatGptPlanLimitError(),
-      );
-      await expect(
-        judgeEvalChainPerItem({
+      vi.mocked(runChatGptPlanJudge)
+        .mockResolvedValueOnce({
+          output: { pass: true, reason: "Prime vote succeeded." },
+          usage: { inputTokens: 1000, outputTokens: 25, cacheReadTokens: 0 },
+        })
+        .mockRejectedValue(new ChatGptPlanLimitError());
+      let caught: unknown = null;
+      try {
+        await judgeEvalChainPerItem({
           turnIds: ["turn-1"],
           scenario,
           roomLog: [],
-          items: [sampleItems[0]!],
-          votes: 1,
+          items: sampleItems,
+          votes: 3,
+          concurrency: 1,
           storeOnTurn: false,
           requireLocalJudge: true,
-        }),
-      ).rejects.toThrow(/usage limit reached/);
-      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(1);
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(SokoBotJudgeFailure);
+      expect(isFatalJudgeError(caught)).toBe(true);
+      // 1 prime vote + 1 failed queued vote; remaining 4 queued votes never admitted.
+      expect(runChatGptPlanJudge).toHaveBeenCalledTimes(2);
 
       // Refuses Vercel even for chatgpt-plan.
       vi.mocked(getEnv).mockReturnValue({

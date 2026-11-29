@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -114,5 +115,40 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
         journeys: [devJourney],
       }),
     ).rejects.toThrow("refuses the paid AI Gateway");
+  });
+
+  it("rejects empty or whitespace-only --rejudge and --report IDs before loading eval-runs.service", () => {
+    const tsxBin = resolve(process.cwd(), "node_modules/.bin/tsx");
+    for (const args of [
+      ["scripts/evals-local.mts", "--rejudge", "", "--json-out", "/tmp/x.json"],
+      [
+        "scripts/evals-local.mts",
+        "--rejudge",
+        "   ",
+        "--json-out",
+        "/tmp/x.json",
+      ],
+      ["scripts/evals-local.mts", "--report", "", "--json-out", "/tmp/x.json"],
+    ]) {
+      let stderr = "";
+      let status: number | null = 0;
+      try {
+        execFileSync(tsxBin, args, {
+          cwd: process.cwd(),
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            DATABASE_URL: "postgres://invalid-host-must-not-connect/none",
+          },
+        });
+      } catch (error) {
+        const err = error as { status?: number | null; stderr?: string };
+        status = err.status ?? 1;
+        stderr = err.stderr ?? "";
+      }
+      expect(status).not.toBe(0);
+      expect(stderr).toContain("requires a non-empty RUN_ID");
+    }
   });
 });

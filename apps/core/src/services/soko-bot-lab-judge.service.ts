@@ -19,6 +19,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
+  ChatGptPlanGatewayCallError,
   ChatGptPlanLimitError,
   chatGptPlanEffectiveModel,
   localChatGptPlanEnabled,
@@ -473,11 +474,7 @@ async function askStructuredJudge<T>(options: {
     } catch (error) {
       if (error instanceof SokoBotModelPolicyError) throw error;
       lastError = error;
-      if (
-        error instanceof AiGatewayBudgetError ||
-        error instanceof ChatGptPlanLimitError
-      )
-        break;
+      if (isFatalJudgeError(error)) break;
     }
   }
   // Both attempts spent tokens. Throwing without reporting them would hide a
@@ -487,7 +484,24 @@ async function askStructuredJudge<T>(options: {
       ? lastError.message
       : "Judge produced no verdict",
     usage,
+    lastError,
   );
+}
+
+/** True for quota/budget/Gateway-guard stops where admitting more judge calls is futile or unsafe. */
+export function isFatalJudgeError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current != null; depth += 1) {
+    if (
+      current instanceof ChatGptPlanLimitError ||
+      current instanceof AiGatewayBudgetError ||
+      current instanceof ChatGptPlanGatewayCallError
+    )
+      return true;
+    current =
+      current instanceof Error && "cause" in current ? current.cause : null;
+  }
+  return false;
 }
 
 async function askJudge(
@@ -513,8 +527,9 @@ export class SokoBotJudgeFailure extends SokoBotLabJudgeError {
       costUsd: number;
       inference?: ReturnType<typeof sokoBotInferenceEvidence>[];
     },
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause !== undefined ? { cause } : undefined);
   }
 }
 
@@ -773,7 +788,29 @@ export async function judgeEvalChainPerItem(input: {
   // Prime the static trajectory prompt cache before fanning out parallel votes.
   await runOne(jobs[0]!);
   const limit = pLimit(concurrency);
-  await Promise.all(jobs.slice(1).map((job) => limit(() => runOne(job))));
+  let stopError: unknown = null;
+  const settled = await Promise.allSettled(
+    jobs.slice(1).map((job) =>
+      limit(async () => {
+        if (stopError) return;
+        try {
+          await runOne(job);
+        } catch (error) {
+          stopError ??= error;
+          throw error;
+        }
+      }),
+    ),
+  );
+  const fatal = settled.find(
+    (entry): entry is PromiseRejectedResult =>
+      entry.status === "rejected" && isFatalJudgeError(entry.reason),
+  );
+  if (fatal) throw fatal.reason;
+  const firstRejected = settled.find(
+    (entry): entry is PromiseRejectedResult => entry.status === "rejected",
+  );
+  if (firstRejected) throw firstRejected.reason;
   const majority = Math.ceil(votes / 2);
   const itemResults: PerItemJudgeItemResult[] = input.items.map(
     (item, index) => {

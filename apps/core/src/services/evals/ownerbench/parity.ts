@@ -35,6 +35,7 @@ export interface ParityReport {
     caseId: string;
     results: {
       status: string;
+      judgeModel?: string | null;
       output?: unknown;
     }[];
   }[];
