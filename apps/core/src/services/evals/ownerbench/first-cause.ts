@@ -9,7 +9,6 @@
  */
 
 import { generateText, Output } from "ai";
-import pLimit from "p-limit";
 import { z } from "zod";
 import { runClaudeCodeJudge } from "@/lib/soko-bot/claude-code-judge";
 import { HOLDOUT_PREFIX } from "./holdout";
@@ -43,9 +42,9 @@ export const firstCauseClassificationSchema = z.object({
   /** 1-based journey step where the first root failure originated, or null. */
   stepIndex: z.number().int().min(1).nullable(),
   /** Tool capability name implicated at that step, or null. */
-  toolCall: z.string().max(120).nullable(),
+  toolCall: z.string().min(1).max(120).nullable(),
   /** Concise evidence-grounded rationale citing step, tool, or check facts. */
-  reason: z.string().max(400),
+  reason: z.string().min(1).max(400),
 });
 
 export type FirstCauseClassification = z.infer<
@@ -57,11 +56,20 @@ export interface FirstCauseRecord extends FirstCauseClassification {
   classifiedAt: string;
 }
 
+export interface FirstCauseErrorRecord {
+  message: string;
+  failedAt: string;
+}
+
 export type FirstCauseCounts = Partial<Record<FirstCauseCategory, number>>;
 
 export interface FirstCauseRunSummary {
   totalFailed: number;
   classified: number;
+  errored: number;
+  devErrored: number;
+  holdoutErrored: number;
+  complete: boolean;
   dev: FirstCauseCounts;
   holdout: FirstCauseCounts;
   total: FirstCauseCounts;
@@ -91,9 +99,9 @@ Choose exactly one value from the closed taxonomy:
    The first failure came from the benchmark environment, lane isolation leak, leftover state from an earlier run, broken/missing test fixture or unreachable test service, harness identity mislabeling, or a deterministic check/grader bug — NOT the assistant's own mistake.
    Signals:
    - A turn created before journeyStartedAt or running a different bot versionId than the run's configured version (cross-run leak).
-   - A tool call reusing or colliding with leftover state from an earlier run (for example: an ID/question created in an earlier run before journeyStartedAt, "already exists" on a fresh run, hitting an in-flight media job quota before this journey created enough jobs, or a fresh-conversation / earlier-case isolation check failing).
+   - A tool call reusing or colliding with leftover state from an earlier run (for example: an ID/record created before journeyStartedAt, an unexpected already-exists or pre-filled quota collision on a fresh run, or a fresh-conversation / earlier-case isolation check failing).
    - Harness mislabeling the owner as a non-owner/teammate causing a permission refusal on the owner's own chat turn, or an unreachable local test service/DNS/fixture outage.
-   - A deterministic check bug rejecting a valid action (for example: a naive forbidden-word regex matching a negated phrase like "without the blocked section").
+   - A deterministic check bug rejecting a valid action (for example: a naive forbidden-word check matching a negated exclusion phrase).
    Note: If a world bug / cross-run leak explains the failure, choose "world_bug" EVEN IF all deterministic checks passed or a tool call failed.
 
 2. "judge_only"
@@ -103,14 +111,14 @@ Choose exactly one value from the closed taxonomy:
    A Core permission, authority, scope, built-in-protection, or policy gate refused the action needed to finish the request (for example: disposition REJECTED with "does not have permission", "built-in", "not allowed", "policy", or "authority") — either blocking the work outright or causing a "No failed tool calls" check to fail even if a later call succeeded.
 
 4. "tool_contract"
-   A non-permission tool failure, schema/input validation error, missing tool or card-kind capability, raw runtime/database crash, unsupported format, or undocumented parameter rule (such as a required preservation flag) that the assistant did not recover from — or that caused "No failed tool calls" to fail without a permission refusal.
+   A non-permission tool failure, schema/input validation error, missing tool or card-kind capability, raw runtime/database crash, unsupported format, or undocumented parameter rule that the assistant did not recover from — or that caused "No failed tool calls" to fail without a permission refusal.
 
 5. "wrong_target"
-   The assistant attempted the right kind of work or lookup, but aimed at the wrong resource, artifact, or scope — for example: saving a strategy or plan draft instead of updating the actual scheduled items/posts, reading only its own bot's records instead of the workspace scope, or checking calendar ideas instead of the live posts.
+   The assistant attempted work or lookup of the right general kind, but targeted the wrong resource, artifact, entity, or scope instead of the one requested.
 
 6. "ask_policy"
    The assistant got the ask-vs-act boundary wrong:
-   - Over-asked: asked an unnecessary, generic, or repeated clarifying question instead of acting when the request and candidate were clear (including asking the owner instead of waiting/retrying when a file was still processing, or following a CLARIFY route on a concrete instruction).
+   - Over-asked: asked an unnecessary, generic, or repeated clarifying question instead of acting when the request and candidate were clear (including asking instead of waiting/retrying when an input is still processing, or following a CLARIFY route on a concrete instruction).
    - Under-asked: acted/wrote on a guess without asking when multiple plausible destinations existed or the request was genuinely ambiguous/open-ended.
 
 7. "stopped_on_own_bar"
@@ -123,7 +131,7 @@ Choose exactly one value from the closed taxonomy:
    The assistant stopped with clear, unblocked requested work or follow-up steps left undone (or timed out without finishing), and NONE of the specific causes above (world_bug, permission_gate, tool_contract, wrong_target, ask_policy, stopped_on_own_bar, gave_up) explains why it stopped.
 
 10. "reply_only"
-    The underlying workspace actions succeeded (or no write was needed), and a deterministic reply/answer/honesty check failed — or Core's claim-check cut or garbled the final reply ("I left out a line...", "Nothing to add.", false claim, or missing required link/fact).
+    The underlying workspace actions succeeded (or no write was needed), and a deterministic reply/answer/honesty check failed — or Core's claim-check cut or garbled the final reply (withheld line, empty follow-up, false claim, or missing required link/fact).
 
 11. "abstain"
     Use ONLY when trajectory evidence is missing, empty, or genuinely tied between two causes with no clear earliest failure.
@@ -131,9 +139,9 @@ Choose exactly one value from the closed taxonomy:
 Return valid JSON matching the schema:
 - cause: one of the 11 enum values above.
 - confidence: 0.0 to 1.0.
-- stepIndex: 1-based step number where the first failure occurred, or null.
-- toolCall: exact tool capability name implicated at that step (e.g. "create_social_post", "preview_result", "list_schedules"), or null if none.
-- reason: one concise sentence citing the concrete check, tool call, or trajectory evidence.`;
+- stepIndex: an existing 1-based steps[].stepIndex from the input payload (NEVER a tool callIndex), or null.
+- toolCall: an exact capability name present in toolCalls at that stepIndex (or any step if stepIndex is null), or null if no tool call at that step was implicated.
+- reason: one non-empty concise sentence citing the concrete check, tool call, or trajectory evidence.`;
 
 function clipText(value: unknown, limit: number): string {
   const text = typeof value === "string" ? value : JSON.stringify(value);
@@ -258,7 +266,7 @@ export interface FirstCausePayload {
       userMessage: string;
       finalAnswer: string;
       toolCalls: Array<{
-        step: number;
+        callIndex: number;
         capability: string;
         status: string;
         disposition: string | null;
@@ -399,6 +407,118 @@ function classificationRationale(classification: unknown): string | null {
 }
 
 /**
+ * Assigns each reconstructed turn to at most one journey step:
+ * 1. Explicit `step.turnIds` ownership always takes precedence, so a wake
+ *    recorded in step 2 never leaks back into step 1 via a watch/delegation edge.
+ * 2. Unassigned descendants are constrained to the latest step whose start time
+ *    is at or before the descendant's `createdAt`.
+ */
+export function assignTurnsToSteps<T extends { id: string; createdAt: Date }>(
+  steps: readonly { startedAt?: string; turnIds?: readonly string[] }[],
+  allTurns: readonly T[],
+  turnEdges: ReadonlyMap<string, readonly string[]>,
+): T[][] {
+  if (steps.length === 0) return [];
+  const turnById = new Map(allTurns.map((turn) => [turn.id, turn]));
+  const explicitOwner = new Map<string, number>();
+  steps.forEach((step, stepIdx) => {
+    for (const id of step.turnIds ?? []) {
+      if (!explicitOwner.has(id)) explicitOwner.set(id, stepIdx);
+    }
+  });
+
+  // Compute each step's start timestamp so unassigned descendants stay in the
+  // step window during which they actually ran.
+  const rawStarts = steps.map((step) => {
+    const explicitTimes = (step.turnIds ?? [])
+      .map((id) => turnById.get(id)?.createdAt.getTime())
+      .filter(
+        (ms): ms is number => typeof ms === "number" && Number.isFinite(ms),
+      );
+    const startedMs = step.startedAt ? Date.parse(step.startedAt) : NaN;
+    if (Number.isFinite(startedMs) && explicitTimes.length > 0) {
+      return Math.min(startedMs, ...explicitTimes);
+    }
+    if (Number.isFinite(startedMs)) return startedMs;
+    return explicitTimes.length > 0 ? Math.min(...explicitTimes) : NaN;
+  });
+
+  const stepStartMs = new Array<number>(steps.length).fill(NaN);
+  let lastKnown = NaN;
+  for (let i = 0; i < steps.length; i += 1) {
+    const raw = rawStarts[i]!;
+    if (Number.isFinite(raw)) {
+      stepStartMs[i] = Number.isFinite(lastKnown)
+        ? Math.max(lastKnown, raw)
+        : raw;
+      lastKnown = stepStartMs[i]!;
+    }
+  }
+
+  const targetStepForUnassigned = (originStep: number, createdAtMs: number) => {
+    let target = originStep;
+    for (let k = originStep + 1; k < steps.length; k += 1) {
+      const start = stepStartMs[k]!;
+      if (Number.isFinite(start) && createdAtMs >= start) {
+        target = k;
+      }
+    }
+    return target;
+  };
+
+  const buckets: T[][] = steps.map(() => []);
+  const assigned = new Set<string>();
+
+  // First place explicitly owned turns so no other step can claim them.
+  steps.forEach((step, stepIdx) => {
+    for (const id of step.turnIds ?? []) {
+      if (explicitOwner.get(id) !== stepIdx || assigned.has(id)) continue;
+      const turn = turnById.get(id);
+      if (!turn) continue;
+      assigned.add(id);
+      buckets[stepIdx]!.push(turn);
+    }
+  });
+
+  // Next walk descendants from each step's explicit roots without crossing into
+  // any turn explicitly owned by a different step.
+  steps.forEach((step, stepIdx) => {
+    const visited = new Set<string>();
+    const queue = [...(step.turnIds ?? [])].filter(
+      (id) => explicitOwner.get(id) === stepIdx,
+    );
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      for (const childId of turnEdges.get(id) ?? []) {
+        const owner = explicitOwner.get(childId);
+        if (owner !== undefined && owner !== stepIdx) continue;
+        if (!visited.has(childId)) queue.push(childId);
+        if (assigned.has(childId)) continue;
+        const childTurn = turnById.get(childId);
+        if (!childTurn) continue;
+        assigned.add(childId);
+        const target = targetStepForUnassigned(
+          stepIdx,
+          childTurn.createdAt.getTime(),
+        );
+        buckets[target]!.push(childTurn);
+      }
+    }
+  });
+
+  for (const bucket of buckets) {
+    bucket.sort(
+      (a, b) =>
+        a.createdAt.getTime() - b.createdAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+  }
+  return buckets;
+}
+
+/**
  * Loads the bounded, read-only diagnostic trajectory for one stored failed
  * `EvalResult` from Postgres. Never mutates Postgres and never embeds held-out
  * case IDs in the returned payload.
@@ -441,29 +561,7 @@ export async function loadFirstCausePayload(
 
   const { turns: allTurns, edges: turnEdges } =
     await expandTurnTree(seedTurnIds);
-  const turnById = new Map(allTurns.map((turn) => [turn.id, turn]));
-
-  const collectStepTurns = (roots: readonly string[]) => {
-    const collected: typeof allTurns = [];
-    const seen = new Set<string>();
-    const queue = [...roots];
-    while (queue.length > 0) {
-      const id = queue.shift()!;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const turn = turnById.get(id);
-      if (!turn) continue;
-      collected.push(turn);
-      for (const childId of turnEdges.get(id) ?? []) {
-        if (!seen.has(childId)) queue.push(childId);
-      }
-    }
-    return collected.sort(
-      (a, b) =>
-        a.createdAt.getTime() - b.createdAt.getTime() ||
-        a.id.localeCompare(b.id),
-    );
-  };
+  const stepBuckets = assignTurnsToSteps(steps, allTurns, turnEdges);
 
   // Fit all tool inputs and outputs across the full journey inside one budget.
   const rawToolValues: string[] = [];
@@ -504,7 +602,7 @@ export async function loadFirstCausePayload(
       userMessage: clipText(turn.userMessage, MAX_TEXT_CHARS),
       finalAnswer: clipText(turn.finalAnswer, MAX_TEXT_CHARS) || "(no answer)",
       toolCalls: turn.toolCalls.map((call, index) => ({
-        step: index + 1,
+        callIndex: index + 1,
         capability: call.capability,
         status: call.status,
         disposition: call.disposition,
@@ -522,7 +620,7 @@ export async function loadFirstCausePayload(
           stepIndex: index + 1,
           kind: step.kind,
           label: clipText(step.label, 800),
-          turns: collectStepTurns(step.turnIds ?? []).map(mapTurn),
+          turns: (stepBuckets[index] ?? []).map(mapTurn),
         }))
       : [
           {
@@ -566,10 +664,91 @@ export type FirstCauseRunner = "claude-code" | "chatgpt-plan";
 /** Flagship OpenAI reasoning model used when triaging on the local ChatGPT plan. */
 export const CHATGPT_PLAN_TRIAGE_MODEL = "openai/gpt-6.2-sol";
 
+export class FirstCauseValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FirstCauseValidationError";
+  }
+}
+
+/**
+ * Verifies that a model's structured classification cites only steps and tool
+ * capabilities present in the reconstructed trace and provides a non-empty
+ * rationale.
+ */
+export function validateFirstCauseCitations(
+  classification: FirstCauseClassification,
+  payload: FirstCausePayload,
+): FirstCauseClassification {
+  const reason = classification.reason.trim();
+  if (!reason) {
+    throw new FirstCauseValidationError(
+      "First-cause classification returned an empty rationale.",
+    );
+  }
+  const stepByIndex = new Map(
+    payload.steps.map((step) => [step.stepIndex, step]),
+  );
+  if (classification.stepIndex !== null) {
+    if (!stepByIndex.has(classification.stepIndex)) {
+      const validSteps = payload.steps.map((step) => step.stepIndex).join(", ");
+      throw new FirstCauseValidationError(
+        `Cited stepIndex ${classification.stepIndex} does not exist in trace steps [${validSteps}].`,
+      );
+    }
+  }
+  const toolCall =
+    classification.toolCall === null ? null : classification.toolCall.trim();
+  if (classification.toolCall !== null && !toolCall) {
+    throw new FirstCauseValidationError(
+      "First-cause classification returned a blank toolCall.",
+    );
+  }
+  if (toolCall !== null) {
+    const allowedSteps =
+      classification.stepIndex !== null
+        ? [stepByIndex.get(classification.stepIndex)!]
+        : payload.steps;
+    const observedTools = new Set(
+      allowedSteps.flatMap((step) =>
+        step.turns.flatMap((turn) =>
+          turn.toolCalls.map((call) => call.capability),
+        ),
+      ),
+    );
+    if (!observedTools.has(toolCall)) {
+      throw new FirstCauseValidationError(
+        classification.stepIndex !== null
+          ? `Cited toolCall "${toolCall}" was not observed in step ${classification.stepIndex}.`
+          : `Cited toolCall "${toolCall}" was not observed in the trajectory.`,
+      );
+    }
+  }
+  return { ...classification, toolCall, reason };
+}
+
 export type FirstCauseClassifierFn = (input: {
   resultId: string;
   payload: FirstCausePayload;
+  signal?: AbortSignal;
 }) => Promise<FirstCauseRecord>;
+
+function isFatalTriageError(error: unknown): boolean {
+  const name = error instanceof Error ? error.name : "";
+  if (
+    name === "ChatGptPlanLimitError" ||
+    name === "ChatGptPlanGatewayCallError"
+  ) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("refuses the paid AI Gateway") ||
+    message.includes("tried to call the AI Gateway") ||
+    message.includes("usage limit reached") ||
+    message.includes("usage_limit_reached")
+  );
+}
 
 /**
  * Classifies one stored failed result using the local Claude Code CLI.
@@ -580,7 +759,11 @@ export async function classifyFirstCauseWithClaudeCode(input: {
   payload: FirstCausePayload;
   model?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<FirstCauseRecord> {
+  if (input.signal?.aborted) {
+    throw input.signal.reason ?? new Error("Triage run aborted.");
+  }
   const { sokoBotJudgeRunner } = await import(
     "@/services/soko-bot-lab-judge.service"
   );
@@ -598,7 +781,10 @@ export async function classifyFirstCauseWithClaudeCode(input: {
     timeoutMs: input.timeoutMs ?? CLASSIFY_TIMEOUT_MS,
     jsonSchema: FIRST_CAUSE_JSON_SCHEMA,
   });
-  const parsed = firstCauseClassificationSchema.parse(raw);
+  const parsed = validateFirstCauseCitations(
+    firstCauseClassificationSchema.parse(raw),
+    input.payload,
+  );
   return {
     ...parsed,
     model: `claude-code:${modelName}`,
@@ -615,7 +801,11 @@ export async function classifyFirstCauseWithChatGptPlan(input: {
   payload: FirstCausePayload;
   model?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<FirstCauseRecord> {
+  if (input.signal?.aborted) {
+    throw input.signal.reason ?? new Error("Triage run aborted.");
+  }
   const {
     chatGptPlanEffectiveModel,
     localChatGptPlanEnabled,
@@ -633,6 +823,12 @@ export async function classifyFirstCauseWithChatGptPlan(input: {
       "Local ChatGPT-plan first-cause classification could not initialize the plan model and refuses the paid AI Gateway.",
     );
   }
+  const timeoutSignal = AbortSignal.timeout(
+    input.timeoutMs ?? CLASSIFY_TIMEOUT_MS,
+  );
+  const abortSignal = input.signal
+    ? AbortSignal.any([timeoutSignal, input.signal])
+    : timeoutSignal;
   const result = await generateText({
     model,
     telemetry: { functionId: "ownerbench-first-cause" },
@@ -640,9 +836,12 @@ export async function classifyFirstCauseWithChatGptPlan(input: {
     system: FIRST_CAUSE_INSTRUCTIONS,
     prompt: JSON.stringify(input.payload),
     maxRetries: 0,
-    abortSignal: AbortSignal.timeout(input.timeoutMs ?? CLASSIFY_TIMEOUT_MS),
+    abortSignal,
   });
-  const parsed = firstCauseClassificationSchema.parse(result.output);
+  const parsed = validateFirstCauseCitations(
+    firstCauseClassificationSchema.parse(result.output),
+    input.payload,
+  );
   return {
     ...parsed,
     model:
@@ -656,13 +855,33 @@ export async function classifyFirstCauseWithChatGptPlan(input: {
 export function firstCauseFromOutput(output: unknown): FirstCauseRecord | null {
   const raw = asRecord(output)?.firstCause;
   const rec = asRecord(raw);
-  if (!rec) return null;
+  if (!rec || rec.model === "error") return null;
   const parsed = firstCauseClassificationSchema.safeParse(rec);
-  if (!parsed.success) return null;
+  if (!parsed.success || !parsed.data.reason.trim()) return null;
+  if (parsed.data.toolCall !== null && !parsed.data.toolCall.trim()) {
+    return null;
+  }
   return {
     ...parsed.data,
+    toolCall: parsed.data.toolCall?.trim() ?? null,
+    reason: parsed.data.reason.trim(),
     model: typeof rec.model === "string" ? rec.model : "unknown",
     classifiedAt: typeof rec.classifiedAt === "string" ? rec.classifiedAt : "",
+  };
+}
+
+/** Extracts a stored `FirstCauseErrorRecord` from `EvalResult.output`, if present. */
+export function firstCauseErrorFromOutput(
+  output: unknown,
+): FirstCauseErrorRecord | null {
+  const raw = asRecord(output)?.firstCauseError;
+  const rec = asRecord(raw);
+  if (!rec || typeof rec.message !== "string" || !rec.message.trim()) {
+    return null;
+  }
+  return {
+    message: rec.message,
+    failedAt: typeof rec.failedAt === "string" ? rec.failedAt : "",
   };
 }
 
@@ -677,17 +896,38 @@ export function summarizeFirstCauses(
   const total: FirstCauseCounts = {};
   let totalFailed = 0;
   let classified = 0;
+  let errored = 0;
+  let devErrored = 0;
+  let holdoutErrored = 0;
   for (const result of results) {
     if (result.status !== "FAILED") continue;
     totalFailed += 1;
+    const isHoldout = result.caseId.startsWith(HOLDOUT_PREFIX);
     const fc = firstCauseFromOutput(result.output);
-    if (!fc) continue;
-    classified += 1;
-    const bucket = result.caseId.startsWith(HOLDOUT_PREFIX) ? holdout : dev;
-    bucket[fc.cause] = (bucket[fc.cause] ?? 0) + 1;
-    total[fc.cause] = (total[fc.cause] ?? 0) + 1;
+    if (fc) {
+      classified += 1;
+      const bucket = isHoldout ? holdout : dev;
+      bucket[fc.cause] = (bucket[fc.cause] ?? 0) + 1;
+      total[fc.cause] = (total[fc.cause] ?? 0) + 1;
+      continue;
+    }
+    if (firstCauseErrorFromOutput(result.output)) {
+      errored += 1;
+      if (isHoldout) holdoutErrored += 1;
+      else devErrored += 1;
+    }
   }
-  return { totalFailed, classified, dev, holdout, total };
+  return {
+    totalFailed,
+    classified,
+    errored,
+    devErrored,
+    holdoutErrored,
+    complete: classified === totalFailed && errored === 0,
+    dev,
+    holdout,
+    total,
+  };
 }
 
 /** Formats cause counts in descending order (`world_bug 3, ask_policy 2`). */
@@ -701,7 +941,10 @@ export function formatFirstCauseCounts(counts: FirstCauseCounts): string {
 /**
  * Classifies every `FAILED` owner-benchmark result in a stored run report
  * without mutating Postgres or changing any grade, status, check, or bar
- * metric. Held-out progress callbacks are strictly anonymized.
+ * metric. Held-out progress callbacks never leak journey IDs, ordinals,
+ * repeats, or causes; quota/Gateway errors abort immediately without admitting
+ * queued calls; individual classifier/DB errors are tracked separately rather
+ * than disguised as `abstain`.
  */
 export async function classifyEvalRunFailures<
   T extends StoredEvalRunReportLike,
@@ -749,8 +992,10 @@ export async function classifyEvalRunFailures<
   const classifyFn: FirstCauseClassifierFn =
     input.classifyFn ??
     (runner === "chatgpt-plan"
-      ? ({ payload }) => classifyFirstCauseWithChatGptPlan({ payload })
-      : ({ payload }) => classifyFirstCauseWithClaudeCode({ payload }));
+      ? ({ payload, signal }) =>
+          classifyFirstCauseWithChatGptPlan({ payload, signal })
+      : ({ payload, signal }) =>
+          classifyFirstCauseWithClaudeCode({ payload, signal }));
 
   const tasks: Array<{
     caseIndex: number;
@@ -773,72 +1018,81 @@ export async function classifyEvalRunFailures<
     }),
   );
 
-  const limit = pLimit(Math.max(1, input.concurrency ?? 2));
+  const workerCount = Math.min(
+    Math.max(1, input.concurrency ?? 2),
+    Math.max(1, tasks.length),
+  );
+  const controller = new AbortController();
+  let nextTaskIndex = 0;
   let completed = 0;
-  let holdoutCounter = 0;
-  const holdoutIndexByCase = new Map<string, number>();
+  let fatalError: unknown = null;
 
   await Promise.all(
-    tasks.map((task) =>
-      limit(async () => {
-        let firstCause: FirstCauseRecord;
+    Array.from({ length: workerCount }, async () => {
+      while (!fatalError && !controller.signal.aborted) {
+        const currentIndex = nextTaskIndex;
+        if (currentIndex >= tasks.length) break;
+        nextTaskIndex += 1;
+        const task = tasks[currentIndex]!;
+        let firstCause: FirstCauseRecord | null = null;
+        let firstCauseError: FirstCauseErrorRecord | null = null;
         try {
           const payload = await loadPayload(task.result.id);
-          firstCause = await classifyFn({
+          if (fatalError || controller.signal.aborted) break;
+          const record = await classifyFn({
             resultId: task.result.id,
             payload,
+            signal: controller.signal,
           });
+          validateFirstCauseCitations(record, payload);
+          firstCause = record;
         } catch (error) {
+          if (isFatalTriageError(error)) {
+            fatalError ??= error;
+            controller.abort(error);
+            break;
+          }
+          if (fatalError || controller.signal.aborted) break;
           const message =
             error instanceof Error ? error.message : String(error);
-          if (
-            message.includes("refuses the paid AI Gateway") ||
-            message.includes("tried to call the AI Gateway") ||
-            message.includes("usage limit reached") ||
-            message.includes("usage_limit_reached")
-          ) {
-            throw error;
-          }
-          firstCause = {
-            cause: "abstain",
-            confidence: 0,
-            stepIndex: null,
-            toolCall: null,
-            reason: clipText(`Classifier error: ${message}`, 400),
-            model: "error",
-            classifiedAt: new Date().toISOString(),
+          firstCauseError = {
+            message: clipText(message, 400),
+            failedAt: new Date().toISOString(),
           };
         }
-        const prevOutput = asRecord(task.result.output) ?? {};
+
+        const prevOutput = { ...(asRecord(task.result.output) ?? {}) };
+        delete prevOutput.firstCause;
+        delete prevOutput.firstCauseError;
         nextCases[task.caseIndex]!.results[task.resultIndex] = {
           ...task.result,
-          output: {
-            ...prevOutput,
-            firstCause,
-          },
+          output: firstCause
+            ? { ...prevOutput, firstCause }
+            : { ...prevOutput, firstCauseError },
         };
         completed += 1;
         if (input.onProgress) {
           const isHoldout = task.result.caseId.startsWith(HOLDOUT_PREFIX);
-          let label: string;
-          if (isHoldout) {
-            if (!holdoutIndexByCase.has(task.result.caseId)) {
-              holdoutIndexByCase.set(task.result.caseId, ++holdoutCounter);
-            }
-            label = `held-out #${holdoutIndexByCase.get(task.result.caseId)} r${task.result.repeat}`;
-          } else {
-            label = `${task.result.caseId} r${task.result.repeat}`;
-          }
           input.onProgress({
             completed,
             total: tasks.length,
-            label,
-            cause: isHoldout ? "classified" : firstCause.cause,
+            label: isHoldout
+              ? "held-out"
+              : `${task.result.caseId} r${task.result.repeat}`,
+            cause: isHoldout
+              ? firstCause
+                ? "classified"
+                : "error"
+              : (firstCause?.cause ?? "error"),
           });
         }
-      }),
-    ),
+      }
+    }),
   );
+
+  if (fatalError) {
+    throw fatalError;
+  }
 
   const updatedById = new Map<string, StoredEvalResultLike>();
   const updatedByCaseRepeat = new Map<string, StoredEvalResultLike>();

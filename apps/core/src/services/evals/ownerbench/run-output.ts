@@ -5,6 +5,7 @@
  * evaluator's `--json-out` file.
  */
 import {
+  firstCauseErrorFromOutput,
   firstCauseFromOutput,
   formatFirstCauseCounts,
   summarizeFirstCauses,
@@ -32,18 +33,25 @@ function progress(output: unknown): string {
 
 function firstCauseColumn(output: unknown): string {
   const fc = firstCauseFromOutput(output);
-  if (!fc) return "";
-  const detail = [fc.stepIndex != null ? `s${fc.stepIndex}` : null, fc.toolCall]
-    .filter(Boolean)
-    .join(" ");
-  return detail ? `cause:${fc.cause} (${detail})` : `cause:${fc.cause}`;
+  if (fc) {
+    const detail = [
+      fc.stepIndex != null ? `s${fc.stepIndex}` : null,
+      fc.toolCall,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return detail ? `cause:${fc.cause} (${detail})` : `cause:${fc.cause}`;
+  }
+  if (firstCauseErrorFromOutput(output)) return "cause:error";
+  return "";
 }
 
 export function runOutputLines(results: readonly RunResultRow[]): string[] {
   const hasAnyDevFirstCause = results.some(
     (result) =>
       !result.caseId.startsWith(HOLDOUT_PREFIX) &&
-      firstCauseFromOutput(result.output) !== null,
+      (firstCauseFromOutput(result.output) !== null ||
+        firstCauseErrorFromOutput(result.output) !== null),
   );
   const held = results.filter((result) =>
     result.caseId.startsWith(HOLDOUT_PREFIX),
@@ -69,9 +77,17 @@ export function runOutputLines(results: readonly RunResultRow[]): string[] {
     held.filter((result) => result.status === status).length;
   const unscored = held.length - count("PASSED") - count("FAILED");
   const journeys = new Set(held.map((result) => result.caseId)).size;
-  const heldCauses = formatFirstCauseCounts(summarizeFirstCauses(held).holdout);
-  const causeSuffix = heldCauses
-    ? ` First causes (triage only): ${heldCauses}.`
+  const heldSummary = summarizeFirstCauses(held);
+  const heldCauses = formatFirstCauseCounts(heldSummary.holdout);
+  const heldCauseParts: string[] = [];
+  if (heldCauses) heldCauseParts.push(heldCauses);
+  if (heldSummary.holdoutErrored > 0) {
+    heldCauseParts.push(
+      `${heldSummary.holdoutErrored} failed to classify (incomplete)`,
+    );
+  }
+  const causeSuffix = heldCauseParts.length
+    ? ` First causes (triage only): ${heldCauseParts.join("; ")}.`
     : "";
   return [
     ...lines,

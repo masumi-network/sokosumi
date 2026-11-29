@@ -168,7 +168,9 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
       resolve(process.cwd(), "scripts/evals-local.mts"),
       "utf8",
     );
-    const triageEnvIdx = cliSource.indexOf("if (values.triage) {");
+    const triageEnvIdx = cliSource.indexOf(
+      "if (values.triage !== undefined) {",
+    );
     const triageRunIdx = cliSource.indexOf(
       "await assertClaudeCodeJudgeAvailable()",
       triageEnvIdx,
@@ -181,5 +183,40 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     expect(triageRunIdx).toBeGreaterThan(triageEnvIdx);
     expect(triagePlanJevOffIdx).toBeGreaterThan(triageEnvIdx);
     expect(triagePlanJevOffIdx).toBeLessThan(triageRunIdx);
+  });
+
+  it("rejects empty and whitespace-only --triage run IDs before importing or starting live evals", async () => {
+    const createEvalRunMock = vi.fn();
+    const tickEvalRunsMock = vi.fn();
+    const savedArgv = process.argv;
+    vi.doMock("@/services/evals/eval-runs.service", () => ({
+      createEvalRun: createEvalRunMock,
+      tickEvalRuns: tickEvalRunsMock,
+      getEvalRunReport: vi.fn(),
+    }));
+    try {
+      for (const blankId of ["", "   "]) {
+        vi.resetModules();
+        vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", undefined);
+        vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", undefined);
+        process.argv = [
+          "node",
+          "evals-local.mts",
+          "--triage",
+          blankId,
+          "--json-out",
+          "/tmp/b9-never.json",
+        ];
+        const cliPath = resolve(process.cwd(), "scripts/evals-local.mts");
+        await expect(import(/* @vite-ignore */ cliPath)).rejects.toThrow(
+          "--triage requires a non-empty RUN_ID",
+        );
+      }
+      expect(createEvalRunMock).not.toHaveBeenCalled();
+      expect(tickEvalRunsMock).not.toHaveBeenCalled();
+    } finally {
+      process.argv = savedArgv;
+      vi.doUnmock("@/services/evals/eval-runs.service");
+    }
   });
 });

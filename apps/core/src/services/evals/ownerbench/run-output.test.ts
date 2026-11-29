@@ -75,4 +75,34 @@ describe("evals:local's finished-run lines", () => {
       /owner-holdout-secret|secret_tool|secret holdout rationale/,
     );
   });
+
+  it("prints cause:error on dev classifier failures and marks held-out incomplete without leaking details", () => {
+    const lines = runOutputLines([
+      {
+        ...row("owner-a", 1, "FAILED"),
+        output: {
+          firstCauseError: {
+            message: "timed out",
+            failedAt: "2026-11-29T00:00:00.000Z",
+          },
+        },
+      },
+      {
+        ...row("owner-holdout-secret", 1, "FAILED"),
+        output: {
+          firstCauseError: {
+            message: "secret timeout detail",
+            failedAt: "2026-11-29T00:00:00.000Z",
+          },
+        },
+      },
+    ]);
+    expect(lines).toEqual([
+      "owner-a\tr1\tFAILED\t1s\t\t\tcause:error",
+      "Held-out set: 1 journeys, 1 repeats: 0 passed, 1 failed, 0 did not score (complete). First causes (triage only): 1 failed to classify (incomplete). Per-case results are only in the --json-out file.",
+    ]);
+    expect(lines.join("\n")).not.toMatch(
+      /owner-holdout-secret|secret timeout detail/,
+    );
+  });
 });

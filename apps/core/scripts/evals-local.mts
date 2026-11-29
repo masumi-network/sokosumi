@@ -92,12 +92,18 @@ if (values.rejudge) {
   process.env.OWNERBENCH_JUDGE_MODE = "per-item";
 }
 
-if (values.rejudge && values.triage) {
+if (values.rejudge !== undefined && values.triage !== undefined) {
   throw new Error("--rejudge and --triage cannot be combined");
 }
 
-if (values.triage) {
-  if (!values["json-out"]) throw new Error("--triage needs --json-out");
+const triageRunId =
+  values.triage !== undefined ? values.triage.trim() : undefined;
+
+if (values.triage !== undefined) {
+  if (!triageRunId) {
+    throw new Error("--triage requires a non-empty RUN_ID");
+  }
+  if (!values["json-out"]?.trim()) throw new Error("--triage needs --json-out");
   const explicitRunner = process.env.SOKO_BOT_JUDGE_RUNNER?.trim();
   if (values.plan) {
     if (explicitRunner === "gateway") {
@@ -201,7 +207,7 @@ if (values.rejudge && values.triage) {
   throw new Error("--rejudge and --triage cannot be combined");
 }
 
-if (values.triage) {
+if (triageRunId !== undefined) {
   const triageRunner = values.plan ? "chatgpt-plan" : "claude-code";
   if (triageRunner === "chatgpt-plan") {
     // Install the AI Gateway fetch guard and verify the local ChatGPT plan
@@ -232,10 +238,10 @@ if (values.triage) {
   const { runOutputLines } = await import(
     "@/services/evals/ownerbench/run-output"
   );
-  const report = await getEvalRunReport(values.triage);
+  const report = await getEvalRunReport(triageRunId);
   if (report.run.status === "QUEUED" || report.run.status === "RUNNING") {
     console.error(
-      `Run ${values.triage} is still ${report.run.status}; wait for it to finish before triaging.`,
+      `Run ${triageRunId} is still ${report.run.status}; wait for it to finish before triaging.`,
     );
     await prisma.$disconnect();
     process.exit(2);
@@ -244,25 +250,34 @@ if (values.triage) {
     report,
     runner: triageRunner,
     onProgress: ({ completed, total, label, cause }) => {
-      console.log(`  [${completed}/${total}] ${label}\t${cause}`);
+      if (label === "held-out") {
+        console.log(`  [${completed}/${total}] held-out`);
+      } else {
+        console.log(`  [${completed}/${total}] ${label}\t${cause}`);
+      }
     },
   });
   const flatResults = triaged.cases.flatMap((evalCase) => evalCase.results);
   for (const line of runOutputLines(flatResults)) console.log(line);
   const summary = triaged.firstCauseSummary;
+  const completeness = summary.complete
+    ? "complete"
+    : `incomplete — ${summary.errored} classifier error(s)`;
   console.log(
-    `\nFirst-cause triage (${summary.classified}/${summary.totalFailed} failed results; triage aid only, grades unchanged):`,
+    `\nFirst-cause triage (${summary.classified}/${summary.totalFailed} failed results; ${completeness}; triage aid only, grades unchanged):`,
   );
-  console.log(`  Dev:      ${formatFirstCauseCounts(summary.dev) || "none"}`);
   console.log(
-    `  Held-out: ${formatFirstCauseCounts(summary.holdout) || "none"}`,
+    `  Dev:      ${formatFirstCauseCounts(summary.dev) || "none"}${summary.devErrored > 0 ? ` (+ ${summary.devErrored} errored)` : ""}`,
   );
-  if (Object.keys(summary.holdout).length > 0) {
+  console.log(
+    `  Held-out: ${formatFirstCauseCounts(summary.holdout) || "none"}${summary.holdoutErrored > 0 ? ` (+ ${summary.holdoutErrored} errored)` : ""}`,
+  );
+  if (Object.keys(summary.holdout).length > 0 || summary.holdoutErrored > 0) {
     console.log(
       "\nThe run holds held-out journeys: share only aggregate cause totals, never per-case held-out output from --json-out.",
     );
   }
-  await writeReportJson(triaged, values["json-out"]!);
+  await writeReportJson(triaged, values["json-out"]!.trim());
   await prisma.$disconnect();
   process.exit(0);
 }
