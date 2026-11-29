@@ -70,25 +70,25 @@ const SETS: Record<CusoEnv, React.ReactNode> = {
       {/* The desk. */}
       <rect
         className="ce-paper ce-ink"
-        x="-50"
+        x="-400"
         y="148"
-        width="340"
+        width="1040"
         height="10"
       />
       <rect
         className="ce-paper ce-ink"
-        x="-50"
+        x="-400"
         y="158"
-        width="340"
+        width="1040"
         height="64"
       />
-      <path className="ce-ink" d="M-50 170h340" />
+      <path className="ce-ink" d="M-400 170h1040" />
     </>
   ),
   wall: (
     <>
-      <rect className="ce-wall" x="-50" y="30" width="340" height="192" />
-      <path className="ce-ink" d="M-50 208h340" />
+      <rect className="ce-wall" x="-400" y="30" width="1040" height="192" />
+      <path className="ce-ink" d="M-400 208h1040" />
       {/* The whiteboard. */}
       <rect
         className="ce-paper ce-ink"
@@ -134,9 +134,9 @@ const SETS: Record<CusoEnv, React.ReactNode> = {
   room: (
     <>
       {/* Wall above, floor below, the horizon between. */}
-      <rect className="ce-wall" x="-50" y="30" width="340" height="140" />
-      <rect className="ce-paper" x="-50" y="170" width="340" height="60" />
-      <path className="ce-ink" d="M-50 170h340" />
+      <rect className="ce-wall" x="-400" y="30" width="1040" height="140" />
+      <rect className="ce-paper" x="-400" y="170" width="1040" height="60" />
+      <path className="ce-ink" d="M-400 170h1040" />
       {/* The window, and the light it throws on the floor. */}
       <path className="ce-light" d="M-12 128h66l62 76H34z" />
       <rect
@@ -166,6 +166,7 @@ const SETS: Record<CusoEnv, React.ReactNode> = {
   ),
   depth: (
     <>
+      <rect className="ce-paper" x="-400" y="196" width="1040" height="26" />
       <g className="ce-far">
         <path
           className="ce-wall"
@@ -184,7 +185,7 @@ const SETS: Record<CusoEnv, React.ReactNode> = {
           d="M-70 222c2-22 8-34 16-44 2 14 6 28 10 44zM-30 222c4-16 12-26 22-32 0 12 0 22 2 32zM190 222c0-18 4-30 12-40 4 12 6 26 6 40zM226 222c4-24 14-34 26-42 0 18-4 30-8 42zM262 222c2-16 8-26 16-32 2 12 2 22 4 32z"
         />
       </g>
-      <path className="ce-ink" d="M-90 222h420" />
+      <path className="ce-ink" d="M-400 222h1040" />
     </>
   ),
 };
