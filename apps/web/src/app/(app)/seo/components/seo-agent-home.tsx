@@ -51,7 +51,7 @@ import {
   seoRunningCheck,
 } from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
-import { seoSearchTraffic } from "./seo-statistics-model";
+import { savedSeoStatistics, seoSearchTraffic } from "./seo-statistics-model";
 import { SeoStrategyLine } from "./seo-strategy";
 import { lastRuleCheck, seoSummary } from "./seo-summary-model";
 import { seoWorklistEvidence } from "./seo-worklist-evidence";
@@ -318,10 +318,14 @@ function SeoAgentPanel({
     canRequestAnalysis &&
     !model.filters.from &&
     !model.filters.to;
+  // With saved figures in view a read brings new ones: it refreshes, and the saved figures stay until it ends.
+  const refreshing = savedSeoStatistics(model.data.metrics)
+    ? t("agent.refreshingAgain")
+    : t("agent.refreshing");
   const upkeep =
     statisticsSync.state === "loading" ? (
       <p role="status" className="text-muted-foreground text-sm">
-        {t("agent.refreshing")}
+        {refreshing}
       </p>
     ) : statisticsSync.state === "failed" ? (
       <div role="alert" className="space-y-2 text-sm">
@@ -356,6 +360,9 @@ function SeoAgentPanel({
       </p>
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
       {banner}
+      {analyticsStep && !setup ? (
+        <SeoAgentStatistics model={model} line={analyticsLine} />
+      ) : null}
       {/* Keep the pending approval above the plan, and its supporting charts below the next action. */}
       {setup ? null : message ? (
         <SeoPlanMessage
@@ -514,9 +521,6 @@ function SeoAgentPanel({
           ) : null}
         </div>
       )}
-      {analyticsStep && !setup ? (
-        <SeoAgentStatistics model={model} line={analyticsLine} />
-      ) : null}
       {!setup && <SeoAgentGraphics model={model} />}
       {/* The setup card has no line for upkeep, so it sits under the card. */}
       {setup && upkeep ? <div className="px-2">{upkeep}</div> : null}

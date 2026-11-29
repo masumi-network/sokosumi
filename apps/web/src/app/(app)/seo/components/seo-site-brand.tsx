@@ -4,6 +4,7 @@ import { seoSearchTypeHasQueries } from "@sokosumi/utils";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   SEO_BRAND_BUCKETS,
@@ -110,17 +111,20 @@ export function SeoSiteBrand({
               )}
             </p>
           </>
+        ) : loading ? (
+          // The shares and the chart as bones while the split of a new term list loads; the status text is for a
+          // screen reader.
+          <div role="status" aria-busy="true" className="space-y-3">
+            <p className="sr-only">{t("siteTraffic.brandLoading")}</p>
+            <Skeleton className="h-7 w-64 max-w-full" />
+            <Skeleton className="h-40 w-full" />
+          </div>
         ) : (
-          <p
-            className="text-muted-foreground text-sm"
-            role={loading ? "status" : undefined}
-          >
+          <p className="text-muted-foreground text-sm">
             {t(
               !terms.length
                 ? "siteTraffic.brandEmpty"
-                : loading
-                  ? "siteTraffic.brandLoading"
-                  : "siteTraffic.brandUnavailable",
+                : "siteTraffic.brandUnavailable",
             )}
           </p>
         )}

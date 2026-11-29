@@ -384,28 +384,32 @@ export function SeoAnalysisDialog({
               {t("analysis.publicLinkScope", { limit: SEO_MAX_PAGES })}
             </p>
           )}
-          {full && (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="seo-include-property-totals"
-                name="includePropertyTotals"
-                defaultChecked
-              />
-              <Label htmlFor="seo-include-property-totals">
-                {t("analysis.includePropertyTotals")}
-              </Label>
-            </div>
-          )}
           {full ? (
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="seo-include-sitemaps"
-                name="includeSitemaps"
-                defaultChecked
-              />
-              <Label htmlFor="seo-include-sitemaps">
-                {t("analysis.includeSitemaps")}
-              </Label>
+            // Both inclusions share one audience, so one notice says who sees them.
+            <div className="space-y-3">
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="seo-include-property-totals"
+                  name="includePropertyTotals"
+                  defaultChecked
+                />
+                <Label htmlFor="seo-include-property-totals">
+                  {t("analysis.includePropertyTotals")}
+                </Label>
+              </div>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="seo-include-sitemaps"
+                  name="includeSitemaps"
+                  defaultChecked
+                />
+                <Label htmlFor="seo-include-sitemaps">
+                  {t("analysis.includeSitemaps")}
+                </Label>
+              </div>
+              <p className="text-muted-foreground text-sm">
+                {t("analysis.includeShared")}
+              </p>
             </div>
           ) : null}
           {form.selectingProperty ? (

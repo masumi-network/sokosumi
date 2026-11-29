@@ -162,6 +162,33 @@ describe("native SEO connection consent", () => {
     }
   });
 
+  it("tells a screen reader that the connection is being checked, where it draws a bone", async () => {
+    const status = Promise.withResolvers<Response>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => status.promise),
+    );
+    show(vi.fn());
+    const wait = screen.getByRole("status");
+    expect(wait).toHaveAttribute("aria-busy", "true");
+    expect(wait).toHaveTextContent("Checking the Google connection…");
+    expect(wait.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+    status.resolve(
+      new Response(
+        JSON.stringify({
+          provider: "search_console",
+          name: "Search Console",
+          status: "not_connected",
+          source: "none",
+          canResume: false,
+          pendingConnectionId: null,
+        }),
+        { status: 200 },
+      ),
+    );
+    await connectButton();
+  });
+
   it("checks status on mount without starting OAuth or assistant setup", async () => {
     show();
     expect(await connectButton()).toBeEnabled();

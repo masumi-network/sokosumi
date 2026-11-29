@@ -5,6 +5,7 @@ import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -110,6 +111,9 @@ function SeoTrafficContent({
     (live.totals !== null ||
       live.pages.length > 0 ||
       Boolean(live.daily?.length));
+  // The first read of a selection: nothing of it is in view yet, so its report is loading, not missing.
+  const loading =
+    canChooseScope && !tooMany && !live && !retry && (pending || available);
   // Nothing measured yet: one card says what to connect. A second empty card would ask for the same account.
   const hasSaved = Boolean(
     model.data.metrics.length ||
@@ -119,6 +123,11 @@ function SeoTrafficContent({
       model.data.landingPages ||
       model.data.aiAssistantPages,
   );
+  const waitingForConnection =
+    !hasSaved &&
+    !canChooseScope &&
+    pending &&
+    model.data.availableActions.canSyncMetrics;
   const saved = (
     <>
       <SeoMeasurements model={model} />
@@ -145,6 +154,8 @@ function SeoTrafficContent({
               model={model}
               brandLoading={query.isPlaceholderData}
             />
+          ) : loading ? (
+            <SeoSiteTrafficSkeleton />
           ) : live ? (
             <p role="status" className="text-muted-foreground text-sm">
               {t("siteTraffic.noRows")}
@@ -160,15 +171,12 @@ function SeoTrafficContent({
             <p role="status">
               {tooMany
                 ? t("selectPagesLimit", { count: SEO_MAX_PAGES })
-                : t(
-                    pending || available
-                      ? "siteTraffic.loading"
-                      : "siteTraffic.unavailable",
-                  )}
+                : t("siteTraffic.unavailable")}
             </p>
           )}
         </>
       )}
+      {/* While the first read runs, the setup card would ask for what is already on its way. */}
       {hasSaved ? (
         <details className="space-y-3" open={canChooseScope ? undefined : true}>
           <SeoFoldSummary
@@ -178,9 +186,39 @@ function SeoTrafficContent({
           </SeoFoldSummary>
           {saved}
         </details>
-      ) : hasReport ? null : (
+      ) : waitingForConnection ? (
+        <SeoSiteTrafficSkeleton />
+      ) : hasReport || loading ? null : (
         saved
       )}
+    </div>
+  );
+}
+
+/** The report's shape while its first read runs: the two sections of the report, as bones. The Skeleton pulse
+ * stops under reduced motion; the status text is for a screen reader. */
+function SeoSiteTrafficSkeleton() {
+  const t = useTranslations("App.Seo");
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      data-testid="seo-site-traffic-loading"
+      className="space-y-5"
+    >
+      <p className="sr-only">{t("siteTraffic.loading")}</p>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-48 w-full rounded-lg" />
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-28" />
+        <div className="space-y-2">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton key={row} className="h-8 w-full" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

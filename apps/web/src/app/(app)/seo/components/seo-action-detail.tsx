@@ -37,8 +37,9 @@ const TINT: Record<SeoIssueSeverity | "none", { fill: string; edge: string }> =
   };
 
 /**
- * An action in the dialog of the Agent tab: a head with the title and its facts, the body in titled parts, and
- * the buttons in a bar at the foot. The details show at once; a dialog has the room a row does not.
+ * An action in the dialog of the Agent tab: a head with the title first, then its page and its facts; a body in
+ * titled parts, the change before its reasons and the evidence; and the buttons in a bar at the foot. The details
+ * show at once; a dialog has the room a row does not.
  */
 export function SeoActionDetail({
   action,
@@ -79,35 +80,9 @@ export function SeoActionDetail({
     <>
       {/* The top padding keeps the close button clear of the title. */}
       <div className="space-y-2 border-b px-6 pt-6 pb-4">
-        <div lang="en" className="flex flex-wrap items-center gap-1.5 pe-8">
-          {severity ? (
-            <Chip
-              title={report(`severityHint.${severity}`)}
-              className={tint.fill}
-              mark={SEO_SEVERITY_MARK_CLASS[severity]}
-            >
-              {report(`severity.${severity}`)}
-            </Chip>
-          ) : (
-            <Chip className="text-muted-foreground border">
-              {report(`actions.kind.${action.kind}`)}
-            </Chip>
-          )}
-          {action.status !== "recommended" &&
-          action.status !== "needs_review" ? (
-            <Chip className="text-muted-foreground border">
-              {report(`actions.${action.status}`)}
-            </Chip>
-          ) : null}
-          {action.effort !== "unknown" && (
-            <Chip className="bg-muted text-muted-foreground" title={effort}>
-              {effort}
-            </Chip>
-          )}
-        </div>
         <DialogTitle
           lang="en"
-          className="text-lg leading-snug font-semibold break-words"
+          className="pe-8 text-lg leading-snug font-semibold break-words"
         >
           {action.title}
         </DialogTitle>
@@ -143,6 +118,33 @@ export function SeoActionDetail({
             ],
           ]}
         />
+        {/* The impact, the state and the effort describe the action; they stand under its page, not over its title. */}
+        <div lang="en" className="flex flex-wrap items-center gap-1.5">
+          {severity ? (
+            <Chip
+              title={report(`severityHint.${severity}`)}
+              className={tint.fill}
+              mark={SEO_SEVERITY_MARK_CLASS[severity]}
+            >
+              {report(`severity.${severity}`)}
+            </Chip>
+          ) : (
+            <Chip className="text-muted-foreground border">
+              {report(`actions.kind.${action.kind}`)}
+            </Chip>
+          )}
+          {action.status !== "recommended" &&
+          action.status !== "needs_review" ? (
+            <Chip className="text-muted-foreground border">
+              {report(`actions.${action.status}`)}
+            </Chip>
+          ) : null}
+          {action.effort !== "unknown" && (
+            <Chip className="bg-muted text-muted-foreground" title={effort}>
+              {effort}
+            </Chip>
+          )}
+        </div>
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
@@ -152,55 +154,22 @@ export function SeoActionDetail({
             {report("actions.why")}
           </h3>
         )}
-        <p
-          lang="en"
-          className={cn(
-            "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
-            tint.fill,
-            tint.edge,
-          )}
-        >
-          {finding}
-          {problem?.footnote ? ` ${problem.footnote}` : null}
-        </p>
-        {/* The change comes first after the finding: it is what the owner acts on. Before and after stack, so a
-            long title reads on whole lines and the two boxes start at the same edge. */}
-        {overview.hasMeasuredGoal(action) && model.data.landingPages && (
-          <DetailPart title={report("actions.priorityReason")}>
-            <p>
-              {report("actions.measuredGoal", {
-                from: model.data.landingPages.from,
-                to: model.data.landingPages.to,
-              })}
-            </p>
-          </DetailPart>
-        )}
-        {action.impact && <SeoActionImpact impact={action.impact} />}
-        {action.followUpReview && (
-          <DetailPart title={report("actions.reviewAgain")}>
-            <p lang="en">{seoFollowUpText(action.followUpReview, report)}</p>
-            {!("beforePeriod" in action.followUpReview) &&
-              action.followUpReview.baselineObservationId !==
-                action.observationId && (
-                <SeoSource
-                  named
-                  observationId={action.followUpReview.baselineObservationId}
-                  workspace={model.data}
-                >
-                  {report("actions.originalMeasurement")}
-                </SeoSource>
-              )}
-            {!("beforePeriod" in action.followUpReview) && (
-              <SeoSource
-                named
-                observationId={action.followUpReview.observationId}
-                workspace={model.data}
-              >
-                {report("actions.laterMeasurement")}
-              </SeoSource>
+        {(problem || action.decision) && (
+          <p
+            lang="en"
+            className={cn(
+              "rounded-md border-s-4 px-4 py-3 whitespace-pre-wrap break-words",
+              tint.fill,
+              tint.edge,
             )}
-          </DetailPart>
+          >
+            {finding}
+            {problem?.footnote ? ` ${problem.footnote}` : null}
+          </p>
         )}
+        {/* The change and the draft come first after the finding: they are what the owner acts on. The goal, the
+            impact and the later review are its reasons and its measurements, and follow. Before and after stack, so a
+            long title reads on whole lines and the two boxes start at the same edge. */}
         {action.edit ? (
           <DetailPart title={report("actions.change")}>
             <div className="space-y-3">
@@ -299,6 +268,42 @@ export function SeoActionDetail({
             )}
           </DetailPart>
         ) : null}
+        {overview.hasMeasuredGoal(action) && model.data.landingPages && (
+          <DetailPart title={report("actions.priorityReason")}>
+            <p>
+              {report("actions.measuredGoal", {
+                from: model.data.landingPages.from,
+                to: model.data.landingPages.to,
+              })}
+            </p>
+          </DetailPart>
+        )}
+        {action.impact && <SeoActionImpact impact={action.impact} />}
+        {action.followUpReview && (
+          <DetailPart title={report("actions.reviewAgain")}>
+            <p lang="en">{seoFollowUpText(action.followUpReview, report)}</p>
+            {!("beforePeriod" in action.followUpReview) &&
+              action.followUpReview.baselineObservationId !==
+                action.observationId && (
+                <SeoSource
+                  named
+                  observationId={action.followUpReview.baselineObservationId}
+                  workspace={model.data}
+                >
+                  {report("actions.originalMeasurement")}
+                </SeoSource>
+              )}
+            {!("beforePeriod" in action.followUpReview) && (
+              <SeoSource
+                named
+                observationId={action.followUpReview.observationId}
+                workspace={model.data}
+              >
+                {report("actions.laterMeasurement")}
+              </SeoSource>
+            )}
+          </DetailPart>
+        )}
         {/* The impact chip already names the kind of rule; the part keeps to the reason of this action. A
             suggestion says what it is not: no error, and no promise of traffic. */}
         {action.decision ? (
@@ -326,7 +331,7 @@ export function SeoActionDetail({
             </p>
           </DetailPart>
         )}
-        {problem ? (
+        {problem || !action.decision ? (
           <DetailPart title={report("actions.effect")}>
             <p lang="en" className="whitespace-pre-wrap break-words">
               {action.expectedEffect}

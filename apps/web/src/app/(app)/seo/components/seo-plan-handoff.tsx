@@ -56,7 +56,7 @@ export function SeoPlanHandoff({
     <SeoCopyButton
       text={text}
       label={ui("actions.copyInstructions")}
-      variant="primary"
+      // Bordered, not the brand fill: the overview's own words lead, and the handoff is the one action beside them.
       className="min-h-11 max-w-full whitespace-normal"
     />
   );

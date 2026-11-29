@@ -323,6 +323,12 @@ describe("SEO audit first run", () => {
     expect(
       await within(setup).findByRole("button", { name: "Connect Google" }),
     ).toBeVisible();
+    // The step names its benefit; only the button says "Connect Google".
+    expect(
+      within(setup).getByRole("heading", { name: copy.setup.googleTitle }),
+    ).toBeVisible();
+    expect(within(setup).getAllByText("Connect Google")).toHaveLength(1);
+    expect(within(setup).getByText(copy.setup.googleBody)).toBeVisible();
     expect(
       within(setup).queryByRole("button", { name: "Run full audit" }),
     ).toBeNull();
@@ -1123,6 +1129,10 @@ describe("SEO audit first run", () => {
     expect(start).toBeVisible();
     expect(start).toHaveAttribute("aria-disabled", "true");
     expect(start).toHaveAccessibleDescription(copy.setup.pausedReason);
+    // The reason is the line right above the button it blocks.
+    expect(start.previousElementSibling).toHaveTextContent(
+      copy.setup.pausedReason,
+    );
     expect(
       screen.queryByRole("button", { name: copy.runFullAudit }),
     ).toBeNull();
@@ -1407,6 +1417,8 @@ describe("SEO agent chat", () => {
     expect(
       await within(sheet).findByText(/The <title> is 82 characters\./),
     ).toBeVisible();
+    // A scope that names no pages shows no "0 pages".
+    expect(within(sheet).queryByText(/0 pages/)).toBeNull();
     expect(document.querySelector("img[src*='outside.example']")).toBeNull();
   });
 

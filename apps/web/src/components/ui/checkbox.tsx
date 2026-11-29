@@ -14,7 +14,8 @@ function Checkbox({
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer border-input dark:bg-quinary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary data-[state=checked]:border-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive size-4 shrink-0 rounded-sm border transition-[background-color,transform] duration-150 ease-out press outline-none disabled:cursor-not-allowed disabled:opacity-50",
+        // Match the selected edge to the fill while keeping the shared unchecked and focus styles.
+        "peer border-input dark:bg-quinary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground dark:data-[state=checked]:bg-primary data-[state=checked]:border-transparent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive size-[18px] shrink-0 rounded-[calc(var(--radius)-6px)] border transition-[background-color,transform] duration-150 ease-out press outline-none disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}

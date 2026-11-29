@@ -3,6 +3,7 @@
 import { RotateCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { SeoField, SeoSelect } from "./seo-form-fields";
 import { SEO_DEFAULT_STATISTICS_DAYS } from "./seo-statistics-model";
@@ -52,9 +53,12 @@ export function SeoStatisticsSource({
       </h3>
       <div className="space-y-2">
         {reading ? (
-          <p role="status" className="text-muted-foreground text-sm">
-            {t("statistics.propertiesLoading")}
-          </p>
+          // The line of the one property, or its field, as bones; the status text is for a screen reader.
+          <div role="status" aria-busy="true" className="space-y-2">
+            <p className="sr-only">{t("statistics.propertiesLoading")}</p>
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-9 w-full" />
+          </div>
         ) : form.propertiesUnavailable ? (
           <div role="alert" className="space-y-2">
             <p className="text-sm">{t("statistics.propertiesFailed")}</p>

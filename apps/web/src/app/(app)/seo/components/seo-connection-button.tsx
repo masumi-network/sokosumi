@@ -100,8 +100,14 @@ function SeoConnectionControl({
     loading: model.busy === action,
     disabled: model.busy !== null && model.busy !== action,
   });
-  // The state is not known yet, so no button can have the right label.
-  if (model.status.isPending) return <Skeleton className="h-8 w-44" />;
+  // The state is not known yet, so no button can have the right label. A screen reader hears the wait.
+  if (model.status.isPending)
+    return (
+      <div role="status" aria-busy="true" className={STACK_CLASS}>
+        <p className="sr-only">{t("connections.checking")}</p>
+        <Skeleton className="h-8 w-44" />
+      </div>
+    );
   // A later read that fails keeps the state that the last good read gave.
   if (model.status.isError && !data)
     return (

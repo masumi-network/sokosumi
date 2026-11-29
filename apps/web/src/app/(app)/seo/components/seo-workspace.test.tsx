@@ -900,7 +900,7 @@ describe("SEO workspace integration", () => {
     // The line alone can be a bare count, so the name of its check goes with it, and the rule's footnote.
     expect(
       within(dialog).getByText(
-        "Issue: Markup matches the visible page. Found: The markup says 6.99, the page shows 9.99. (prices in USD)",
+        "Failed check: Markup matches the visible page Found: The markup says 6.99, the page shows 9.99. (prices in USD)",
       ),
     ).toBeVisible();
     expect(within(dialog).getByText("The two prices differ.")).toBeVisible();
@@ -3998,12 +3998,7 @@ describe("SEO workspace integration", () => {
         "Start a new Google Analytics connection",
       ],
       // A connection that could not be read is a failed read: the upkeep line says it, with its Try again.
-      [
-        "unread",
-        unrelated,
-        "Google statistics could not load. Try again.",
-        "Try again",
-      ],
+      ["unread", unrelated, "Google statistics could not load.", "Try again"],
       [
         "connected",
         [],
@@ -4023,10 +4018,11 @@ describe("SEO workspace integration", () => {
         "Change property",
       ],
       // A sync that runs or failed is said once, by the upkeep line of the verdict card: the line steps aside.
+      // The workspace has saved figures, so a running read refreshes them.
       [
         "connected",
         [{ id: "properties/3", name: "example.com" }],
-        "Loading Google statistics.",
+        "Refreshing Google statistics.",
         null,
       ],
       [
@@ -4035,17 +4031,11 @@ describe("SEO workspace integration", () => {
         "Google statistics: the Analytics property galaxy-balls has no visits for these pages yet",
         "Google connections",
       ],
-      [
-        "connected",
-        null,
-        "Google statistics could not load. Try again.",
-        "Try again",
-      ],
+      ["connected", null, "Google statistics could not load.", "Try again"],
     ] as const) {
       // The loading row's collection never finishes: "no visits" is what a finished collection found.
-      const running = text === "Loading Google statistics.";
-      const upkeep =
-        running || text === "Google statistics could not load. Try again.";
+      const running = text === "Refreshing Google statistics.";
+      const upkeep = running || text === "Google statistics could not load.";
       const fetch = vi.fn(async (url: string) =>
         url.endsWith("/connections/ga4")
           ? status === "unread"
@@ -4092,6 +4082,13 @@ describe("SEO workspace integration", () => {
         continue;
       }
       await waitFor(() => expect(line()).toHaveTextContent(text));
+      if (status === "not_connected") {
+        expect(
+          line().compareDocumentPosition(
+            screen.getByTestId("seo-agent-verdict"),
+          ) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
       if (button)
         expect(
           await within(line()).findByRole("button", { name: button }),
@@ -5842,7 +5839,7 @@ describe("SEO workspace integration", () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it("explains the disabled first check on hover and keeps recovery inside SEO", async () => {
+  it("explains the disabled first check beside it and keeps recovery inside SEO", async () => {
     const user = userEvent.setup();
     vi.spyOn(publicEnv, "getEnvPublicConfig").mockReturnValue({
       ...publicEnv.getEnvPublicConfig(),
@@ -5865,18 +5862,20 @@ describe("SEO workspace integration", () => {
     expect(run).toBeVisible();
     expect(run).toHaveAttribute("aria-disabled", "true");
     expect(run).toHaveAccessibleDescription(reason);
+    // The reason is the visible line right above the button, not a hover tooltip.
     expect(setup.getByText(reason)).toBeVisible();
+    expect(run.previousElementSibling).toHaveTextContent(reason);
     act(() => {
       setup.getByRole("button", { name: "Advanced" }).focus();
     });
     await user.tab();
     expect(run).toHaveFocus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
+    expect(screen.queryByRole("tooltip")).toBeNull();
     await user.keyboard("{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.tab();
     await user.hover(run);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
+    expect(screen.queryByRole("tooltip")).toBeNull();
     await user.unhover(run);
     await user.click(run);
     expect(run).toHaveFocus();
@@ -8375,6 +8374,10 @@ describe("SEO workspace integration", () => {
     renderWorkspace(workspace, "?tab=actions");
     const row = screen.getByRole("button", { name: /^Fix the page title/ });
     expect(row).toHaveTextContent("Effort: Low");
+    // The impact and the effort are one quiet line under the title and its page, not outlined labels.
+    expect(
+      within(row).getByText("Effort: Low").closest("[data-slot=badge]"),
+    ).toBeNull();
     await user.click(row);
     const dialog = await screen.findByRole("dialog", {
       name: "Fix the page title",
@@ -9493,7 +9496,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     ),
   );
   renderWorkspace(workspace);
-  const card = within(await screen.findByRole("region", { name: "Your plan" }));
+  const card = within(
+    await screen.findByRole("region", { name: "Audit overview" }),
+  );
   expect(
     card.getByText("The audit found two prices on the home page."),
   ).toBeVisible();
@@ -9521,6 +9526,17 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   expect(
     screen.getByRole("heading", { name: "The agent proposes" }),
   ).toBeVisible();
+  // The worker's direction and what would change the plan stand under one fold, closed until asked for.
+  const reasoning = card.getByText("Reasoning").closest("details")!;
+  expect(reasoning.open).toBe(false);
+  expect(
+    card.queryByText("Make the page say one thing before any new content."),
+  ).not.toBeVisible();
+  await user.click(within(reasoning).getByText("Reasoning"));
+  expect(
+    card.getByText("Make the page say one thing before any new content."),
+  ).toBeVisible();
+  expect(card.getByText("A price that changes each week.")).toBeVisible();
   const steps = within(card.getByRole("list", { name: "Steps of the plan" }));
   expect(
     steps.getAllByRole("heading").map((heading) => heading.textContent),
@@ -9545,11 +9561,22 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
     name: "Open action details",
   });
   await user.click(step);
+  const dialog = within(await screen.findByRole("dialog"));
   expect(
-    within(await screen.findByRole("dialog")).getAllByText(
-      "Make the markup price match the page",
-    ).length,
+    dialog.getAllByText("Make the markup price match the page").length,
   ).toBeGreaterThan(0);
+  // The title leads the dialog; its page stands under it, and its impact under the page.
+  const title = dialog.getByRole("heading", {
+    name: "Make the markup price match the page",
+  });
+  const pageLink = dialog.getByRole("link", { name: "Home" });
+  const impact = dialog.getByText("High impact");
+  expect(
+    title.compareDocumentPosition(pageLink) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    pageLink.compareDocumentPosition(impact) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(step).toHaveFocus());
   // A question about the plan names its first step. It goes into the chat field: nothing is sent.
@@ -9566,7 +9593,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(await screen.findByRole("option", { name: /2025/ }));
   const block = await screen.findByRole("region", { name: "Recommended plan" });
   expect(block).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Your plan" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Audit overview" })).toBeNull();
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   // The action no step names is one press away, on its tab.
@@ -9588,10 +9615,88 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   };
   renderWorkspace(workspace);
   expect(
-    await screen.findByRole("region", { name: "Your plan" }),
+    await screen.findByRole("region", { name: "Audit overview" }),
   ).toBeVisible();
   expect(screen.queryByRole("list", { name: "The agent proposes" })).toBeNull();
   expect(screen.queryByText(messages.App.Seo.agent.nothingNext)).toBeNull();
+});
+
+it("keeps long audit text available on demand and background refresh below the steps", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestCheckedAudit();
+  const audit = workspace.observations[0]!;
+  audit.kind = "audit_full";
+  audit.planCandidates = [];
+  const introduction =
+    `${"The audit found two prices on the home page. ".repeat(12)}Fix both.`.trim();
+  const reason =
+    `${"A search result can show the wrong price. ".repeat(10)}Today.`.trim();
+  audit.auditPlan = {
+    summary: introduction,
+    steps: [
+      {
+        action: "Give the page one price",
+        why: reason,
+        nextCheck: "The next audit reads one price.",
+        actionIds: [],
+      },
+    ],
+  };
+  workspace.metrics = [seoTestMetric()];
+  const connection = Promise.withResolvers<void>();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.startsWith("/api/seo/connections/")) {
+        await connection.promise;
+        return Response.json({
+          provider: url.endsWith("/ga4") ? "ga4" : "search_console",
+          name: "Google",
+          status: "not_connected",
+          source: "native",
+        });
+      }
+      return Response.json(workspace);
+    }),
+  );
+  renderWorkspace(workspace, "?tab=agent");
+  const card = within(
+    await screen.findByRole("region", { name: "Audit overview" }),
+  );
+  const summaryDetails = card.getByText("Reasoning").closest("details")!;
+  expect(summaryDetails.open).toBe(false);
+  expect(summaryDetails).toHaveTextContent("Fix both.");
+  const heading = card.getByRole("heading", { name: "Audit overview" });
+  expect(heading.nextElementSibling).toHaveTextContent(
+    "The audit found two prices on the home page.",
+  );
+  expect(heading.nextElementSibling).not.toHaveTextContent("Fix both.");
+  await user.click(card.getByText("Reasoning"));
+  expect(summaryDetails.open).toBe(true);
+  const steps = card.getByRole("list", { name: "Steps of the plan" });
+  const details = within(steps)
+    .getByText("Details & how to verify")
+    .closest("details")!;
+  expect(details.open).toBe(false);
+  expect(details).toHaveTextContent("Today.");
+  await user.click(within(steps).getByText("Details & how to verify"));
+  expect(details.open).toBe(true);
+  // A read that runs does not stand between the introduction and the steps.
+  const refreshing = await screen.findByText("Refreshing Google statistics.");
+  expect(
+    steps.compareDocumentPosition(refreshing) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    card.getByText("Ask about this plan").compareDocumentPosition(refreshing) &
+      Node.DOCUMENT_POSITION_PRECEDING,
+  ).toBeTruthy();
+  connection.resolve();
+  await waitFor(() => expect(refreshing).not.toBeInTheDocument());
+  // Copy remains available as a secondary action.
+  expect(
+    card.getByRole("button", { name: "Copy agent instructions" }),
+  ).not.toHaveClass("bg-primary");
 });
 
 describe("SEO site crawl page links", () => {

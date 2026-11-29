@@ -18,15 +18,15 @@ import { SeoFoldSummary } from "./seo-shared";
 import type { useSelectedSeoPlan } from "./use-selected-seo-plan";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** A fold of the plan: one quiet line that opens in place. */
-const FOLD_CLASS =
-  "text-muted-foreground hover:text-foreground min-h-11 justify-between gap-4 py-2 text-sm font-medium";
+/** A fold under the overview's introduction, in the weight of the body text. */
+const OVERVIEW_FOLD_CLASS =
+  "text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium";
 /** A label in front of the worker's text, in the reader's language. */
 const LABEL_CLASS = "text-foreground font-medium";
 /**
- * The SEO worker's plan as one text: a concise TLDR, central agent handoff, numbered independent step disclosures, and
- * supporting context tucked under quiet folds. Every text of the plan is the worker's own English text and shows as
- * plain text.
+ * The SEO worker's plan as one text: the audit overview in the worker's own introduction, a central agent handoff,
+ * numbered independent step disclosures, and the worker's reasoning and figures tucked under quiet folds. Every text
+ * of the plan is the worker's own English text and shows as plain text, whole: nothing is cut, repeated or replaced.
  */
 export function SeoPlanMessage({
   model,
@@ -60,12 +60,12 @@ export function SeoPlanMessage({
   const first = message.steps[0];
   const summary = seoPlanExcerpt(message.summary);
   const direction = seoPlanExcerpt(message.strategy ?? "");
-  // A long narrative belongs in the overview. Lead with the recorded direction when it fits on its own.
-  const useDirection = Boolean(summary.rest && direction.lead);
-  const lead = useDirection ? direction.lead : summary.lead || first.action;
-  const rest = useDirection ? message.summary : summary.rest;
-  const remainingDirection = useDirection ? direction.rest : message.strategy;
-  const hasOverview = Boolean(rest || remainingDirection || figures);
+  const useDirection = !summary.lead && Boolean(direction.lead);
+  const introduction = summary.lead || direction.lead || first.action;
+  const strategy = useDirection ? direction.rest : message.strategy;
+  const hasReasoning = Boolean(
+    summary.rest || strategy || message.alternative || message.revisit,
+  );
   const open = (tab: "actions" | "traffic" | "rankings") => () =>
     void model.setFilters({ tab });
 
@@ -75,22 +75,59 @@ export function SeoPlanMessage({
       data-testid="seo-plan-message"
       className={cn(HOLDER_ITEM_CLASS, "content-rise min-w-0 p-5 sm:p-6")}
     >
-      <header className="border-border space-y-3 border-b pb-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <h3
-            id={titleId}
-            ref={titleRef}
-            tabIndex={-1}
-            className="focus-visible:outline-ring rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2"
-          >
-            {ui("planMessage.title")}
-          </h3>
-          <SeoPlanHandoff
-            message={message}
-            reportLabel={reportLabel}
-            websiteUrl={model.data.websiteUrl}
-          />
-        </div>
+      <header className="space-y-2 pb-4">
+        <h3
+          id={titleId}
+          ref={titleRef}
+          tabIndex={-1}
+          className="focus-visible:outline-ring rounded-sm text-lg font-semibold tracking-tight focus-visible:outline-2"
+        >
+          {ui("planMessage.title")}
+        </h3>
+        <p
+          lang="en"
+          className="text-foreground max-w-prose break-words text-sm leading-relaxed sm:text-base"
+        >
+          {introduction}
+        </p>
+        {hasReasoning ? (
+          <details key={selected.report?.id} className="min-w-0">
+            <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
+              {ui("planMessage.reasoning")}
+            </SeoFoldSummary>
+            <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
+              {summary.rest ? <p lang="en">{summary.rest}</p> : null}
+              {strategy ? (
+                <p className="border-control-border text-muted-foreground border-s-2 ps-3">
+                  <span className={LABEL_CLASS}>
+                    {ui("planMessage.direction")}
+                  </span>{" "}
+                  <span lang="en">{strategy}</span>
+                </p>
+              ) : null}
+              {message.alternative ? (
+                <div className="space-y-1.5">
+                  <p className={LABEL_CLASS}>{ui("planMessage.later")}</p>
+                  <p lang="en" className="text-muted-foreground">
+                    <span className={LABEL_CLASS}>
+                      {message.alternative.option}
+                    </span>
+                    <br />
+                    {message.alternative.whyNot}
+                  </p>
+                </div>
+              ) : null}
+              {message.revisit ? (
+                <div className="space-y-1.5">
+                  <p className={LABEL_CLASS}>{ui("planMessage.revisit")}</p>
+                  <p lang="en" className="text-muted-foreground">
+                    {message.revisit}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </details>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             {options.length > 1 ? (
@@ -115,43 +152,11 @@ export function SeoPlanMessage({
           {pdf ? <div className="shrink-0">{pdf}</div> : null}
         </div>
       </header>
-      {status ? <div className="pt-4">{status}</div> : null}
-      {/* Keyed by selected report so step disclosures and overview folds reset cleanly on report switch. */}
+      {/* Keyed by selected report so step disclosures and the overview folds reset cleanly on report switch. */}
       <div
         key={selected.report?.id ?? "plan"}
         className="min-w-0 text-sm leading-relaxed break-words"
       >
-        <div className="space-y-2 pt-5 pb-4">
-          <p
-            lang="en"
-            className="text-foreground max-w-prose text-sm leading-relaxed sm:text-base"
-          >
-            {lead}
-          </p>
-          {hasOverview ? (
-            <details className="min-w-0">
-              <SeoFoldSummary className="text-muted-foreground hover:text-foreground -ms-1.5 inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium">
-                {ui("planMessage.overview")}
-              </SeoFoldSummary>
-              <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
-                {rest ? (
-                  <p lang="en" className="text-muted-foreground">
-                    {rest}
-                  </p>
-                ) : null}
-                {remainingDirection ? (
-                  <p className="border-control-border text-muted-foreground border-s-2 ps-3">
-                    <span className={LABEL_CLASS}>
-                      {ui("planMessage.direction")}
-                    </span>{" "}
-                    <span lang="en">{remainingDirection}</span>
-                  </p>
-                ) : null}
-                {figures ? <div className="space-y-3">{figures}</div> : null}
-              </div>
-            </details>
-          ) : null}
-        </div>
         <ol
           role="list"
           aria-label={ui("planMessage.steps")}
@@ -168,41 +173,26 @@ export function SeoPlanMessage({
             />
           ))}
         </ol>
-        {message.alternative || message.revisit ? (
-          <section
-            aria-label={ui("planMessage.supporting")}
-            className="border-border divide-border divide-y border-b"
-          >
-            {message.alternative ? (
-              <details>
-                <SeoFoldSummary className={FOLD_CLASS}>
-                  {ui("planMessage.later")}
-                </SeoFoldSummary>
-                <div
-                  lang="en"
-                  className="text-muted-foreground max-w-prose space-y-1.5 pt-1 pb-4 text-sm leading-relaxed"
-                >
-                  <p className={LABEL_CLASS}>{message.alternative.option}</p>
-                  <p>{message.alternative.whyNot}</p>
-                </div>
-              </details>
-            ) : null}
-            {message.revisit ? (
-              <details>
-                <SeoFoldSummary className={FOLD_CLASS}>
-                  {ui("planMessage.revisit")}
-                </SeoFoldSummary>
-                <p
-                  lang="en"
-                  className="text-muted-foreground max-w-prose pt-1 pb-4 text-sm leading-relaxed"
-                >
-                  {message.revisit}
-                </p>
-              </details>
-            ) : null}
-          </section>
+        {status ? (
+          <div className="border-border border-b py-3 empty:hidden">
+            {status}
+          </div>
         ) : null}
         <div className="space-y-4 pt-5">
+          {figures ? (
+            <details className="min-w-0">
+              <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
+                {ui("agent.figures.label")}
+              </SeoFoldSummary>
+              <div className="max-w-prose space-y-3 pt-2 pb-3">{figures}</div>
+            </details>
+          ) : null}
+          <SeoPlanHandoff
+            message={message}
+            reportLabel={reportLabel}
+            websiteUrl={model.data.websiteUrl}
+          />
+
           {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
           {model.data.auditId && first ? (
             <div className="flex flex-wrap items-center gap-2">
