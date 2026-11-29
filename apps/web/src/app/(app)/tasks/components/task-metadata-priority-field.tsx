@@ -111,8 +111,12 @@ export function TaskMetadataPriorityField({
         </TooltipTrigger>
         <TooltipContent side="left">{ariaLabel}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="start" className="w-64 p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        className="w-64 p-0"
+        aria-label={labels.priority}
+      >
+        <Command label={labels.changePriority} defaultValue={current}>
           <CommandInput
             autoFocus
             hideIcon
