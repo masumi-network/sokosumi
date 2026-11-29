@@ -375,6 +375,11 @@ describe("GET /drive/files/transcript", () => {
     expect((await readTranscript(CALL)).status).toBe(404);
   });
 
+  it("answers 422 for a malformed path", async () => {
+    const response = await readTranscript(`${DRIVE}/Calls/../Kickoff.m4a`);
+    expect(response.status).toBe(422);
+  });
+
   it("hides a transcript in a data room the caller is not in", async () => {
     const inRoom = `${DRIVE}/Room/Pitch.m4a`;
     addFile(inRoom);

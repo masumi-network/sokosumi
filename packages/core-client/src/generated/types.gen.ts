@@ -48460,6 +48460,21 @@ export type GetDriveFilesTranscriptErrors = {
             method: string;
         };
     };
+    /**
+     * Unprocessable Entity - invalid pathname
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type GetDriveFilesTranscriptError = GetDriveFilesTranscriptErrors[keyof GetDriveFilesTranscriptErrors];
