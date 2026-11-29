@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("local rejudge and plan adapter selection (unmocked env)", () => {
@@ -45,7 +47,7 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     expect(ordinaryJudgeImportIndex).toBeGreaterThan(adapterIndex);
   });
 
-  it("selects claude-code even if env was cached before setting SOKO_BOT_JUDGE_RUNNER", async () => {
+  it("selects claude-code or chatgpt-plan even if env was cached before setting SOKO_BOT_JUDGE_RUNNER", async () => {
     vi.resetModules();
     vi.stubEnv("SOKO_BOT_JUDGE_RUNNER", undefined);
     vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", undefined);
@@ -60,10 +62,14 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
     expect(ownerbenchJudgeMode("per-item")).toBe("per-item");
 
     process.env.SOKO_BOT_JUDGE_RUNNER = "claude-code";
-    const { sokoBotJudgeRunner } = await import(
+    const { sokoBotJudgeModel, sokoBotJudgeRunner } = await import(
       "@/services/soko-bot-lab-judge.service"
     );
     expect(sokoBotJudgeRunner()).toBe("claude-code");
+
+    process.env.SOKO_BOT_JUDGE_RUNNER = "chatgpt-plan";
+    expect(sokoBotJudgeRunner()).toBe("chatgpt-plan");
+    expect(sokoBotJudgeModel()).toMatch(/^chatgpt-plan:/);
   });
 
   it("fails closed in rejudgeEvalRunReport if runner resolves to gateway", async () => {
@@ -110,5 +116,105 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
         journeys: [devJourney],
       }),
     ).rejects.toThrow("refuses the paid AI Gateway");
+  });
+
+  it("rejects empty or whitespace-only --rejudge and --report IDs before loading eval-runs.service", () => {
+    const tsxBin = resolve(process.cwd(), "node_modules/.bin/tsx");
+    for (const args of [
+      ["scripts/evals-local.mts", "--rejudge", "", "--json-out", "/tmp/x.json"],
+      [
+        "scripts/evals-local.mts",
+        "--rejudge",
+        "   ",
+        "--json-out",
+        "/tmp/x.json",
+      ],
+      ["scripts/evals-local.mts", "--report", "", "--json-out", "/tmp/x.json"],
+    ]) {
+      let stderr = "";
+      let status: number | null = 0;
+      try {
+        execFileSync(tsxBin, args, {
+          cwd: process.cwd(),
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            DATABASE_URL: "postgres://invalid-host-must-not-connect/none",
+          },
+        });
+      } catch (error) {
+        const err = error as { status?: number | null; stderr?: string };
+        status = err.status ?? 1;
+        stderr = err.stderr ?? "";
+      }
+      expect(status).not.toBe(0);
+      expect(stderr).toContain("requires a non-empty RUN_ID");
+    }
+  });
+
+  it("suppresses positive per-set and parity verdicts in CLI scripts when judge models differ", async () => {
+    const { OWNER_JOURNEYS } = await import("../journeys");
+    const dir = mkdtempSync(join(tmpdir(), "judge-mismatch-cli-"));
+    const makeReport = (
+      adapter: string,
+      models: string,
+      judgeModel: string,
+    ) => ({
+      run: { environment: "mainnet", status: "COMPLETED" },
+      cases: OWNER_JOURNEYS.map((journey) => ({
+        caseId: journey.id,
+        results: [
+          {
+            status: "PASSED",
+            judgeModel,
+            output: {
+              runtime: { adapter, models },
+              judgeMode: "per-item",
+              score: { stepsPassed: 1 },
+              steps: [{ index: 0, passed: true, turnIds: ["t1"] }],
+              totals: {
+                turns: 1,
+                tokenTurns: 1,
+                inputTokens: 100,
+                inputTokensPerTurn: 100,
+              },
+            },
+          },
+        ],
+      })),
+    });
+    const aPath = join(dir, "claude.json");
+    const bPath = join(dir, "astra.json");
+    writeFileSync(
+      aPath,
+      JSON.stringify(
+        makeReport("in-process", "chatgpt-plan", "claude-code:claude-opus-5-5"),
+      ),
+    );
+    writeFileSync(
+      bPath,
+      JSON.stringify(
+        makeReport("sandbox", "gateway", "chatgpt-plan:gpt-6.2-astra"),
+      ),
+    );
+
+    const tsxBin = resolve(process.cwd(), "node_modules/.bin/tsx");
+    const parityOut = execFileSync(
+      tsxBin,
+      ["scripts/ownerbench-parity.mts", aPath, bPath],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(parityOut).toContain("0 of 18 journeys agree across runtimes");
+    expect(parityOut).toContain("different judge models");
+
+    const compareOut = execFileSync(
+      tsxBin,
+      ["scripts/ownerbench-compare.mts", aPath, bPath],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(compareOut).not.toContain("Bar met on this set.");
+    expect(compareOut).toContain("Not comparable");
+    expect(compareOut).toContain("Benchmark bar NOT met.");
   });
 });

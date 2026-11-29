@@ -12,7 +12,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { TASK } from "../../../harness/fixtures.ts";
 import { Shell } from "../../shell/Shell.tsx";
 import { TaskDetail, TaskResult } from "./TaskDetail.tsx";
@@ -87,6 +87,14 @@ afterEach(cleanup);
 
 describe("TaskDetail header", () => {
   it("shows the identifier, status and name, then Web's properties", async () => {
+    // Before the fixture's due day (Nov 28), so it reads "Due", not "Overdue".
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-11-25T12:00:00Z"),
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     await openTask(TASK.result);
 
     expect(

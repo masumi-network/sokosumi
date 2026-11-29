@@ -39,6 +39,7 @@ import {
   sendOrder,
   sentBeforeAnswered,
   statements,
+  withGrantMadeWithWorkspace,
 } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -131,8 +132,15 @@ const { expectAsOnBase } = baseFile(
 );
 /** The layout is part of the key: `origin/main` answers differently on each. */
 const layout = onSplitLayout ? "split layout" : "today's layout";
+// The automatic grant now also writes and returns `grantedOnWorkspaceCreate`
+// as true; the recorded side says so, and the statements sent compare as sent.
 const expectAsOnBaseHere = (key: string, observed: unknown) =>
-  expectAsOnBase(`${key} (${layout})`, observed);
+  expectAsOnBase(
+    `${key} (${layout})`,
+    observed,
+    undefined,
+    withGrantMadeWithWorkspace,
+  );
 
 /** A response's status and body: JSON, or the text of an `HTTPException`. */
 async function answered(response: Response) {

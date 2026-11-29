@@ -5,6 +5,7 @@ import {
   stepCountIs,
   type ToolSet,
 } from "ai";
+import { invokedToolName } from "../lib/soko-bot/deferred-tools";
 import {
   endedByShortForm,
   fullToolRoundAllowed,
@@ -85,6 +86,11 @@ export interface TurnLoopPlan {
    * simple turn pays no extra call.
    */
   inherited: boolean;
+  /**
+   * Ask doneCheck before a foreground turn answers even when no plan exists
+   * yet (experiment E3 completionDecider). openSteps still waits for a plan.
+   */
+  checkWithoutPlan?: boolean;
   /**
    * Asked once when a foreground turn is about to answer: a prompt sends it
    * back for one more round, null lets the answer through.
@@ -212,7 +218,9 @@ export async function runTurnLoop(
                 const output = await execute(...args);
                 if (draft) {
                   workedAfterCheck = true;
-                  if (input.plan?.changeTools.has(name))
+                  if (
+                    input.plan?.changeTools.has(invokedToolName(name, args[0]))
+                  )
                     changedAfterCheck = true;
                 }
                 return output;
@@ -304,7 +312,10 @@ export async function runTurnLoop(
       !activePlan &&
       // Only a plan Core accepted: a refused write is a tool error.
       result.steps.some((step) =>
-        step.toolResults.some((call) => call.toolName === "update_plan"),
+        step.toolResults.some(
+          (call) =>
+            invokedToolName(call.toolName, call.input) === "update_plan",
+        ),
       )
     )
       activePlan = input.plan;
@@ -352,10 +363,12 @@ export async function runTurnLoop(
       !refused &&
       reportAt - now() > minRoundMs;
     if (!keepGoing) {
-      // The done check: a foreground answer with open plan steps goes back
-      // once, only while steps, time and tokens leave room for that round
-      // and a wrap-up after it, checked again once Core has answered.
-      const plan = activePlan;
+      // The done check: a foreground answer with open plan steps (or with
+      // completionDecider active even without a plan) goes back once, only
+      // while steps, time and tokens leave room for that round and a wrap-up
+      // after it, checked again once Core has answered.
+      const plan =
+        activePlan ?? (input.plan?.checkWithoutPlan ? input.plan : undefined);
       if (
         plan &&
         !doneChecked &&
