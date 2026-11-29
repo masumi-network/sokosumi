@@ -6,13 +6,16 @@ import { useMemo } from "react";
 import { standaloneTaskLinkRefs } from "@/app/chat/utils/room-message-task-links";
 import { TaskCard, type TaskCardData } from "@/app/tasks/components/task-card";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
+import { useTaskLinkCardRecheck } from "@/hooks/effects/use-task-link-card-recheck";
 import { useSession } from "@/lib/auth/auth.client";
 import { chatQueryKeys } from "@/queries/chat";
 
-/** Live enough for a chat glance; a refocus reads it again. */
-const TASK_LINK_CARD_STALE_MS = 30_000;
-/** An open room re-checks its cards, so lost access hides one within this. */
-const TASK_LINK_CARD_RECHECK_MS = 60_000;
+/**
+ * A card's data counts as confirmed access this long. The shared re-check runs
+ * every minute while the window is in front; a card whose re-check is late
+ * (a background tab, a throttled read, a failure) is withdrawn, not left up.
+ */
+const TASK_LINK_CARD_CONFIRMED_MS = 90_000;
 
 function TaskLinkCard({ taskRef }: { taskRef: string }) {
   const { data: session } = useSession();
@@ -22,7 +25,7 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
     [tStatus],
   );
   const userId = session?.user.id;
-  const { data, isError } = useQuery({
+  const { data, isError, isStale } = useQuery({
     // Per reader and workspace: one reader's card never shows for another.
     queryKey: chatQueryKeys.taskLinkCard(
       { userId, workspaceId: session?.session.activeOrganizationId },
@@ -38,12 +41,14 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
       // null: no access, gone or archived. The message keeps its plain link.
       return (await response.json()) as TaskCardData | null;
     },
-    staleTime: TASK_LINK_CARD_STALE_MS,
-    refetchInterval: TASK_LINK_CARD_RECHECK_MS,
+    staleTime: TASK_LINK_CARD_CONFIRMED_MS,
+    // The chat refresh scheduler owns re-checks (useTaskLinkCardRecheck).
+    refetchOnWindowFocus: false,
     retry: false,
   });
-  // A failed re-check keeps the last data; showing it could outlive access.
-  if (!data || isError) return null;
+  // Unconfirmed access shows nothing: a failed re-check keeps the last data,
+  // and data past its confirmed time could outlive the reader's access.
+  if (!data || isError || isStale) return null;
   return (
     <TaskCard
       task={data}
@@ -62,6 +67,11 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
 export function RoomMessageTaskLinkCards({ content }: { content: string }) {
   const refs = useMemo(() => standaloneTaskLinkRefs(content), [content]);
   if (refs.length === 0) return null;
+  return <TaskLinkCardList refs={refs} />;
+}
+
+function TaskLinkCardList({ refs }: { refs: string[] }) {
+  useTaskLinkCardRecheck();
   return (
     // Empty until a card loads, and stays empty without access: no gap then.
     <div

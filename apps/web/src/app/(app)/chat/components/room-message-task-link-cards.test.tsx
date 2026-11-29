@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CHAT_HEALTHY_REFRESH_MS } from "@/components/chat/chat-refresh-scheduler";
+import { resetChatReadThrottleForTests } from "@/lib/chat/chat-read-throttle";
 import { RoomMessageTaskLinkCards } from "./room-message-task-link-cards";
 
 vi.mock("@/lib/auth/auth.client", () => ({
@@ -55,8 +57,19 @@ async function settled(client: QueryClient) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  resetChatReadThrottleForTests();
 });
+
+/** Fake clock that still lets promises and React settle; window in front. */
+function fakeClock(focused: boolean) {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  resetChatReadThrottleForTests();
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.spyOn(document, "hasFocus").mockReturnValue(focused);
+}
 
 describe("RoomMessageTaskLinkCards", () => {
   it("shows the card of a Task the reader can open", async () => {
@@ -97,5 +110,34 @@ describe("RoomMessageTaskLinkCards", () => {
     const { container } = renderCards("See [this](/tasks/SOK-1) today");
     expect(container.innerHTML).toBe("");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("hides a card at the next minute's re-check once access is gone", async () => {
+    fakeClock(true);
+    const fetchMock = respond({
+      "SOK-12": [
+        { status: 200, body: CARD },
+        { status: 200, body: null },
+      ],
+    });
+    const { client } = renderCards("[SOK-12 Fix login](/tasks/SOK-12)");
+    expect(await screen.findByText("Fix login · RUNNING")).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(CHAT_HEALTHY_REFRESH_MS));
+    await settled(client);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Fix login · RUNNING")).toBeNull();
+  });
+
+  it("withdraws a card whose access went unconfirmed past its time", async () => {
+    // A background window: the re-check waits, so the card must not stay up.
+    fakeClock(false);
+    const fetchMock = respond({ "SOK-12": { status: 200, body: CARD } });
+    renderCards("[SOK-12 Fix login](/tasks/SOK-12)");
+    expect(await screen.findByText("Fix login · RUNNING")).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Fix login · RUNNING")).toBeNull();
   });
 });
