@@ -4,6 +4,7 @@ import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   type ClassifierContextSummary,
+  CMO_CLASSIFIER_VERSION,
   classifierAttemptTimeoutMs,
   JevTurnClassifier,
   type RouteEvaluator,
@@ -678,5 +679,93 @@ describe("failing closed", () => {
     expect(result.failed).toBe(false);
     expect(result.classification.route).toBe("CLARIFY");
     expect(result.classification.unsureRoute).toBeUndefined();
+  });
+});
+
+describe("R11-A opt-in CMO routing (cmoRouting)", () => {
+  it("keeps personal-assistant v3 questions and version when cmoRouting is omitted or false", async () => {
+    const defaultQ = routeQuestions(false);
+    const explicitOffQ = routeQuestions(false, { cmoRouting: false });
+    expect(explicitOffQ).toEqual(defaultQ);
+    expect(defaultQ.route.instructions).toContain(
+      "personal project-manager assistant",
+    );
+
+    const evaluate = answering(jevRoute("MANAGE_WORK"));
+    const result = await new JevTurnClassifier(evaluate).classify(
+      "Push the launch posts to Thursday.",
+      EMPTY_CONTEXT,
+    );
+    expect(result.version).toBe("soko-bot-classifier-jev-seo-v3");
+    expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBeUndefined();
+  });
+
+  it("uses CMO-aware route, writeScope, and complexity criteria when cmoRouting is true", () => {
+    const baseQ = routeQuestions(false);
+    const cmoQ = routeQuestions(false, { cmoRouting: true });
+    const cmoPendingQ = routeQuestions(true, { cmoRouting: true });
+
+    expect(Object.keys(cmoQ.route.criteria)).toEqual(
+      Object.keys(baseQ.route.criteria),
+    );
+    expect(cmoQ.route.instructions).toContain("Chief Marketing Officer");
+    expect(cmoQ.route.instructions).not.toContain(
+      "personal project-manager assistant",
+    );
+    expect(cmoQ.route.criteria.MANAGE_WORK).toMatch(/Brand Brain/i);
+    expect(cmoQ.route.criteria.MANAGE_WORK).toMatch(/strategy/i);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/brainstorming/i);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/refuses or postpones/i);
+    expect(cmoQ.complexity.criteria.COMPLEX).toMatch(/content calendar/i);
+    expect(cmoPendingQ).toHaveProperty("confirmsPending");
+    expect(cmoPendingQ).toHaveProperty("withdrawsPending");
+
+    // General marketing concepts only — never benchmark journey or brand names.
+    const serialized = JSON.stringify(cmoPendingQ).toLowerCase();
+    for (const forbidden of [
+      "owner-cuso",
+      "ownerbench",
+      "codepat",
+      "hiltl",
+      "instagram",
+      "youtube",
+      "tiktok",
+      "linkedin",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("forwards cmoRouting and stamps CMO_CLASSIFIER_VERSION across success, empty, and error paths", async () => {
+    const evaluate = answering(jevRoute("MANAGE_WORK"));
+    const ok = await new JevTurnClassifier(evaluate).classify(
+      "I made a video, use it: https://example.com/demo",
+      { ...EMPTY_CONTEXT, cmoRouting: true },
+    );
+    expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe(true);
+    expect(ok.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(ok.classification.route).toBe("MANAGE_WORK");
+
+    const empty = await new JevTurnClassifier(evaluate).classify("   ", {
+      ...EMPTY_CONTEXT,
+      cmoRouting: true,
+    });
+    expect(empty.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(empty.classification.route).toBe("CLARIFY");
+
+    expectCoreLogWhys(
+      "warn",
+      "The Soko Bot classifier failed, so the request became a clarification",
+      ["The routing model call failed, or its answer did not parse"],
+    );
+    const failed = await new JevTurnClassifier(async () => {
+      throw new Error("timeout");
+    }).classify("Update our Brand Brain voice", {
+      ...EMPTY_CONTEXT,
+      cmoRouting: true,
+    });
+    expect(failed.failed).toBe(true);
+    expect(failed.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(failed.classification.route).toBe("CLARIFY");
   });
 });
