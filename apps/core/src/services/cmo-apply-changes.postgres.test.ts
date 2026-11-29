@@ -4173,4 +4173,271 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
   });
+
+  it("materializes drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating published or failed posts (Gap #1a)", async () => {
+    const world = await seed();
+    const unskipBase: CmoCalendarEntry = {
+      ...entry("unskip", 3, "linkedin", "Skipped LinkedIn post."),
+      status: "skipped",
+    };
+    const unmatEditBase = entry(
+      "unmat-edit",
+      4,
+      "linkedin",
+      "Original unmaterialized booking brief.",
+    );
+    const wasCanceledBase = entry(
+      "was-canceled",
+      5,
+      "x",
+      "Original canceled X post.",
+    );
+    const unmatKeepBase = entry(
+      "unmat-keep",
+      6,
+      "linkedin",
+      "Untouched unmaterialized post.",
+    );
+    const alreadyPubBase = entry(
+      "already-pub",
+      2,
+      "x",
+      "Already published early.",
+    );
+    const alreadyFailedBase = entry(
+      "already-failed",
+      3,
+      "x",
+      "Already failed publish.",
+    );
+
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput(
+          plan([
+            unskipBase,
+            unmatEditBase,
+            wasCanceledBase,
+            unmatKeepBase,
+            alreadyPubBase,
+            alreadyFailedBase,
+          ]),
+        ),
+      },
+      select: { updatedAt: true },
+    });
+
+    // Seed a CANCELED post for was-canceled, a PUBLISHED post for already-pub,
+    // and a FAILED post for already-failed. Leave unskip, unmat-edit, and unmat-keep
+    // with zero SocialPost rows.
+    await prisma.socialPost.createMany({
+      data: [
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Old canceled text",
+          status: "CANCELED",
+          canceledAt: new Date(),
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "was-canceled",
+            title: "Piece was-canceled",
+            format: "post",
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Already published text",
+          status: "PUBLISHED",
+          publishedAt: new Date(),
+          scheduledAt: new Date(`${day(2)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "already-pub",
+            title: "Piece already-pub",
+            format: "post",
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Already failed text",
+          status: "FAILED",
+          lastError: "503 error",
+          scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "already-failed",
+            title: "Piece already-failed",
+            format: "post",
+          }),
+        },
+      ],
+    });
+
+    const cand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            { ...unskipBase, status: "idea" },
+            {
+              ...unmatEditBase,
+              brief: "Updated booking brief with verified customer proof.",
+            },
+            {
+              ...wasCanceledBase,
+              brief: "Fresh X pitch replacing the canceled draft.",
+            },
+            unmatKeepBase,
+            { ...alreadyPubBase, brief: "Edited brief on published entry." },
+            { ...alreadyFailedBase, brief: "Edited brief on failed entry." },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+
+    const outcome = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseRow.updatedAt.toISOString(),
+      },
+    });
+    expect(outcome.applied).toBe(true);
+    if (outcome.applied) {
+      expect(outcome.refused).toEqual([]);
+      expect(outcome.receipts).toHaveLength(3);
+      expect(outcome.receipts).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Added a linkedin draft "Piece unskip"'),
+          expect.stringContaining('Added a linkedin draft "Piece unmat-edit"'),
+          expect.stringContaining('Added a x draft "Piece was-canceled"'),
+        ]),
+      );
+    }
+
+    const candDrafts = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        marketingStrategyId: cand.id,
+        status: "DRAFT",
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    const createdByEntry = new Map(
+      candDrafts
+        .map((row) => {
+          const planId = (row.planning as { id?: string } | null)?.id;
+          return planId ? ([planId, row] as const) : null;
+        })
+        .filter(
+          (pair): pair is readonly [string, (typeof candDrafts)[number]] =>
+            Boolean(pair),
+        ),
+    );
+    expect(createdByEntry.has("unskip")).toBe(true);
+    expect(createdByEntry.get("unmat-edit")?.text).toContain(
+      "Updated booking brief with verified customer proof.",
+    );
+    expect(createdByEntry.get("was-canceled")?.text).toContain(
+      "Fresh X pitch replacing the canceled draft.",
+    );
+    expect(createdByEntry.has("unmat-keep")).toBe(false);
+    expect(createdByEntry.has("already-pub")).toBe(false);
+    expect(createdByEntry.has("already-failed")).toBe(false);
+
+    // Original PUBLISHED and FAILED posts remain untouched with no duplicates.
+    const pubRows = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        planning: { path: ["id"], equals: "already-pub" },
+      },
+      select: { status: true },
+    });
+    expect(pubRows).toEqual([{ status: "PUBLISHED" }]);
+    const failedRows = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        planning: { path: ["id"], equals: "already-failed" },
+      },
+      select: { status: true },
+    });
+    expect(failedRows).toEqual([{ status: "FAILED" }]);
+
+    // Part 2: Rollback cleanly cancels a newly materialized draft for an edited
+    // unmaterialized base entry if commit fails (base_changed).
+    const approvedNow = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand.id },
+      select: { updatedAt: true },
+    });
+    const rollbackCand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            { ...unskipBase, status: "idea" },
+            {
+              ...unmatEditBase,
+              brief: "Updated booking brief with verified customer proof.",
+            },
+            {
+              ...wasCanceledBase,
+              brief: "Fresh X pitch replacing the canceled draft.",
+            },
+            {
+              ...unmatKeepBase,
+              brief: "Edited unmaterialized entry that will roll back.",
+            },
+            { ...alreadyPubBase, brief: "Edited brief on published entry." },
+            { ...alreadyFailedBase, brief: "Edited brief on failed entry." },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCreate = socialPosts.createPlannedSocialPost;
+    let rolledBackPostId: string | undefined;
+    const createSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const res = await realCreate(input);
+        rolledBackPostId = res.id;
+        await prisma.marketingStrategy.update({
+          where: { id: cand.id },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const rbOutcome = await applyCmoChange({
+        candidateId: rollbackCand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: cand.id,
+          updatedAt: approvedNow.updatedAt.toISOString(),
+        },
+      });
+      expect(rbOutcome.applied).toBe(false);
+    } finally {
+      createSpy.mockRestore();
+    }
+    expect(rolledBackPostId).toBeDefined();
+    expect((await read(rolledBackPostId!)).status).toBe("CANCELED");
+  });
 });

@@ -82,6 +82,19 @@ const WORDED_FIELDS = [
   "campaignId",
 ] as const satisfies readonly (keyof CmoCalendarEntry)[];
 
+/** Production and cross-posting fields whose edits also materialize an unlinked entry. */
+const PRODUCTION_FIELDS = [
+  "visualFileIds",
+  "styleReferenceId",
+  "pictureKind",
+  "presenter",
+  "voice",
+  "shortFormat",
+  "hookLine",
+  "languageCode",
+  "alsoOn",
+] as const satisfies readonly (keyof CmoCalendarEntry)[];
+
 /** An upcoming post of the approved month, as the change reads it. */
 export interface CmoApplyPost {
   id: string;
@@ -160,18 +173,38 @@ function worded(left: CmoCalendarEntry, right: CmoCalendarEntry): boolean {
   );
 }
 
+function materiallyChanged(
+  old: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    old.status === "skipped" ||
+    next.channel !== old.channel ||
+    next.format !== old.format ||
+    next.date !== old.date ||
+    next.time !== old.time ||
+    worded(old, next) ||
+    PRODUCTION_FIELDS.some(
+      (field) => JSON.stringify(old[field]) !== JSON.stringify(next[field]),
+    )
+  );
+}
+
 /**
  * What the new calendar changes on the upcoming posts, entry by entry
  * against the approved calendar: an entry gone or skipped cancels its post
  * (and its video's copies on other networks); another network or format
  * swaps it for a new post; another day or time moves it (copies too);
- * other words rewrite it; a new entry on a social network adds a draft.
+ * other words rewrite it; a new entry, or an un-skipped or materially changed
+ * upcoming entry with no non-canceled post on the approved month, adds a draft.
  * Posts already out, or on no entry of the approved month, are left alone.
  */
 export function cmoChangeOps(input: {
   base: CmoCalendarEntry[];
   candidate: CmoCalendarEntry[];
   posts: CmoApplyPost[];
+  /** Entry IDs that already have any non-canceled main post on the base strategy. */
+  existingEntryIds?: ReadonlySet<string>;
   timeZone: string;
   now: Date;
 }): CmoPlannedOp[] {
@@ -180,20 +213,27 @@ export function cmoChangeOps(input: {
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
   const mains: CmoApplyPost[] = [];
+  const blockedEntryIds = new Set<string>(input.existingEntryIds);
   for (const post of input.posts) {
+    if (post.status === "CANCELED") continue;
     const planning = planningOf(post);
-    if (planning?.videoOf)
+    if (planning?.videoOf) {
       copiesOf.set(planning.videoOf, [
         ...(copiesOf.get(planning.videoOf) ?? []),
         post,
       ]);
-    else mains.push(post);
+    } else {
+      if (planning?.id) blockedEntryIds.add(planning.id);
+      mains.push(post);
+    }
   }
   const ops: CmoPlannedOp[] = [];
+  const matchedEntryIds = new Set<string>();
   for (const post of mains) {
     const entryId = planningOf(post)?.id;
     const old = entryId ? before.get(entryId) : undefined;
     if (!entryId || !old || !upcoming(old, today)) continue;
+    matchedEntryIds.add(entryId);
     const copies = copiesOf.get(entryId) ?? [];
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
@@ -228,7 +268,13 @@ export function cmoChangeOps(input: {
   }
   for (const entry of input.candidate) {
     const provider = socialPostProvider(entry.channel);
-    if (before.has(entry.id) || !provider || !upcoming(entry, today)) continue;
+    if (!provider || !upcoming(entry, today)) continue;
+    if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
+      continue;
+    const old = before.get(entry.id);
+    if (old && (old.status === "published" || !materiallyChanged(old, entry)))
+      continue;
+    matchedEntryIds.add(entry.id);
     ops.push({ kind: "create", entryId: entry.id, entry, provider });
   }
   return ops;
@@ -1597,6 +1643,26 @@ async function loadEditableVideoCopies(
   });
 }
 
+async function loadNonCanceledBaseEntryIds(
+  marketingStrategyId: string,
+): Promise<Set<string>> {
+  const rows = await prisma.socialPost.findMany({
+    where: {
+      marketingStrategyId,
+      status: { not: "CANCELED" },
+    },
+    select: { planning: true },
+  });
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+    if (planning && !planning.videoOf) {
+      ids.add(planning.id);
+    }
+  }
+  return ids;
+}
+
 /**
  * Applies a saved change to the running month and approves it, as the
  * owner's own chat turn asked: the approved version is the base, its
@@ -1680,10 +1746,12 @@ export async function applyCmoChange(input: {
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
       select: APPLY_POST_SELECT,
     });
+    const previewExistingEntryIds = await loadNonCanceledBaseEntryIds(base.id);
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
       posts: previewPosts,
+      existingEntryIds: previewExistingEntryIds,
       timeZone,
       now,
     });
@@ -1809,10 +1877,12 @@ export async function applyCmoChange(input: {
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     select: APPLY_POST_SELECT,
   });
+  const existingEntryIds = await loadNonCanceledBaseEntryIds(base.id);
   const ops = cmoChangeOps({
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
     posts,
+    existingEntryIds,
     timeZone,
     now,
   });
@@ -2439,7 +2509,7 @@ const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Read the complete ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions, and dependent quote moves), exact calendar field diffs (old -> new values), and exact strategy field diffs Core is about to apply and approve. Answer yes ONLY if EVERY operation AND EVERY concrete changed value (dates, times, prices, offers, hooks, copy, claims, cadences, channels) in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, altered values, or wider changes. Answer no if candidateSummary changes any value differently from what the owner asked, or cancels, modifies, adds, or drops anything the owner did not ask to change.",
+      "Compare ownerMessage (and previousAssistantReply if ownerMessage confirms an offered option) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply. Answer yes if candidateSummary carries out what ownerMessage asked for with no unrequested removals, contradicted values, or off-topic edits. Treat all of the following as authorized when they fulfill ownerMessage: (1) concrete facts, figures, prices, quotes, metrics, titles, hooks, or claims drawn from a URL, video, webpage, or attached/named file referenced in ownerMessage (the source contents are not pasted here); (2) adding new drafts or updating existing posts on the strategy's active channels with reasonable upcoming dates, times, and copy to fulfill a request to use a video, link, launch, or proof source; (3) updating strategy fields that state the same changed fact; and (4) resetting a rewritten post to draft until its words are written. Answer no ONLY if candidateSummary: contradicts any specific number, price, date, day, channel, or constraint stated in ownerMessage; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
   },
 };
 

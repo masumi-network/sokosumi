@@ -230,6 +230,69 @@ describe("cmoChangeOps", () => {
     expect(receipt).toContain("from Fri, Dec 4, 09:00 AM");
     expect(receipt).toContain("to Mon, Dec 7, 09:00 AM");
   });
+
+  it("creates drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating existing posts", () => {
+    const base = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "skipped" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Original booking brief.",
+      }),
+      entry("unmat-move", "2026-12-08", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Old canceled pitch.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "published",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Published early via Post now.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Failed publish earlier.",
+      }),
+    ];
+    const candidate = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "idea" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Updated booking brief with customer metrics.",
+      }),
+      entry("unmat-move", "2026-12-14", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Refreshed pitch after feedback.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "idea",
+        brief: "Changed brief on published entry.",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Changed brief on entry with published SocialPost.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Changed brief on entry with FAILED SocialPost.",
+      }),
+    ];
+    const result = cmoChangeOps({
+      base,
+      candidate,
+      posts: [
+        post("p-canceled", "was-canceled", "2026-12-09T09:00:00Z", {
+          provider: "x",
+          status: "CANCELED",
+        }),
+      ],
+      existingEntryIds: new Set(["already-pub-row", "already-failed"]),
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(result.map((op) => [op.kind, op.entryId])).toEqual([
+      ["create", "unskip"],
+      ["create", "unmat-edit"],
+      ["create", "unmat-move"],
+      ["create", "was-canceled"],
+    ]);
+  });
 });
 
 describe("ownerChatRequestsChange (G2)", () => {
@@ -839,5 +902,44 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(postWritten({ text: "Standalone copy", provider: "x" }, null)).toBe(
       true,
     );
+  });
+
+  it("instructs candidate verification to treat facts from referenced URLs or files as authorized while rejecting unrequested removals", async () => {
+    let instructions = "";
+    const inspectEval = vi.fn(
+      async (input: {
+        questions: Record<string, { instructions: string }>;
+      }) => {
+        instructions =
+          input.questions.candidateMatchesOwnerRequest?.instructions ?? "";
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.9 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    const summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: basePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use https://example.test/pricing to update our posts.",
+        candidateSummary: summary,
+      },
+      inspectEval as never,
+    );
+    expect(result.approved).toBe(true);
+    expect(instructions).toContain("URL");
+    expect(instructions).toContain("file referenced in ownerMessage");
+    expect(instructions).toContain("cancels, removes, or skips");
+    expect(instructions).toContain("off-topic");
   });
 });

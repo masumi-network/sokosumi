@@ -2,6 +2,7 @@ import {
   applyVersionCapabilities,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -225,6 +226,13 @@ describe("Core's strategy step", () => {
     const brief = cmoStrategyChangeBrief("NMKR", "LinkedIn once a week");
     expect(brief).toContain("The owner asked: LinkedIn once a week");
     expect(brief).toContain("Leave out every field and entry you keep");
+    expect(brief).toContain(
+      "teaser before, a launch-day announcement, and a follow-up after",
+    );
+    expect(brief).toContain("active connected social channels");
+    expect(brief).toContain(
+      "owner-supplied facts, figures, and proof points in each added or rewritten entry's brief",
+    );
   });
 });
 
@@ -1204,6 +1212,185 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       outsidePlanPostsIncomplete: true,
     });
     expect(String(answerWithReceipts.next)).toContain("list_social_posts");
+    expect(String(answerWithReceipts.next)).toContain("scheduled dates/days");
+    expect(String(answerWithReceipts.next)).toContain("channels");
+  });
+
+  it("attaches outsidePlanPosts on authorized chat changes even when strategy apply returns applied: false while preserving G2 when gate declines", async () => {
+    const outsidePost = {
+      id: "post-standalone-price",
+      provider: "x",
+      status: "DRAFT",
+      scheduledAt: "2026-12-10T09:00:00.000Z",
+      copy: "Starter starts at $9/mo.",
+    };
+    const baseEnd = {
+      state: "saved" as const,
+      versionId: "v2",
+      toOwner: "Updated the month's pricing.",
+      fixed: 0,
+      left: [],
+      base: { versionId: "v1-base", updatedAt: "2026-11-28T00:00:00.000Z" },
+    };
+    const commonInput = {
+      authorized: {
+        turn: {
+          id: "turn-1",
+          versionId: "cmo-v28-apply",
+          actingUserId: "user-1",
+        },
+      } as never,
+      toolInput: {
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        capability: "write_strategy" as const,
+        toolCallId: "tc-1",
+        input: {},
+      },
+      strategyTurn: false,
+      ownerMessage: "Update our pricing posts to the new tiers.",
+      gate: { apply: true, costUsd: 0 },
+    };
+
+    const loadVersion = vi.fn(async (versionId: string) => ({
+      projectId: "proj-1",
+      approvedAt: new Date("2026-11-28T00:00:00.000Z"),
+      plan: marketingStrategyPlanSchema.parse({
+        month: "2026-12",
+        summary: `Plan ${versionId}`,
+        goals: ["Grow"],
+        channels: [{ channel: "x", cadence: "weekly" }],
+        pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+        mix: [{ approach: "educational", share: 100, why: "Teach buyers" }],
+        contentLanguage: "English",
+        calendar: [entry("e-base-1", "Base planned post")],
+      }),
+    }));
+    const listOutsidePlanPosts = vi.fn(async () => ({
+      items: [outsidePost],
+      more: 1,
+    }));
+
+    // 1. Authorized owner change where applyCmoChange returned applied: false:
+    // MUST inspect outside-plan posts against end.base.versionId (still approved) and surface them!
+    const failedApplyEnd = await withOwnerApply(baseEnd, commonInput, {
+      applyChange: vi.fn(async () => ({
+        applied: false as const,
+        reason: "another change is being applied to the month",
+      })),
+      loadVersion,
+      listOutsidePlanPosts,
+    });
+    expect(loadVersion).toHaveBeenCalledWith("v1-base");
+    expect(listOutsidePlanPosts).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      strategyId: "v1-base",
+      planIds: new Set(["e-base-1"]),
+    });
+    expect(failedApplyEnd).toMatchObject({
+      state: "saved",
+      ownerRequestedChange: true,
+      apply: {
+        applied: false,
+        reason: "another change is being applied to the month",
+      },
+      outsidePlanPosts: [outsidePost],
+      outsidePlanPostsMore: 1,
+    });
+    const failedApplyAnswer = cmoStrategyStepAnswer(
+      failedApplyEnd,
+      false,
+      true,
+    );
+    expect(failedApplyAnswer).toMatchObject({
+      notApplied: "another change is being applied to the month",
+      upcomingPosts: expect.stringContaining("unchanged"),
+      outsidePlanPosts: [outsidePost],
+      outsidePlanPostsMore: 1,
+    });
+    expect(failedApplyAnswer).not.toHaveProperty("approved");
+    expect(String(failedApplyAnswer.next)).toContain("copy, firstComment");
+    expect(String(failedApplyAnswer.next)).toContain("scheduled dates/days");
+    expect(String(failedApplyAnswer.next)).toContain("channels");
+
+    // 2. If base was already demoted (approvedAt: null), fail safe to outsidePlanPostsIncomplete: true.
+    const demotedBaseEnd = await withOwnerApply(baseEnd, commonInput, {
+      applyChange: vi.fn(async () => ({
+        applied: false as const,
+        reason: "the month changed since the change was written",
+      })),
+      loadVersion: vi.fn(async () => ({
+        projectId: "proj-1",
+        approvedAt: null,
+        plan: {},
+      })),
+      listOutsidePlanPosts: vi.fn(),
+    });
+    expect(demotedBaseEnd).toMatchObject({
+      ownerRequestedChange: true,
+      outsidePlanPostsIncomplete: true,
+    });
+    const demotedAnswer = cmoStrategyStepAnswer(demotedBaseEnd, false, true);
+    expect(demotedAnswer).toMatchObject({ outsidePlanPostsIncomplete: true });
+    expect(String(demotedAnswer.next)).toContain("list_social_posts");
+
+    // 3. Authorized owner change with no approved month yet (!end.base): surfaces standalone drafts.
+    const listNoBase = vi.fn(async () => ({ items: [outsidePost], more: 0 }));
+    const noBaseEnd = await withOwnerApply(
+      { ...baseEnd, base: null },
+      commonInput,
+      {
+        loadVersion,
+        listOutsidePlanPosts: listNoBase,
+      },
+    );
+    expect(listNoBase).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      strategyId: "v2",
+      planIds: new Set(),
+    });
+    expect(noBaseEnd).toMatchObject({
+      ownerRequestedChange: true,
+      apply: { applied: false, reason: "no approved month to change" },
+      outsidePlanPosts: [outsidePost],
+    });
+
+    // 4. G2 declined (owner only asked for options/advice): NEVER queries or attaches outsidePlanPosts!
+    const listShouldNotRun = vi.fn();
+    const declinedEnd = await withOwnerApply(
+      baseEnd,
+      {
+        ...commonInput,
+        ownerMessage: "What options do we have for pricing posts?",
+        gate: {
+          apply: false,
+          declinedReason:
+            "the owner's message did not ask to apply a change now; it waits for their approval",
+          costUsd: 0.00001,
+        },
+      },
+      { listOutsidePlanPosts: listShouldNotRun },
+    );
+    expect(listShouldNotRun).not.toHaveBeenCalled();
+    expect(declinedEnd).not.toHaveProperty("ownerRequestedChange");
+    expect(declinedEnd).not.toHaveProperty("outsidePlanPosts");
+    const declinedAnswer = cmoStrategyStepAnswer(declinedEnd, false, true);
+    expect(declinedAnswer).not.toHaveProperty("outsidePlanPosts");
+    expect(String(declinedAnswer.next)).not.toContain("update_social_post");
+
+    // 5. Non-pending saved chat change without end.apply also surfaces outsidePlanPosts.
+    const nonPendingAnswer = cmoStrategyStepAnswer(
+      {
+        ...baseEnd,
+        outsidePlanPosts: [outsidePost],
+      },
+      false,
+      false,
+    );
+    expect(nonPendingAnswer).toMatchObject({
+      outsidePlanPosts: [outsidePost],
+      next: expect.stringContaining("scheduled dates/days"),
+    });
   });
 
   it("surfaces planned posts that still carry an existing firstComment for direct edits", () => {
