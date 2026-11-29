@@ -921,9 +921,14 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       expect(
         await prisma.sokoBot.findUnique({ where: { id: bot.id } }),
       ).toEqual(storedBot);
+      // 30-3 (Carbon, PR 2 round 3): a stale Preprod turn's outbox is any
+      // failed turn's; this assistant-page turn has no room to post in.
       expect(
-        await prisma.sokoBotDelivery.count({ where: { turnId: turn.id } }),
-      ).toBe(0);
+        await prisma.sokoBotDelivery.findMany({
+          where: { turnId: turn.id },
+          select: { status: true, reason: true },
+        }),
+      ).toEqual([{ status: "SUPPRESSED", reason: "ASSISTANT_PAGE" }]);
     },
   );
 

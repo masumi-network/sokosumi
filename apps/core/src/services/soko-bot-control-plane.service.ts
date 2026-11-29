@@ -925,13 +925,18 @@ async function reservePreprodTurn(params: {
       return reservation;
     }, "Soko Bot turn collided with another request");
   } catch (error) {
-    // Another start of the same client turn id reserved it first.
+    // A refused admission is the answer, whatever else was written since.
+    if (error instanceof DetachedNetworkRefusal) throw error;
+    // Another start of the same client turn id reserved it first: busy, if
+    // it is this one's Network (and generation, for saved work).
     const raced = await prisma.sokoBotTurn.findUnique({
       where: { sokoBotId_clientTurnId: { sokoBotId, clientTurnId } },
-      select: { id: true },
+      select: { network: true, preprodGeneration: true },
     });
-    if (raced)
+    if (raced) {
+      requireDuplicateProvenance(input, raced);
       throw new SokoBotTurnInProgressError("Soko Bot is already working");
+    }
     throw error;
   }
 }
@@ -2329,7 +2334,9 @@ export class SokoBotControlPlane {
           completedScope,
           tx,
         );
-      if (!staleNetwork) {
+      // A stale Preprod turn failed: its outbox ends it as any failed turn
+      // (a chat's placeholder fails), and no answer is published.
+      if (!staleNetwork || turn.network === "preprod") {
         await enqueueSokoBotDelivery(tx, input.turnId);
         deliver = true;
       }

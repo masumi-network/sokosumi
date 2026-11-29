@@ -135,9 +135,14 @@ export async function readAdmittedPreprodControl(
           SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
           WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod'
         ) AS admitted
-      FROM ${sharedTable("sync_metadata")} m
-      WHERE m."key" IN (${PREPROD_PAUSE_KEY}, ${PREPROD_GENERATION_KEY})`;
-    return { ...controlOf(rows), admitted: rows[0]?.admitted === true };
+      FROM (SELECT 1) AS one
+      LEFT JOIN ${sharedTable("sync_metadata")} m
+        ON m."key" IN (${PREPROD_PAUSE_KEY}, ${PREPROD_GENERATION_KEY})`;
+    // One row even when neither control row exists (paused at 0).
+    return {
+      ...controlOf(rows.filter((row) => row.key !== null)),
+      admitted: rows[0]?.admitted === true,
+    };
   } catch (error) {
     if (isPrismaTransactionConflict(error)) throw error;
     reportUnavailable(error);

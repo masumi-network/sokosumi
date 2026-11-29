@@ -27,6 +27,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 import { onSplitLayout } from "@/test/split-layout";
 
 const privateDatabase = await vi.hoisted(async () => {
@@ -52,6 +53,8 @@ const fixture = vi.hoisted(() => ({
   pools: [] as Pool[],
   /** Runs before the real Mainnet wallet check. */
   beforeFunding: undefined as (() => Promise<void>) | undefined,
+  /** Out-of-credits notices posted in an owner's chat. */
+  notices: 0,
   /** Runs in settlement's transaction, after it charged the turn. */
   charged: undefined as (() => Promise<void>) | undefined,
 }));
@@ -95,6 +98,12 @@ vi.mock("./soko-bot-billing.service", async (load) => {
     ) => {
       await fixture.beforeFunding?.();
       return actual.requireSokoBotTurnFunding(...args);
+    },
+    notifySokoBotOutOfCredits: async (
+      ...args: Parameters<typeof actual.notifySokoBotOutOfCredits>
+    ) => {
+      fixture.notices += 1;
+      return actual.notifySokoBotOutOfCredits(...args);
     },
     recordSokoBotTurnUsage: async (
       ...args: Parameters<typeof actual.recordSokoBotTurnUsage>
@@ -513,6 +522,69 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
         await expect(turnsOf(world)).resolves.toEqual([]);
       });
+
+      // Carbon, PR 2 round 3 (2): a self-started start on an empty wallet
+      // posted "out of credits" in the owner's chat before Preprod's own
+      // refusal. Refused, it checks no wallet and posts nothing.
+      it.each(["off", "paused", "unavailable", "stale"] as const)(
+        "a self-started Preprod start refused while %s on an empty wallet checks no wallet and posts no notice",
+        async (state) => {
+          const world = await seed();
+          await wallet.creditBucket.updateMany({
+            where: { userId: world.userId },
+            data: { amount: 0n },
+          });
+          if (state === "off") {
+            const env = await import("@/config/env");
+            const spy = vi.spyOn(env, "getEnv").mockReturnValue({
+              ...env.getEnv(),
+              NETWORK_PREPROD_ENABLED: false,
+            });
+            onTestFinished(() => spy.mockRestore());
+          }
+          if (state === "paused") await world.pause();
+          if (state === "unavailable") {
+            expectCoreLog(
+              "error",
+              "Could not read the Preprod pause and generation",
+            );
+            await prisma.syncMetadata.update({
+              where: { key: control.PREPROD_GENERATION_KEY },
+              data: { cursorId: "invalid" },
+            });
+          }
+          let fundingCalls = 0;
+          fixture.beforeFunding = async () => {
+            fundingCalls += 1;
+          };
+          fixture.notices = 0;
+          onTestFinished(() => {
+            fixture.beforeFunding = undefined;
+          });
+          const stub = plane();
+          await expect(
+            start(stub, world, {
+              source: "EVENT",
+              expectedPreprodGeneration: state === "stale" ? 2 : 3,
+            }),
+          ).rejects.toMatchObject({
+            kind:
+              state === "off"
+                ? "preprod_off"
+                : state === "stale"
+                  ? KIND.raise
+                  : state === "paused"
+                    ? KIND.pause
+                    : "preprod_control_unavailable",
+          });
+          expect({ fundingCalls, notices: fixture.notices }).toEqual({
+            fundingCalls: 0,
+            notices: 0,
+          });
+          expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+          await expect(turnsOf(world)).resolves.toEqual([]);
+        },
+      );
     });
 
     // Astra, PR 2 round 2 (3): a takeover of a stale reservation is an
@@ -619,6 +691,74 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         await expect(
           start(stub, world, { clientTurnId }),
         ).resolves.toMatchObject({ turnId: reservation.id, status: "RUNNING" });
+      });
+    });
+
+    // Carbon, PR 2 round 3 (Minors 3, 4).
+    describe("edges of a reservation and of the admitted read", () => {
+      it.each([
+        ["without", { kind: "preprod_access_required" }],
+        [
+          "with",
+          { message: "Client turn id was already used on the other Network" },
+        ],
+      ] as const)(
+        "a Mainnet turn of the same key written before the reservation, %s Preprod access: its own answer, not busy",
+        async (access, refusal) => {
+          const world = await seed();
+          const clientTurnId = randomUUID();
+          if (access === "without") await world.revoke();
+          beforeStart(async () => {
+            await prisma.sokoBotTurn.create({
+              data: {
+                network: "mainnet",
+                sokoBotId: world.bot.id,
+                requestedByUserId: world.userId,
+                workspaceId: world.workspaceId,
+                source: "CHAT",
+                status: "COMPLETED",
+                clientTurnId,
+                userMessage: "How is my board doing?",
+                capabilityNames: [],
+                deadlineAt: new Date(Date.now() + 600_000),
+              },
+            });
+          });
+          const stub = plane();
+          await expect(
+            start(stub, world, { clientTurnId }),
+          ).rejects.toMatchObject(refusal);
+          expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        },
+      );
+
+      it("reads an admitted turn as admitted when neither control row exists", async () => {
+        const world = await seed();
+        const turn = await prisma.sokoBotTurn.create({
+          data: {
+            network: "preprod",
+            preprodGeneration: 0,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "RUNNING",
+            clientTurnId: randomUUID(),
+            userMessage: "How is my board doing?",
+            capabilityNames: [],
+            deadlineAt: new Date(Date.now() + 600_000),
+          },
+        });
+        await prisma.syncMetadata.deleteMany({
+          where: {
+            key: {
+              in: [control.PREPROD_PAUSE_KEY, control.PREPROD_GENERATION_KEY],
+            },
+          },
+        });
+        await expect(
+          control.readAdmittedPreprodControl(turn.id),
+        ).resolves.toEqual({ state: "paused", generation: 0, admitted: true });
       });
     });
 
@@ -1130,8 +1270,11 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
     });
 
     describe("settlement and the reply (Astra 4)", () => {
-      /** A Preprod mention turn whose model answered and cost 10,000 µ$. */
-      async function answered(world: Fixture) {
+      /** A mention turn whose model answered and cost 10,000 µ$. */
+      async function answered(
+        world: Fixture,
+        network: "preprod" | "mainnet" = "preprod",
+      ) {
         const room = await prisma.chatRoom.create({
           data: {
             name: "Reply room",
@@ -1163,15 +1306,15 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
             sokoBotId: world.bot.id,
             status: "sent",
             responseMessageId: reply.id,
-            network: "preprod",
-            preprodGeneration: 3,
+            network,
+            preprodGeneration: network === "preprod" ? 3 : null,
           },
         });
         const future = new Date(Date.now() + 60_000);
         const turn = await prisma.sokoBotTurn.create({
           data: {
-            network: "preprod",
-            preprodGeneration: 3,
+            network,
+            preprodGeneration: network === "preprod" ? 3 : null,
             sokoBotId: world.bot.id,
             requestedByUserId: world.userId,
             workspaceId: world.workspaceId,
@@ -1196,10 +1339,11 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
             leaseExpiresAt: future,
           },
         });
-        const settle = () =>
+        const settle = (status: "COMPLETED" | "FAILED" = "COMPLETED") =>
           new ControlPlane()["settleTurn"]({
             turnId: turn.id,
-            status: "COMPLETED",
+            status,
+            ...(status === "FAILED" ? { errorKind: "runtime_failed" } : {}),
             leaseToken: "lease",
           });
         const deliver = async () => {
@@ -1224,7 +1368,7 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           }),
           mention: await prisma.chatRoomMention.findUniqueOrThrow({
             where: { id: mention.id },
-            select: { status: true },
+            select: { status: true, error: true },
           }),
           deliveries: await prisma.sokoBotDelivery.findMany({
             where: { turnId: turn.id },
@@ -1350,7 +1494,11 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         await turn.deliver();
         await expect(turn.read()).resolves.toMatchObject({
           turn: { status: "FAILED", errorKind: KIND.raise },
-          deliveries: [],
+          reply: {
+            content: "",
+            metadata: expect.objectContaining({ mention_failed: true }),
+          },
+          mention: { status: "failed" },
           usage: 0,
           debits: 0,
         });
@@ -1364,22 +1512,43 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           await world[operator]();
           await expect(turn.settle()).resolves.toBe(true);
           await turn.deliver();
-          const { persistSokoBotChatTurn } = await import(
-            "./soko-bot-chat.service"
-          );
-          await prisma.$transaction((tx) =>
-            persistSokoBotChatTurn(turn.turn.id, tx),
-          );
-          await expect(turn.read()).resolves.toMatchObject({
+          const stale = await turn.read();
+          expect(stale).toMatchObject({
             turn: { status: "FAILED", errorKind: KIND[operator] },
             reply: {
               content: "",
               metadata: expect.objectContaining({ mention_failed: true }),
             },
             mention: { status: "failed" },
-            deliveries: [],
             usage: 0,
             debits: 0,
+          });
+          // Carbon, PR 2 round 3 (1): the room's placeholder ends as a failed
+          // Mainnet turn's does (origin/main's outbox), tagged Preprod; the
+          // answer itself is never published.
+          const twin = await answered(await seed(), "mainnet");
+          await expect(twin.settle("FAILED")).resolves.toBe(true);
+          await twin.deliver();
+          const failed = await twin.read();
+          const shape = ({ reply, mention, deliveries }: typeof failed) => {
+            const { soko_bot, ...metadata } = reply.metadata as Record<
+              string,
+              unknown
+            >;
+            return {
+              content: reply.content,
+              deletedAt: reply.deletedAt,
+              metadata: Object.keys(metadata).sort(),
+              sokoBot: Object.keys(soko_bot as object).sort(),
+              failure: metadata.mention_failure,
+              mention,
+              deliveries,
+            };
+          };
+          const mainnetShape = shape(failed);
+          expect(shape(stale)).toEqual({
+            ...mainnetShape,
+            sokoBot: [...mainnetShape.sokoBot, "network"].sort(),
           });
         },
       );
