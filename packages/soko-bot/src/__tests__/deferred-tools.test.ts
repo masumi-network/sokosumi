@@ -46,9 +46,14 @@ function serializedToolChars(
 }
 
 describe("deferred long-tail tools (E17 / R7-B)", () => {
-  it("keeps deferredTools disabled on all registered live and test versions by default", () => {
+  it("enables deferredTools only on the opt-in E17 test versions", () => {
+    const optIn = new Set(["v40-e17", "cmo-v27-e17"]);
     for (const version of ALL_VERSIONS) {
-      expect(version.deferredTools, version.id).toBeUndefined();
+      if (optIn.has(version.id)) {
+        expect(version.deferredTools, version.id).toBe(true);
+      } else {
+        expect(version.deferredTools, version.id).toBeUndefined();
+      }
     }
   });
 
