@@ -223,13 +223,15 @@ export function SeoMeasurements({ model }: { model: SeoWorkspaceModel }) {
       description={
         active ? (
           <>
-            {t(`statistics.${active.source}`)} ·{" "}
+            {/* The dots are glued to both sides: a line never starts on one. */}
+            {t(`statistics.${active.source}`)}
+            {"\u00a0·\u00a0"}
             <SeoPeriod from={active.from} to={reported?.to ?? active.to} />
             {/* Search Console only counts Google search, so its channel says nothing. */}
             {active.source === "search_console"
               ? null
-              : ` · ${t(seoChannelLabel(active.channel))}`}
-            {" · "}
+              : `\u00a0·\u00a0${t(seoChannelLabel(active.channel))}`}
+            {"\u00a0·\u00a0"}
             {t("overview.synced")} <SeoDate value={active.observedAt} />
           </>
         ) : undefined

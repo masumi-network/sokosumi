@@ -115,19 +115,17 @@ afterEach(() => {
 describe("native SEO audit entry", () => {
   it("opens the audit index without a selected Project or assistant", async () => {
     await show();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Create audit" })).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "Start your first SEO audit" }),
     ).toBeVisible();
-    const steps = within(
-      screen.getByRole("list", { name: "Setup steps" }),
-    ).getAllByRole("listitem");
-    expect(steps.map((step) => step.getAttribute("aria-current"))).toEqual([
-      "step",
-    ]);
-    expect(
-      within(steps[0]).getByRole("form", { name: "Create audit" }),
-    ).toBeVisible();
+    // One form under the title: no eyebrow, no single-step list around it.
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    expect(screen.getByRole("form", { name: "Create audit" })).toBeVisible();
+    expect(screen.getByText(/requests a free page check/)).toBeVisible();
+    expect(screen.getAllByText(/free/)).toHaveLength(1);
+    // One heading for the first run: the list's own title waits for a first audit.
+    expect(screen.queryByRole("heading", { name: "Saved audits" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Select project|Create project/ }),
     ).toBeNull();
@@ -226,12 +224,14 @@ describe("native SEO audit entry", () => {
     const user = userEvent.setup();
     await show();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "Launch pages",
@@ -448,12 +448,14 @@ describe("native SEO audit entry", () => {
       }),
     ).toBeVisible();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "Launch pages",
@@ -475,7 +477,9 @@ describe("native SEO audit entry", () => {
       within(form).getByLabelText("First page URL"),
       "https://www.example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(m.createAudit).toHaveBeenCalledExactlyOnceWith({
       body: {
         name: "example.test",
@@ -493,12 +497,14 @@ describe("native SEO audit entry", () => {
     const user = userEvent.setup();
     await show();
     const form = screen.getByRole("form", { name: "Create audit" });
-    await user.type(within(form).getByLabelText("Audit name"), "Launch pages");
+    await user.type(within(form).getByLabelText(/Audit name/), "Launch pages");
     await user.type(
       within(form).getByLabelText("First page URL"),
       "https://example.test/launch",
     );
-    await user.click(within(form).getByRole("button", { name: "Continue" }));
+    await user.click(
+      within(form).getByRole("button", { name: "Create audit" }),
+    );
     expect(await within(form).findByRole("alert")).toHaveTextContent(
       "Could not create the audit",
     );
