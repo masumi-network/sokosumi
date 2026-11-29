@@ -32,10 +32,13 @@ import {
 import {
   applyCmoChange,
   type CmoApplyOutcome,
+  type CmoTurnSourceExcerpts,
   loadPreviousAssistantReply,
+  loadTurnSourceExcerpts,
   ownerChatApproves,
   ownerChatRequestsChange,
 } from "@/services/cmo-apply-changes.service";
+import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import {
   findCusoForBot,
@@ -322,7 +325,7 @@ export function buildCmoStrategyChangeBrief(
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
-    "When the request adds or updates a dated launch or campaign, plan a full arc (a teaser before, a launch-day announcement, and a follow-up after) across the active connected social channels.",
+    "Only when the owner asks to plan or build a dated launch or campaign (not when they ask to edit, move, or add specific named posts, channels, or dates), plan a full arc (a teaser before, a launch-day announcement, and a follow-up after) across the active connected social channels; whenever the owner names specific posts, channels, or dates, keep the change strictly to those.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
@@ -1066,11 +1069,16 @@ async function awaitStep(
  */
 export async function listOutsidePlanUpcomingPosts(input: {
   projectId: string;
-  strategyId: string;
+  /** Currently approved strategy ID on the Project, or null if none is approved. */
+  strategyId: string | null;
   planIds: ReadonlySet<string>;
   now?: Date;
   limit?: number;
-}): Promise<{ items: OutsidePlanUpcomingPost[]; more: number }> {
+}): Promise<{
+  items: OutsidePlanUpcomingPost[];
+  more: number;
+  incomplete?: true;
+}> {
   const now = input.now ?? new Date();
   const limit = input.limit ?? OUTSIDE_PLAN_POST_CAP;
   const rows = await prisma.socialPost.findMany({
@@ -1090,62 +1098,104 @@ export async function listOutsidePlanUpcomingPosts(input: {
       firstComment: true,
       marketingStrategyId: true,
       planning: true,
+      marketingStrategy: {
+        select: {
+          approvedAt: true,
+          plan: true,
+        },
+      },
     },
   });
-  const outside = rows.flatMap((post) => {
-    if (post.marketingStrategyId !== input.strategyId) {
-      return [
-        {
-          post,
-          videoCopyOf: undefined as string | undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+  const outside: Array<{
+    post: (typeof rows)[number];
+    videoCopyOf: string | undefined;
+    plannedEntryId: string | undefined;
+  }> = [];
+  for (const post of rows) {
+    if (
+      post.marketingStrategyId !== null &&
+      post.marketingStrategyId !== input.strategyId
+    ) {
+      if (post.marketingStrategy?.approvedAt != null) {
+        // Another strategy is currently approved on the Project: our active
+        // plan snapshot is stale, so fail closed instead of directing direct
+        // edits at another approved plan's primary posts.
+        return { items: [], more: 0, incomplete: true };
+      }
+      const applyState = cmoApplyLogOf(post.marketingStrategy?.plan)?.state;
+      if (
+        applyState === "applying" ||
+        applyState === "undoing" ||
+        applyState === "undone"
+      ) {
+        continue;
+      }
+      const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+      if (
+        post.marketingStrategy?.approvedAt === null &&
+        planning?.applyCreateOpId &&
+        applyState !== "applied"
+      ) {
+        continue;
+      }
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (input.strategyId === null || post.marketingStrategyId === null) {
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (post.marketingStrategy?.approvedAt === null) {
+      // The strategy we expected to be approved was already demoted: fail
+      // closed so callers never misclassify primary vs outside posts.
+      return { items: [], more: 0, incomplete: true };
     }
     const planning = socialPostPlanningSchema.safeParse(post.planning).data;
     if (!planning) {
-      return [
-        {
-          post,
-          videoCopyOf: undefined as string | undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
     }
     if (planning.videoOf) {
-      return [
-        {
-          post,
-          videoCopyOf: input.planIds.has(planning.videoOf)
-            ? planning.videoOf
-            : undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+      outside.push({
+        post,
+        videoCopyOf: input.planIds.has(planning.videoOf)
+          ? planning.videoOf
+          : undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
     }
     if (input.planIds.has(planning.id)) {
       // Strategy rewrites reset body copy but never clear an existing
       // firstComment (and production keeps it when none is supplied); surface
       // planned posts with a firstComment so Cuso can edit or clear it directly.
       if (post.firstComment?.trim()) {
-        return [
-          {
-            post,
-            videoCopyOf: undefined as string | undefined,
-            plannedEntryId: planning.id,
-          },
-        ];
+        outside.push({
+          post,
+          videoCopyOf: undefined,
+          plannedEntryId: planning.id,
+        });
       }
-      return [];
+      continue;
     }
-    return [
-      {
-        post,
-        videoCopyOf: undefined as string | undefined,
-        plannedEntryId: undefined as string | undefined,
-      },
-    ];
-  });
+    outside.push({
+      post,
+      videoCopyOf: undefined,
+      plannedEntryId: undefined,
+    });
+  }
   const items: OutsidePlanUpcomingPost[] = outside
     .slice(0, limit)
     .map(({ post, videoCopyOf, plannedEntryId }) => {
@@ -1398,6 +1448,13 @@ export async function withOwnerApply(
       plan: unknown;
       approvedAt?: Date | null;
     } | null>;
+    loadApprovedVersion?: (projectId: string) => Promise<{
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null>;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
     startProduction?: typeof startCmoProductionForProject;
     listOutsidePlanPosts?: typeof listOutsidePlanUpcomingPosts;
   } = {},
@@ -1420,14 +1477,25 @@ export async function withOwnerApply(
         where: { id: versionId },
         select: { projectId: true, plan: true, approvedAt: true },
       }));
+  const loadApprovedVersion =
+    deps.loadApprovedVersion ??
+    ((projectId: string) =>
+      prisma.marketingStrategy.findFirst({
+        where: { projectId, approvedAt: { not: null } },
+        select: { id: true, projectId: true, plan: true, approvedAt: true },
+      }));
   const loadOutside = async (
-    targetStrategyId: string,
+    targetStrategyId: string | null,
     knownVersion?: {
       projectId: string;
       plan: unknown;
       approvedAt?: Date | null;
     } | null,
-    options: { excludePlanIds?: boolean; requireApproved?: boolean } = {},
+    options: {
+      projectId?: string;
+      excludePlanIds?: boolean;
+      requireApproved?: boolean;
+    } = {},
   ): Promise<{
     outsidePlanPosts?: OutsidePlanUpcomingPost[];
     outsidePlanPostsMore?: number;
@@ -1435,35 +1503,45 @@ export async function withOwnerApply(
   }> => {
     const excludePlanIds = options.excludePlanIds ?? true;
     const requireApproved = options.requireApproved ?? false;
-    let version = knownVersion;
-    if (version === undefined) {
-      try {
-        version = await loadVersion(targetStrategyId);
-      } catch {
-        return { outsidePlanPostsIncomplete: true };
-      }
-    }
-    if (!version || (requireApproved && version.approvedAt === null)) {
-      return { outsidePlanPostsIncomplete: true };
-    }
+    let projectId = options.projectId;
     const planIds = new Set<string>();
-    if (excludePlanIds) {
-      const activePlan = parseMarketingPlan(version.plan);
-      if (!activePlan) {
+    if (targetStrategyId !== null) {
+      let version = knownVersion;
+      if (version === undefined) {
+        try {
+          version = await loadVersion(targetStrategyId);
+        } catch {
+          return { outsidePlanPostsIncomplete: true };
+        }
+      }
+      if (!version || (requireApproved && version.approvedAt === null)) {
         return { outsidePlanPostsIncomplete: true };
       }
-      for (const entry of activePlan.calendar) {
-        planIds.add(entry.id);
+      projectId = version.projectId;
+      if (excludePlanIds) {
+        const activePlan = parseMarketingPlan(version.plan);
+        if (!activePlan) {
+          return { outsidePlanPostsIncomplete: true };
+        }
+        for (const entry of activePlan.calendar) {
+          planIds.add(entry.id);
+        }
       }
+    }
+    if (!projectId) {
+      return { outsidePlanPostsIncomplete: true };
     }
     try {
       const outside = await (
         deps.listOutsidePlanPosts ?? listOutsidePlanUpcomingPosts
       )({
-        projectId: version.projectId,
+        projectId,
         strategyId: targetStrategyId,
         planIds,
       });
+      if (outside.incomplete) {
+        return { outsidePlanPostsIncomplete: true };
+      }
       return {
         ...(outside.items.length > 0
           ? { outsidePlanPosts: outside.items }
@@ -1475,15 +1553,60 @@ export async function withOwnerApply(
     }
   };
   if (!end.base) {
-    const outside = await loadOutside(end.versionId, undefined, {
-      excludePlanIds: false,
-    });
+    let candidateProjectId: string | null = null;
+    try {
+      candidateProjectId =
+        (await loadVersion(end.versionId))?.projectId ?? null;
+    } catch {
+      candidateProjectId = null;
+    }
+    if (!candidateProjectId) {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    let liveApproved: {
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null;
+    try {
+      liveApproved = await loadApprovedVersion(candidateProjectId);
+    } catch {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    const outside = liveApproved
+      ? await loadOutside(liveApproved.id, liveApproved, {
+          excludePlanIds: true,
+          requireApproved: true,
+        })
+      : await loadOutside(null, undefined, {
+          projectId: candidateProjectId,
+          excludePlanIds: false,
+        });
     return {
       ...end,
       ownerRequestedChange: true,
       apply: { applied: false, reason: "no approved month to change" },
       ...outside,
     };
+  }
+  let sourceReads: CmoTurnSourceExcerpts;
+  try {
+    sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
+      turn.id,
+    );
+  } catch {
+    sourceReads = { excerpts: [], truncated: true };
   }
   const apply = await (deps.applyChange ?? applyCmoChange)({
     candidateId: end.versionId,
@@ -1492,6 +1615,8 @@ export async function withOwnerApply(
     ownerAuthorization: {
       ownerMessage: input.ownerMessage,
       previousAssistantReply: input.gate.previousAssistantReply ?? null,
+      sourceExcerpts: sourceReads.excerpts,
+      sourceExcerptsTruncated: sourceReads.truncated,
     },
   }).catch(
     (error: unknown): CmoApplyOutcome => ({
@@ -1524,7 +1649,10 @@ export async function withOwnerApply(
     }
   }
   const outside = apply.applied
-    ? await loadOutside(end.versionId, knownVersion, { excludePlanIds: true })
+    ? await loadOutside(end.versionId, knownVersion, {
+        excludePlanIds: true,
+        requireApproved: true,
+      })
     : await loadOutside(end.base.versionId, undefined, {
         excludePlanIds: true,
         requireApproved: true,

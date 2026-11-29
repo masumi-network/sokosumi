@@ -529,6 +529,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00002,
     }));
@@ -651,6 +655,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       answers: new Map([
         [
           "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+        [
+          "candidateFactsGrounded",
           { type: "boolean" as const, probability: 0.95 },
         ],
       ]),
@@ -809,6 +817,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00001,
     }));
@@ -904,19 +916,60 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     );
   });
 
-  it("instructs candidate verification to treat facts from referenced URLs or files as authorized while rejecting unrequested removals", async () => {
-    let instructions = "";
+  it("emits production-only updates (rewrite: false) for materialized posts when presenter, voice, or visualFileIds change without wording changes", () => {
+    const base = [
+      entry("vid-1", "2026-12-06", "linkedin", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ada",
+        voice: "warm",
+      }),
+    ];
+    const candidate = [
+      entry("vid-1", "2026-12-06", "linkedin", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ben",
+        voice: "warm",
+      }),
+    ];
+    const result = ops(base, candidate, [
+      post("p-vid-1", "vid-1", "2026-12-06T09:00:00Z"),
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      kind: "update",
+      entryId: "vid-1",
+      rewrite: false,
+    });
+    expect(cmoApplyReceipt(result[0]!, "UTC")).toBe(
+      'Updated the linkedin post "Piece vid-1" (post p-vid-1) for the new plan',
+    );
+  });
+
+  it("instructs candidate verification to ground source-derived values in sourceExcerpts and fails closed on ungrounded, truncated, or oversized excerpts", async () => {
+    let matchInstructions = "";
+    let groundInstructions = "";
+    let capturedState: Record<string, unknown> | undefined;
     const inspectEval = vi.fn(
       async (input: {
+        state: Record<string, unknown>;
         questions: Record<string, { instructions: string }>;
       }) => {
-        instructions =
+        capturedState = input.state;
+        matchInstructions =
           input.questions.candidateMatchesOwnerRequest?.instructions ?? "";
+        groundInstructions =
+          input.questions.candidateFactsGrounded?.instructions ?? "";
         return {
           answers: new Map([
             [
               "candidateMatchesOwnerRequest",
               { type: "boolean" as const, probability: 0.9 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, probability: 0.93 },
             ],
           ]),
           costUsd: 0.00001,
@@ -929,17 +982,92 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       ops: [],
       timeZone: "UTC",
     });
+    const sourceExcerpts = [
+      {
+        tool: "read_file",
+        target: "price-list.pdf",
+        content: "Starter plan is $19/month. Pro plan is $49/month.",
+      },
+    ];
     const result = await ownerChatAuthorizesCandidate(
       {
-        ownerMessage: "Use https://example.test/pricing to update our posts.",
+        ownerMessage: "Use the attached price list to update our posts.",
+        sourceExcerpts,
         candidateSummary: summary,
       },
       inspectEval as never,
     );
     expect(result.approved).toBe(true);
-    expect(instructions).toContain("URL");
-    expect(instructions).toContain("file referenced in ownerMessage");
-    expect(instructions).toContain("cancels, removes, or skips");
-    expect(instructions).toContain("off-topic");
+    expect(capturedState).toMatchObject({ sourceExcerpts });
+    expect(matchInstructions).toContain("sourceExcerpts");
+    expect(matchInstructions).toContain("cancels, removes, or skips");
+    expect(matchInstructions).toContain("off-topic");
+    expect(matchInstructions).not.toContain(
+      "the source contents are not pasted",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts");
+    expect(groundInstructions).toContain(
+      "contradicts ownerMessage or sourceExcerpts",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts is absent");
+
+    // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
+    const ungroundedEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.9 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.13 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          candidateSummary: summary,
+        },
+        ungroundedEval as never,
+      ),
+    ).toMatchObject({
+      approved: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("facts or prices"),
+    });
+
+    // Truncated or oversized sourceExcerpts fail closed with zero Jev calls.
+    const neverCalled = vi.fn();
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts,
+          sourceExcerptsTruncated: true,
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts: [
+            {
+              tool: "read_file",
+              target: "huge.pdf",
+              content: "x".repeat(24_001),
+            },
+          ],
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(neverCalled).not.toHaveBeenCalled();
   });
 });

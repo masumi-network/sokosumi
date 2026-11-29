@@ -2523,6 +2523,24 @@ export interface CreatePlannedSocialPostInput
   text?: string;
   /** The owner's change op that makes it: a retry finds it instead of making another. */
   applyOpId: string;
+  /**
+   * Approved base strategy whose non-canceled main posts must not already hold
+   * `planning.id` (prevents duplicate active drafts if production raced an apply).
+   */
+  baseMarketingStrategyId?: string;
+}
+
+/**
+ * Thrown when `createPlannedSocialPost` detects that a concurrent writer
+ * already materialized a non-canceled main post for the same entry. Intentionally
+ * carries no HTTP refusal status so `applyCmoChange` rolls back instead of
+ * soft-refusing and committing a stale draft.
+ */
+export class PlannedSocialPostEntryExistsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlannedSocialPostEntryExistsError";
+  }
 }
 
 /**
@@ -2537,6 +2555,9 @@ export async function createPlannedSocialPost(
 ): Promise<SocialPostSummary> {
   return serializableTransaction(async (tx) => {
     await requireScopedProject(input, { client: tx });
+    if (input.baseMarketingStrategyId) {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+    }
     const made = await tx.socialPost.findFirst({
       where: {
         projectId: input.projectId,
@@ -2546,6 +2567,30 @@ export async function createPlannedSocialPost(
       include: socialPostInclude,
     });
     if (made) return mapSocialPost(made);
+    if (input.baseMarketingStrategyId && !input.planning.videoOf) {
+      const existing = await tx.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          marketingStrategyId: {
+            in: [input.marketingStrategyId, input.baseMarketingStrategyId],
+          },
+          status: { not: "CANCELED" },
+          planning: { path: ["id"], equals: input.planning.id },
+        },
+        select: { planning: true },
+      });
+      const hasMain = existing.some((row) => {
+        const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
+        return Boolean(
+          parsed && !parsed.videoOf && parsed.id === input.planning.id,
+        );
+      });
+      if (hasMain) {
+        throw new PlannedSocialPostEntryExistsError(
+          `Entry ${input.planning.id} already has an active post on the approved month`,
+        );
+      }
+    }
     const connection = input.socialConnectionId
       ? await requireProjectConnection(
           input.projectId,

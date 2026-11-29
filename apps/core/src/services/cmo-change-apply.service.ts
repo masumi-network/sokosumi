@@ -7,6 +7,7 @@ import {
   cmoApplyLogSchema,
   cmoApplyOpSchema,
   type MarketingStrategyPlan,
+  socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
@@ -150,6 +151,23 @@ async function baseStillApproved(
     return null;
   }
   return { plan: parseMarketingPlan(approved.plan) };
+}
+
+/** Whether any strategy change apply/undo is currently open on the Project. */
+export async function hasOpenCmoApply(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+): Promise<boolean> {
+  const open = await tx.marketingStrategy.findFirst({
+    where: {
+      projectId,
+      OR: OPEN_STATES.map((state) => ({
+        plan: { path: ["applyLog", "state"], equals: state },
+      })),
+    },
+    select: { id: true },
+  });
+  return open !== null;
 }
 
 /** Another version of the Project with an apply still running. */
@@ -349,6 +367,34 @@ export async function commitCmoChangeApply(input: {
       candidatePlanDigest(candidate.plan) !== log.candidateDigest
     )
       return "candidate_changed";
+    const candidatePosts = await tx.socialPost.findMany({
+      where: {
+        marketingStrategyId: input.candidateId,
+        status: { not: "CANCELED" },
+      },
+      select: { planning: true },
+    });
+    const candidateEntryIds = new Set<string>();
+    for (const row of candidatePosts) {
+      const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+      if (planning && !planning.videoOf) candidateEntryIds.add(planning.id);
+    }
+    if (candidateEntryIds.size > 0) {
+      const basePosts = await tx.socialPost.findMany({
+        where: {
+          marketingStrategyId: log.baseVersionId,
+          status: { not: "CANCELED" },
+        },
+        select: { planning: true },
+      });
+      const overlaps = basePosts.some((row) => {
+        const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+        return Boolean(
+          planning && !planning.videoOf && candidateEntryIds.has(planning.id),
+        );
+      });
+      if (overlaps) return "base_changed";
+    }
     const demoted = await tx.marketingStrategy.updateMany({
       where: {
         id: log.baseVersionId,
