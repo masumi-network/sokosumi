@@ -80,21 +80,28 @@ async function handle(
     resolveCallerNetwork(c).network
   )
     throw notFound("Result unavailable");
-  const snapshots = turnResultSnapshots(
+  const { snapshots, preprod } = turnResultSnapshots(
     await collectTurnResultSnapshots(turn.id),
-    turn.network,
+    {
+      network: turn.network,
+      // Read only for a Preprod turn: a Mainnet turn's lookup stays main's.
+      preprodGeneration:
+        turn.network === "preprod"
+          ? ((
+              await prisma.sokoBotTurn.findUnique({
+                where: { id: turn.id },
+                select: { preprodGeneration: true },
+              })
+            )?.preprodGeneration ?? null)
+          : null,
+    },
   );
   return ok(
     c,
     await hydrateChatResultSnapshots(
       snapshots,
       auth.userId,
-      await preloadChatResultHydration(
-        snapshots,
-        auth.userId,
-        prisma,
-        snapshots,
-      ),
+      await preloadChatResultHydration(snapshots, auth.userId, prisma, preprod),
     ),
   );
 }
