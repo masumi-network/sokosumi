@@ -73,6 +73,12 @@ export interface SokoBotVersion {
    */
   autoResultCards?: true;
   /**
+   * Tells the model to batch independent read/lookup calls in the same step
+   * while keeping writes and external actions sequential, and explicitly sets
+   * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
+   */
+  parallelReads?: true;
+  /**
    * Record structured Jev decision receipts (route, focus, completion) and
    * settled outcomes on `SokoBotRuntimeEvent` for offline replay and evals.
    * Omitted on live versions: no receipts recorded and behaviour is unchanged.
