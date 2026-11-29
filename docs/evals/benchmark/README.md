@@ -69,5 +69,7 @@ A journey that fails B2 is fixed in the world, the grader or the journey before 
 - `YYYY-MM-DD-<slug>.md`: one per measurement run, named like [`docs/evals/runs/`](../runs/README.md) files: what ran (pin, versions, run ids, flags), totals for both sets, the dev per-journey table, failure causes, Jev calls and cost, and the verdict.
 - [`experiments.md`](experiments.md): one row per harness experiment, with its flag, PR, result and whether it was kept.
 - [`cuso-harness-architecture.md`](cuso-harness-architecture.md): first-principles harness laws, the six structural root causes behind Cuso's benchmark failures, why each experiment (`E1`–`E18`, `B1`–`B10`) was built, kept, parked, or discarded, and why `gpt-6.2-astra` was calibrated as a non-Claude local eval judge.
+- [`2026-11-29-batch4.md`](2026-11-29-batch4.md): batch 4 (seven arms on Pin B).
+- [`2026-11-29-batch5.md`](2026-11-29-batch5.md): batch 5 (`v41` / `cmo-v28` vs `control` on Pin C, plus `gpt-6.2-astra` offline judge calibration).
 
 The current baseline is [`2026-11-26-real-jev-baseline.md`](2026-11-26-real-jev-baseline.md).
