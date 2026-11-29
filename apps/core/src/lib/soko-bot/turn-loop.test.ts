@@ -267,6 +267,36 @@ describe("finishTurn", () => {
     });
   });
 
+  it("shows the message of a minimal JSON reply, not the JSON", async () => {
+    const reply =
+      '{"kind":"REPORT","message":"1. Meet the baker.\\n\\n2. Bread."}';
+    await finish(reply, false);
+    expect(buildActionResponseMock.mock.calls[0][2]).toBe(
+      "1. Meet the baker.\n\n2. Bread.",
+    );
+    await finish(reply, true);
+    expect(buildActionResponseMock.mock.calls[1][4]).toEqual({
+      kind: "REPORT",
+      message: "1. Meet the baker.\n\n2. Bread.",
+      question: null,
+      observationToolCallIds: [],
+    });
+  });
+
+  it("still checks a minimal JSON reply's claims against receipts", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValue(true);
+    await finish('{"kind":"REPORT","message":"I created the task."}', true);
+    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
   it("drops a message that is nothing but a claim no receipt proves", async () => {
     const warnings = expectCoreLogWhys(
       "warn",
