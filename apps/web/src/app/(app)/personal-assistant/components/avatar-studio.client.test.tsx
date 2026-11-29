@@ -51,6 +51,13 @@ function withIntl(node: React.ReactNode) {
   );
 }
 
+/** Tab stops in a radio group: Radix's roving root takes Tab and hands it to the checked item. */
+function tabStops(group: HTMLElement): HTMLElement[] {
+  return [group, ...within(group).getAllByRole("radio")].filter(
+    (element) => element.tabIndex >= 0,
+  );
+}
+
 function lastCode(onChange: ReturnType<typeof vi.fn>): string {
   return onChange.mock.calls.at(-1)?.[0] as string;
 }
@@ -75,6 +82,16 @@ function ControlledStudio({
       }}
     />
   );
+}
+
+/**
+ * Holds ArrowRight while Radix moves focus, which it does a tick later: a
+ * radio is chosen when focus arrives with an arrow key down, as in a browser.
+ */
+async function pressArrowRight(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{ArrowRight>}");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await user.keyboard("{/ArrowRight}");
 }
 
 describe("AvatarStudio", () => {
@@ -133,7 +150,7 @@ describe("AvatarStudio", () => {
     expect(plain).toBeTruthy();
     render(withIntl(<ControlledStudio initialCode={formatAvatarCode(fox)} />));
     await user.click(
-      screen.getByRole("button", {
+      screen.getByRole("radio", {
         name: en.App.SokoBot.AvatarStudio.animals[
           plain as keyof typeof en.App.SokoBot.AvatarStudio.animals
         ],
@@ -142,6 +159,64 @@ describe("AvatarStudio", () => {
     const mouth = within(screen.getByRole("group", { name: "Mouth" }));
     expect(mouth.getByRole("radio", { name: "Smile" })).toBeDisabled();
     expect(mouth.getByRole("radio", { name: "Original" })).toBeEnabled();
+  });
+
+  it("takes one Tab stop for the animals and moves the choice with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Animal" });
+    const animals = within(group);
+    const radios = animals.getAllByRole("radio");
+    expect(radios).toHaveLength(AVATAR_ANIMALS.length);
+    const at = AVATAR_ANIMALS.indexOf("fox");
+    expect(radios[at]).toBeChecked();
+    expect(tabStops(group)).toHaveLength(1);
+
+    act(() => radios[at].focus());
+    await pressArrowRight(user);
+    const next = AVATAR_ANIMALS[(at + 1) % AVATAR_ANIMALS.length];
+    const moved = animals.getByRole("radio", {
+      name: en.App.SokoBot.AvatarStudio.animals[
+        next as keyof typeof en.App.SokoBot.AvatarStudio.animals
+      ],
+    });
+    expect(moved).toHaveFocus();
+    expect(moved).toBeChecked();
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe(next);
+  });
+
+  it("moves a colour row's choice with the arrow keys past the unreadable ones", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Background" });
+    const row = within(group);
+    const current = row.getByRole("radio", { checked: true });
+    expect(tabStops(group)).toHaveLength(1);
+    act(() => current.focus());
+    await pressArrowRight(user);
+    const bg = parseAvatarCode(lastCode(onChange))?.bg;
+    expect(bg).toBeDefined();
+    expect(bg).not.toBe(fox.bg);
+    expect(isReadable(bg as typeof fox.bg, fox.body, fox.mark)).toBe(true);
+    expect(
+      row.getByRole("radio", { name: colours[bg as keyof typeof colours] }),
+    ).toHaveFocus();
   });
 
   it("shuffles to another valid look", async () => {
@@ -178,7 +253,7 @@ describe("AvatarStudio", () => {
     );
     expect(screen.getByTestId("preview")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Owl" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Owl" })).toBeTruthy();
     // Preview states belong to the Change-look dialog, not setup.
     expect(
       screen.queryByRole("radiogroup", { name: "Preview state" }),

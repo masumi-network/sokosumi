@@ -6000,15 +6000,13 @@ describe("SEO workspace integration", () => {
     // No page picked reads as the words of the page picker, not "1 page · Pages".
     expect(summary.getByText("All pages")).toBeVisible();
     // The schedule opens weekly on Mondays at 09:00.
-    expect(
-      within(dialog).getByRole("button", { name: "Weekly" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("radio", { name: "Weekly" })).toBeChecked();
     // Weekly or monthly is the whole choice: no daily, weekday, day-count or cron repeat (owner, after pass 59).
     for (const name of ["Daily", "Weekdays", "Every few days", "Custom"])
-      expect(within(dialog).queryByRole("button", { name })).toBeNull();
+      expect(within(dialog).queryByRole("radio", { name })).toBeNull();
     expect(
-      within(dialog).getByRole("button", { name: "Monthly" }),
-    ).toHaveAttribute("aria-pressed", "false");
+      within(dialog).getByRole("radio", { name: "Monthly" }),
+    ).not.toBeChecked();
     await user.click(
       within(dialog).getByRole("button", { name: "Change options" }),
     );

@@ -494,7 +494,7 @@ describe("SEO monitor card", () => {
     const save = within(card).getByRole("button", { name: t.saveRule });
     expect(save).toBeDisabled();
     fireEvent.change(count, { target: { value: "6" } });
-    await user.click(within(card).getByRole("button", { name: "Daily" }));
+    await user.click(within(card).getByRole("radio", { name: "Daily" }));
     await user.click(save);
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command).toEqual({

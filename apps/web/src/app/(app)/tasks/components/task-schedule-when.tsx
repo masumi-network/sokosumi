@@ -2,6 +2,7 @@
 
 import { CalendarDays, Check, ChevronDown, Clock, Globe } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { useId, useMemo, useState } from "react";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -86,26 +87,51 @@ function dateToLocalDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * A labelled row. With `htmlFor` the label names one field; without it the
+ * row is a group its label names ("At" for time and timezone), or a radio
+ * group when `radio` is given, so a listener hears which setting a chip sets.
+ */
 function Row({
   label,
   htmlFor,
+  radio,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  radio?: { value: string; onValueChange: (value: string) => void };
   children: React.ReactNode;
 }) {
+  const labelId = useId();
+  const controlsClass = "flex min-w-0 flex-wrap items-center gap-2";
   return (
     <div className="grid grid-cols-1 items-start gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_1fr]">
       <label
+        id={labelId}
         htmlFor={htmlFor}
         className="text-muted-foreground text-sm font-medium sm:leading-7"
       >
         {label}
       </label>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {children}
-      </div>
+      {radio ? (
+        // One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
+        <RadioGroupPrimitive.Root
+          {...radio}
+          aria-labelledby={labelId}
+          className={controlsClass}
+        >
+          {children}
+        </RadioGroupPrimitive.Root>
+      ) : (
+        <div
+          role={htmlFor ? undefined : "group"}
+          aria-labelledby={htmlFor ? undefined : labelId}
+          className={controlsClass}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -389,17 +415,21 @@ export function TaskScheduleWhen({
 
   return (
     <div className={cn("space-y-3", className)}>
-      <Row label={t("repeat")}>
+      <Row
+        label={t("repeat")}
+        radio={{
+          value: value.repeat,
+          onValueChange: (repeat) => set({ repeat: repeat as ScheduleRepeat }),
+        }}
+      >
         {repeats.map((repeat) => (
-          <button
+          <RadioGroupPrimitive.Item
             key={repeat}
-            type="button"
-            aria-pressed={value.repeat === repeat}
+            value={repeat}
             className={chipClass(value.repeat === repeat)}
-            onClick={() => set({ repeat })}
           >
             {t(`repeats.${repeat}`)}
-          </button>
+          </RadioGroupPrimitive.Item>
         ))}
       </Row>
 

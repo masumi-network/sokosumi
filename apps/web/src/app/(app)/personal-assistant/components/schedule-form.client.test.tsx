@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -44,6 +44,16 @@ async function openForm(
   return user;
 }
 
+/**
+ * Holds ArrowRight while Radix moves focus, which it does a tick later: a
+ * radio is chosen when focus arrives with an arrow key down, as in a browser.
+ */
+async function pressArrowRight(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{ArrowRight>}");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  await user.keyboard("{/ArrowRight}");
+}
+
 describe("ScheduleForm", () => {
   beforeEach(() => {
     createMock.mockReset();
@@ -52,17 +62,43 @@ describe("ScheduleForm", () => {
 
   it("offers plain repeats, no interval and no end", async () => {
     await openForm();
-    for (const name of ["Daily", "Weekdays", "Weekly", "Monthly", "Custom"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
-    expect(
-      screen
-        .getByRole("button", { name: "Weekdays" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(screen.queryByRole("button", { name: "Every few days" })).toBeNull();
+    const repeat = within(screen.getByRole("radiogroup", { name: "Repeat" }));
+    expect(repeat.getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "Daily",
+      "Weekdays",
+      "Weekly",
+      "Monthly",
+      "Custom",
+    ]);
+    expect(repeat.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Every few days" })).toBeNull();
     expect(screen.queryByText("Ends")).toBeNull();
     expect(screen.queryByLabelText("Cron expression")).toBeNull();
+  });
+
+  it("takes one Tab stop for Repeat and moves the choice with the arrow keys", async () => {
+    const user = await openForm();
+    const group = screen.getByRole("radiogroup", { name: "Repeat" });
+    // Radix's roving root takes Tab and hands it to the checked item.
+    const stops = [group, ...within(group).getAllByRole("radio")].filter(
+      (element) => element.tabIndex >= 0,
+    );
+    expect(stops).toHaveLength(1);
+    const weekdays = screen.getByRole("radio", { name: "Weekdays" });
+
+    act(() => weekdays.focus());
+    await pressArrowRight(user);
+    const weekly = screen.getByRole("radio", { name: "Weekly" });
+    expect(weekly).toHaveFocus();
+    expect(weekly).toBeChecked();
+    expect(screen.getByRole("group", { name: "On" })).toBeTruthy();
+  });
+
+  it("names the At group around time and timezone", async () => {
+    await openForm();
+    const at = within(screen.getByRole("group", { name: "At" }));
+    expect(at.getByRole("button", { name: /^Time / })).toBeTruthy();
+    expect(at.getByRole("button", { name: /^Timezone / })).toBeTruthy();
   });
 
   it("moves focus to Name on open and back to New schedule on Cancel", async () => {
@@ -136,7 +172,7 @@ describe("ScheduleForm", () => {
   it("saves a weekly Friday schedule as cron in the bot's timezone", async () => {
     const user = await openForm();
     await user.type(screen.getByLabelText("Name"), "Friday check-in");
-    await user.click(screen.getByRole("button", { name: "Weekly" }));
+    await user.click(screen.getByRole("radio", { name: "Weekly" }));
     for (const day of [
       "Monday",
       "Tuesday",
@@ -168,7 +204,7 @@ describe("ScheduleForm", () => {
 
   it("refuses an invalid custom cron before calling Core", async () => {
     const user = await openForm();
-    await user.click(screen.getByRole("button", { name: "Custom" }));
+    await user.click(screen.getByRole("radio", { name: "Custom" }));
     await user.type(screen.getByLabelText("Cron"), "every friday 4pm");
 
     expect(screen.getByText("That cron expression isn't valid.")).toBeTruthy();
