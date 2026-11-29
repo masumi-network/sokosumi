@@ -440,6 +440,36 @@ describe("durable delivery", () => {
     }
   });
 
+  it("keeps a Cuso's onboarding research turn out of the chat: CMO onboarding shows it", async () => {
+    for (const overrides of [
+      { clientTurnId: "cmo:onboarding:bot" },
+      { clientTurnId: "cmo:onboarding:bot:1795249520088" },
+      {
+        clientTurnId: "cmo:onboarding:bot:1795249520088",
+        parentTurnId: "parent",
+      },
+    ]) {
+      mocks.upsertDelivery.mockClear();
+      mocks.turn.mockResolvedValue(
+        turn({
+          source: "EVENT",
+          finalAnswer:
+            "NFT minting tools and launch support for creators, developers, and companies.",
+          ...overrides,
+        }),
+      );
+      await enqueueSokoBotDelivery(prisma, "turn");
+      expect(mocks.upsertDelivery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            status: "SUPPRESSED",
+            reason: "CMO_ONBOARDING",
+          }),
+        }),
+      );
+    }
+  });
+
   it("creates one stable keyed message and records PERSISTED before transport", async () => {
     mocks.publish.mockImplementation(async () => {
       expect(mocks.update).toHaveBeenCalledWith(

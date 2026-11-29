@@ -14,4 +14,5 @@
 
 - To see work happening within seconds, and a finished read in a few minutes. Recent progress keeps the research running even when the server clocks differ.
 - Questions that make sense for their business, never about things the site already says.
+- Research stays in the onboarding flow without posting a raw summary message to chat.
 - No Sokosumi name anywhere; nothing to pay yet.

@@ -26,6 +26,7 @@ import { backgroundFailureText } from "@/lib/soko-bot/background-failure";
 import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
 import { TASK_SUMMARY_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/system-routes";
 import { collectTurnResultSnapshots } from "@/services/chat-result-preview.service";
+import { ONBOARDING_TURN_PREFIX } from "@/services/cmo-cuso.service";
 import { STRATEGY_TURN_PREFIX } from "@/services/marketing-strategy.service";
 import { persistSokoBotChatTurn } from "./soko-bot-chat.service";
 import { deliverSokoBotEffect } from "./soko-bot-effect-outbox.service";
@@ -86,6 +87,8 @@ export async function enqueueSokoBotDelivery(
   // A Cuso's month is one progress card in CMO; a production run's answer
   // (receipts, "timed out") is not for the owner. Nor is a strategy turn's:
   // a first round read as the finished plan, so Core says once when it is.
+  // Nor is an onboarding research turn's: the CMO onboarding flow shows the
+  // Brand Brain and progress directly instead of posting a raw summary to chat.
   const reason = background
     ? !turn.destinationRoomId
       ? "NO_DESTINATION"
@@ -93,18 +96,22 @@ export async function enqueueSokoBotDelivery(
         ? "CANCELLED"
         : turn.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
           ? "CMO_PRODUCTION"
-          : null
+          : turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
+            ? "CMO_ONBOARDING"
+            : null
     : turn.source === "CHAT" && !isChat
       ? "ASSISTANT_PAGE"
       : turn.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX)
         ? "CMO_STRATEGY"
-        : !turn.destinationRoomId
-          ? "NO_DESTINATION"
-          : silent
-            ? "SILENT"
-            : !isChat && turn.status !== "COMPLETED"
-              ? turn.status
-              : null;
+        : turn.clientTurnId?.startsWith(ONBOARDING_TURN_PREFIX)
+          ? "CMO_ONBOARDING"
+          : !turn.destinationRoomId
+            ? "NO_DESTINATION"
+            : silent
+              ? "SILENT"
+              : !isChat && turn.status !== "COMPLETED"
+                ? turn.status
+                : null;
   await tx.sokoBotDelivery.upsert({
     where: {
       turnId_destinationKind_destinationId_purpose: {
