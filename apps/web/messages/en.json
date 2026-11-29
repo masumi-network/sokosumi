@@ -15321,7 +15321,7 @@
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
         "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
-        "pagesHelp": "Find pages that appear often in search but get few clicks."
+        "pagesHelp": "Find pages with many impressions and few clicks."
       },
       "traffic": {
         "periodInsight": {

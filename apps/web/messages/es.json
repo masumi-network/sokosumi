@@ -15321,7 +15321,7 @@
         "brandUnavailable": "No se pudieron leer las consultas de este periodo, por lo que no hay división por marca.",
         "brandLoading": "Leyendo la división por marca…",
         "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
-        "pagesHelp": "Encuentra páginas que aparecen a menudo en las búsquedas pero reciben pocos clics."
+        "pagesHelp": "Encuentra páginas con muchas impresiones y pocos clics."
       },
       "traffic": {
         "periodInsight": {

@@ -48,7 +48,7 @@ export function SeoSiteBrand({
   return (
     <SeoSection
       title={t("traffic.brandSplit")}
-      description={t("traffic.brandSplitHelp")}
+      description={terms.length ? t("traffic.brandSplitHelp") : undefined}
     >
       <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-5")}>
         {split ? (
