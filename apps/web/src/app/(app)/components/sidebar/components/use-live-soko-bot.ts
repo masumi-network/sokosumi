@@ -1,3 +1,4 @@
+import { useLiveSokoBotStatus } from "@/components/chat/personal-assistant-chrome-store";
 import {
   type LiveSokoBotFields,
   useLiveSokoBotPoll,
@@ -14,7 +15,17 @@ export function useLiveSokoBot<Bot extends LiveSokoBotFields & { id: string }>(
   bot: Bot,
 ): Bot {
   const live = useLiveSokoBotPoll(bot);
-  const current = live ? { ...bot, ...live } : bot;
+  // A row mounted afresh (the All unreads filter, a folded Direct messages)
+  // carries on from what the last poll published for this bot, not the
+  // server's older status, until its own first ask answers.
+  // ponytail: a refreshed server status loses to a poll up to 5 s older.
+  const published = useLiveSokoBotStatus();
+  const known =
+    live ??
+    (published?.id === bot.id
+      ? { status: published.status, lastActivityAt: published.lastActivityAt }
+      : null);
+  const current = known ? { ...bot, ...known } : bot;
   // The chat list's Direct with this bot says what this row says: from the
   // server's status until a poll answers, and kept when a poll fails.
   // Publish before paint (`useLayoutEffect`) so the Direct row updates in the

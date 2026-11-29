@@ -1,5 +1,5 @@
 import { SokoBotStatus } from "@sokosumi/core-client";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentProps, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -245,6 +245,63 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       face.querySelector('[data-testid="dm-sidebar-bot-status"]'),
     ).toHaveClass("bg-semantic-success");
     expect(face).not.toHaveTextContent("Presence");
+  });
+
+  // Each switch of the filter, and each fold of Direct messages, mounts the
+  // bot row afresh. A fresh row must carry on from the status the last poll
+  // published, not fall back to the server's, even while its own first ask
+  // is still out (or fails).
+  it("keeps the polled status, not the server's, across the filter and a fold", async () => {
+    const { DirectRoomAvatarStack } = await vi.importActual<
+      typeof import("@/components/chat/direct-room-avatar-stack")
+    >("@/components/chat/direct-room-avatar-stack");
+    let asks = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        asks++ === 0
+          ? Promise.resolve({
+              ok: true,
+              json: async () => ({
+                activity: { status: SokoBotStatus.RUNNING },
+              }),
+            })
+          : // Held: the remounted row's own ask never answers.
+            new Promise(() => {}),
+      ),
+    );
+    const unreadBotDirect = makeRoom({
+      ...botDirect,
+      starredAt: new Date("2026-08-01T00:00:00.000Z"),
+      unreadCount: 1,
+      channelUnreadCount: 1,
+    });
+    await renderSidebar([unreadBotDirect, personDirect]);
+    // The Direct with the bot: the one row carrying the bot's status.
+    const botRow = () =>
+      screen
+        .getAllByTestId("room-row")
+        .find((row) => row.textContent?.includes("SokoBot.")) as HTMLElement;
+    const WORKING = "App.Sidebar.Content.SokoBot.workingNow";
+    await waitFor(() => expect(botRow()).toHaveTextContent(WORKING));
+    const face = () =>
+      render(
+        <DirectRoomAvatarStack room={unreadBotDirect} currentUserId="user-1" />,
+      ).container.querySelector('[data-testid="dm-sidebar-bot-status"]');
+
+    for (const toggle of [
+      "All unreads", // on: the bot row moves out of sight
+      "All unreads", // off: back in its section
+      "App.Channels.directMessages", // folded
+    ]) {
+      await act(async () =>
+        screen.getByRole("button", { name: toggle }).click(),
+      );
+      expect(botRow()).toHaveTextContent(WORKING);
+      expect(botRow()).not.toHaveTextContent("SokoBot.ready");
+      expect(face()).toHaveClass("bg-status-working");
+    }
+    expect(asks).toBeGreaterThan(1);
   });
 
   it("shows the bot once: its Direct, with status and the team at its end", async () => {
