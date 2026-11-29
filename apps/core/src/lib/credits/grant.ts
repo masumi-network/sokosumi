@@ -1,5 +1,7 @@
 import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import {
+  buildOrganizationInvoiceCreditReferenceId,
+  buildUserInvoiceCreditReferenceId,
   type CreditBucketProjectOption,
   createEnterprisePeriodCreditBucket,
   createEnterpriseTopUpCreditBucket,
@@ -13,6 +15,7 @@ import {
 
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { markOutOfCreditsTasksAsToppedUp } from "@/services/task-topup.service";
+import { requireChargingNetwork } from "./policy";
 
 /**
  * What every grant takes, whatever its kind. A kind adds its own owner,
@@ -124,19 +127,15 @@ export type EnterpriseGrant = GrantCommon &
       }
   );
 
-/*
- * The kinds the later pull requests of the credits cut bring, as their
- * writers on `origin/main` take them. Their callers are not moved yet, so
- * `grant` does not take them: each is added to `BuiltGrant` by the pull
- * request that moves its writer, with its dispatch.
- */
-
 /**
- * A CMO payment's credits for a Cuso's Project (pull request 12), keyed by
- * `<orderId>:<monthIndex>`. A grant given before fails on that key, which
- * rolls back the caller's whole transaction: the caller answers it outside,
- * so no receipt here says "already granted". The caller fences before and
- * writes its own row after, then wakes (`wakeTasks: false`).
+ * A CMO payment's credits for a Cuso's Project (ADR 0068): a plan's month,
+ * a plan change's prorated rest or a top-up pack, keyed by
+ * `<orderId>:<monthIndex>` with the type. A grant given before fails on
+ * that key, which rolls back the caller's whole transaction: the caller
+ * answers it outside (`grantPolarCredits`), so no receipt here says "already
+ * granted". The caller fences before and writes its own row after, then
+ * wakes (`wakeTasks: false`). The bucket belongs to the Organization's pool
+ * and the Project, with no member.
  */
 export interface PolarGrant extends GrantCommon, InCents {
   kind: "polar";
@@ -163,7 +162,7 @@ export interface StripeInvoiceGrant extends GrantCommon, InCents {
   expiresAt: Date | null;
 }
 
-/** Every kind of grant, the ones `grant` takes now and the later ones. */
+/** Every kind of grant accepted by the credits module. */
 export type GrantRequest =
   | SignupBonusGrant
   | FreeGrant
@@ -171,13 +170,6 @@ export type GrantRequest =
   | EnterpriseGrant
   | PolarGrant
   | StripeInvoiceGrant;
-
-/** The kinds `grant` takes now. */
-export type BuiltGrant =
-  | SignupBonusGrant
-  | FreeGrant
-  | LocalFreePeriodGrant
-  | EnterpriseGrant;
 
 /** A new grant, with its bucket. */
 export interface Granted {
@@ -212,8 +204,58 @@ interface GrantResults {
   stripe_invoice: GrantedWithoutBucket | AlreadyGrantedWithoutBucket;
 }
 export type GrantResult<
-  Kind extends GrantRequest["kind"] = BuiltGrant["kind"],
+  Kind extends GrantRequest["kind"] = GrantRequest["kind"],
 > = GrantResults[Kind];
+
+type StripeEntry = Pick<StripeInvoiceGrant, "owner" | "invoiceId" | "entry">;
+
+/**
+ * Reads the keyed entry on the supplied client. The paid invoice checks its
+ * exact kind. Admin verifies its top-up after delivery by owner and reference
+ * alone: both a paid top-up and free invoice credits satisfy that check.
+ */
+export function findStripeInvoiceGrant(
+  db: Pick<Prisma.TransactionClient, "creditBucket">,
+  { owner, invoiceId, entry }: StripeEntry,
+  referenceType?: CreditBucketReferenceType,
+) {
+  const referenceId = stripeInvoiceReferenceId(owner, invoiceId, entry);
+  if (referenceType !== undefined) {
+    return findKeyedStripeGrant(db, referenceId, referenceType);
+  }
+  return db.creditBucket.findFirst({
+    where:
+      owner.userId !== undefined
+        ? { userId: owner.userId, organizationId: null, referenceId }
+        : { organizationId: owner.organizationId, referenceId },
+    select: { id: true },
+  });
+}
+
+function findKeyedStripeGrant(
+  db: Pick<Prisma.TransactionClient, "creditBucket">,
+  referenceId: string,
+  referenceType: CreditBucketReferenceType,
+) {
+  return db.creditBucket.findUnique({
+    where: { referenceId_referenceType: { referenceId, referenceType } },
+    select: { id: true },
+  });
+}
+
+function stripeInvoiceReferenceId(
+  owner: PersonOrPool,
+  invoiceId: string,
+  entry: StripeEntry["entry"],
+) {
+  return owner.userId !== undefined
+    ? buildUserInvoiceCreditReferenceId(owner.userId, invoiceId, entry)
+    : buildOrganizationInvoiceCreditReferenceId(
+        owner.organizationId,
+        invoiceId,
+        entry,
+      );
+}
 
 /**
  * Gives an owner credits: one positive transaction and its bucket, written by
@@ -221,15 +263,48 @@ export type GrantResult<
  * grant was already given; the caller owns who may grant, how much, the
  * transaction and its retries.
  */
-export async function grant<Input extends BuiltGrant>(
+export async function grant<Input extends GrantRequest>(
   input: Input,
 ): Promise<GrantResult<Input["kind"]>>;
 export async function grant(
-  input: BuiltGrant,
-): Promise<GrantResult<BuiltGrant["kind"]>> {
+  input: GrantRequest,
+): Promise<GrantResult<GrantRequest["kind"]>> {
   const { scope, tx } = input;
-  // A scope that refuses its Network throws here, before anything is written.
-  scope.network;
+  // A scope that refuses its Network throws here, before anything is written;
+  // so does Preprod's, which charges no credits and has no grants.
+  requireChargingNetwork(scope.network, "A credit grant");
+
+  if (input.kind === "stripe_invoice") {
+    const { owner, invoiceId, entry, referenceType } = input;
+    const referenceId = stripeInvoiceReferenceId(owner, invoiceId, entry);
+    if (await findKeyedStripeGrant(tx, referenceId, referenceType)) {
+      return { outcome: "already_granted", bucketId: null };
+    }
+    const { cents } = input;
+    const userId = owner.userId ?? null;
+    const organizationId = owner.organizationId ?? null;
+    const bucket = {
+      amount: cents,
+      expiresAt: input.expiresAt,
+      referenceId,
+      referenceType,
+      userId,
+      organizationId,
+    };
+    await tx.transaction.create({
+      data: {
+        amount: cents,
+        ...(owner.userId !== undefined
+          ? { user: { connect: { id: owner.userId } } }
+          : { organizationId, userId: null }),
+        sourceCreditBucket: { create: bucket },
+      },
+    });
+    if (input.wakeTasks) {
+      await markOutOfCreditsTasksAsToppedUp({ organizationId, userId, tx });
+    }
+    return { outcome: "granted", bucketId: null };
+  }
 
   if (input.kind === "local_free_period") {
     const { owner } = input;
@@ -289,6 +364,40 @@ export async function grant(
       });
     }
     return { outcome: "granted", bucketId };
+  }
+
+  if (input.kind === "polar") {
+    const { cents, organizationId, projectId } = input;
+    // Prisma's nested create, as the Polar grant wrote it: the bucket's key
+    // refuses a second grant of the same reference.
+    await tx.transaction.create({
+      data: {
+        amount: cents,
+        organizationId,
+        userId: null,
+        sourceCreditBucket: {
+          create: {
+            amount: cents,
+            expiresAt: input.expiresAt,
+            organizationId,
+            projectId,
+            referenceId: input.referenceId,
+            referenceNote: input.note,
+            referenceType: input.referenceType,
+            userId: null,
+          },
+        },
+      },
+    });
+    if (input.wakeTasks) {
+      await markOutOfCreditsTasksAsToppedUp({
+        organizationId,
+        projectId,
+        tx,
+        userId: null,
+      });
+    }
+    return { outcome: "granted", bucketId: null };
   }
 
   if (input.kind === "signup_bonus") {
@@ -388,7 +497,7 @@ export async function expireEnterpriseGrants(input: {
   now: Date;
 }): Promise<number> {
   // A scope that refuses its Network throws here, before anything is written.
-  input.scope.network;
+  requireChargingNetwork(input.scope.network, "Expiring enterprise credits");
   return await expireCreditBucketsNow(
     {
       now: input.now,

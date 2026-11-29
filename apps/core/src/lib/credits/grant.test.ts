@@ -10,7 +10,8 @@ const database = vi.hoisted(() => ({
   grantSignupBonusCredits: vi.fn(),
   wake: vi.fn(),
 }));
-vi.mock("@sokosumi/database/helpers", () => ({
+vi.mock("@sokosumi/database/helpers", async (original) => ({
+  ...(await original<typeof import("@sokosumi/database/helpers")>()),
   createEnterprisePeriodCreditBucket:
     database.createEnterprisePeriodCreditBucket,
   createEnterpriseTopUpCreditBucket: database.createEnterpriseTopUpCreditBucket,
@@ -157,6 +158,147 @@ describe("grant", () => {
     ).rejects.toBe(refusal);
     expect(database.grantSignupBonusCredits).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])(
+    "Stripe grant with an existing reference = %s",
+    async (existing) => {
+      const findUnique = vi
+        .fn()
+        .mockResolvedValue(existing ? { id: "bucket-1" } : null);
+      const create = vi.fn().mockResolvedValue({});
+      const tx = {
+        creditBucket: { findUnique },
+        transaction: { create },
+      } as unknown as Prisma.TransactionClient;
+      const receipt = await grant({
+        scope,
+        tx,
+        kind: "stripe_invoice",
+        owner: { organizationId: "org-1" },
+        invoiceId: "in_1",
+        entry: "topup",
+        referenceType: "STRIPE_TOPUP",
+        expiresAt: null,
+        get cents() {
+          if (existing) throw new Error("Recomputed credits on replay");
+          return 123n;
+        },
+        wakeTasks: true,
+      });
+      expect(receipt).toEqual({
+        outcome: existing ? "already_granted" : "granted",
+        bucketId: null,
+      });
+      if (existing) {
+        expect(create).not.toHaveBeenCalled();
+        expect(database.wake).not.toHaveBeenCalled();
+      } else {
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(database.wake).toHaveBeenCalledExactlyOnceWith({
+          organizationId: "org-1",
+          userId: null,
+          tx,
+        });
+        expect(create.mock.invocationCallOrder[0]).toBeLessThan(
+          database.wake.mock.invocationCallOrder[0],
+        );
+      }
+    },
+  );
+
+  describe("a Polar grant", () => {
+    const expiresAt = new Date("2026-12-28T00:00:00.000Z");
+    function polarTx() {
+      const create = vi.fn().mockResolvedValue({ id: "transaction-1" });
+      return {
+        create,
+        tx: { transaction: { create } } as unknown as Prisma.TransactionClient,
+      };
+    }
+    const polar = (polarTx: Prisma.TransactionClient) =>
+      ({
+        scope,
+        tx: polarTx,
+        kind: "polar",
+        organizationId: "org-1",
+        projectId: "project-1",
+        cents: 7n,
+        referenceId: "order-1:0",
+        referenceType: "POLAR_SUBSCRIPTION_MONTH",
+        note: "Growth",
+        expiresAt,
+      }) as const;
+
+    it("writes its cents as the Project's bucket with no member, on the caller's transaction", async () => {
+      const { create, tx: written } = polarTx();
+
+      await expect(
+        grant({ ...polar(written), wakeTasks: false }),
+      ).resolves.toEqual({ outcome: "granted", bucketId: null });
+      expect(create).toHaveBeenCalledExactlyOnceWith({
+        data: {
+          amount: 7n,
+          organizationId: "org-1",
+          userId: null,
+          sourceCreditBucket: {
+            create: {
+              amount: 7n,
+              expiresAt,
+              organizationId: "org-1",
+              projectId: "project-1",
+              referenceId: "order-1:0",
+              referenceNote: "Growth",
+              referenceType: "POLAR_SUBSCRIPTION_MONTH",
+              userId: null,
+            },
+          },
+        },
+      });
+      expect(database.wake).not.toHaveBeenCalled();
+    });
+
+    it("wakes the Project's Tasks after the write when asked", async () => {
+      const { create, tx: written } = polarTx();
+      database.wake.mockImplementationOnce(async () => {
+        expect(create).toHaveBeenCalledOnce();
+      });
+
+      await grant({ ...polar(written), wakeTasks: true });
+
+      expect(database.wake).toHaveBeenCalledExactlyOnceWith({
+        organizationId: "org-1",
+        projectId: "project-1",
+        tx: written,
+        userId: null,
+      });
+    });
+
+    it("throws the key's refusal and wakes nothing", async () => {
+      const { create, tx: written } = polarTx();
+      const refusal = new Error("Unique constraint failed");
+      create.mockRejectedValueOnce(refusal);
+
+      await expect(grant({ ...polar(written), wakeTasks: true })).rejects.toBe(
+        refusal,
+      );
+      expect(database.wake).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing for a scope that refuses its Network", async () => {
+      const { create, tx: written } = polarTx();
+      const refusal = new Error("Preprod is off");
+      const refused = {
+        get network(): never {
+          throw refusal;
+        },
+      } as unknown as NetworkScope;
+
+      await expect(
+        grant({ ...polar(written), scope: refused, wakeTasks: true }),
+      ).rejects.toBe(refusal);
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("expireEnterpriseGrants", () => {
@@ -264,6 +406,5 @@ export function _laterGrantsFitTheContract(
   void ({ ...polar, credits: 1 } satisfies PolarGrant);
   // @ts-expect-error Polar's writer is handed cents
   void ({ ...polar, cents: 1 } satisfies PolarGrant);
-  // @ts-expect-error `grant` takes the later kinds with the pull requests that move their writers
-  void grant(polar);
+  void grant(stripe);
 }

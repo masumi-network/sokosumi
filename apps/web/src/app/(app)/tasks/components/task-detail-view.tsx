@@ -3,6 +3,7 @@ import {
   isTaskEditableStatus,
   removeSeoTaskRequest,
   removeTaskContextAttachmentLinks,
+  SEO_PRIVATE_MARKERS,
   type TaskAssigneeKind,
 } from "@sokosumi/utils";
 import Link from "next/link";
@@ -36,6 +37,7 @@ import { listTaskAssigneeOptions } from "@/app/tasks/utils/task-assignee-options
 import { taskLinkHref } from "@/app/tasks/utils/task-href";
 import {
   canCancelTaskForViewer,
+  isFinalizedTaskStatus,
   isReadOnlyForViewer,
 } from "@/app/tasks/utils/task-read-only";
 import { buildTaskStatusLabels } from "@/app/tasks/utils/task-status-labels";
@@ -89,9 +91,12 @@ export async function TaskDetailView({
 }: TaskDetailViewProps) {
   const taskId = task.id;
   const coworkersPromise = coworkerService.listCoworkers().catch(() => []);
-  const assigneeOptionsPromise = forceReadOnly
-    ? Promise.resolve([])
-    : listTaskAssigneeOptions(task.workspace.organizationId ?? null);
+  // The assignee field and the "Add sub-task" picker are the only readers,
+  // and a finished Task opens neither.
+  const assigneeOptionsPromise =
+    forceReadOnly || isFinalizedTaskStatus(task.status)
+      ? Promise.resolve([])
+      : listTaskAssigneeOptions(task.workspace.organizationId ?? null);
   // Started with the other reads so the Project picker adds no waterfall.
   const projectOptionsPromise =
     forceReadOnly || !isTaskEditableStatus(task.status)
@@ -589,12 +594,12 @@ async function TaskDetailActionsSlot({
               name: task.name,
               tags: task.tags,
               workspaceTags: task.workspaceTags,
-              // A full audit's request line holds its approved price terms, which no reader sees. A focused
-              // check's line carries no price and lets the repeated Task start, so it stays.
+              // A full audit's and a crawl continuation's request line hold approved price terms, which no
+              // reader sees. A focused check's line carries no price and lets the repeated Task start, so it stays.
               description: task.description
                 ? removeSeoTaskRequest(
                     removeTaskContextAttachmentLinks(task.description),
-                    ["seo_audit"],
+                    SEO_PRIVATE_MARKERS,
                   )
                 : null,
               projectId: task.projectId,

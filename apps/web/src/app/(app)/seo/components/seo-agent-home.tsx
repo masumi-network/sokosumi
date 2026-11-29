@@ -45,7 +45,11 @@ import { SeoRunDiffCard } from "./seo-run-diff-card";
 import { seoRunDiffOf } from "./seo-run-diff-model";
 import { seoRunsDateCheck } from "./seo-runs-model";
 import { SeoCheckRunning, SeoSetupCard } from "./seo-setup";
-import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
+import {
+  seoCheckRunning,
+  seoRunAction,
+  seoRunningCheck,
+} from "./seo-setup-model";
 import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
 import { seoSearchTraffic } from "./seo-statistics-model";
 import { SeoStrategyLine } from "./seo-strategy";
@@ -121,6 +125,7 @@ function SeoAgentPanel({
   // Before the first check the setup card leads; a filtered view has its own empty state.
   const setup = model.setup;
   const checkRunning = seoCheckRunning(model.data);
+  const checkQueued = seoRunningCheck(model.data)?.status === "requested";
   // A check that ran during this visit: its end is news for a screen reader.
   const [checkSeen, setCheckSeen] = useState(checkRunning);
   if (checkRunning && !checkSeen) setCheckSeen(true);
@@ -147,7 +152,7 @@ function SeoAgentPanel({
   const statisticsStep = brief.steps.find(
     (step) => step.kind === "connect" && step.provider === "search_console",
   );
-  // Google Analytics has its own line at the top of the tab, with the statistics settings.
+  // Google Analytics has its own line with the statistics settings below the plan.
   const analyticsStep = brief.steps.find(
     (step): step is Extract<SeoAgentStep, { kind: "connect" }> =>
       step.kind === "connect" && step.provider === "ga4",
@@ -326,6 +331,10 @@ function SeoAgentPanel({
         </Button>
       </div>
     ) : null;
+  const planDiff = message ? runDiffFold(selectedPlan.report?.id) : null;
+  const hasPlanFigures = Boolean(
+    planDiff || auditReport || numbers.keywords || numbers.searches || traffic,
+  );
   return (
     <section
       aria-labelledby="seo-agent-title"
@@ -337,20 +346,17 @@ function SeoAgentPanel({
       </h2>
       {/* Present before a check starts, so its start and end are announced. */}
       <p role="status" className="sr-only">
-        {checkRunning
-          ? t("setup.checkRunningBadge")
-          : checkSeen
-            ? t("setup.checkEnded")
-            : ""}
+        {checkQueued
+          ? t("runs.queued")
+          : checkRunning
+            ? t("setup.checkRunningBadge")
+            : checkSeen
+              ? t("setup.checkEnded")
+              : ""}
       </p>
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
       {banner}
-      {analyticsStep && !setup ? (
-        <SeoAgentStatistics model={model} line={analyticsLine} />
-      ) : null}
-      {/* The pictures come first: the keyword searches say what the site can win before the verdict says
-          what to fix. */}
-      {setup ? null : <SeoAgentGraphics model={model} />}
+      {/* Keep the pending approval above the plan, and its supporting charts below the next action. */}
       {setup ? null : message ? (
         <SeoPlanMessage
           selected={selectedPlan}
@@ -375,17 +381,21 @@ function SeoAgentPanel({
             </>
           }
           figures={
-            <>
-              {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
-              {runDiffFold(selectedPlan.report?.id)}
-              {auditReport && <SeoPropertyPerformance evidence={auditReport} />}
-              <SeoAgentFigures
-                model={model}
-                traffic={traffic}
-                periodId={periodId}
-                trafficLead={false}
-              />
-            </>
+            hasPlanFigures ? (
+              <>
+                {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
+                {planDiff}
+                {auditReport && (
+                  <SeoPropertyPerformance evidence={auditReport} />
+                )}
+                <SeoAgentFigures
+                  model={model}
+                  traffic={traffic}
+                  periodId={periodId}
+                  trafficLead={false}
+                />
+              </>
+            ) : undefined
           }
         />
       ) : (
@@ -504,6 +514,10 @@ function SeoAgentPanel({
           ) : null}
         </div>
       )}
+      {analyticsStep && !setup ? (
+        <SeoAgentStatistics model={model} line={analyticsLine} />
+      ) : null}
+      {!setup && <SeoAgentGraphics model={model} />}
       {/* The setup card has no line for upkeep, so it sits under the card. */}
       {setup && upkeep ? <div className="px-2">{upkeep}</div> : null}
       {!setup && !model.data.observations.length ? (
