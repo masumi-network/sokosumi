@@ -1323,6 +1323,7 @@ export type SokoBotTurn = {
         name: string | null;
         image: string | null;
     } | null;
+    askedMessage?: string | null;
     chatRoom?: {
         id: string;
         name: string | null;

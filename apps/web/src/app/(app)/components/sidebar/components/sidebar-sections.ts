@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
 import { TASK_SCHEDULES_PATH } from "@/app/tasks/utils/task-schedule-view";
-import { SOKO_BOT_ROUTE } from "@/lib/soko-bot/constants";
+import { SOKO_BOT_ROUTE, SOKO_BOTS_ROUTE } from "@/lib/soko-bot/constants";
 import { isPathActive } from "@/lib/utils/is-path-active";
 
 interface MenuItemConfig {
@@ -188,6 +188,8 @@ export function sidebarSection(pathname: string): SidebarSection | null {
   }
 
   if (isPathActive(pathname, "/projects")) return "work";
+  // A shared bot's console opens from its Agents profile.
+  if (isPathActive(pathname, SOKO_BOTS_ROUTE)) return "work";
   return (
     NAV_DESTINATIONS.find(({ href }) => isPathActive(pathname, href))?.group ??
     null

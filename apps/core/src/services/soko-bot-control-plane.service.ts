@@ -695,7 +695,12 @@ const TURN_CHAT_ATTRIBUTION_INCLUDE = {
   chatMention: {
     select: {
       message: {
-        select: { room: { select: { id: true, name: true, kind: true } } },
+        // `content` is what the person wrote; the turn's `userMessage` is the
+        // prompt built around it (room context, who asked).
+        select: {
+          content: true,
+          room: { select: { id: true, name: true, kind: true } },
+        },
       },
     },
   },

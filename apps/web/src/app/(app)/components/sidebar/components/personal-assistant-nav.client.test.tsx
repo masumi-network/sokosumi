@@ -190,11 +190,11 @@ describe("PersonalAssistantNav static entry current destination", () => {
     expect(link()).toHaveAttribute("aria-current", "page");
   });
 
-  it("leaves the legacy route inactive and assigns Agents to Work", () => {
-    pathnameRef.current = "/soko-bots";
+  it("leaves a shared bot's console inactive here and assigns it to Work, beside Agents", () => {
+    pathnameRef.current = "/soko-bots/bot-1";
     renderNav();
     expect(link()).not.toHaveAttribute("aria-current");
-    expect(sidebarSection("/soko-bots")).toBeNull();
+    expect(sidebarSection("/soko-bots/bot-1")).toBe("work");
     expect(sidebarSection(AGENTS_ROUTE)).toBe("work");
     expect(sidebarSection(SOKO_BOT_ROUTE)).toBe("chats");
   });

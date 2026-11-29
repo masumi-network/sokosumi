@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { ChatTurn } from "@/lib/soko-bot/chat-state";
+import { askedText, type ChatTurn } from "@/lib/soko-bot/chat-state";
 import { cn } from "@/lib/utils";
 
 import { TurnRows } from "../chat/message-row";
@@ -33,7 +33,7 @@ type Translate = ReturnType<typeof useTranslations<"App.SokoBot.Console">>;
 function runTitle(turn: ChatTurn, t: Translate): string {
   switch (turn.source) {
     case "CHAT":
-      return turn.userMessage.replace(/\s+/g, " ").trim();
+      return askedText(turn).replace(/\s+/g, " ").trim();
     case "SCHEDULE":
       return turn.schedule?.name ?? t("Activity.scheduled");
     case "INGEST":

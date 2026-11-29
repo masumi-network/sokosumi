@@ -192,6 +192,13 @@ describe("mobile-app-chrome", () => {
       ).toEqual({ href: "/", labelKey: "goHome" });
     });
 
+    it("sends a shared Soko Bot's console back to Agents, where it is listed", () => {
+      expect(resolveMobileAppBackTarget("/soko-bots/b1")).toEqual({
+        href: "/agents",
+        labelKey: "back",
+      });
+    });
+
     it("sends an agent's jobs back to that agent, not the catalog", () => {
       expect(resolveMobileAppBackTarget("/agents/a1/jobs")).toEqual({
         href: "/agents/a1",

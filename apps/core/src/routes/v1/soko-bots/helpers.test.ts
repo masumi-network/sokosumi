@@ -101,12 +101,28 @@ describe("mapTurn", () => {
 
     const mapped = mapTurn({
       askedBy: teammate,
-      chatMention: { message: { room } },
+      chatMention: { message: { room, content: "hi" } },
     });
 
     expect(mapped.requestedBy).toEqual(teammate);
     expect(mapped.chatRoom).toEqual(room);
     expect(mapped).not.toHaveProperty("askedBy");
+  });
+
+  it("returns what the person wrote as askedMessage, apart from the prompt built around it", () => {
+    const room = { id: "room-1", name: "general", kind: "channel" };
+
+    const mapped = mapTurn({
+      userMessage: "CONTEXT (last 1 messages in #general):\n…",
+      chatMention: { message: { room, content: "@bot-1:helper what is new?" } },
+    });
+
+    expect(mapped.askedMessage).toBe("@bot-1:helper what is new?");
+    expect(mapped.userMessage).toBe(
+      "CONTEXT (last 1 messages in #general):\n…",
+    );
+    expect(mapped.chatRoom).toEqual(room);
+    expect(mapTurn({}).askedMessage).toBeNull();
   });
 
   it("names the schedule a scheduled turn ran for, and null for other turns", () => {

@@ -2,13 +2,19 @@ import { Hono } from "hono";
 import type { RequestIdVariables } from "hono/request-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getStateMock, memberFindFirstMock, resolveMock, updateManyMock } =
-  vi.hoisted(() => ({
-    getStateMock: vi.fn(),
-    memberFindFirstMock: vi.fn(),
-    resolveMock: vi.fn(),
-    updateManyMock: vi.fn(),
-  }));
+const {
+  getStateMock,
+  memberFindFirstMock,
+  resolveMock,
+  roomUpdateManyMock,
+  updateManyMock,
+} = vi.hoisted(() => ({
+  getStateMock: vi.fn(),
+  memberFindFirstMock: vi.fn(),
+  resolveMock: vi.fn(),
+  roomUpdateManyMock: vi.fn(),
+  updateManyMock: vi.fn(),
+}));
 
 const USER_ID = "user_1";
 const WORKSPACE_ID = "01960001-0001-7001-8001-000000000010";
@@ -77,6 +83,7 @@ vi.mock("@/services/soko-bot-state.service", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBot: { updateMany: updateManyMock },
+    chatRoom: { updateMany: roomUpdateManyMock },
     member: { findFirst: memberFindFirstMock },
   },
 }));
@@ -153,6 +160,7 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     updateManyMock.mockResolvedValue({ count: 1 });
+    roomUpdateManyMock.mockResolvedValue({ count: 1 });
   });
 
   it("renames the owner's bot with the trimmed name", async () => {
@@ -233,6 +241,43 @@ describe("PUT /me/name and /{sokoBotId}/name", () => {
       kind: "id",
       sokoBotId: BOT_ID,
     });
+  });
+
+  it("renames a shared bot's own room while it still carries the old name", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: null,
+      workspaceId: WORKSPACE_ID,
+      name: "Team Helper",
+      sharedRoomId: "room_1",
+    });
+    memberFindFirstMock.mockResolvedValue({ role: "owner" });
+    getStateMock.mockResolvedValue(botState("Studio Helper", null));
+
+    const response = await put(`/${BOT_ID}/name`, { name: "Studio Helper" });
+
+    expect(response.status).toBe(200);
+    // A room someone renamed by hand keeps its name.
+    expect(roomUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: "room_1", name: "Team Helper" },
+      data: { name: "Studio Helper" },
+    });
+  });
+
+  it("leaves rooms alone for a personal bot", async () => {
+    resolveMock.mockResolvedValue({
+      id: BOT_ID,
+      userId: USER_ID,
+      workspaceId: WORKSPACE_ID,
+      name: "Atlas",
+      sharedRoomId: null,
+    });
+    getStateMock.mockResolvedValue(botState("Atlas 2", USER_ID));
+
+    const response = await put("/me/name", { name: "Atlas 2" });
+
+    expect(response.status).toBe(200);
+    expect(roomUpdateManyMock).not.toHaveBeenCalled();
   });
 
   it("answers 404 when the bot was archived meanwhile", async () => {

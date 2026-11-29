@@ -59,7 +59,8 @@ const renameByIdRoute = createRoute({
 /**
  * Renaming is managing, like changing the avatar: a personal bot's owner, or
  * an organization owner or admin for a shared bot. Every place a bot is shown
- * reads `name` live, so one write renames it everywhere.
+ * reads `name` live, so one write renames it everywhere. The one copy is a
+ * shared bot's room name, which is renamed with it below.
  */
 async function handle(
   c: Context<EnvVariables>,
@@ -76,6 +77,14 @@ async function handle(
     data: { name: input.name },
   });
   if (updated.count === 0) throw notFound("Soko Bot not found");
+  // A shared bot's room was named after it at creation; it follows the bot
+  // unless someone has renamed the room since.
+  if (bot.sharedRoomId && bot.name) {
+    await prisma.chatRoom.updateMany({
+      where: { id: bot.sharedRoomId, name: bot.name },
+      data: { name: input.name },
+    });
+  }
   const refreshed = await getSokoBotState(
     auth.userId,
     workspace.workspaceId,

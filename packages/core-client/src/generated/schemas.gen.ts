@@ -5624,6 +5624,12 @@ export const SokoBotTurnSchema = {
                 'image'
             ]
         },
+        askedMessage: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         chatRoom: {
             type: [
                 'object',

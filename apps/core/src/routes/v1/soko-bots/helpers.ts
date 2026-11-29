@@ -109,7 +109,8 @@ type TurnWithAttribution = Awaited<
 >["turns"][number];
 
 /**
- * Flatten the mention → message → room chain into `chatRoom`, and the
+ * Flatten the mention → message → room chain into `chatRoom` (and the
+ * message itself into `askedMessage`), and the
  * schedule run into `schedule`. The teammate who asked (`askedBy`) is
  * `requestedBy` on the wire.
  */
@@ -124,6 +125,7 @@ export function mapTurn<T extends Partial<TurnWithAttribution>>(
       toolCalls: toolCalls.map((call) => ({ ...call, errorDetail: null })),
     }),
     chatRoom: chatMention?.message?.room ?? null,
+    askedMessage: chatMention?.message?.content ?? null,
     schedule: scheduleRun?.schedule ?? null,
     requestedBy: askedBy,
   };

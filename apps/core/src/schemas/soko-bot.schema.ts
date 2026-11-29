@@ -273,6 +273,11 @@ export const sokoBotTurnSchema = z
       })
       .nullable()
       .optional(),
+    /**
+     * What the person wrote in chat, for chat-started turns. `userMessage` is
+     * the prompt built around it (room context, who asked).
+     */
+    askedMessage: z.string().nullable().optional(),
     /** Room the turn was asked in, for chat-started turns. */
     chatRoom: z
       .object({
