@@ -199,23 +199,32 @@ async function enforceSocialWriteAuthority(
   return { requireUnapprovedDraft: decision.requireUnapprovedDraft };
 }
 
-async function requireEditableSocialPostStatus(
+const DRAFT_TIME_UPDATE_ERROR =
+  "update_social_post can only change scheduledAt or timezone on DRAFT or NEEDS_APPROVAL posts; use schedule_social_post to reschedule a SCHEDULED post.";
+
+async function requireDraftPostForUpdate(
   authorized: AuthorizedSokoBotRuntime,
   post: { projectId: string; postId: string },
+  options: { requireUnapprovedDraft: boolean; hasTimeUpdate: boolean },
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
-  const { SokoBotTaintedActionError } = await import(
-    "@/lib/soko-bot/turn-loop"
-  );
   const existing = await getSocialPost(
     { ...post, workspaceId: authorized.turn.workspaceId },
     tx,
   );
   if (!TAINTED_EDITABLE_POST_STATUSES.has(existing.status)) {
-    throw new SokoBotTaintedActionError(
-      "update_social_post",
-      TAINTED_SOCIAL_UPDATE_DETAIL,
-    );
+    if (options.requireUnapprovedDraft) {
+      const { SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      throw new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_UPDATE_DETAIL,
+      );
+    }
+    if (options.hasTimeUpdate) {
+      throw new SokoBotRuntimeValidationError(DRAFT_TIME_UPDATE_ERROR);
+    }
   }
 }
 
@@ -574,17 +583,27 @@ export async function executeSocialTool(
     case "update_social_post":
     case "schedule_social_post":
     case "cancel_social_post": {
-      if (
-        input.capability === "update_social_post" &&
-        writeAuthority?.requireUnapprovedDraft
-      ) {
+      if (input.capability === "update_social_post") {
         const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
           input.input,
         );
-        await requireEditableSocialPostStatus(authorized, {
-          projectId: params.projectId,
-          postId: params.postId,
-        });
+        const hasTimeUpdate =
+          params.scheduledAt !== undefined || params.timezone !== undefined;
+        if (writeAuthority?.requireUnapprovedDraft || hasTimeUpdate) {
+          if (hasTimeUpdate) {
+            await runtime.requireSocialAccess(authorized);
+          }
+          await requireDraftPostForUpdate(
+            authorized,
+            { projectId: params.projectId, postId: params.postId },
+            {
+              requireUnapprovedDraft: Boolean(
+                writeAuthority?.requireUnapprovedDraft,
+              ),
+              hasTimeUpdate,
+            },
+          );
+        }
       }
       const { answersQuestionId, answeringTurnId } =
         input.capability === "create_social_post"
@@ -737,14 +756,21 @@ export async function executeSocialTool(
                 return created;
               }
               case "update_social_post": {
-                const params =
+                const { scheduledAt, ...params } =
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
                     input.input,
                   );
-                if (txWriteAuthority.requireUnapprovedDraft) {
-                  await requireEditableSocialPostStatus(
+                const hasTimeUpdate =
+                  scheduledAt !== undefined || params.timezone !== undefined;
+                if (txWriteAuthority.requireUnapprovedDraft || hasTimeUpdate) {
+                  await requireDraftPostForUpdate(
                     authorized,
                     { projectId: params.projectId, postId: params.postId },
+                    {
+                      requireUnapprovedDraft:
+                        txWriteAuthority.requireUnapprovedDraft,
+                      hasTimeUpdate,
+                    },
                     tx,
                   );
                 }
@@ -765,6 +791,9 @@ export async function executeSocialTool(
                     media,
                     threadParts,
                     sokoBotId: authorized.turn.sokoBotId,
+                    ...(scheduledAt !== undefined
+                      ? { scheduledAt: new Date(scheduledAt) }
+                      : {}),
                   },
                   tx,
                 );

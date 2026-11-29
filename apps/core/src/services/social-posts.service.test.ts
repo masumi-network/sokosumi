@@ -733,6 +733,62 @@ describe("social posts service", () => {
       expect(result.needsAttentionReason).toBeNull();
     });
 
+    it("moves scheduledAt and timezone on a DRAFT post with no socialConnectionId without promoting to SCHEDULED", async () => {
+      const movedAt = new Date(NOW.getTime() + 4 * 86_400_000);
+      const unlinkedDraft = {
+        ...draftPost,
+        status: "DRAFT",
+        quotedPostId: null,
+        socialConnectionId: null,
+        socialConnection: null,
+        scheduledAt: FUTURE,
+        timezone: "UTC",
+      };
+      const movedDraft = {
+        ...unlinkedDraft,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+        revision: 1,
+      };
+      socialPostFindFirstMock
+        .mockResolvedValueOnce(unlinkedDraft)
+        .mockResolvedValueOnce(movedDraft);
+      socialPostFindManyMock.mockResolvedValueOnce([]);
+      const { updateSocialPost } = await loadService();
+
+      const result = await updateSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: null,
+        postId: POST_ID,
+        revision: 0,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+      });
+
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledAt: movedAt,
+            timezone: "Europe/Berlin",
+            revision: { increment: 1 },
+          }),
+        }),
+      );
+      const updateData = socialPostUpdateManyMock.mock.calls.at(-1)?.[0]
+        ?.data as Record<string, unknown>;
+      expect(updateData.status).toBeUndefined();
+      expect(result.status).toBe("DRAFT");
+      expect(result.socialConnection).toBeNull();
+      expect(result.scheduledAt).toEqual(movedAt);
+      expect(result.timezone).toBe("Europe/Berlin");
+      expect(socialConnectionFindFirstMock).not.toHaveBeenCalled();
+      expect(recordAdEventsMock).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "scheduled" }),
+      );
+    });
+
     it.each(["cancel", "reject", "draft"])(
       "flags quoting posts when the target is moved to %s",
       async (action) => {
