@@ -54,6 +54,7 @@ const calendarCursorPayloadSchema = z
     approvedAtMs: z.number().int().nullable(),
     idsDigest: z.string().min(16).max(64),
     afterId: z.string().min(1).max(64),
+    afterOccurrence: z.number().int().nonnegative().default(0),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     network: z.string().trim().min(1).max(40).optional(),
@@ -421,15 +422,31 @@ export async function executeCmoRead(
       } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
-      // Order range reads by immutable entry id so live reschedules (scheduledAt
-      // edits on SocialPost) never cause unread entries to skip behind a cursor
-      // or already-read entries to reappear on a later page.
-      const orderedCalendar = ids
-        ? plan.calendar
-        : [...plan.calendar].sort((left, right) =>
-            compareCodeUnits(left.id, right.id),
+      // Order range reads by immutable entry id (with original calendar index
+      // as a deterministic tie-breaker for duplicate planning IDs) so live
+      // reschedules (scheduledAt edits on SocialPost) never cause unread
+      // entries to skip behind a cursor or duplicate planning IDs across a
+      // page boundary to be skipped.
+      const indexedCalendar = plan.calendar.map((entry, planIndex) => ({
+        entry,
+        planIndex,
+      }));
+      const sortedCalendar = ids
+        ? indexedCalendar
+        : [...indexedCalendar].sort(
+            (left, right) =>
+              compareCodeUnits(left.entry.id, right.entry.id) ||
+              left.planIndex - right.planIndex,
           );
-      const idsDigest = ids ? "" : calendarIdsDigest(orderedCalendar);
+      const seenById = new Map<string, number>();
+      const orderedCalendar = sortedCalendar.map(({ entry }) => {
+        const occurrence = seenById.get(entry.id) ?? 0;
+        seenById.set(entry.id, occurrence + 1);
+        return { entry, occurrence };
+      });
+      const idsDigest = ids
+        ? ""
+        : calendarIdsDigest(orderedCalendar.map(({ entry }) => entry));
       if (
         parsedCursor &&
         (parsedCursor.approvedAtMs !== approvedAtMs ||
@@ -440,7 +457,7 @@ export async function executeCmoRead(
         );
       }
       const matching = orderedCalendar.filter(
-        (entry) =>
+        ({ entry }) =>
           (ids
             ? ids.has(entry.id) ||
               (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
@@ -450,23 +467,29 @@ export async function executeCmoRead(
           (!effectiveStatus || same(entry.status, effectiveStatus)),
       );
       const pageMatching = parsedCursor
-        ? matching.filter(
-            (entry) => compareCodeUnits(entry.id, parsedCursor.afterId) > 0,
-          )
+        ? matching.filter(({ entry, occurrence }) => {
+            const cmp = compareCodeUnits(entry.id, parsedCursor.afterId);
+            return (
+              cmp > 0 ||
+              (cmp === 0 && occurrence > parsedCursor.afterOccurrence)
+            );
+          })
         : matching;
-      const pageProjected = pageMatching.map((entry) =>
+      const pageProjected = pageMatching.map(({ entry }) =>
         projectCalendarEntry(entry, effectiveFields),
       );
-      const cursorForBoundary = (
-        boundary: MarketingStrategyPlan["calendar"][number],
-      ) => {
+      const cursorForBoundary = (boundary: {
+        entry: MarketingStrategyPlan["calendar"][number];
+        occurrence: number;
+      }) => {
         if (ids || !resolvedVersionId) return null;
         return formatCalendarCursor({
           v: 1,
           versionId: resolvedVersionId,
           approvedAtMs,
           idsDigest,
-          afterId: boundary.id,
+          afterId: boundary.entry.id,
+          afterOccurrence: boundary.occurrence,
           from,
           to,
           ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
@@ -495,7 +518,7 @@ export async function executeCmoRead(
         const more = Math.max(0, pageProjected.length - keptItems.length);
         const remainingRaw =
           ids && more > 0
-            ? pageMatching.slice(keptItems.length).map((entry) => entry.id)
+            ? pageMatching.slice(keptItems.length).map(({ entry }) => entry.id)
             : [];
         const boundedRemaining = packWholeIdsWithinBytes(
           remainingRaw,
@@ -553,7 +576,8 @@ export async function executeCmoRead(
         if (bestResponse) return bestResponse;
       }
       const target = pageProjected[0]!;
-      const fullTarget = pageMatching[0]!;
+      const fullTargetItem = pageMatching[0]!;
+      const fullTarget = fullTargetItem.entry;
       const raw = JSON.stringify(target);
       const requestedOffset = query.offset ?? 0;
       const start =
@@ -566,14 +590,14 @@ export async function executeCmoRead(
       const remainingPieces = pageProjected.length - 1;
       const remainingRaw =
         ids && remainingPieces > 0
-          ? pageMatching.slice(1).map((entry) => entry.id)
+          ? pageMatching.slice(1).map(({ entry }) => entry.id)
           : [];
       const boundedRemaining = packWholeIdsWithinBytes(
         remainingRaw,
         CALENDAR_ID_LIST_MAX_BYTES,
       );
       const nextCursor =
-        remainingPieces > 0 ? cursorForBoundary(fullTarget) : null;
+        remainingPieces > 0 ? cursorForBoundary(fullTargetItem) : null;
       const versionArg = resolvedVersionId
         ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
         : "";

@@ -1031,4 +1031,165 @@ describe("executeCmoRead", () => {
     expect(afterBig.pieces.map((p) => p.id)).toEqual(["same-slot-96"]);
     expect(afterBig.more).toBeUndefined();
   });
+
+  it("paginates duplicate planning IDs across range page boundaries via afterOccurrence", async () => {
+    const versionId = "01960001-0001-7001-8001-000000000888";
+    mocks.workingStrategy.mockResolvedValue({
+      id: versionId,
+      approvedAt: null,
+    });
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, requestedId: string) =>
+        projectId === "project-1" && requestedId === versionId
+          ? { id: versionId, approvedAt: null }
+          : null,
+    );
+
+    // Two distinct pieces share the same planning ID straddling Page 1 (95) -> Page 2 (96).
+    const dupBoundaryEntries = Array.from({ length: 96 }, (_, idx) => ({
+      id:
+        idx >= 94
+          ? "same-slot-dup"
+          : `same-slot-${String(idx + 1).padStart(2, "0")}`,
+      date: "2026-12-08",
+      time: "09:00",
+      channel: "x",
+      format: "post",
+      title: `Release ${idx + 1}`,
+      pillar: "Launches",
+      status: "idea",
+      brief: `Brief ${idx + 1}`,
+    }));
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: dupBoundaryEntries,
+    });
+
+    type DupRangePage = {
+      strategy: { versionId?: string; approved: boolean };
+      pieces: {
+        id: string;
+        title?: string;
+        partial?: boolean;
+        nextOffset?: number | null;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+    };
+
+    const page1 = (await executeCmoRead(
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "x",
+        pillar: "Launches",
+        status: "idea",
+        fields: ["id", "title"],
+      }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(
+      Buffer.byteLength(JSON.stringify(page1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(page1.matched).toBe(96);
+    expect(page1.pieces).toHaveLength(95);
+    expect(page1.pieces[94]).toEqual({
+      id: "same-slot-dup",
+      title: "Release 95",
+    });
+    expect(page1.more).toBe(1);
+    expect(page1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const decodedCursor = JSON.parse(
+      Buffer.from(page1.nextCursor!.slice("v1.".length), "base64url").toString(
+        "utf8",
+      ),
+    ) as { afterId: string; afterOccurrence: number };
+    expect(decodedCursor.afterId).toBe("same-slot-dup");
+    expect(decodedCursor.afterOccurrence).toBe(0);
+
+    const page2 = (await executeCmoRead(
+      call("read_calendar", { cursor: page1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(
+      Buffer.byteLength(JSON.stringify(page2), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(page2.matched).toBe(96);
+    expect(page2.pieces).toEqual([
+      { id: "same-slot-dup", title: "Release 96" },
+    ]);
+    expect(page2.more).toBeUndefined();
+    expect(page2.nextCursor).toBeUndefined();
+
+    // All 96 pieces sharing the exact same planning ID still paginate cleanly with zero skips.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: dupBoundaryEntries.map((entry) => ({
+        ...entry,
+        id: "dup-all",
+      })),
+    });
+    const allDupPage1 = (await executeCmoRead(
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+        fields: ["id", "title"],
+      }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(allDupPage1.pieces).toHaveLength(95);
+    expect(allDupPage1.more).toBe(1);
+    const allDupPage2 = (await executeCmoRead(
+      call("read_calendar", { cursor: allDupPage1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(allDupPage2.pieces).toEqual([
+      { id: "dup-all", title: "Release 96" },
+    ]);
+    expect(allDupPage2.more).toBeUndefined();
+
+    // Oversized single entry sharing a duplicate ID advances cleanly to the second occurrence.
+    const bigDup = {
+      ...dupBoundaryEntries[0]!,
+      id: "dup-big",
+      title: "Big Release 1",
+      format: "carousel",
+      slides: Array.from(
+        { length: 10 },
+        (_, i) => `Slide ${i + 1} ${"多语言详情".repeat(160)}`,
+      ),
+    };
+    const smallDup = {
+      ...dupBoundaryEntries[1]!,
+      id: "dup-big",
+      title: "Small Release 2",
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [bigDup, smallDup],
+    });
+    const bigDupPage1 = (await executeCmoRead(
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+      }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(bigDupPage1.pieces[0]?.partial).toBe(true);
+    expect(bigDupPage1.more).toBe(1);
+    const bigDupPage2 = (await executeCmoRead(
+      call("read_calendar", { cursor: bigDupPage1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as DupRangePage;
+    expect(bigDupPage2.pieces.map((p) => p.title)).toEqual(["Small Release 2"]);
+    expect(bigDupPage2.more).toBeUndefined();
+  });
 });

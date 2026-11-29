@@ -4774,7 +4774,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       strategy: { versionId?: string; approved: boolean };
       from: string;
       to: string;
-      pieces: { id: string }[];
+      pieces: { id: string; title?: string }[];
       matched: number;
       more?: number;
       nextCursor?: string;
@@ -5029,6 +5029,99 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     ).rejects.toThrow(
       /The strategy calendar changed; call read_calendar again without cursor to restart/,
     );
+
+    // (5) A normal saveCmoStrategy patch can save two distinct pieces sharing the
+    // same planning ID across the Page 1 -> Page 2 boundary; cursor-only pagination
+    // must advance via afterOccurrence without silently skipping the second piece.
+    const dupSlotDay = day(11);
+    const dupSlotEntries: CmoCalendarEntry[] = Array.from(
+      { length: 96 },
+      (_, i) => ({
+        id:
+          i >= 94
+            ? "dup-slot-shared"
+            : `dup-slot-${String(i + 1).padStart(2, "0")}`,
+        date: dupSlotDay,
+        time: "09:00",
+        channel: "x",
+        format: "post",
+        title: `Release ${i + 1}`,
+        pillar: "Launches",
+        status: "idea",
+        brief: `Duplicate-id patch brief ${i + 1}`,
+      }),
+    );
+    const duplicateIdVersion = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: dupSlotEntries },
+      { part: "patch", baseVersionId: approvedVersion.id },
+    );
+
+    const dupPage1Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-96-dup-page-1",
+      capability: "read_calendar" as const,
+      input: {
+        versionId: duplicateIdVersion.id,
+        from: dupSlotDay,
+        to: dupSlotDay,
+        network: "x",
+        pillar: "Launches",
+        status: "idea",
+        fields: ["id", "title"],
+      },
+    };
+    const dupPage1 = (await executeTool(
+      runtimeOps as never,
+      dupPage1Call as never,
+    )) as RangeCalendarPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(dupPage1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(dupPage1.strategy.versionId).toBe(duplicateIdVersion.id);
+    expect(dupPage1.matched).toBe(96);
+    expect(dupPage1.pieces).toHaveLength(95);
+    expect(dupPage1.pieces[94]).toEqual({
+      id: "dup-slot-shared",
+      title: "Release 95",
+    });
+    expect(dupPage1.more).toBe(1);
+    expect(dupPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const dupPage1Replayed = (await executeTool(
+      runtimeOps as never,
+      dupPage1Call as never,
+    )) as RangeCalendarPage;
+    expect(dupPage1Replayed).toEqual(dupPage1);
+
+    const dupPage2Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-96-dup-page-2",
+      capability: "read_calendar" as const,
+      input: { cursor: dupPage1Replayed.nextCursor },
+    };
+    const dupPage2 = (await executeTool(
+      runtimeOps as never,
+      dupPage2Call as never,
+    )) as RangeCalendarPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(dupPage2), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(dupPage2.strategy.versionId).toBe(duplicateIdVersion.id);
+    expect(dupPage2.matched).toBe(96);
+    expect(dupPage2.pieces).toEqual([
+      { id: "dup-slot-shared", title: "Release 96" },
+    ]);
+    expect(dupPage2.more).toBeUndefined();
+    expect(dupPage2.nextCursor).toBeUndefined();
+
+    const dupPage2Replayed = (await executeTool(
+      runtimeOps as never,
+      dupPage2Call as never,
+    )) as RangeCalendarPage;
+    expect(dupPage2Replayed).toEqual(dupPage2);
 
     const otherProjectCursor = `v1.${Buffer.from(
       JSON.stringify({
