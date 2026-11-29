@@ -2,9 +2,11 @@
 
 import { ArrowRight, Check, Clock } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
+import { useId, useRef } from "react";
 import { COLUMN_STATUS_COLORS } from "@/app/tasks/types/task-board";
 import { Button } from "@/components/ui/button";
 import { ConfettiBurst } from "@/components/ui/confetti-burst";
+import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { cn } from "@/lib/utils";
 
 export type CelebrationTaskStatus = "DRAFT" | "QUEUED" | "READY";
@@ -76,6 +78,11 @@ export function TaskCreatedCelebration({
   const cardStyles = STATUS_CARD_STYLES[status];
   const isQueued = status === "QUEUED";
   const confettiLeft = `${((targetIndex + 0.5) / COLUMNS.length) * 100}%`;
+  const messageId = useId();
+  const goToTaskRef = useRef<HTMLButtonElement>(null);
+  // The form that had focus is gone. Move focus to the next step; its
+  // description reads "Task created" and what happens next.
+  useFocusWhen(goToTaskRef, true, { deferToFrame: true });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6 py-10 text-center md:px-8">
@@ -203,11 +210,14 @@ export function TaskCreatedCelebration({
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: reduceMotion ? 0 : 0.6, duration: 0.4 }}
       >
-        <h3 className="text-foreground text-lg font-semibold tracking-tight">
+        <h3
+          id={`${messageId}-title`}
+          className="text-foreground text-lg font-semibold tracking-tight"
+        >
           {labels.taskCreated}
         </h3>
         {labels.taskCreatedHint ? (
-          <p className="text-muted-foreground text-sm">
+          <p id={`${messageId}-hint`} className="text-muted-foreground text-sm">
             {labels.taskCreatedHint[status]}
           </p>
         ) : null}
@@ -219,7 +229,17 @@ export function TaskCreatedCelebration({
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: reduceMotion ? 0 : 0.68, duration: 0.4 }}
       >
-        <Button type="button" className="w-full" onClick={onGoToTask}>
+        <Button
+          ref={goToTaskRef}
+          type="button"
+          className="w-full"
+          aria-describedby={
+            labels.taskCreatedHint
+              ? `${messageId}-title ${messageId}-hint`
+              : `${messageId}-title`
+          }
+          onClick={onGoToTask}
+        >
           {labels.goToTask}
           <ArrowRight className="size-4" aria-hidden />
         </Button>

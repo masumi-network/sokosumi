@@ -241,6 +241,9 @@ function TaskEditForm({
               >
                 <FileUploadDropzone
                   noClick
+                  // The editor inside takes focus; a focusable drop zone was a
+                  // dead Tab stop between the title and the details.
+                  tabIndex={-1}
                   className="data-dragging:bg-card-background min-h-0 w-full flex-1 items-stretch justify-start border-0 p-0 hover:bg-transparent"
                 >
                   <MarkdownEditor
@@ -262,6 +265,7 @@ function TaskEditForm({
                       type="button"
                       className="sr-only"
                       aria-label={labels.uploadFile}
+                      tabIndex={-1}
                     >
                       {labels.uploadFile}
                     </button>

@@ -718,6 +718,29 @@ describe("TaskForm", () => {
     );
   });
 
+  it.each(["create", "edit"] as const)(
+    "moves Tab from the title straight to the details on %s",
+    async (mode) => {
+      const user = userEvent.setup();
+      render(
+        <TaskForm
+          mode={mode}
+          showCancel={false}
+          labels={baseLabels}
+          coworkerOptions={coworkerOptions}
+          taskId="task-1"
+          initialValues={{ name: "Task name", assigneeUserId: "user-1" }}
+          onSuccess={vi.fn()}
+        />,
+      );
+
+      await user.click(screen.getByLabelText("Task name"));
+      await user.tab();
+
+      expect(screen.getByTestId("markdown-editor")).toHaveFocus();
+    },
+  );
+
   it("wraps a long title over lines and keeps it one line of text", async () => {
     const user = userEvent.setup();
     render(
