@@ -77,7 +77,7 @@ async function singleEventTaskIdForTurn(
     return null;
   }
   const entries = await db.sokoBotEventInbox.findMany({
-    where: { turnId: turn.id, botId: turn.sokoBotId },
+    where: { turnId: turn.id, botId: turn.sokoBotId, purpose: "TASK_EVENT" },
     select: { entityId: true },
     distinct: ["entityId"],
   });
@@ -414,7 +414,7 @@ export async function onlyEventTask(
   turn: { id: string; sokoBotId: string },
 ): Promise<string> {
   const entries = await tx.sokoBotEventInbox.findMany({
-    where: { turnId: turn.id, botId: turn.sokoBotId },
+    where: { turnId: turn.id, botId: turn.sokoBotId, purpose: "TASK_EVENT" },
     select: { entityId: true },
     distinct: ["entityId"],
   });
