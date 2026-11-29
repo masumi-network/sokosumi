@@ -9,7 +9,7 @@ import type {
   ChatRoomMessageUnfurl,
   ChatRoomSokoBotParticipant,
 } from "@sokosumi/core-client";
-import { withoutActionReceipts } from "@sokosumi/soko-bot";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
@@ -3114,11 +3114,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                     <ChannelMessageBody
                       messageId={message.id}
                       content={
-                        // The result card shows what Core's receipt line
-                        // ("Configured schedule.") above the reply says.
-                        message.sender.type === "sokoBot" &&
-                        message.resultPreviews?.length
-                          ? withoutActionReceipts(message.content)
+                        message.sender.type === "sokoBot"
+                          ? replyBesideCards(
+                              message.content,
+                              message.resultPreviews?.length ?? 0,
+                            )
                           : message.content
                       }
                       onSaveTranscript={

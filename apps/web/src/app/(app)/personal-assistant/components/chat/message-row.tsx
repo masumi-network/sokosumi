@@ -1,6 +1,6 @@
 "use client";
 
-import { withoutActionReceipts } from "@sokosumi/soko-bot";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
@@ -286,10 +286,10 @@ export function TurnRows({
             {turn.finalAnswer ? (
               <ContactMentionScope>
                 <Markdown className="text-foreground pt-1 pr-10 pb-1 text-sm">
-                  {/* The result card shows what Core's receipt line says. */}
-                  {turn.resultPreviews?.length
-                    ? withoutActionReceipts(turn.finalAnswer)
-                    : turn.finalAnswer}
+                  {replyBesideCards(
+                    turn.finalAnswer,
+                    turn.resultPreviews?.length ?? 0,
+                  )}
                 </Markdown>
               </ContactMentionScope>
             ) : turn.status === "FAILED" ? (
