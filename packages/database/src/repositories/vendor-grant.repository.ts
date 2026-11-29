@@ -71,6 +71,7 @@ export const vendorGrantRepository = {
           status: VendorGrantStatus.GRANTED,
           resolvedAt: now,
           resolvedById: resolvedByUserId,
+          grantedOnWorkspaceCreate: true,
         },
       });
       // Do not cache here: outer transaction may still roll back.
