@@ -51,26 +51,28 @@ export async function readJobDetailsOnSplitTx(
     LIMIT 1
   `;
 
-  const [rawTransaction] = job.transactionId
-    ? await tx.$queryRaw<Transaction[]>`
+  const [rawTransaction] =
+    job.transactionId !== null
+      ? await tx.$queryRaw<Transaction[]>`
         SELECT *
         FROM ${scope.networkTable("Transaction")}
         WHERE "id" = ${job.transactionId}
         LIMIT 1
       `
-    : [];
+      : [];
   const transaction = rawTransaction
     ? { ...rawTransaction, amount: BigInt(rawTransaction.amount) }
     : null;
 
-  const [rawRefundedTransaction] = job.refundedTransactionId
-    ? await tx.$queryRaw<Transaction[]>`
+  const [rawRefundedTransaction] =
+    job.refundedTransactionId !== null
+      ? await tx.$queryRaw<Transaction[]>`
         SELECT *
         FROM ${scope.networkTable("Transaction")}
         WHERE "id" = ${job.refundedTransactionId}
         LIMIT 1
       `
-    : [];
+      : [];
   const refundedTransaction = rawRefundedTransaction
     ? {
         ...rawRefundedTransaction,
@@ -144,34 +146,39 @@ export async function readJobDetailsOnSplitTx(
     throw internalServerError(`Job ${job.id} has no workspace`);
   }
 
-  const organization = job.organizationId
-    ? await tx.organization.findUnique({
-        where: { id: job.organizationId },
-      })
-    : null;
-  const owner = job.ownerId
-    ? await tx.user.findUnique({ where: { id: job.ownerId } })
-    : null;
-  const creatorUser = job.creatorUserId
-    ? job.creatorUserId === job.ownerId
-      ? owner
-      : await tx.user.findUnique({
-          where: { id: job.creatorUserId },
-          ...workCreatorInclude.creatorUser,
+  const organization =
+    job.organizationId !== null
+      ? await tx.organization.findUnique({
+          where: { id: job.organizationId },
         })
-    : null;
-  const creatorCoworker = job.creatorCoworkerId
-    ? await tx.coworker.findUnique({
-        where: { id: job.creatorCoworkerId },
-        ...workCreatorInclude.creatorCoworker,
-      })
-    : null;
-  const creatorSokoBot = job.creatorSokoBotId
-    ? await tx.sokoBot.findUnique({
-        where: { id: job.creatorSokoBotId },
-        ...workCreatorInclude.creatorSokoBot,
-      })
-    : null;
+      : null;
+  const owner =
+    job.ownerId !== null
+      ? await tx.user.findUnique({ where: { id: job.ownerId } })
+      : null;
+  const creatorUser =
+    job.creatorUserId !== null
+      ? job.creatorUserId === job.ownerId
+        ? owner
+        : await tx.user.findUnique({
+            where: { id: job.creatorUserId },
+            ...workCreatorInclude.creatorUser,
+          })
+      : null;
+  const creatorCoworker =
+    job.creatorCoworkerId !== null
+      ? await tx.coworker.findUnique({
+          where: { id: job.creatorCoworkerId },
+          ...workCreatorInclude.creatorCoworker,
+        })
+      : null;
+  const creatorSokoBot =
+    job.creatorSokoBotId !== null
+      ? await tx.sokoBot.findUnique({
+          where: { id: job.creatorSokoBotId },
+          ...workCreatorInclude.creatorSokoBot,
+        })
+      : null;
   const share =
     scope.network === "mainnet"
       ? await tx.publicShare.findUnique({ where: { jobId: job.id } })

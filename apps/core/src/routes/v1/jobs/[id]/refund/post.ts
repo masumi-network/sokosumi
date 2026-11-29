@@ -1,19 +1,24 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { JobType, jobInclude, NextJobAction } from "@sokosumi/database";
+import {
+  type Job,
+  JobType,
+  jobInclude,
+  NextJobAction,
+} from "@sokosumi/database";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
 import { jobPurchaseRepository } from "@sokosumi/database/repositories";
+import { netType } from "@sokosumi/database/sql-tables";
 import { masumiClients } from "@/clients/masumi.js";
 import { requireJobCollaboration } from "@/helpers/access-control.js";
 import { notFound, unprocessableEntity } from "@/helpers/error";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
+import { readJobDetailsOnSplitTx } from "@/helpers/job-detail";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import {
-  createNetworkScope,
-  type NetworkDb,
   type NetworkScope,
+  type SharedDb,
+  sharedTxAsNetworkDb,
 } from "@/lib/db/network-scope";
-import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
@@ -112,37 +117,54 @@ const route = withCoworkerContextHeaderParameters(
   }),
 );
 
+async function readPurchaseOnSplit(
+  tx: SharedDb,
+  scope: NetworkScope,
+  id: string,
+) {
+  const [job] = await tx.$queryRaw<
+    Pick<Job, "jobType" | "blockchainIdentifier">[]
+  >`
+    SELECT "jobType", "blockchainIdentifier"
+    FROM ${scope.networkTable("Job")}
+    WHERE "id" = ${id}
+  `;
+  if (!job) return null;
+
+  const [purchase] = await tx.$queryRaw<{ externalId: string }[]>`
+    SELECT "externalId"
+    FROM ${scope.networkTable("jobPurchase")}
+    WHERE "jobId" = ${id}
+  `;
+  return { ...job, purchase: purchase ?? null };
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
+    const { authContext, networkScope } = c.var;
+    const { network } = networkScope;
 
-    requireMainnetMasumiPayment(c.var.networkScope);
-    const { blockchainIdentifier, externalId } = await prisma.$transaction(
-      async (tx) => {
+    const { blockchainIdentifier, externalId } =
+      await networkScope.sharedTransactionOnce(async (tx) => {
         // Refunding belongs to the job's Owner (ADR 0057).
-        // shortcut: Job refund stays on Mainnet's legacy transaction until slice 25-5 moves refunds to the Job's Network.
-        const legacyMainnetScope = Object.defineProperties(
-          Object.create(createNetworkScope("mainnet")),
-          {
-            networkDb: { value: tx as unknown as NetworkDb },
-            sharedDb: { value: tx },
-          },
-        ) as NetworkScope;
-        await requireJobCollaboration(
-          c.var.authContext,
-          id,
-          legacyMainnetScope,
-          { right: "manage" },
-        );
-
-        const job = await tx.job.findUnique({
-          where: { id },
-          select: {
-            jobType: true,
-            blockchainIdentifier: true,
-            purchase: { select: { externalId: true } },
-          },
+        // The collaboration and purchase reads share the original transaction.
+        await requireJobCollaboration(authContext, id, networkScope, {
+          right: "manage",
+          sharedTx: tx,
         });
+
+        const txNetworkDb = sharedTxAsNetworkDb(networkScope, tx);
+        const job = txNetworkDb
+          ? await txNetworkDb.job.findUnique({
+              where: { id },
+              select: {
+                jobType: true,
+                blockchainIdentifier: true,
+                purchase: { select: { externalId: true } },
+              },
+            })
+          : await readPurchaseOnSplit(tx, networkScope, id);
 
         if (!job) {
           throw notFound("Job not found");
@@ -166,32 +188,41 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           blockchainIdentifier: job.blockchainIdentifier,
           externalId: job.purchase.externalId,
         };
-      },
-    );
+      });
 
     const refundResult =
-      await masumiClients("mainnet").payment.requestRefund(
-        blockchainIdentifier,
-      );
+      await masumiClients(network).payment.requestRefund(blockchainIdentifier);
     if (refundResult.isErr()) {
       throw unprocessableEntity(
         "Failed to request refund from payment service",
       );
     }
 
-    const job = await prisma.$transaction(async (tx) => {
-      await jobPurchaseRepository.updateJobPurchaseByExternalId(
-        externalId,
-        {
-          nextAction: NextJobAction.SET_REFUND_REQUESTED_REQUESTED,
-        },
-        tx,
-      );
+    const job = await networkScope.sharedTransactionOnce(async (tx) => {
+      const txNetworkDb = sharedTxAsNetworkDb(networkScope, tx);
+      const nextAction = NextJobAction.SET_REFUND_REQUESTED_REQUESTED;
+      if (txNetworkDb) {
+        await jobPurchaseRepository.updateJobPurchaseByExternalId(
+          externalId,
+          { nextAction },
+          txNetworkDb,
+        );
+      } else {
+        const count = await tx.$executeRaw`
+          UPDATE ${networkScope.networkTable("jobPurchase")}
+          SET "nextAction" = ${nextAction}::${netType(network, "NextJobAction")},
+              "updatedAt" = ${new Date()}
+          WHERE "externalId" = ${externalId}
+        `;
+        if (count === 0) throw new Error("Job purchase disappeared");
+      }
 
-      const updated = await tx.job.findUnique({
-        where: { id },
-        include: jobInclude,
-      });
+      const updated = txNetworkDb
+        ? await txNetworkDb.job.findUnique({
+            where: { id },
+            include: jobInclude,
+          })
+        : await readJobDetailsOnSplitTx(tx, networkScope, id);
 
       if (!updated) {
         throw notFound("Job not found");

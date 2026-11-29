@@ -36,7 +36,15 @@ import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { err, ok } from "neverthrow";
 import { Client, type Pool, type PoolClient } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import {
@@ -407,6 +415,10 @@ async function buildWorld(options: { preprodOn?: boolean } = {}) {
   vi.stubEnv("DATABASE_URL", database.url);
   vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
   vi.stubEnv("NETWORK", "Mainnet");
+  vi.stubEnv("MAINNET_PAYMENT_API_URL", "https://mainnet-payment.example.test");
+  vi.stubEnv("MAINNET_PAYMENT_API_KEY", "fixture-mainnet-key");
+  vi.stubEnv("PREPROD_PAYMENT_API_URL", "https://preprod-payment.example.test");
+  vi.stubEnv("PREPROD_PAYMENT_API_KEY", "fixture-preprod-key");
   vi.stubEnv("NETWORK_PREPROD_ENABLED", options.preprodOn ? "true" : "false");
 
   const poolsBefore = pools.length;
@@ -3073,6 +3085,164 @@ describe.runIf(enabled && onSplitLayout)(
     afterAll(async () => {
       if (world) await world.drop();
     }, 30_000);
+
+    it("requests the refund on the Job's Network and only updates its purchase", async () => {
+      const mainnet = world.createNetworkScope("mainnet").networkDb;
+      const preprod = world.createNetworkScope("preprod").networkDb;
+      const id = "jw-refund-collision";
+      const externalId = "jw-refund-external";
+      const jobPath = `/v1/jobs/${id}/refund`;
+      await world.shared.user.create({
+        data: {
+          id: "",
+          email: "jw-empty@example.test",
+          name: "Creator",
+          emailVerified: true,
+          createdAt: CLOCK,
+          updatedAt: CLOCK,
+        },
+      });
+      for (const [network, db] of [
+        ["mainnet", mainnet],
+        ["preprod", preprod],
+      ] as const) {
+        const { purchaseAmounts: _purchaseAmounts, ...original } =
+          await db.job.findUniqueOrThrow({
+            where: { id: JOB_STANDALONE },
+          });
+        await db.transaction.create({
+          data: { id: "", amount: -100n, userId: OWNER_ID },
+        });
+        await db.job.create({
+          data: {
+            ...original,
+            id,
+            name: network,
+            creatorUserId: "",
+            jobType: "PAID",
+            transactionId: "",
+            identifierFromPurchaser: `purchaser-${network}`,
+            blockchainIdentifier: `chain-${network}`,
+            payByTime: CLOCK,
+            submitResultTime: CLOCK,
+            unlockTime: CLOCK,
+            externalDisputeUnlockTime: CLOCK,
+            sellerVkey: "fixture-vkey",
+          },
+        });
+        await db.jobPurchase.create({
+          data: { id, externalId, jobId: id, onChainStatus: "FUNDS_LOCKED" },
+        });
+      }
+      const findPurchase = (db: typeof preprod) =>
+        db.jobPurchase.findUniqueOrThrow({ where: { externalId } });
+      const mainnetBefore = await findPurchase(mainnet);
+      const preprodBefore = await findPurchase(preprod);
+      const requests: unknown[] = [];
+      const node = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          const request = new Request(input, init);
+          requests.push({
+            url: request.url,
+            method: request.method,
+            token: request.headers.get("token"),
+            body: await request.json(),
+          });
+          expect(await findPurchase(preprod)).toEqual(preprodBefore);
+          const open = await world.shared.$queryRaw<{ count: number }[]>`
+          SELECT count(*)::integer AS count FROM pg_catalog.pg_stat_activity
+          WHERE datname = current_database() AND state = 'idle in transaction'
+        `;
+          expect(open).toEqual([{ count: 0 }]);
+          return Response.json({
+            data: { createdAt: CLOCK, updatedAt: CLOCK },
+          });
+        });
+      onTestFinished(() => {
+        node.mockRestore();
+      });
+      const denied = await runCase(
+        world,
+        "POST",
+        jobPath,
+        PP_OWNER_ORG_A,
+        undefined,
+        "preprod",
+      );
+      expect(denied.status).toBe(403);
+      expect(requests).toEqual([]);
+      const reply = await runCase(
+        world,
+        "POST",
+        jobPath,
+        PP_MEMBER_ORG_A,
+        undefined,
+        "preprod",
+      );
+      expect(reply.status, reply.body).toBe(200);
+      expect(JSON.parse(reply.body)).toMatchObject({
+        data: {
+          id,
+          name: "preprod",
+          status: "refund_pending",
+          blockchainIdentifier: "chain-preprod",
+          creator: { type: "user", id: "", user: { id: "", name: "Creator" } },
+        },
+      });
+      expect(requests).toEqual([
+        {
+          url: "https://preprod-payment.example.test/purchase/request-refund",
+          method: "POST",
+          token: "fixture-preprod-key",
+          body: { blockchainIdentifier: "chain-preprod", network: "Preprod" },
+        },
+      ]);
+      expect(await findPurchase(mainnet)).toEqual(mainnetBefore);
+      expect(await findPurchase(preprod)).toEqual({
+        ...preprodBefore,
+        nextAction: "SET_REFUND_REQUESTED_REQUESTED",
+        updatedAt: WRITE_CLOCK,
+      });
+
+      await preprod.job.update({
+        where: { id },
+        data: { blockchainIdentifier: "" },
+      });
+      const missingChainId = await runCase(
+        world,
+        "POST",
+        jobPath,
+        PP_MEMBER_ORG_A,
+        undefined,
+        "preprod",
+      );
+      expect(missingChainId.status).toBe(422);
+      expect(missingChainId.body).toContain(
+        "This job does not have an on-chain purchase identifier yet",
+      );
+      await preprod.job.update({
+        where: { id },
+        data: { blockchainIdentifier: "chain-preprod" },
+      });
+      await preprod.jobPurchase.update({
+        where: { id },
+        data: { externalId: "" },
+      });
+      const missingExternalId = await runCase(
+        world,
+        "POST",
+        jobPath,
+        PP_MEMBER_ORG_A,
+        undefined,
+        "preprod",
+      );
+      expect(missingExternalId.status).toBe(422);
+      expect(missingExternalId.body).toContain(
+        "This job does not have a purchase record",
+      );
+      expect(node).toHaveBeenCalledOnce();
+    });
 
     it("isolates all 4 moved Job writes across equal-id mainnet and preprod Jobs, routes seller by Network, enforces parked-Task & work-right checks, and preserves condition (i) readback", {
       timeout: 60_000,

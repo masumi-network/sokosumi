@@ -11,7 +11,6 @@ apps/core/src/routes/v1/admin/task-payment-claims/get.ts
 apps/core/src/routes/v1/admin/task-x402-payments/aggregate/get.ts
 apps/core/src/routes/v1/admin/task-x402-payments/get.ts
 apps/core/src/routes/v1/jobs/[id]/patch.ts
-apps/core/src/routes/v1/jobs/[id]/refund/post.ts
 apps/core/src/services/job-purchase-diff.service.ts
 apps/core/src/services/job-refund.ts
 apps/core/src/services/job-sync-state.service.ts

@@ -108,7 +108,7 @@ export const jobPurchaseRepository = {
   async updateJobPurchaseByExternalId(
     externalId: string,
     data: UpdateJobPurchaseData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobPurchase">,
   ): Promise<JobPurchase> {
     return await tx.jobPurchase.update({
       where: { externalId },
