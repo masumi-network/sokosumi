@@ -14,5 +14,5 @@
 
 - To see work happening within seconds, and a finished read in a few minutes. Recent progress keeps the research running even when the server clocks differ.
 - Questions that make sense for their business, never about things the site already says.
-- Research stays in the onboarding flow without posting a raw summary message to chat.
+- Once the Brand Brain is saved, onboarding research stays out of chat without posting a raw summary message; if research cannot finish and Cuso asks a clarifying question, that question still reaches the founder.
 - No Sokosumi name anywhere; nothing to pay yet.
