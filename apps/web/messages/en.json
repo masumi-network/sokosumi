@@ -14178,7 +14178,7 @@
         "trace": "Find the largest image or text block. Check what delays it.",
         "retest": "Rerun the same {device} test and compare times.",
         "inspectionHistory": "Inspection history",
-        "help": "Decide which page or keyword to work on next."
+        "help": "Use the audit’s reasoning to choose what to work on next."
       },
       "research": {
         "latest": "Latest",

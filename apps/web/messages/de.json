@@ -14178,7 +14178,7 @@
         "trace": "Suche das größte Bild oder Textfeld. Prüfe, was seine Anzeige verzögert.",
         "retest": "Wiederhole denselben Test ({device}) und vergleiche die Zeiten.",
         "inspectionHistory": "Prüfverlauf",
-        "help": "Entscheide, welche Seite oder welches Keyword du als Nächstes bearbeitest."
+        "help": "Nutze die Begründung des Audits, um deinen nächsten Schritt zu wählen."
       },
       "research": {
         "latest": "Zuletzt",

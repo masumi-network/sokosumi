@@ -14178,7 +14178,7 @@
         "trace": "Busca la imagen o el bloque de texto más grande. Comprueba qué retrasa su aparición.",
         "retest": "Repite la misma prueba ({device}) y compara los tiempos.",
         "inspectionHistory": "Historial de inspecciones",
-        "help": "Decide qué página o palabra clave merece atención primero."
+        "help": "Usa el razonamiento de la auditoría para decidir tu próximo paso."
       },
       "research": {
         "latest": "Última revisión",
