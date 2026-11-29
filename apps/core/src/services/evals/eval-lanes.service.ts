@@ -665,8 +665,17 @@ export async function resetEvalLaneForSokoBot(
   });
   const uploads = await removeLaneUploads(lane);
   await prisma.socialPost.deleteMany({ where: { workspaceId } });
+  // A Cuso case's stand-in accounts sit on the lane's Cuso Project in the
+  // same workspace; left there, Core offers them in a Soko Bot case's account
+  // question. Cuso cases connect them again when they need them.
+  await prisma.projectSocialConnection.deleteMany({
+    where: { projectId: lane.cusoProjectId },
+  });
   await prisma.newsletterIssue.deleteMany({ where: { workspaceId } });
   await prisma.contact.deleteMany({ where: { workspaceId } });
+  // An earlier case's table (and its retry keys, which cascade) would refuse
+  // a later case's create_table that reuses the same natural key.
+  await prisma.dataTable.deleteMany({ where: { workspaceId } });
   await prisma.sokoBotIntegration.deleteMany({
     where: { sokoBotId, composioAccountId: evalXAccountId(sokoBotId) },
   });

@@ -186,6 +186,7 @@ export interface SandboxTurnStart
     | "meetingPrep"
     | "granted"
     | "requestPlan"
+    | "scope"
     | "partSystem"
     | "deferredTools"
   > {
@@ -239,6 +240,7 @@ export async function startSandboxTurn(
   await announceTurn(logFor(claims), stored.userMessage);
   const {
     inferenceRegion: _region,
+    scope: _scope,
     meetingPrep: _meetingPrep,
     // Already in the message below; the runner needs only planInherited.
     requestPlan: _requestPlan,
@@ -809,6 +811,7 @@ export async function completeSandboxTurn(
   const log = logFor(claims);
   try {
     await finishTurn({
+      scope: authorized.scope,
       log,
       turnId: claims.turnId,
       text: input.text,

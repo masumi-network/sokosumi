@@ -452,6 +452,40 @@ function withTheDebitAsWrittenNow(transaction: Statement[]): Statement[] {
   ];
 }
 
+/**
+ * What a payer that creates a Workspace expects now, from what `origin/main`
+ * recorded: the automatic Serviceplan grant's insert also writes
+ * `grantedOnWorkspaceCreate` as `true` and returns it. Pass it to
+ * `expectAsOnBase` as `expectedNow`, so it changes only the recorded side and
+ * the statements Core sends are compared as sent. Throws on a recorded grant
+ * insert of any other shape rather than let it through unchanged.
+ */
+export function withGrantMadeWithWorkspace(
+  transactions: Statement[][],
+): Statement[][] {
+  const recorded =
+    /^(INSERT INTO ("[^"]+")\."vendor_grant" \("id","createdAt","updatedAt","vendorId","workspaceId","permission","status","resolvedAt","resolvedById")\) (VALUES \(.*,\$9)\) (RETURNING .*, "[^"]+"\."vendor_grant"\."requestedByUserId")$/;
+  return transactions.map((transaction) =>
+    transaction.map((statement) => {
+      if (!/^INSERT INTO "[^"]+"\."vendor_grant" /.test(statement.sql)) {
+        return statement;
+      }
+      const match = recorded.exec(statement.sql);
+      if (!match || statement.values.length !== 9) {
+        throw new Error(
+          `Not the vendor_grant insert origin/main recorded: ${statement.sql}`,
+        );
+      }
+      const [, insert, schema, values, returning] = match;
+      return {
+        ...statement,
+        sql: `${insert},"grantedOnWorkspaceCreate") ${values},$10) ${returning}, ${schema}."vendor_grant"."grantedOnWorkspaceCreate"`,
+        values: [...statement.values, true],
+      };
+    }),
+  );
+}
+
 interface Observed {
   statements: { transactions: Statement[][] };
 }
@@ -478,12 +512,17 @@ export function baseFile(
      * `rewrite` names a further difference of one case, which the caller
      * states and checks. The base file holds what was observed, whole; the
      * rewrite applies to the base's and to the observed transactions alike,
-     * only when they are compared.
+     * only when they are compared. `expectedNow` applies to the base's
+     * transactions only, last: it states exactly what is sent now where
+     * `origin/main` sent something else, and what is observed must match it
+     * as sent.
      */
     expectAsOnBase(
       key: string,
       observed: unknown,
       rewrite: (transactions: Statement[][]) => Statement[][] = (same) => same,
+      expectedNow: (transactions: Statement[][]) => Statement[][] = (same) =>
+        same,
     ): void {
       if (recording) {
         writeFileSync(
@@ -505,11 +544,13 @@ export function baseFile(
         ...base,
         statements: {
           ...base.statements,
-          transactions: debitMoved
-            ? rewrite(base.statements.transactions).map(
-                withTheDebitAsWrittenNow,
-              )
-            : rewrite(base.statements.transactions),
+          transactions: expectedNow(
+            debitMoved
+              ? rewrite(base.statements.transactions).map(
+                  withTheDebitAsWrittenNow,
+                )
+              : rewrite(base.statements.transactions),
+          ),
         },
       });
     },

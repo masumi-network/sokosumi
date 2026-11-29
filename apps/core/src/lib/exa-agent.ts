@@ -3,6 +3,7 @@
  * pages it read, with a cost per run. Fixed efforts are a flat price.
  */
 import { getEnv } from "@/config/env";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 import { ExaUnavailableError } from "@/lib/soko-bot/exa";
 
 const EXA_AGENT_RUNS_URL = "https://api.exa.ai/agent/runs";
@@ -113,7 +114,10 @@ export async function runExaAgent(
   } = {},
 ): Promise<ExaAgentRunResult> {
   const key = getEnv().EXA_API_KEY;
-  if (!key) throw new ExaUnavailableError("Exa is not configured");
+  // An eval lane's turn has no paid research run: the same answer as an
+  // environment without Exa, which its callers already report plainly.
+  if (!key || evalWorldWorkspace())
+    throw new ExaUnavailableError("Exa is not configured");
   const fetchImpl = options.fetchImpl ?? fetch;
   const headers = { "x-api-key": key, "content-type": "application/json" };
   const started = await fetchImpl(EXA_AGENT_RUNS_URL, {
