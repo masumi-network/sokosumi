@@ -65,6 +65,7 @@ import {
   turnRequiresActionProof,
   turnToolDescriptions,
   WEB_GUIDANCE,
+  webTaintGuidance,
 } from "./turn-loop";
 
 describe("a version with one fixed tool set", () => {
@@ -1169,6 +1170,22 @@ describe("isOwnerDirected and isTaintBlocked", () => {
         "creating or editing unapproved social post drafts still work",
       );
       expect(guidance).toContain("editing scheduled social posts are refused");
+    }
+    expect(webTaintGuidance("sandbox", false)).toBe(SANDBOX_GUIDANCE);
+    expect(webTaintGuidance("web", false)).toBe(WEB_GUIDANCE);
+    for (const guidance of [
+      webTaintGuidance("sandbox", true),
+      webTaintGuidance("web", true),
+    ]) {
+      expect(guidance).toContain(
+        "publishing a social post immediately (publish_social_post), ad campaigns",
+      );
+      expect(guidance).toContain(
+        "On a direct top-level chat turn from your owner, creating, editing, rescheduling, or cancelling unsent social posts (DRAFT, NEEDS_APPROVAL, or SCHEDULED, never published or publishing posts)",
+      );
+      expect(guidance).toContain(
+        "in background runs, scheduled/cancel/existing-post edits remain refused",
+      );
     }
   });
 
