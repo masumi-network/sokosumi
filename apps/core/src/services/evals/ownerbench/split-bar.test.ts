@@ -5,9 +5,20 @@ import { graduates, pairedVerdict, splitBarBySet, splitSet } from "./split-bar";
 type Row = [status: string, steps: number];
 
 /** One repeat per journey, priced and measured like a real run. */
-function report(rows: Record<string, Row | Row[]>): ParityReport {
+function report(
+  rows: Record<string, Row | Row[]>,
+  runOverrides?: Partial<NonNullable<ParityReport["run"]>>,
+): ParityReport {
   return {
-    run: { environment: "mainnet" },
+    run: {
+      environment: "mainnet",
+      commitSha: "86e1bfd5f5",
+      models: {
+        sokoBotVersionId: "v39",
+        cusoVersionId: "cmo-v26",
+      },
+      ...runOverrides,
+    },
     cases: Object.entries(rows).map(([caseId, value]) => ({
       caseId,
       results: (Array.isArray(value[0])
@@ -238,7 +249,7 @@ describe("an incomplete A/A run", () => {
   it("refuses an A/A run from another environment", () => {
     const elsewhere: ParityReport = {
       ...again,
-      run: { environment: "local-chatgpt-plan" },
+      run: { ...again.run, environment: "local-chatgpt-plan" },
     };
     const result = splitBarBySet({
       baselines: [control, elsewhere],
@@ -247,6 +258,164 @@ describe("an incomplete A/A run", () => {
     });
     expect(result.aaProblem).not.toBeNull();
     expect(result.meetsBar).toBe(false);
+  });
+
+  it("refuses an A/A run from a different commit, Soko Bot version, or Cuso version, or missing identity metadata", () => {
+    // Full dev + held-out fixture where owner-d is 1/2 on control (already in
+    // the capability set), 0/2 on A/A, and 0/2 on candidate (a 1-pass loss).
+    const holdoutIds = ["owner-holdout-a"];
+    const holdoutPass: Row[] = [
+      ["PASSED", 2],
+      ["PASSED", 2],
+      ["PASSED", 2],
+    ];
+    const baseControl = report({
+      "owner-a": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-b": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-c": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-d": [
+        ["PASSED", 2],
+        ["FAILED", 1],
+      ],
+      "owner-e": [
+        ["FAILED", 0],
+        ["FAILED", 0],
+      ],
+      "owner-holdout-a": holdoutPass,
+    });
+    const baseLoss = report({
+      "owner-a": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-b": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-c": [
+        ["PASSED", 2],
+        ["PASSED", 2],
+      ],
+      "owner-d": [
+        ["FAILED", 1],
+        ["FAILED", 1],
+      ],
+      "owner-e": [
+        ["FAILED", 0],
+        ["FAILED", 0],
+      ],
+      "owner-holdout-a": holdoutPass,
+    });
+
+    // Control check: an A/A from the exact same commit and versions genuinely
+    // covers the 1-pass capability difference as noise and passes the bar.
+    const valid = splitBarBySet({
+      baselines: [baseControl, baseLoss],
+      candidate: baseLoss,
+      devJourneyIds: ids,
+      holdoutJourneyIds: holdoutIds,
+    });
+    expect(valid.aaProblem).toBeNull();
+    expect(valid.dev.capability.passes).toMatchObject({
+      gain: -1,
+      noise: 1,
+      verdict: "no change",
+    });
+    expect(valid.meetsBar).toBe(true);
+
+    // Every mismatched or missing A/A identity must reject the A/A and keep
+    // the 1-pass loss from being masked as "no change".
+    const badRuns: [string, NonNullable<ParityReport["run"]>, RegExp][] = [
+      [
+        "different commitSha",
+        {
+          ...baseLoss.run,
+          commitSha: "4166dfbc02",
+        },
+        /different commits/i,
+      ],
+      [
+        "different sokoBotVersionId",
+        {
+          ...baseLoss.run,
+          models: { sokoBotVersionId: "v40", cusoVersionId: "cmo-v26" },
+        },
+        /different Soko Bot versions/i,
+      ],
+      [
+        "different cusoVersionId",
+        {
+          ...baseLoss.run,
+          models: { sokoBotVersionId: "v39", cusoVersionId: "cmo-v27" },
+        },
+        /different Cuso versions/i,
+      ],
+      [
+        "missing commitSha",
+        {
+          ...baseLoss.run,
+          commitSha: null,
+        },
+        /commitSha/i,
+      ],
+      [
+        "missing sokoBotVersionId",
+        {
+          ...baseLoss.run,
+          models: { sokoBotVersionId: null, cusoVersionId: "cmo-v26" },
+        },
+        /sokoBotVersionId/i,
+      ],
+      [
+        "missing cusoVersionId",
+        {
+          ...baseLoss.run,
+          models: { sokoBotVersionId: "v39", cusoVersionId: null },
+        },
+        /cusoVersionId/i,
+      ],
+    ];
+
+    for (const [label, run, pattern] of badRuns) {
+      const badAa: ParityReport = { ...baseLoss, run };
+      const result = splitBarBySet({
+        baselines: [baseControl, badAa],
+        candidate: baseLoss,
+        devJourneyIds: ids,
+        holdoutJourneyIds: holdoutIds,
+      });
+      expect(result.aaProblem, label).toMatch(pattern);
+      expect(result.dev.capability.passes, label).toMatchObject({
+        gain: -1,
+        noise: null,
+        verdict: "loss",
+      });
+      expect(result.dev.meetsSplit, label).toBe(false);
+      expect(result.meetsBar, label).toBe(false);
+    }
+
+    // Missing metadata on control itself also fails closed when A/A is supplied.
+    const noCommitControl: ParityReport = {
+      ...baseControl,
+      run: { ...baseControl.run, commitSha: undefined },
+    };
+    const missingControlResult = splitBarBySet({
+      baselines: [noCommitControl, baseLoss],
+      candidate: baseLoss,
+      devJourneyIds: ids,
+      holdoutJourneyIds: holdoutIds,
+    });
+    expect(missingControlResult.aaProblem).toMatch(/commitSha/i);
+    expect(missingControlResult.meetsBar).toBe(false);
   });
 });
 

@@ -198,6 +198,63 @@ export function splitSet(input: {
   };
 }
 
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+}
+
+function runModelVersion(
+  report: ParityReport,
+  key: "sokoBotVersionId" | "cusoVersionId",
+): string | null {
+  const models = report.run?.models;
+  if (!models || typeof models !== "object" || Array.isArray(models)) {
+    return null;
+  }
+  return nonEmptyString((models as Record<string, unknown>)[key]);
+}
+
+/**
+ * Why an A/A run can't serve as the control again, or null. Beyond matching
+ * environment, judge mode, and real Jev, an A/A run must record the same
+ * commit and both bot versions as control so a different pin or arm can never
+ * inflate the noise floor and mask a real loss.
+ */
+export function aaMismatch(
+  control: ParityReport,
+  again: ParityReport,
+): string | null {
+  const envProblem = environmentMismatch(control, again);
+  if (envProblem) return envProblem;
+
+  const [beforeCommit, afterCommit] = [control, again].map((report) =>
+    nonEmptyString(report.run?.commitSha),
+  );
+  if (!beforeCommit || !afterCommit)
+    return "a baseline report has no recorded commitSha, so the A/A run can't be tied to the same commit";
+  if (beforeCommit !== afterCommit)
+    return `the baseline runs come from different commits (${beforeCommit} vs ${afterCommit})`;
+
+  const [beforeSokoBot, afterSokoBot] = [control, again].map((report) =>
+    runModelVersion(report, "sokoBotVersionId"),
+  );
+  if (!beforeSokoBot || !afterSokoBot)
+    return "a baseline report has no recorded sokoBotVersionId, so the A/A run can't be checked against control";
+  if (beforeSokoBot !== afterSokoBot)
+    return `the baseline runs used different Soko Bot versions (${beforeSokoBot} vs ${afterSokoBot})`;
+
+  const [beforeCuso, afterCuso] = [control, again].map((report) =>
+    runModelVersion(report, "cusoVersionId"),
+  );
+  if (!beforeCuso || !afterCuso)
+    return "a baseline report has no recorded cusoVersionId, so the A/A run can't be checked against control";
+  if (beforeCuso !== afterCuso)
+    return `the baseline runs used different Cuso versions (${beforeCuso} vs ${afterCuso})`;
+
+  return null;
+}
+
 /**
  * The split bar on the dev and held-out sets. It must hold on both, with the
  * old bar's completeness and B6 cost checks against the control.
@@ -212,16 +269,22 @@ export function splitBarBySet(input: {
   dev: SplitSet;
   holdout: SplitSet | null;
   environmentProblem: string | null;
-  /** Why the A/A run can't serve as the noise floor (environment or judge), or null. */
+  /** Why the A/A run can't serve as the noise floor (environment, judge, commit or bot versions), or null. */
   aaProblem: string | null;
   completeAndCost: boolean;
   meetsBar: boolean;
 } {
-  const [control, again] = input.baselines;
+  const [control, ...extras] = input.baselines;
   if (!control) throw new Error("The split bar needs the control run");
   // The A/A run must be the control again: same environment and judge, real
-  // Jev. Its journeys and repeats are checked per set (baselineIncomplete).
-  const aaProblem = again ? environmentMismatch(control, again) : null;
+  // Jev, same commit and both bot versions. Its journeys and repeats are
+  // checked per set (baselineIncomplete). Never feed a mismatched A/A into the
+  // split, so it cannot turn a loss into "no change".
+  const aaProblem =
+    extras
+      .map((extra) => aaMismatch(control, extra))
+      .find((problem) => problem !== null) ?? null;
+  const trustedBaselines = aaProblem === null ? input.baselines : [control];
   const holdoutIds = input.holdoutJourneyIds ?? [];
   const old = versionDeltaBySet(
     control,
@@ -240,7 +303,7 @@ export function splitBarBySet(input: {
   });
   const on = (holdout: boolean, ids: readonly string[], repeats: number) =>
     splitSet({
-      baselines: input.baselines.map((report) => only(report, holdout)),
+      baselines: trustedBaselines.map((report) => only(report, holdout)),
       candidate: only(input.candidate, holdout),
       ids,
       minimumRepeats: repeats,
