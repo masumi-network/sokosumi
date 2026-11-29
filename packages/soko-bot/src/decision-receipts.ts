@@ -15,6 +15,14 @@ import { z } from "zod";
 export const DECISION_RECEIPT_EVENT = "decision.receipt";
 export const DECISION_OUTCOME_EVENT = "decision.outcome";
 
+/**
+ * Format version stamped on receipt-exported `ReplayScenario` records so the
+ * replay loader can distinguish current exports (where `unobservedAtExecution`
+ * is authoritative) from older unversioned JSONL exports that could mislabel a
+ * confirmed dispatch outage as `unobservedAtExecution`.
+ */
+export const CURRENT_REPLAY_SCENARIO_EXPORT_VERSION = 2;
+
 export const DECISION_KINDS = ["route", "focus", "completion"] as const;
 export type DecisionKind = (typeof DECISION_KINDS)[number];
 
@@ -149,6 +157,7 @@ export const replayScenarioExpectSchema = z.object({
 export type ReplayScenarioExpect = z.infer<typeof replayScenarioExpectSchema>;
 
 export const replayScenarioSchema = z.object({
+  exportVersion: z.number().int().positive().optional(),
   id: z.string().min(1).max(160),
   kind: z.enum(DECISION_KINDS),
   source: z.string().min(1).max(120),

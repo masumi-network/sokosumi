@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   applyVersionCapabilities,
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   DECISION_OUTCOME_EVENT,
   DECISION_RECEIPT_EVENT,
   type DecisionCandidate,
@@ -555,14 +556,22 @@ export function receiptToReplayScenario(
     !hasRecordedAvailability &&
     receipt.validation.status === "stale" &&
     receipt.validation.rejectedChoice === "HIRE_AGENT";
-  const gen2CheckedHire =
+  // Confirmed dispatch-time unavailability (`availableAtExecution` omits
+  // `HIRE_AGENT` on a receipt that recorded `availableAtExecution` without
+  // `unobservedAtExecution`) was observed independently of whether the
+  // original selector succeeded or failed (e.g., `2a84e8c5cc` checked the live
+  // marketplace for any offered `HIRE_AGENT` even on `validation.status === "error"`).
+  const observedUnavailableHire =
     hasRecordedAvailability &&
-    receipt.validation.status !== "error" &&
-    (receipt.choice === "HIRE_AGENT" ||
-      receipt.fallback.effectiveChoice === "HIRE_AGENT" ||
-      (receipt.validation.status === "stale" &&
-        receipt.validation.rejectedChoice === "HIRE_AGENT") ||
-      !(receipt.validation.availableAtExecution ?? []).includes("HIRE_AGENT"));
+    !(receipt.validation.availableAtExecution ?? []).includes("HIRE_AGENT");
+  const gen2CheckedHire =
+    observedUnavailableHire ||
+    (hasRecordedAvailability &&
+      receipt.validation.status !== "error" &&
+      (receipt.choice === "HIRE_AGENT" ||
+        receipt.fallback.effectiveChoice === "HIRE_AGENT" ||
+        (receipt.validation.status === "stale" &&
+          receipt.validation.rejectedChoice === "HIRE_AGENT")));
   const legacyUnobservedHire =
     !hasCompleteDispatchObservations &&
     hireOffered &&
@@ -604,6 +613,7 @@ export function receiptToReplayScenario(
         ? []
         : undefined;
   return replayScenarioSchema.parse({
+    exportVersion: CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
     id: `receipt:${receipt.kind}:${receipt.receiptId}`,
     kind: receipt.kind,
     source: options?.source ?? "receipt-export",

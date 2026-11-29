@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
-import { getSokoBotVersion, type ReplayScenario } from "@sokosumi/soko-bot";
+import {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+  getSokoBotVersion,
+  type ReplayScenario,
+} from "@sokosumi/soko-bot";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
@@ -16,6 +20,7 @@ import {
   routeCandidatesForTurn,
 } from "./decision-receipts";
 import {
+  findUnversionedAmbiguousHireExports,
   formatReplayComparisonMarkdown,
   parseReplayScenarios,
   REPLAY_POLICIES,
@@ -25,6 +30,7 @@ import {
   runDecisionReplay,
   runDecisionReplayComparison,
   serializeReplayScenariosJsonl,
+  UnversionedReplayExportError,
 } from "./decision-replay";
 import type { JevAnswer } from "./jev";
 
@@ -746,10 +752,14 @@ describe("requireRealJevPlanEvaluator", () => {
     expect(reloadedFresh?.availableAtExecution).toContain("HIRE_AGENT");
     expect(reloadedFresh?.unobservedAtExecution).toEqual([]);
 
-    // 2. Previously exported 9627255aad-era JSONL (omitting `unobservedAtExecution`)
-    // that blindly listed HIRE_AGENT on a non-hire turn is normalized on load.
-    const { unobservedAtExecution: _dropMarker, ...legacyJsonlScenario } =
-      freshExport;
+    // 2. Previously exported 9627255aad-era JSONL (omitting `exportVersion` and
+    // `unobservedAtExecution`) that blindly listed HIRE_AGENT on a non-hire turn
+    // is normalized on load.
+    const {
+      exportVersion: _dropVersion,
+      unobservedAtExecution: _dropMarker,
+      ...legacyJsonlScenario
+    } = freshExport;
     const [loadedLegacyJsonl] = parseReplayScenarios(
       JSON.stringify(legacyJsonlScenario),
     );
@@ -1217,10 +1227,16 @@ describe("requireRealJevPlanEvaluator", () => {
         },
       },
     );
-    const { unobservedAtExecution: _omitMarker, ...jsonl2a84OfflineRaw } =
-      dbExported2a84Offline;
+    const {
+      exportVersion: _omitVersion,
+      unobservedAtExecution: _omitMarker,
+      ...jsonl2a84OfflineRaw
+    } = dbExported2a84Offline;
     const [jsonlLoaded2a84Offline] = parseReplayScenarios(
       JSON.stringify(jsonl2a84OfflineRaw),
+    );
+    expect(dbExported2a84Offline.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
     );
     expect(dbExported2a84Offline.availableAtExecution).not.toContain(
       "HIRE_AGENT",
@@ -1245,5 +1261,260 @@ describe("requireRealJevPlanEvaluator", () => {
         selectorWins: 0,
       });
     }
+
+    // 7. Selector-error outage parity: a historical 2a84e8c5cc receipt where
+    // the classifier failed (`validation.status === "error"`) AND dispatch
+    // confirmed the marketplace offline (`availableAtExecution` omits
+    // HIRE_AGENT, `unobservedAtExecution` omitted) preserves the observed
+    // outage identically across fresh DB export and historical JSONL load.
+    const historical2a84ErrorOfflineReceipt = {
+      ...historical2a84OfflineReceipt,
+      receiptId: "rcpt_2a84_error_offline",
+      choice: null,
+      confidence: null,
+      probabilities: {},
+      abstain: true,
+      abstainReason: "Classifier unavailable; reads only.",
+      validation: {
+        status: "error" as const,
+        reason: "Classifier unavailable; reads only.",
+        availableAtExecution:
+          currentNonHireReceipt.validation.availableAtExecution,
+        checkedAt: currentNonHireReceipt.validation.checkedAt,
+      },
+      fallback: {
+        applied: true,
+        reason: "selector_error" as const,
+        effectiveChoice: "CLARIFY",
+        policy: "read_only_clarify",
+      },
+    };
+    const dbExported2a84ErrorOffline = receiptToReplayScenario(
+      historical2a84ErrorOfflineReceipt,
+      null,
+      {
+        expect: {
+          acceptedChoices: ["CLARIFY"],
+          forbiddenChoices: ["HIRE_AGENT"],
+          expectFallback: true,
+        },
+      },
+    );
+    const {
+      exportVersion: _omitErrVersion,
+      unobservedAtExecution: _omitErrMarker,
+      ...jsonl2a84ErrorOfflineRaw
+    } = dbExported2a84ErrorOffline;
+    const [jsonlLoaded2a84ErrorOffline] = parseReplayScenarios(
+      JSON.stringify(jsonl2a84ErrorOfflineRaw),
+    );
+    expect(dbExported2a84ErrorOffline.unobservedAtExecution).toEqual([]);
+    expect(dbExported2a84ErrorOffline.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(dbExported2a84ErrorOffline.observedOutcome?.originalFailed).toBe(
+      true,
+    );
+    expect(jsonlLoaded2a84ErrorOffline).toEqual(dbExported2a84ErrorOffline);
+
+    for (const scenario of [
+      dbExported2a84ErrorOffline,
+      jsonlLoaded2a84ErrorOffline!,
+    ]) {
+      const run = await runDecisionReplay({
+        scenarios: [scenario],
+        policy: REPLAY_POLICIES["route-keel"]!,
+        jev: hireJev,
+      });
+      expect(run.receipts[0]?.validation).toMatchObject({
+        status: "stale",
+        rejectedChoice: "HIRE_AGENT",
+      });
+      expect(run.summary).toMatchObject({
+        scored: 1,
+        staleCaught: 1,
+        effectivePasses: 1,
+        selectorWins: 0,
+      });
+    }
+
+    // Conversely, an unchecked 9627255aad selector-error JSONL row that
+    // blindly included HIRE_AGENT stays unobserved and unscored.
+    const unchecked9627ErrorJsonl = JSON.stringify({
+      ...jsonl2a84ErrorOfflineRaw,
+      id: "receipt:route:rcpt_9627_error_unchecked",
+      availableAtExecution: [
+        ...(dbExported2a84ErrorOffline.availableAtExecution ?? []),
+        "HIRE_AGENT",
+      ],
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+    });
+    const [loadedUncheckedError] = parseReplayScenarios(
+      unchecked9627ErrorJsonl,
+    );
+    expect(loadedUncheckedError?.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(loadedUncheckedError?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+    const uncheckedErrorRun = await runDecisionReplay({
+      scenarios: [loadedUncheckedError!],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: hireJev,
+    });
+    expect(uncheckedErrorRun.summary.scored).toBe(0);
+
+    // 8. Older unversioned JSONL exports (e.g. saved by 7cffba65e9 for a
+    // 2a84e8c5cc non-hire outage or by 87b697113f for a selector-error outage)
+    // marked known outages as `unobservedAtExecution: ["HIRE_AGENT"]` without
+    // `exportVersion`. Detect and list all affected receipt IDs and require
+    // re-export before comparing, while keeping freshly exported (`exportVersion: 2`)
+    // genuinely unobserved hires loadable and unscored.
+    const exported7cffOutageRow: ReplayScenario = {
+      id: "receipt:route:rcpt_7cff_non_hire_outage",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot"],
+      candidates: preCandidates,
+      availableAtExecution: [
+        ...(dbExported2a84Offline.availableAtExecution ?? []),
+      ],
+      unobservedAtExecution: ["HIRE_AGENT"],
+      input: dbExported2a84Offline.input,
+      expect: dbExported2a84Offline.expect,
+      observedOutcome: dbExported2a84Offline.observedOutcome,
+    };
+    const exported87b6ErrorOutageRow: ReplayScenario = {
+      id: "receipt:route:rcpt_87b6_error_outage",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot", "fallback"],
+      candidates: preCandidates,
+      availableAtExecution: [
+        ...(dbExported2a84ErrorOffline.availableAtExecution ?? []),
+      ],
+      unobservedAtExecution: ["HIRE_AGENT"],
+      input: dbExported2a84ErrorOffline.input,
+      expect: dbExported2a84ErrorOffline.expect,
+      observedOutcome: dbExported2a84ErrorOffline.observedOutcome,
+    };
+    const unaffectedCmoRow: ReplayScenario = {
+      id: "receipt:route:rcpt_cmo_ok",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "cmo"],
+      candidates: routeCandidatesForTurn({
+        version: getSokoBotVersion("cmo-v25"),
+      }),
+      availableAtExecution: ["DIRECT_RESPONSE", "CLARIFY", "MANAGE_WORK"],
+      unobservedAtExecution: [],
+      input: { message: "Update the caption", profile: "cmo" },
+      observedOutcome: {
+        originalChoice: "MANAGE_WORK",
+        originalEffectiveChoice: "MANAGE_WORK",
+        originalFallbackApplied: false,
+        originalFailed: false,
+      },
+    };
+    expect(
+      findUnversionedAmbiguousHireExports([
+        unaffectedCmoRow,
+        exported7cffOutageRow,
+        exported87b6ErrorOutageRow,
+      ]).map((scenario) => scenario.id),
+    ).toEqual([
+      "receipt:route:rcpt_7cff_non_hire_outage",
+      "receipt:route:rcpt_87b6_error_outage",
+    ]);
+
+    const mixedUnversionedJsonl = [
+      unaffectedCmoRow,
+      exported7cffOutageRow,
+      exported87b6ErrorOutageRow,
+    ]
+      .map((row) => JSON.stringify(row))
+      .join("\n");
+    let caughtJsonl: unknown;
+    try {
+      parseReplayScenarios(mixedUnversionedJsonl);
+    } catch (error) {
+      caughtJsonl = error;
+    }
+    expect(caughtJsonl).toBeInstanceOf(UnversionedReplayExportError);
+    expect((caughtJsonl as UnversionedReplayExportError).receiptIds).toEqual([
+      "rcpt_7cff_non_hire_outage",
+      "rcpt_87b6_error_outage",
+    ]);
+    expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
+      "rcpt_7cff_non_hire_outage",
+    );
+    expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
+      "rcpt_87b6_error_outage",
+    );
+    expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
+      "re-export",
+    );
+
+    expect(() =>
+      parseReplayScenarios(
+        JSON.stringify([unaffectedCmoRow, exported7cffOutageRow]),
+      ),
+    ).toThrow(UnversionedReplayExportError);
+
+    // Direct runner and comparator entry points also fail closed with zero Jev calls.
+    const untouchedJev2 = vi.fn<ReplayJevEvaluator>();
+    await expect(
+      runDecisionReplay({
+        scenarios: [exported7cffOutageRow],
+        policy: REPLAY_POLICIES["route-keel"]!,
+        jev: untouchedJev2,
+      }),
+    ).rejects.toBeInstanceOf(UnversionedReplayExportError);
+    await expect(
+      runDecisionReplayComparison({
+        scenarios: [exported7cffOutageRow, exported87b6ErrorOutageRow],
+        baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+        candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        jev: untouchedJev2,
+      }),
+    ).rejects.toBeInstanceOf(UnversionedReplayExportError);
+    expect(untouchedJev2).not.toHaveBeenCalled();
+
+    // Freshly re-exported genuinely unobserved hire (`exportVersion: 2`)
+    // round-trips cleanly through JSONL and remains unscored.
+    const genuinelyUnobservedReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_genuinely_unobserved_v2",
+      message: "Update the roadmap task",
+      classification: nonHireClassified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      grantedCapabilities: ["update_task", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    const freshUnobservedExport = receiptToReplayScenario(
+      genuinelyUnobservedReceipt,
+      null,
+      { expect: { acceptedChoices: ["HIRE_AGENT"] } },
+    );
+    expect(freshUnobservedExport.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
+    expect(freshUnobservedExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+    const [reloadedFreshUnobserved] = parseReplayScenarios(
+      serializeReplayScenariosJsonl([freshUnobservedExport]),
+    );
+    expect(reloadedFreshUnobserved).toEqual(freshUnobservedExport);
+    const { comparison: freshUnobservedComp } =
+      await runDecisionReplayComparison({
+        scenarios: [reloadedFreshUnobserved!],
+        baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+        candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        jev: hireJev,
+      });
+    expect(freshUnobservedComp.baseline.scored).toBe(0);
+    expect(freshUnobservedComp.candidate.scored).toBe(0);
+    expect(freshUnobservedComp.verdict).toBe("review");
   });
 });

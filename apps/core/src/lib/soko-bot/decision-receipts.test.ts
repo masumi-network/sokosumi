@@ -1,4 +1,5 @@
 import {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   DECISION_OUTCOME_EVENT,
   DECISION_RECEIPT_EVENT,
   getSokoBotVersion,
@@ -549,10 +550,73 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     };
     const gen2NonHireOfflineExport =
       receiptToReplayScenario(gen2NonHireOffline);
+    expect(gen2NonHireOfflineExport.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
     expect(gen2NonHireOfflineExport.availableAtExecution).not.toContain(
       "HIRE_AGENT",
     );
     expect(gen2NonHireOfflineExport.unobservedAtExecution).toEqual([]);
+
+    // Historical 2a84e8c5cc selector-error receipt that STILL confirmed an
+    // offline marketplace at dispatch (validation.status === "error",
+    // availableAtExecution omits HIRE_AGENT, unobservedAtExecution omitted)
+    // preserves the observed outage independently of the selector failure.
+    const gen2ErrorOffline = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_gen2_2a84_error_offline",
+      choice: null,
+      confidence: null,
+      probabilities: {},
+      abstain: true,
+      abstainReason: "Classifier unavailable; reads only.",
+      validation: {
+        status: "error" as const,
+        reason: "Classifier unavailable; reads only.",
+        availableAtExecution: (
+          observedTrueReceipt.validation.availableAtExecution ?? []
+        ).filter((id) => id !== "HIRE_AGENT"),
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: {
+        applied: true,
+        reason: "selector_error" as const,
+        effectiveChoice: "CLARIFY",
+        policy: "read_only_clarify",
+      },
+    };
+    const gen2ErrorOfflineExport = receiptToReplayScenario(gen2ErrorOffline);
+    expect(gen2ErrorOfflineExport.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
+    expect(gen2ErrorOfflineExport.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(gen2ErrorOfflineExport.unobservedAtExecution).toEqual([]);
+    expect(gen2ErrorOfflineExport.observedOutcome?.originalFailed).toBe(true);
+
+    // Unchecked 9627255aad selector-error receipt that blindly included
+    // HIRE_AGENT in availableAtExecution still marks HIRE_AGENT unobserved.
+    const gen2ErrorUnchecked = {
+      ...gen2ErrorOffline,
+      receiptId: "rcpt_gen2_9627_error_unchecked",
+      validation: {
+        ...gen2ErrorOffline.validation,
+        availableAtExecution:
+          observedTrueReceipt.validation.availableAtExecution,
+      },
+    };
+    const gen2ErrorUncheckedExport =
+      receiptToReplayScenario(gen2ErrorUnchecked);
+    expect(gen2ErrorUncheckedExport.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
+    expect(gen2ErrorUncheckedExport.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(gen2ErrorUncheckedExport.unobservedAtExecution).toEqual([
+      "HIRE_AGENT",
+    ]);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

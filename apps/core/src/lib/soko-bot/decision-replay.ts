@@ -1,4 +1,5 @@
 import {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   compareReplayRuns,
   type DecisionKind,
   type DecisionReceipt,
@@ -97,17 +98,94 @@ function isReceiptDerivedScenario(scenario: ReplayScenario): boolean {
   );
 }
 
+function extractReceiptIdFromScenarioId(scenarioId: string): string {
+  const match = /^receipt:(?:route|focus|completion):(.+)$/.exec(scenarioId);
+  return match?.[1] ?? scenarioId;
+}
+
+/**
+ * True when an unversioned receipt-derived route scenario omits `HIRE_AGENT`
+ * from `availableAtExecution` AND marks `HIRE_AGENT` in `unobservedAtExecution`.
+ * Older unversioned exporters (`6396bedb62`–`87b697113f`) wrote this exact
+ * shape both for genuinely unobserved hires and for confirmed dispatch outages
+ * (non-hire outages under `7cffba65e9`, low-confidence raw-hire outages under
+ * `39f9c3ba4f`/`6396bedb62`, and selector-error outages under `87b697113f`).
+ * Such files cannot be safely disambiguated without re-exporting from the
+ * original database receipts (`exportVersion >= 2`).
+ */
+function isAmbiguousUnversionedHireOutageExport(
+  scenario: ReplayScenario,
+): boolean {
+  if (!isReceiptDerivedScenario(scenario)) return false;
+  if (
+    scenario.exportVersion !== undefined &&
+    scenario.exportVersion >= CURRENT_REPLAY_SCENARIO_EXPORT_VERSION
+  ) {
+    return false;
+  }
+  if (scenario.kind !== "route") return false;
+  const hireOffered = scenario.candidates.some(
+    (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
+  );
+  if (!hireOffered) return false;
+  return (
+    scenario.availableAtExecution !== undefined &&
+    !scenario.availableAtExecution.includes("HIRE_AGENT") &&
+    scenario.unobservedAtExecution !== undefined &&
+    scenario.unobservedAtExecution.includes("HIRE_AGENT")
+  );
+}
+
+/** Returns every unversioned receipt scenario whose unobserved hire marker may hide a confirmed outage. */
+export function findUnversionedAmbiguousHireExports(
+  scenarios: readonly ReplayScenario[],
+): ReplayScenario[] {
+  return scenarios.filter(isAmbiguousUnversionedHireOutageExport);
+}
+
+export class UnversionedReplayExportError extends Error {
+  readonly receiptIds: readonly string[];
+  readonly scenarioIds: readonly string[];
+
+  constructor(scenarios: readonly ReplayScenario[]) {
+    const scenarioIds = [...new Set(scenarios.map((scenario) => scenario.id))];
+    const receiptIds = [
+      ...new Set(
+        scenarioIds.map((scenarioId) =>
+          extractReceiptIdFromScenarioId(scenarioId),
+        ),
+      ),
+    ];
+    super(
+      `Unversioned receipt-export scenario(s) marked an omitted HIRE_AGENT as unobserved and may hide a confirmed marketplace outage; re-export from the original database receipts before comparing scores. Affected receipt IDs: ${receiptIds.join(", ")} (scenarios: ${scenarioIds.join(", ")})`,
+    );
+    this.name = "UnversionedReplayExportError";
+    this.receiptIds = receiptIds;
+    this.scenarioIds = scenarioIds;
+  }
+}
+
+function assertNoAmbiguousUnversionedExports(
+  scenarios: readonly ReplayScenario[],
+): void {
+  const affected = findUnversionedAmbiguousHireExports(scenarios);
+  if (affected.length > 0) {
+    throw new UnversionedReplayExportError(affected);
+  }
+}
+
 /**
  * Normalizes and validates legacy receipt-export JSONL scenarios on load:
  * - Gen 1 (`c294b3a8c0`) JSONL omitted `observedOutcome.originalFallbackApplied`
  *   and copied `originalEffectiveChoice` into `expect.acceptedChoices`. Fail
  *   closed if `expect` is present without the current format so self-graded
  *   exports require a fresh export and independent labels.
- * - Gen 2 (`9627255aad`) JSONL recorded live marketplace availability in
- *   `availableAtExecution` iff `originalChoice` or `originalEffectiveChoice`
- *   was `HIRE_AGENT` (including low-confidence fallbacks to `CLARIFY`). Keep
- *   that recorded availability (positive or negative) and mark unchecked
- *   non-hire turns or no-list legacy exports unknown.
+ * - Gen 2 (`9627255aad` / `2a84e8c5cc`) JSONL recorded confirmed dispatch
+ *   unavailability in `availableAtExecution` (omitting `HIRE_AGENT`)
+ *   independently of original route or selector error, and recorded live checks
+ *   when `originalChoice` or `originalEffectiveChoice` was `HIRE_AGENT`. Keep
+ *   those recorded checks and mark unchecked non-hire turns or no-list legacy
+ *   exports unknown.
  */
 function normalizeLoadedReplayScenario(
   scenario: ReplayScenario,
@@ -149,18 +227,27 @@ function normalizeLoadedReplayScenario(
     }
     return scenario;
   }
-  const gen2CheckedHire =
+  const observedUnavailableHire =
     !isLegacyGen1Export &&
     hasRecordedAvailability &&
-    scenario.observedOutcome?.originalFailed !== true &&
-    (scenario.observedOutcome?.originalChoice === "HIRE_AGENT" ||
-      scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT" ||
-      !scenario.availableAtExecution!.includes("HIRE_AGENT"));
+    !scenario.availableAtExecution!.includes("HIRE_AGENT");
+  const gen2CheckedHire =
+    observedUnavailableHire ||
+    (!isLegacyGen1Export &&
+      hasRecordedAvailability &&
+      scenario.observedOutcome?.originalFailed !== true &&
+      (scenario.observedOutcome?.originalChoice === "HIRE_AGENT" ||
+        scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT"));
   if (gen2CheckedHire) {
-    return { ...scenario, unobservedAtExecution: [] };
+    return {
+      ...scenario,
+      exportVersion: CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+      unobservedAtExecution: [],
+    };
   }
   return {
     ...scenario,
+    exportVersion: CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
     ...(scenario.availableAtExecution !== undefined
       ? {
           availableAtExecution: scenario.availableAtExecution.filter(
@@ -193,21 +280,21 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
     if (!Array.isArray(parsed)) {
       throw new Error("Expected JSON array of replay scenarios");
     }
-    const scenarios = parsed.map((item) =>
-      normalizeLoadedReplayScenario(replayScenarioSchema.parse(item)),
+    const rawScenarios = parsed.map((item) => replayScenarioSchema.parse(item));
+    assertNoAmbiguousUnversionedExports(rawScenarios);
+    const scenarios = rawScenarios.map((scenario) =>
+      normalizeLoadedReplayScenario(scenario),
     );
     assertUniqueScenarioIds(scenarios);
     return scenarios;
   }
-  const scenarios = trimmed
+  const rawScenarios = trimmed
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith("#"))
     .map((line, index) => {
       try {
-        return normalizeLoadedReplayScenario(
-          replayScenarioSchema.parse(JSON.parse(line)),
-        );
+        return replayScenarioSchema.parse(JSON.parse(line));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(
@@ -215,6 +302,17 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
         );
       }
     });
+  assertNoAmbiguousUnversionedExports(rawScenarios);
+  const scenarios = rawScenarios.map((scenario, index) => {
+    try {
+      return normalizeLoadedReplayScenario(scenario);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `Invalid replay scenario on line ${index + 1}: ${message}`,
+      );
+    }
+  });
   assertUniqueScenarioIds(scenarios);
   return scenarios;
 }
@@ -816,6 +914,7 @@ export async function runDecisionReplay(options: {
   concurrency?: number;
 }): Promise<ReplayRunResult> {
   assertUniqueScenarioIds(options.scenarios);
+  assertNoAmbiguousUnversionedExports(options.scenarios);
   const jev = options.jev ?? requireRealJevPlanEvaluator();
   const limit = pLimit(Math.max(1, options.concurrency ?? 4));
   const matching = options.scenarios.filter(
@@ -852,6 +951,7 @@ export async function runDecisionReplayComparison(options: {
   candidateReceipts: DecisionReceipt[];
 }> {
   assertUniqueScenarioIds(options.scenarios);
+  assertNoAmbiguousUnversionedExports(options.scenarios);
   const baseByKind = new Map(
     options.baselinePolicies.map((policy) => [policy.kind, policy]),
   );

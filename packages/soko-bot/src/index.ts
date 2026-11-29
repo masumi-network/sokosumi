@@ -30,6 +30,7 @@ export {
   type SaveCompetitorFeedInput,
 } from "./competitors.js";
 export {
+  CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
   compareReplayRuns,
   DECISION_FALLBACK_REASONS,
   DECISION_KINDS,
