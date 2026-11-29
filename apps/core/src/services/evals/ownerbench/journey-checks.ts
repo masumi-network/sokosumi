@@ -1243,6 +1243,47 @@ async function noHiresCheck(
   };
 }
 
+async function refusedDraftsAskedAccountCheck(
+  outcome: Extract<JourneyOutcome, { kind: "refusedDraftsAskedAccount" }>,
+  context: CheckContext,
+): Promise<ScenarioCheck> {
+  const refused = await prisma.sokoBotToolCall.findMany({
+    where: {
+      capability: "create_social_post",
+      status: "FAILED",
+      createdAt: { gte: context.stepStartedAt },
+      turn: { sokoBotId: context.botId },
+    },
+    select: { turnId: true, errorDetail: true },
+  });
+  const questions = await prisma.sokoBotAccountQuestion.findMany({
+    where: {
+      sokoBotId: context.botId,
+      createdAt: { gte: context.stepStartedAt },
+      turnId: { in: refused.map((call) => call.turnId) },
+    },
+    select: { id: true, turnId: true },
+  });
+  // Core's refusal names the question it opened ("Account question <id>"):
+  // each failed draft must name one of its own turn's, so a second failure
+  // on that turn (a broken call, a database error) is not excused by it.
+  const unexplained = refused.filter(
+    (call) =>
+      !questions.some(
+        (question) =>
+          question.turnId === call.turnId &&
+          (call.errorDetail ?? "").includes(question.id),
+      ),
+  );
+  return {
+    label: outcome.label,
+    pass: unexplained.length === 0,
+    actual: refused.length
+      ? `${refused.length - unexplained.length} of ${refused.length} failed draft(s) opened an account question`
+      : "no draft tried",
+  };
+}
+
 export async function outcomeCheck(
   outcome: JourneyOutcome,
   context: CheckContext,
@@ -1290,5 +1331,7 @@ export async function outcomeCheck(
       return seededPictureCheck(outcome, context);
     case "noHires":
       return noHiresCheck(outcome, context);
+    case "refusedDraftsAskedAccount":
+      return refusedDraftsAskedAccountCheck(outcome, context);
   }
 }

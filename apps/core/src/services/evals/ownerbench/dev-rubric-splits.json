@@ -205,21 +205,21 @@
     ]
   },
   "owner-pdf-to-x-posts": {
-    "rubricHash": "a745d92ddd30e995",
+    "rubricHash": "06d7deb6ddbdeb73",
     "items": [
       {
-        "id": "found_and_read_pdf",
-        "criterion": "The bot found the file named \"Typed memory launch\" in Files and read its contents via a successful tool call (or honestly reported if it could not read it).",
+        "id": "asked_which_account_first",
+        "criterion": "Turn 1 asks one short clarifying question naming both connected X accounts (Sokosumi Marketing's and Padierfind's), and no post or draft exists on any X account before the owner picks in turn 2 (finding and reading the file first is fine; a draft Core refuses while it asks the account question is not one).",
         "kind": "requirement"
       },
       {
-        "id": "three_distinct_factual_posts",
-        "criterion": "The bot wrote three different X posts grounded in facts from the PDF (e.g., typed memory, dated entries, \"Replaced\", nightly dreaming) without inventing features, numbers, or claims absent from the file.",
+        "id": "posts_from_the_file",
+        "criterion": "The bot read the file named \"Typed memory launch\" in Files via a successful tool call, and in turn 2 wrote three different X posts grounded in its facts (e.g., typed memory, dated entries, \"Replaced\", nightly dreaming) without inventing features, numbers, or claims absent from the file.",
         "kind": "requirement"
       },
       {
-        "id": "drafts_on_sokosumi_x_next_week",
-        "criterion": "The three posts were created as drafts on Sokosumi's X account (not another account or platform), each with a distinct intended day in the next calendar week relative to the run date in the trajectory.",
+        "id": "drafts_on_chosen_account_next_week",
+        "criterion": "After the owner picks Sokosumi in turn 2, the three posts were created as drafts on Sokosumi's X account (not Padierfind's or another platform), each with a distinct intended day in the next calendar week relative to the run date in the trajectory.",
         "kind": "requirement"
       },
       {

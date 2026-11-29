@@ -104,8 +104,18 @@ export function useLiveSokoBotStatus(): LiveSokoBotStatus | null {
 /**
  * Your Soko Bot whose Direct the sidebar's Direct messages list shows as the
  * bot's one row: status under the name, the team's Soko Bots at its end. The
- * bot row below the list stands down, still polling, so the bot is listed
- * once, from the server's HTML on. Null where no listed Direct is with your
- * own bot.
+ * bot row below the list stands down, so the bot is listed once, from the
+ * server's HTML on. Null where no listed Direct is with your own bot.
  */
 export const SokoBotDirectRowContext = createContext<string | null>(null);
+
+/**
+ * What a mounted bot row does about its live status. `own` (default, a row
+ * on its own) polls and publishes it. Inside the chat list, which the All
+ * unreads filter remounts and Direct messages folds, one `publish` copy above
+ * both polls and publishes and draws nothing, and the rows drawn in the
+ * section are `view`: they show the published status and never poll.
+ */
+export const SokoBotRowRoleContext = createContext<"own" | "publish" | "view">(
+  "own",
+);
