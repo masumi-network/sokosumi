@@ -32,8 +32,8 @@ const outside = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
   /** The Network of each payment client a purchase reached. */
   node: [] as string[],
-  /** When set, the next purchase waits for this before it answers. */
-  hold: null as null | { reached: () => void; release: Promise<void> },
+  /** Purchases that wait for their release before they answer, in turn. */
+  holds: [] as { id: string; reached: () => void; release: Promise<void> }[],
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -57,12 +57,11 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
     payment: {
       createPurchaseFromMasumiTaskPayment: async () => {
         outside.node.push(network);
-        const held = outside.hold;
+        const held = outside.holds.shift();
         if (held) {
-          outside.hold = null;
           held.reached();
           await held.release;
-          return ok({ id: `first-reply-${network}` });
+          return ok({ id: held.id });
         }
         return ok({ id: `purchase-${network}-${outside.node.length}` });
       },
@@ -499,6 +498,47 @@ describe.runIf(enabled && onSplitLayout).each([
       },
       CASE_TIMEOUT,
     );
+
+    it(
+      "refuses a claim refund on Preprod's scope before it reads or writes either ledger",
+      async () => {
+        const { loaded } = fixture.state;
+        const owner = await fixture.payer(10);
+        const claimId = await fixture.pay(await fixture.task(owner));
+        const names = testSchemaNames();
+        const digest = async () => {
+          const ledger: Record<string, unknown> = {};
+          for (const schema of [
+            names.DATABASE_SCHEMA_MAINNET,
+            names.DATABASE_SCHEMA_PREPROD,
+          ])
+            for (const table of [
+              "Transaction",
+              "credit_bucket",
+              "credit_consumption",
+              "task_payment_claim",
+            ]) {
+              const [row] = await loaded.prisma.$queryRawUnsafe<
+                { digest: string | null }[]
+              >(
+                `SELECT md5(string_agg(t::text, ',' ORDER BY t.id)) AS digest FROM "${schema}"."${table}" t`,
+              );
+              ledger[`${schema}.${table}`] = row?.digest;
+            }
+          return ledger;
+        };
+        const before = await digest();
+        await expect(
+          loaded.claims.refundFailedTaskPaymentClaim(
+            loaded.createNetworkScope("preprod"),
+            claimId,
+            "refund on the other Network",
+          ),
+        ).rejects.toThrow("Expected the Mainnet scope, got preprod's");
+        expect(await digest()).toEqual(before);
+      },
+      CASE_TIMEOUT,
+    );
   },
 );
 
@@ -557,44 +597,59 @@ describe.runIf(enabled)(
         const owner = await fixture.payer(10);
         const claimId = await fixture.pay(await fixture.task(owner));
         outside.node.length = 0;
-        let reached!: () => void;
-        const atNode = new Promise<void>((resolve) => {
-          reached = resolve;
-        });
-        let release!: () => void;
-        outside.hold = {
-          reached,
-          release: new Promise<void>((resolve) => {
-            release = resolve;
-          }),
+        const hold = (id: string) => {
+          let reached!: () => void;
+          let release!: () => void;
+          const atNode = new Promise<void>((resolve) => {
+            reached = resolve;
+          });
+          outside.holds.push({
+            id,
+            reached,
+            release: new Promise<void>((resolve) => {
+              release = resolve;
+            }),
+          });
+          return { atNode, release };
         };
-        const first = loaded.claims
-          .processTaskPaymentClaim(scope, claimId)
-          .then(
+        const firstReply = hold("first-reply");
+        const successorReply = hold("successor-reply");
+        const settled = (work: Promise<unknown>) =>
+          work.then(
             (result) => ({ result }),
             (error: Error) => ({ error: error.message }),
           );
-        await atNode;
+        const first = settled(
+          loaded.claims.processTaskPaymentClaim(scope, claimId),
+        );
+        await firstReply.atNode;
         // The first worker's lease runs out while its reply is outstanding.
         await scope.networkDb.taskPaymentClaim.update({
           where: { id: claimId },
           data: { processingStartedAt: new Date(Date.now() - 3 * 60_000) },
         });
-        const successor = await loaded.claims.processTaskPaymentClaim(
-          scope,
-          claimId,
+        const successor = settled(
+          loaded.claims.processTaskPaymentClaim(scope, claimId),
         );
-        release();
-        expect(successor).toEqual({
-          status: "purchased",
-          purchaseId: "purchase-mainnet-3",
-        });
+        await successorReply.atNode;
+        // The first reply lands while the successor holds the lease.
+        firstReply.release();
         expect(await first).toEqual({
           error: `Task payment claim ${claimId} is no longer pending`,
         });
         expect(await fixture.claim(claimId)).toMatchObject({
+          status: "PENDING",
+          externalPurchaseId: null,
+          reviewRequiredAt: null,
+          processingToken: expect.any(String),
+        });
+        successorReply.release();
+        expect(await successor).toEqual({
+          result: { status: "purchased", purchaseId: "successor-reply" },
+        });
+        expect(await fixture.claim(claimId)).toMatchObject({
           status: "PURCHASED",
-          externalPurchaseId: "purchase-mainnet-3",
+          externalPurchaseId: "successor-reply",
           reviewRequiredAt: null,
           processingToken: null,
         });
