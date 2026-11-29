@@ -79,6 +79,11 @@ export const decisionValidationSchema = z.object({
   reason: z.string().max(400).optional(),
   /** Candidate IDs still executable at dispatch re-check, when captured. */
   availableAtExecution: z.array(z.string().min(1).max(120)).max(32).optional(),
+  /**
+   * Candidate IDs whose live execution-time availability was not checked in
+   * the recorded turn (so replay must not assume they were executable).
+   */
+  unobservedAtExecution: z.array(z.string().min(1).max(120)).max(32).optional(),
   checkedAt: z.string(),
 });
 export type DecisionValidation = z.infer<typeof decisionValidationSchema>;
@@ -150,6 +155,7 @@ export const replayScenarioSchema = z.object({
   tags: z.array(z.string().max(64)).max(16).optional(),
   candidates: z.array(decisionCandidateSchema).min(1).max(32),
   availableAtExecution: z.array(z.string().min(1)).max(32).optional(),
+  unobservedAtExecution: z.array(z.string().min(1)).max(32).optional(),
   input: decisionInputSnapshotSchema,
   /**
    * Independently reviewed or verified answer key. Omitted on raw exported
@@ -183,6 +189,12 @@ export interface ResolveSelectorDecisionInput {
    * marked `available: true`. Narrowing this models stale-option invalidation.
    */
   availableAtExecution?: readonly string[];
+  /**
+   * Ids whose live execution-time availability was not observed in the
+   * recorded turn. Selecting one abstains so replay never grants selector-win
+   * credit for an unverified alternative.
+   */
+  unobservedAtExecution?: readonly string[];
   rawChoice: string | null;
   probabilities: Readonly<Record<string, number>>;
   minConfidence?: number;
@@ -211,6 +223,7 @@ export function resolveSelectorDecision(
     .filter((candidate) => candidate.available)
     .map((candidate) => candidate.id);
   const offeredSet = new Set(offeredCandidateIds);
+  const unobservedSet = new Set(params.unobservedAtExecution ?? []);
   const executableSet = new Set(
     params.availableAtExecution ?? offeredCandidateIds,
   );
@@ -295,6 +308,21 @@ export function resolveSelectorDecision(
       effectiveChoice: params.fallbackChoice,
       policy: params.fallbackPolicy,
     };
+  } else if (unobservedSet.has(rawChoice)) {
+    abstain = true;
+    abstainReason = `option "${rawChoice}" execution-time availability was not observed`;
+    validation = {
+      status: "abstained",
+      rejectedChoice: rawChoice,
+      reason: abstainReason,
+      checkedAt: now,
+    };
+    fallback = {
+      applied: true,
+      reason: "abstain",
+      effectiveChoice: params.fallbackChoice,
+      policy: params.fallbackPolicy,
+    };
   } else if (!executableSet.has(rawChoice)) {
     validation = {
       status: "stale",
@@ -319,13 +347,15 @@ export function resolveSelectorDecision(
     };
   }
 
-  const validationWithExecution: DecisionValidation =
-    params.availableAtExecution
-      ? {
-          ...validation,
-          availableAtExecution: [...params.availableAtExecution],
-        }
-      : validation;
+  const validationWithExecution: DecisionValidation = {
+    ...validation,
+    ...(params.availableAtExecution
+      ? { availableAtExecution: [...params.availableAtExecution] }
+      : {}),
+    ...(params.unobservedAtExecution?.length
+      ? { unobservedAtExecution: [...params.unobservedAtExecution] }
+      : {}),
+  };
 
   return {
     schemaVersion: 1,

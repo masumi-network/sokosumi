@@ -84,6 +84,30 @@ describe("resolveSelectorDecision", () => {
     });
   });
 
+  it("abstains when execution-time availability of the chosen option was unobserved", () => {
+    const receipt = resolveSelectorDecision({
+      ...base,
+      rawChoice: "DELEGATE_TASK",
+      probabilities: { DELEGATE_TASK: 0.92, CLARIFY: 0.08 },
+      minConfidence: 0.65,
+      availableAtExecution: ["MANAGE_WORK", "CLARIFY"],
+      unobservedAtExecution: ["DELEGATE_TASK"],
+    });
+    expect(receipt.abstain).toBe(true);
+    expect(receipt.validation).toMatchObject({
+      status: "abstained",
+      rejectedChoice: "DELEGATE_TASK",
+      availableAtExecution: ["MANAGE_WORK", "CLARIFY"],
+      unobservedAtExecution: ["DELEGATE_TASK"],
+    });
+    expect(receipt.fallback).toEqual({
+      applied: true,
+      reason: "abstain",
+      effectiveChoice: "CLARIFY",
+      policy: "read_only_clarify",
+    });
+  });
+
   it("marks filtered-out or unknown picks invalid and applies fallback", () => {
     const receipt = resolveSelectorDecision({
       ...base,

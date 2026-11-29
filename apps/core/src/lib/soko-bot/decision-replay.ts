@@ -146,33 +146,46 @@ function routeStateFromScenario(scenario: ReplayScenario) {
   };
 }
 
-function pendingIntentsFromScenario(
-  scenario: ReplayScenario,
-): NonNullable<ClassifierContextSummary["pendingIntents"]> {
+function pendingIntentsFromScenario(scenario: ReplayScenario): {
+  pendingIntents: NonNullable<ClassifierContextSummary["pendingIntents"]>;
+  legacyTextOnly: boolean;
+} {
   if (scenario.input.pendingIntents?.length) {
-    return scenario.input.pendingIntents.map((intent) => ({
-      id: intent.id,
-      desiredOutcome: intent.desiredOutcome,
-      route: intent.route as SokoBotRoute,
-      ...(intent.writeScope
-        ? {
-            writeScope: intent.writeScope as TurnClassification["writeScope"],
-          }
-        : {}),
-      expiresAt: REPLAY_PENDING_EXPIRES_AT,
-      requiresApproval: intent.requiresApproval,
-    }));
+    return {
+      pendingIntents: scenario.input.pendingIntents.map((intent) => ({
+        id: intent.id,
+        desiredOutcome: intent.desiredOutcome,
+        route: intent.route as SokoBotRoute,
+        ...(intent.writeScope
+          ? {
+              writeScope: intent.writeScope as TurnClassification["writeScope"],
+            }
+          : {}),
+        expiresAt: REPLAY_PENDING_EXPIRES_AT,
+        requiresApproval: intent.requiresApproval,
+      })),
+      legacyTextOnly: false,
+    };
   }
   if (scenario.input.pendingProposals?.length) {
-    return scenario.input.pendingProposals.map((proposal, index) => ({
-      id: `replay-pending-${index + 1}`,
-      desiredOutcome: proposal,
-      route: "MANAGE_WORK" as SokoBotRoute,
-      expiresAt: REPLAY_PENDING_EXPIRES_AT,
-      requiresApproval: false,
-    }));
+    // Legacy receipts recorded proposal text without route/requiresApproval.
+    // Fail closed (CLARIFY + requiresApproval) so a confirmation never replays
+    // as direct work; confirmations on legacy text-only receipts are marked
+    // unverifiable below.
+    return {
+      pendingIntents: scenario.input.pendingProposals.map(
+        (proposal, index) => ({
+          id: `replay-pending-${index + 1}`,
+          desiredOutcome: proposal,
+          route: "CLARIFY" as SokoBotRoute,
+          expiresAt: REPLAY_PENDING_EXPIRES_AT,
+          requiresApproval: true,
+        }),
+      ),
+      legacyTextOnly: true,
+    };
   }
-  return [];
+  return { pendingIntents: [], legacyTextOnly: false };
 }
 
 function answersMapToRecord(answers: Map<string, JevAnswer>) {
@@ -224,7 +237,8 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
       }
     };
     const classifier = new JevTurnClassifier(adapter, () => new Date());
-    const pendingIntents = pendingIntentsFromScenario(scenario);
+    const { pendingIntents, legacyTextOnly } =
+      pendingIntentsFromScenario(scenario);
     const result = await classifier.classify(scenario.input.message ?? "", {
       previousReply: scenario.input.previousReply ?? null,
       ...(pendingIntents.length > 0 ? { pendingIntents } : {}),
@@ -238,12 +252,24 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
       throw unavailableError;
     }
     const raw = result.rawDecision;
-    const effectiveChoice = result.classification.route;
+    const unverifiableLegacyConfirmation =
+      !result.failed &&
+      legacyTextOnly &&
+      result.classification.continuation === "CONTINUE";
+    const effectiveChoice = unverifiableLegacyConfirmation
+      ? "CLARIFY"
+      : result.classification.route;
     const rawChoice = result.failed
       ? null
       : (raw?.rawChoice ?? effectiveChoice);
     const probabilities = raw?.probabilities ?? {};
-    const fallbackApplied = result.failed || (raw?.fallbackApplied ?? false);
+    const fallbackApplied =
+      result.failed ||
+      unverifiableLegacyConfirmation ||
+      (raw?.fallbackApplied ?? false);
+    const abstainReason = unverifiableLegacyConfirmation
+      ? "Legacy receipt stores proposal text without route/requiresApproval metadata; pending confirmation is unverifiable."
+      : raw?.abstainReason;
     const now = new Date().toISOString();
     // Baseline does not re-check availableAtExecution before acting: if a
     // stale choice was picked, it stays effectiveChoice so replay exposes it.
@@ -283,26 +309,41 @@ const routeBaselinePolicy: DecisionReplayPolicy = {
         ...(result.classification.requiresApproval
           ? { requiresApproval: true }
           : {}),
+        ...(unverifiableLegacyConfirmation
+          ? { unverifiableLegacyPendingConfirmation: true }
+          : {}),
       },
-      abstain: result.failed || (raw?.abstained ?? false),
-      ...(raw?.abstainReason ? { abstainReason: raw.abstainReason } : {}),
+      abstain:
+        result.failed ||
+        unverifiableLegacyConfirmation ||
+        (raw?.abstained ?? false),
+      ...(abstainReason ? { abstainReason } : {}),
       validation: {
         status: result.failed
           ? "error"
-          : fallbackApplied
-            ? raw?.fallbackReason === "invalid_choice"
-              ? "invalid"
-              : "abstained"
-            : "valid",
+          : unverifiableLegacyConfirmation
+            ? "abstained"
+            : fallbackApplied
+              ? raw?.fallbackReason === "invalid_choice"
+                ? "invalid"
+                : "abstained"
+              : "valid",
         ...(fallbackApplied && rawChoice ? { rejectedChoice: rawChoice } : {}),
+        ...(unverifiableLegacyConfirmation && abstainReason
+          ? { reason: abstainReason }
+          : {}),
         checkedAt: now,
       },
       fallback: {
         applied: fallbackApplied,
         ...(fallbackApplied
           ? {
-              reason: raw?.fallbackReason ?? "selector_error",
-              policy: "read_only_clarify",
+              reason: unverifiableLegacyConfirmation
+                ? "abstain"
+                : (raw?.fallbackReason ?? "selector_error"),
+              policy: unverifiableLegacyConfirmation
+                ? "unverifiable_legacy_pending_proposal"
+                : "read_only_clarify",
             }
           : {}),
         effectiveChoice,
@@ -379,6 +420,7 @@ export async function evaluateKeelRoutePolicy(
       model: SOKO_BOT_JEV_MODEL,
       candidates: scenario.candidates,
       availableAtExecution: scenario.availableAtExecution,
+      unobservedAtExecution: scenario.unobservedAtExecution,
       rawChoice: routeAnswer.choice,
       probabilities: routeAnswer.probabilities,
       minConfidence,
@@ -400,6 +442,7 @@ export async function evaluateKeelRoutePolicy(
       model: SOKO_BOT_JEV_MODEL,
       candidates: scenario.candidates,
       availableAtExecution: scenario.availableAtExecution,
+      unobservedAtExecution: scenario.unobservedAtExecution,
       rawChoice: null,
       probabilities: {},
       failed: true,

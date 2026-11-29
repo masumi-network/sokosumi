@@ -224,6 +224,8 @@ export interface ClassifierUsage {
 export interface RouteRawDecision {
   /** Exact route option IDs sent to Jev at classification time. */
   offeredCandidateIds: string[];
+  /** Expiry-filtered pending intents actually passed to Jev at classification. */
+  pendingIntents?: NonNullable<ClassifierContextSummary["pendingIntents"]>;
   rawChoice: string | null;
   probabilities: Record<string, number>;
   writeScopeChoice: string | null;
@@ -743,6 +745,7 @@ export class JevTurnClassifier implements TurnClassifier {
         usage,
         rawDecision: {
           offeredCandidateIds,
+          pendingIntents: [...pending],
           rawChoice,
           probabilities: { ...(parsedAnswers.route.probabilities ?? {}) },
           writeScopeChoice: parsedAnswers.writeScope.choice,
@@ -792,6 +795,7 @@ export class JevTurnClassifier implements TurnClassifier {
         usage,
         rawDecision: {
           offeredCandidateIds: Object.keys(ROUTE_CRITERIA),
+          pendingIntents: [...pending],
           rawChoice: null,
           probabilities: {},
           writeScopeChoice: null,

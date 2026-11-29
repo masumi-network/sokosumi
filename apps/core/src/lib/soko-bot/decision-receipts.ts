@@ -243,18 +243,28 @@ export function buildRouteDecisionReceipt(
     params.grantedCapabilities,
     params.liveHasHireableAgent,
   );
-  const availableAtExecution = candidates
-    .filter((candidate) => candidate.available)
-    .map((candidate) => candidate.id)
-    .filter((id) => {
-      if (id === "HIRE_AGENT" && params.liveHasHireableAgent === false) {
-        return false;
+  const availableAtExecution: string[] = [];
+  const unobservedAtExecution: string[] = [];
+  for (const candidate of candidates) {
+    if (!candidate.available) continue;
+    const id = candidate.id;
+    if (!dispatchCheck.ok && id === effectiveRoute) {
+      continue;
+    }
+    if (id === "HIRE_AGENT") {
+      if (params.liveHasHireableAgent === false) {
+        continue;
       }
-      if (!dispatchCheck.ok && id === effectiveRoute) {
-        return false;
+      if (
+        params.liveHasHireableAgent === undefined &&
+        effectiveRoute !== "HIRE_AGENT"
+      ) {
+        unobservedAtExecution.push(id);
+        continue;
       }
-      return true;
-    });
+    }
+    availableAtExecution.push(id);
+  }
 
   if (params.classification.failed) {
     abstain = true;
@@ -293,8 +303,16 @@ export function buildRouteDecisionReceipt(
     fallbackPolicy = "host_capability_gate";
   }
 
-  const scrubbedPendingIntents = params.pendingIntents?.length
-    ? params.pendingIntents.slice(0, 12).map((intent) => ({
+  // Prefer the expiry-filtered pending intents Jev actually saw at
+  // classification time so proposals expiring between DB lookup and Jev never
+  // reappear on replay.
+  const hasFilteredPending =
+    params.classification.rawDecision?.pendingIntents !== undefined;
+  const effectivePendingIntents = hasFilteredPending
+    ? params.classification.rawDecision?.pendingIntents
+    : params.pendingIntents;
+  const scrubbedPendingIntents = effectivePendingIntents?.length
+    ? effectivePendingIntents.slice(0, 12).map((intent) => ({
         id: intent.id.slice(0, 120),
         desiredOutcome: scrubBounded(intent.desiredOutcome, 500) ?? "",
         route: intent.route,
@@ -302,12 +320,14 @@ export function buildRouteDecisionReceipt(
         requiresApproval: intent.requiresApproval,
       }))
     : undefined;
-  const scrubbedPendingProposals = params.pendingProposals?.length
-    ? params.pendingProposals
-        .slice(0, 12)
-        .map((proposal) => scrubBounded(proposal, 500) ?? "")
-        .filter(Boolean)
-    : scrubbedPendingIntents?.map((i) => i.desiredOutcome).filter(Boolean);
+  const scrubbedPendingProposals = hasFilteredPending
+    ? scrubbedPendingIntents?.map((i) => i.desiredOutcome).filter(Boolean)
+    : params.pendingProposals?.length
+      ? params.pendingProposals
+          .slice(0, 12)
+          .map((proposal) => scrubBounded(proposal, 500) ?? "")
+          .filter(Boolean)
+      : scrubbedPendingIntents?.map((i) => i.desiredOutcome).filter(Boolean);
 
   const input: DecisionInputSnapshot = {
     ...(scrubBounded(params.message, MAX_RECEIPT_MESSAGE)
@@ -380,6 +400,7 @@ export function buildRouteDecisionReceipt(
         ...(rejectedChoice ? { rejectedChoice } : {}),
         ...(validationReason ? { reason: validationReason } : {}),
         availableAtExecution,
+        ...(unobservedAtExecution.length > 0 ? { unobservedAtExecution } : {}),
         checkedAt: now,
       },
       fallback: {
@@ -503,18 +524,32 @@ export function receiptToReplayScenario(
   if (receipt.input.profile) tags.push(receipt.input.profile);
   if (receipt.fallback.applied) tags.push("fallback");
   if (outcome?.routeDisagreed) tags.push("route-disagreed");
+  const legacyStale =
+    receipt.validation.availableAtExecution === undefined &&
+    receipt.validation.status === "stale" &&
+    Boolean(receipt.validation.rejectedChoice);
   const availableAtExecution =
     receipt.validation.availableAtExecution !== undefined
       ? [...receipt.validation.availableAtExecution]
-      : receipt.validation.status === "stale" &&
-          receipt.validation.rejectedChoice
+      : legacyStale
         ? receipt.candidates
             .filter(
               (candidate) =>
                 candidate.available &&
-                candidate.id !== receipt.validation.rejectedChoice,
+                candidate.id !== receipt.validation.rejectedChoice &&
+                candidate.id !== "HIRE_AGENT",
             )
             .map((candidate) => candidate.id)
+        : undefined;
+  const unobservedAtExecution =
+    receipt.validation.unobservedAtExecution !== undefined
+      ? [...receipt.validation.unobservedAtExecution]
+      : legacyStale &&
+          receipt.validation.rejectedChoice !== "HIRE_AGENT" &&
+          receipt.candidates.some(
+            (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
+          )
+        ? ["HIRE_AGENT"]
         : undefined;
   return replayScenarioSchema.parse({
     id: `receipt:${receipt.kind}:${receipt.receiptId}`,
@@ -523,6 +558,7 @@ export function receiptToReplayScenario(
     tags,
     candidates: receipt.candidates,
     ...(availableAtExecution !== undefined ? { availableAtExecution } : {}),
+    ...(unobservedAtExecution?.length ? { unobservedAtExecution } : {}),
     input: receipt.input,
     ...(options?.expect ? { expect: options.expect } : {}),
     observedOutcome: {

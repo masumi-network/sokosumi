@@ -2811,12 +2811,20 @@ export class SokoBotControlPlane {
         (capability !== "search_exa" || Boolean(getEnv().EXA_API_KEY)),
     ) as readonly SokoBotCapability[];
     if (version.decisionReceipts && !input.presetRoute) {
-      // Re-check live marketplace availability at dispatch when HIRE_AGENT was chosen.
-      const liveHasHireableAgent =
+      // Re-check live marketplace availability at dispatch whenever HIRE_AGENT
+      // was offered or selected so exported execution availability never marks
+      // an unobserved hire target as verified executable.
+      const hireOfferedOrChosen =
+        preClassificationCandidates?.some(
+          (candidate) => candidate.id === "HIRE_AGENT" && candidate.available,
+        ) === true ||
         classification.classification.route === "HIRE_AGENT" ||
-        classification.rawDecision?.rawChoice === "HIRE_AGENT"
-          ? await hasHireableMarketplaceAgent()
-          : undefined;
+        classification.rawDecision?.rawChoice === "HIRE_AGENT";
+      const liveHasHireableAgent = hireOfferedOrChosen
+        ? await hasHireableMarketplaceAgent()
+        : undefined;
+      const classifiedPendingIntents =
+        classification.rawDecision?.pendingIntents ?? classifierPendingIntents;
       classification.classification = {
         ...classification.classification,
         decisionReceipt: buildRouteDecisionReceipt({
@@ -2826,10 +2834,10 @@ export class SokoBotControlPlane {
             previousTurn?.status === "COMPLETED"
               ? previousTurn.finalAnswer
               : null,
-          pendingProposals: pendingIntents.map(
+          pendingProposals: classifiedPendingIntents.map(
             (intent) => intent.desiredOutcome,
           ),
-          pendingIntents: classifierPendingIntents,
+          pendingIntents: classifiedPendingIntents,
           classification,
           version,
           source,

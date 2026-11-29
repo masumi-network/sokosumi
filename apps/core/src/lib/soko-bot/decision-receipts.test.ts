@@ -258,14 +258,21 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     expect(legacyExported.availableAtExecution).toContain("CLARIFY");
   });
 
-  it("captures pending proposal text and structured pendingIntents on receipts and preserves them on export", async () => {
+  it("captures only expiry-filtered pending intents Jev actually saw and never revives expired proposals", async () => {
     const version = getSokoBotVersion("v37");
-    const pendingIntents = [
+    const initialDbPendingIntents = [
+      {
+        id: "intent_expired_before_jev",
+        desiredOutcome: "Expired proposal from initial DB query",
+        route: "MANAGE_WORK" as const,
+        expiresAt: "2026-11-27T05:59:59.000Z",
+        requiresApproval: false,
+      },
       {
         id: "intent_approve_1",
         desiredOutcome: "Launch the paid campaign",
         route: "HIRE_AGENT" as const,
-        expiresAt: "2099-01-01T00:00:00.000Z",
+        expiresAt: "2026-11-27T07:00:00.000Z",
         requiresApproval: true,
       },
     ];
@@ -273,7 +280,7 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
       async () => jevRoute("CLARIFY"),
       () => new Date("2026-11-27T06:00:00.000Z"),
     ).classify("Yes, go ahead", {
-      pendingIntents,
+      pendingIntents: initialDbPendingIntents,
       projectIds: [],
       coworkerIds: [],
       agentIds: [],
@@ -283,8 +290,9 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     const receipt = buildRouteDecisionReceipt({
       turnId: "turn_pending",
       message: "Yes, go ahead",
-      pendingProposals: pendingIntents.map((i) => i.desiredOutcome),
-      pendingIntents,
+      // Simulate stale initial DB list still passed by caller.
+      pendingProposals: initialDbPendingIntents.map((i) => i.desiredOutcome),
+      pendingIntents: initialDbPendingIntents,
       classification: classified,
       version,
       source: "CHAT",
@@ -309,6 +317,70 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
       "Launch the paid campaign",
     ]);
     expect(exported.input.pendingIntents).toEqual(receipt.input.pendingIntents);
+
+    // When every proposal expired before classification, none survive on the receipt.
+    const allExpiredClassified = await new JevTurnClassifier(
+      async () => jevRoute("DIRECT_RESPONSE"),
+      () => new Date("2026-11-27T08:00:00.000Z"),
+    ).classify("Yes, go ahead", {
+      pendingIntents: initialDbPendingIntents,
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: [],
+      taskIds: [],
+      jobIds: [],
+    });
+    const allExpiredReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_pending_expired",
+      message: "Yes, go ahead",
+      pendingProposals: initialDbPendingIntents.map((i) => i.desiredOutcome),
+      pendingIntents: initialDbPendingIntents,
+      classification: allExpiredClassified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      grantedCapabilities: ["list_tasks"],
+      now: "2026-11-27T08:00:00.000Z",
+    });
+    expect(allExpiredReceipt.input.pendingProposals).toBeUndefined();
+    expect(allExpiredReceipt.input.pendingIntents).toBeUndefined();
+  });
+
+  it("marks unchecked HIRE_AGENT as unobserved instead of executable when production chose another route", async () => {
+    const version = getSokoBotVersion("v37");
+    const preCandidates = routeCandidatesForTurn({
+      version,
+      hasHireableAgent: true,
+    });
+    const classified = await new JevTurnClassifier(async () =>
+      jevRoute("MANAGE_WORK"),
+    ).classify("Update the roadmap task", {
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: ["agent_1"],
+      taskIds: [],
+      jobIds: [],
+    });
+    const receipt = buildRouteDecisionReceipt({
+      turnId: "turn_unobserved_hire",
+      message: "Update the roadmap task",
+      classification: classified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      // liveHasHireableAgent intentionally omitted (not checked at dispatch)
+      grantedCapabilities: ["update_task", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    expect(receipt.validation.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(receipt.validation.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    const exported = receiptToReplayScenario(receipt);
+    expect(exported.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(exported.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {
