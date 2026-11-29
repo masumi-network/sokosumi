@@ -25,6 +25,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { Shuffle } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import {
   type ReactNode,
   useCallback,
@@ -51,6 +52,7 @@ import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
 } from "@/hooks/effects/use-media-query";
+import { useArrowChoice } from "@/hooks/use-arrow-choice";
 import { setSokoBotAvatarCodeAction } from "@/lib/actions/soko-bot/action";
 import { stillSrc } from "@/lib/bot-avatar/load";
 import { cn } from "@/lib/utils";
@@ -85,23 +87,25 @@ function Swatches({
   isDisabled: (colour: AvatarColour) => boolean;
 }) {
   const t = useTranslations("App.SokoBot.AvatarStudio.colours");
+  const arrows = useArrowChoice();
   return (
     <Group label={label}>
-      <div
-        role="radiogroup"
+      {/* One Tab stop; the arrow keys move the choice (WAI-ARIA radio group). */}
+      <RadioGroupPrimitive.Root
+        {...arrows.groupProps}
+        value={value}
+        onValueChange={(next) => onChange(next as AvatarColour)}
         aria-label={label}
         className="flex flex-wrap gap-2"
       >
         {options.map((colour) => (
-          <button
+          <RadioGroupPrimitive.Item
             key={colour}
-            type="button"
-            role="radio"
-            aria-checked={colour === value}
+            value={colour}
             aria-label={t(colour)}
             title={t(colour)}
             disabled={isDisabled(colour)}
-            onClick={() => onChange(colour)}
+            {...arrows.itemProps(() => colour !== value && onChange(colour))}
             style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
             className={cn(
               "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
@@ -110,7 +114,7 @@ function Swatches({
             )}
           />
         ))}
-      </div>
+      </RadioGroupPrimitive.Root>
     </Group>
   );
 }
@@ -198,6 +202,7 @@ export function AvatarStudio({
     [value],
   );
   const [state, setState] = useState<AvatarState>("idle");
+  const animalArrows = useArrowChoice();
   // Setup pins Create to the foot, right under More details, so its fold opens
   // below the screen. Once the fold has its height, bring it up.
   const moreDetailsRef = useRef<HTMLButtonElement>(null);
@@ -344,15 +349,27 @@ export function AvatarStudio({
         </div>
         <div className="flex min-w-0 flex-col gap-5">
           <Group label={t("animal")}>
-            <div className="grid grid-cols-4 gap-2 @md:grid-cols-8">
+            {/* One Tab stop; the arrow keys move the choice, as in the colour rows. */}
+            <RadioGroupPrimitive.Root
+              {...animalArrows.groupProps}
+              value={look.animal}
+              onValueChange={(animal) =>
+                updateLook(withAnimal(look, animal as AvatarAnimal))
+              }
+              aria-label={t("animal")}
+              className="grid grid-cols-4 gap-2 @md:grid-cols-8"
+            >
               {thumbs.map(({ animal, src }) => (
-                <button
+                <RadioGroupPrimitive.Item
                   key={animal}
-                  type="button"
-                  aria-pressed={animal === look.animal}
+                  value={animal}
                   aria-label={t(`animals.${animal}`)}
                   title={t(`animals.${animal}`)}
-                  onClick={() => updateLook(withAnimal(look, animal))}
+                  {...animalArrows.itemProps(
+                    () =>
+                      animal !== look.animal &&
+                      updateLook(withAnimal(look, animal)),
+                  )}
                   className={cn(
                     "focus-visible:ring-ring aspect-square overflow-hidden rounded-xl outline-none focus-visible:ring-2",
                     animal === look.animal &&
@@ -360,9 +377,9 @@ export function AvatarStudio({
                   )}
                 >
                   <img src={src} alt="" className="size-full object-cover" />
-                </button>
+                </RadioGroupPrimitive.Item>
               ))}
-            </div>
+            </RadioGroupPrimitive.Root>
           </Group>
           {compact ? (
             <Collapsible

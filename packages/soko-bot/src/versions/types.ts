@@ -44,6 +44,13 @@ export interface SokoBotVersion {
    */
   planLoop?: true;
   /**
+   * Before a foreground turn answers, Jev picks finish / continue / ask_owner
+   * from Core's receipts, the plan (when any), and the draft; continue sends
+   * the turn back once (experiment E3, standalone or combined with planLoop).
+   * Omitted: only planLoop's deterministic done check runs, as before.
+   */
+  completionDecider?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification
