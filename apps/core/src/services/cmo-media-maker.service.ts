@@ -2588,11 +2588,15 @@ async function schedule(
     planning: unknown;
   },
 ): Promise<void> {
-  const planning = post.planning as { brief?: unknown; title?: unknown };
+  const planning = post.planning as {
+    brief?: unknown;
+    title?: unknown;
+    textAuthored?: unknown;
+  };
   const written =
     post.text.trim() !== "" &&
-    post.text !== planning?.brief &&
-    post.text !== planning?.title;
+    (planning?.textAuthored === true ||
+      (post.text !== planning?.brief && post.text !== planning?.title));
   if (!written || !context.connected.has(post.provider)) return;
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.

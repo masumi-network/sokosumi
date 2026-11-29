@@ -40,15 +40,18 @@ import {
   setCmoApplyState,
 } from "@/services/cmo-change-apply.service";
 import { CmoConflictError } from "@/services/cmo-cuso.service";
+import { cmoWriterPieces } from "@/services/cmo-production.service";
 import { saveCmoStrategy } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
   cmoStrategyStepTurnId,
+  listMarketingStrategyPosts,
 } from "@/services/marketing-strategy.service";
 import {
   cancelSocialPost,
   createPlannedSocialPost,
   planSocialPost,
+  scheduleSocialPost,
   updateSocialPost,
 } from "@/services/social-posts.service";
 import { withFixtureSchemas } from "@/test/split-layout";
@@ -3057,32 +3060,188 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(priceAfter.text).toContain("Words of price");
   });
 
-  it("persists approved entry.draft wording (provider-clipped) on both created and swapped Social drafts (C9d)", async () => {
+  it("persists approved entry.draft wording on created and swapped Social drafts and enforces account-specific weighted X limits (C9d/C10a)", async () => {
     const world = await seed();
-    const longXDraft = `Approved X launch copy: ${"w".repeat(300)}`;
+    const han140 = "测".repeat(140); // 280 weighted units on X -> fits Basic X
+    const han141 = "测".repeat(141); // 282 weighted units on X -> exceeds Basic X (280)
     const swapXDraft = "Approved X replacement copy for the pricing swap.";
-    const nextCalendar: CmoCalendarEntry[] = [
+
+    // Part 1: Basic X account rejects 141 Han chars (282 weighted > 280) on both create and swap
+    // without creating unschedulable drafts or canceling the swapped LinkedIn post.
+    const overLimitPlan = plan([
       ...BASE.map((item) =>
         item.id === "drop"
-          ? {
-              ...item,
-              channel: "x",
-              date: day(6),
-              draft: swapXDraft,
-            }
+          ? { ...item, channel: "x", date: day(6), draft: han141 }
           : item,
       ),
       {
-        ...entry("add-draft", 7, "x"),
+        ...entry("add-han-141", 7, "x"),
+        brief: "Short brief",
+        draft: han141,
+      },
+    ]);
+    const overCand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(overLimitPlan) },
+      select: { id: true },
+    });
+    const overOutcome = await applyCmoChange({
+      candidateId: overCand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Swap drop to X and add the Chinese X launch post.",
+        verify: async () => ({ approved: true, costUsd: 0.00001 }),
+      },
+    });
+    expect(overOutcome.applied).toBe(true);
+    if (overOutcome.applied) {
+      expect(overOutcome.receipts).toEqual([]);
+      expect(overOutcome.refused).toHaveLength(2);
+      expect(overOutcome.refused.every((line) => line.includes("280"))).toBe(
+        true,
+      );
+    }
+    const dropStillActive = await read(world.posts.drop.id);
+    expect(dropStillActive.status).not.toBe("CANCELED");
+    const badDrafts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: overCand.id, text: han141 },
+    });
+    expect(badDrafts).toHaveLength(0);
+
+    // Part 2: Basic X accepts 140 Han chars (280 weighted) verbatim on create and valid copy on swap,
+    // and Social schedules the created draft cleanly.
+    const world2 = await seed();
+    const fitPlan = plan([
+      ...BASE.map((item) =>
+        item.id === "drop"
+          ? { ...item, channel: "x", date: day(6), draft: swapXDraft }
+          : item,
+      ),
+      {
+        ...entry("add-han-140", 7, "x"),
         brief: "Short brief placeholder that should not replace approved draft",
-        draft: longXDraft,
+        draft: han140,
       },
-    ];
+    ]);
+    const fitCand = await prisma.marketingStrategy.create({
+      data: { projectId: world2.projectId, plan: jsonInput(fitPlan) },
+      select: { id: true },
+    });
+    const fitOutcome = await applyCmoChange({
+      candidateId: fitCand.id,
+      userId: world2.ownerId,
+      expectedBase: {
+        versionId: world2.baseId,
+        updatedAt: world2.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Swap drop to X and add the 140-char Chinese X draft.",
+        verify: async () => ({ approved: true, costUsd: 0.00001 }),
+      },
+    });
+    expect(fitOutcome.applied).toBe(true);
+    if (fitOutcome.applied) {
+      expect(fitOutcome.refused).toEqual([]);
+    }
+    const createdPosts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: fitCand.id, status: "DRAFT" },
+      select: {
+        id: true,
+        text: true,
+        revision: true,
+        scheduledAt: true,
+        planning: true,
+      },
+    });
+    const added = createdPosts.find(
+      (post) => (post.planning as { id?: string } | null)?.id === "add-han-140",
+    );
+    const swapped = createdPosts.find(
+      (post) => (post.planning as { id?: string } | null)?.id === "drop",
+    );
+    expect(added?.text).toBe(han140);
+    expect(swapped?.text).toBe(swapXDraft);
+    const scheduledBasic = await scheduleSocialPost({
+      projectId: world2.projectId,
+      workspaceId: world2.workspaceId,
+      organizationId: world2.organizationId,
+      userId: world2.ownerId,
+      postId: added!.id,
+      revision: added!.revision,
+      scheduledAt: added!.scheduledAt!,
+    });
+    expect(scheduledBasic.status).toBe("SCHEDULED");
+
+    // Part 3: Premium X account accepts 141 Han chars (282 weighted <= 25,000) verbatim and schedules cleanly.
+    const world3 = await seed();
+    await prisma.projectSocialConnection.updateMany({
+      where: { projectId: world3.projectId, provider: "x" },
+      data: { subscriptionType: "Premium" },
+    });
+    const premPlan = plan([
+      ...BASE,
+      {
+        ...entry("add-prem-141", 7, "x"),
+        brief: "Short brief",
+        draft: han141,
+      },
+    ]);
+    const premCand = await prisma.marketingStrategy.create({
+      data: { projectId: world3.projectId, plan: jsonInput(premPlan) },
+      select: { id: true },
+    });
+    const premOutcome = await applyCmoChange({
+      candidateId: premCand.id,
+      userId: world3.ownerId,
+      expectedBase: {
+        versionId: world3.baseId,
+        updatedAt: world3.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Add the 141-char Chinese X post on Premium.",
+        verify: async () => ({ approved: true, costUsd: 0.00001 }),
+      },
+    });
+    expect(premOutcome.applied).toBe(true);
+    if (premOutcome.applied) {
+      expect(premOutcome.refused).toEqual([]);
+    }
+    const premDraft = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: premCand.id,
+        status: "DRAFT",
+        text: han141,
+      },
+      select: { id: true, revision: true, scheduledAt: true },
+    });
+    const scheduledPrem = await scheduleSocialPost({
+      projectId: world3.projectId,
+      workspaceId: world3.workspaceId,
+      organizationId: world3.organizationId,
+      userId: world3.ownerId,
+      postId: premDraft.id,
+      revision: premDraft.revision,
+      scheduledAt: premDraft.scheduledAt!,
+    });
+    expect(scheduledPrem.status).toBe("SCHEDULED");
+  });
+
+  it("preserves explicit approved caption matching brief verbatim through production read and clears it on rewrite (C10b)", async () => {
+    const world = await seed();
+    const verbatim = "Launch Starter at $29/mo with zero setup fees.";
+    const nextPlan = plan([
+      ...BASE,
+      {
+        ...entry("verbatim-x", 7, "x"),
+        brief: verbatim,
+        draft: verbatim,
+      },
+    ]);
     const cand = await prisma.marketingStrategy.create({
-      data: {
-        projectId: world.projectId,
-        plan: jsonInput(plan(nextCalendar)),
-      },
+      data: { projectId: world.projectId, plan: jsonInput(nextPlan) },
       select: { id: true },
     });
     const outcome = await applyCmoChange({
@@ -3093,8 +3252,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         updatedAt: world.baseUpdatedAt,
       },
       ownerAuthorization: {
-        ownerMessage:
-          "Swap drop to X and add the new launch draft with this wording.",
+        ownerMessage: "Add the X launch draft with that exact wording.",
         verify: async () => ({ approved: true, costUsd: 0.00001 }),
       },
     });
@@ -3102,18 +3260,61 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     if (outcome.applied) {
       expect(outcome.refused).toEqual([]);
     }
-    const createdPosts = await prisma.socialPost.findMany({
-      where: { marketingStrategyId: cand.id, status: "DRAFT" },
-      select: { id: true, text: true, planning: true },
+
+    const listed = await listMarketingStrategyPosts({
+      id: cand.id,
+      projectId: world.projectId,
     });
-    const added = createdPosts.find(
-      (post) => (post.planning as { id?: string } | null)?.id === "add-draft",
+    const createdEntry = listed.find((item) => item.entryId === "verbatim-x");
+    expect(createdEntry?.entry.status).toBe("draft");
+    expect(createdEntry?.entry.draft).toBe(verbatim);
+    expect(
+      cmoWriterPieces([
+        {
+          ...createdEntry!.entry,
+          media: createdEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toEqual([]);
+
+    // Rewriting the post later clears textAuthored so production re-queues it for the writer.
+    const postRow = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: cand.id,
+        planning: { path: ["id"], equals: "verbatim-x" },
+      },
+      select: { id: true, revision: true },
+    });
+    await planSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      postId: postRow.id,
+      revision: postRow.revision,
+      planning: {
+        id: "verbatim-x",
+        title: "Piece verbatim-x",
+        format: "post",
+        brief: "Updated Starter pricing at $39/mo.",
+      },
+      applyOpId: randomUUID(),
+      rewrite: true,
+    });
+    const listedAfterRewrite = await listMarketingStrategyPosts({
+      id: cand.id,
+      projectId: world.projectId,
+    });
+    const rewrittenEntry = listedAfterRewrite.find(
+      (item) => item.entryId === "verbatim-x",
     );
-    const swapped = createdPosts.find(
-      (post) => (post.planning as { id?: string } | null)?.id === "drop",
-    );
-    expect(added?.text).toBe(longXDraft.slice(0, 280));
-    expect(added?.text).toHaveLength(280);
-    expect(swapped?.text).toBe(swapXDraft);
+    expect(rewrittenEntry?.entry.status).toBe("idea");
+    expect(rewrittenEntry?.entry.draft).toBeUndefined();
+    expect(
+      cmoWriterPieces([
+        {
+          ...rewrittenEntry!.entry,
+          media: rewrittenEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toHaveLength(1);
   });
 });

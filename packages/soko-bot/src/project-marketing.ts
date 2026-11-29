@@ -606,6 +606,8 @@ export const socialPostPlanningSchema = cmoCalendarEntrySchema
     applyOpId: z.string().optional(),
     /** The owner's change op that made it; later writes keep it, so a replayed create finds it. */
     applyCreateOpId: z.string().optional(),
+    /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
+    textAuthored: z.boolean().optional(),
   });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 

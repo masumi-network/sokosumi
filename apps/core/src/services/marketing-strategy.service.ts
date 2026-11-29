@@ -675,7 +675,7 @@ export async function planMarketingStrategyPosts(
   const connections = await db.projectSocialConnection.findMany({
     where: { projectId: version.projectId, status: "active" },
     orderBy: { createdAt: "asc" },
-    select: { id: true, provider: true },
+    select: { id: true, provider: true, subscriptionType: true },
   });
   const timeZone = await planTimeZone(version.projectId, db);
   // An entry is found by its post's id or by the plan's entry id; the
@@ -759,6 +759,7 @@ export async function planMarketingStrategyPosts(
           // The marks of the owner's change ops belong to the post they made.
           applyOpId: undefined,
           applyCreateOpId: undefined,
+          textAuthored: undefined,
           videoOf: planning.id,
           videoOfTalking: isCmoShapedVideoFormat(target.channel, target.format)
             ? isCmoTalkingFormat(provider, planning.format ?? entry.format)
@@ -785,18 +786,19 @@ export async function planMarketingStrategyPosts(
           });
       }
     }
+    const connection = connections.find((item) => item.provider === provider);
+    const entryDraft = entry.draft?.trim();
     if (!post || post.status === "CANCELED") {
       if (entry.status === "skipped" || entry.status === "published") continue;
+      const { textAuthored: _ignored, ...draftPlanning } = planning;
       drafts.push({
         projectId: version.projectId,
         workspaceId: input.workspaceId,
         marketingStrategyId: version.id,
         provider,
-        socialConnectionId:
-          connections.find((connection) => connection.provider === provider)
-            ?.id ?? null,
-        text: entry.draft
-          ? clipText(entry.draft, provider)
+        socialConnectionId: connection?.id ?? null,
+        text: entryDraft
+          ? clipText(entryDraft, provider, connection?.subscriptionType)
           : placeholderText(entry, provider),
         status: "DRAFT",
         scheduledAt: plannedAt(entry, timeZone),
@@ -804,7 +806,9 @@ export async function planMarketingStrategyPosts(
         ...("sokoBotId" in input.creator
           ? { creatorSokoBotId: input.creator.sokoBotId }
           : { creatorUserId: input.creator.userId }),
-        planning,
+        planning: entryDraft
+          ? { ...draftPlanning, textAuthored: true }
+          : draftPlanning,
       });
       continue;
     }
@@ -816,13 +820,15 @@ export async function planMarketingStrategyPosts(
       parseSocialPostMedia(post.media, post.id).length > 0;
     // A scheduled post's words and time change through Social, which checks them.
     const draft = post.status !== "SCHEDULED" || remake;
+    const updatedPlanning =
+      draft && entryDraft ? { ...planning, textAuthored: true } : planning;
     await db.socialPost.update({
       where: { id: post.id },
       data:
         entry.status === "skipped"
           ? canceledPost(now)
           : {
-              planning,
+              planning: updatedPlanning,
               ...(remake
                 ? {
                     media: [],
@@ -834,8 +840,14 @@ export async function planMarketingStrategyPosts(
               ...(draft
                 ? {
                     scheduledAt: plannedAt(entry, timeZone),
-                    ...(entry.draft
-                      ? { text: clipText(entry.draft, provider) }
+                    ...(entryDraft
+                      ? {
+                          text: clipText(
+                            entryDraft,
+                            provider,
+                            connection?.subscriptionType,
+                          ),
+                        }
                       : {}),
                   }
                 : {}),

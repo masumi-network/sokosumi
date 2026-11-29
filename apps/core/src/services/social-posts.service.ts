@@ -38,7 +38,6 @@ import {
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
 import {
-  clipText,
   placeholderText,
   postWritten,
   spokenChanged,
@@ -49,6 +48,7 @@ import {
   conflict,
   internalServerError,
   notFound,
+  unprocessableEntity,
 } from "@/helpers/error";
 import {
   createPaginationMeta,
@@ -960,10 +960,15 @@ export async function ownMessageProblem(
   });
   // An idea still shows its plan's brief or title until it is written.
   const written = siblings.filter((sibling) => {
-    const planning = sibling.planning as { brief?: unknown; title?: unknown };
+    const planning = sibling.planning as {
+      brief?: unknown;
+      title?: unknown;
+      textAuthored?: unknown;
+    };
     return (
-      sibling.text !== planning?.brief &&
-      sibling.text !== planning?.title &&
+      (planning?.textAuthored === true ||
+        (sibling.text !== planning?.brief &&
+          sibling.text !== planning?.title)) &&
       (video === null || monthVideoGroup(sibling.planning) !== video)
     );
   });
@@ -1050,8 +1055,15 @@ export async function linkedInOpeningProblem(
     select: { id: true, text: true, planning: true },
   });
   const written = others.filter((other) => {
-    const planning = other.planning as { title?: unknown; brief?: unknown };
-    return other.text !== planning?.title && other.text !== planning?.brief;
+    const planning = other.planning as {
+      title?: unknown;
+      brief?: unknown;
+      textAuthored?: unknown;
+    };
+    return (
+      planning?.textAuthored === true ||
+      (other.text !== planning?.title && other.text !== planning?.brief)
+    );
   });
   const openings = written.map((other) => linkedInOpening(other.text));
   const { repeats, costUsd: compared } = await findRepeats(
@@ -2531,23 +2543,37 @@ export async function createPlannedSocialPost(
       : null;
     if (connection && connection.provider !== input.provider)
       throw conflict("That connection is on another network");
+    const scopedProvider = requireProvider(input.provider);
     const suppliedText = input.text?.trim();
+    if (suppliedText) {
+      const limit = socialPostTextLimit(
+        scopedProvider,
+        connection?.subscriptionType,
+      );
+      if (socialPostTextLength(scopedProvider, suppliedText) > limit) {
+        throw unprocessableEntity(
+          `Text must be at most ${limit.toLocaleString("en-US")} characters for ${socialPostProviderLabel(scopedProvider)}`,
+        );
+      }
+    }
+    const { textAuthored: _ignoredAuthored, ...basePlanning } = input.planning;
     const post = await tx.socialPost.create({
       data: {
         projectId: input.projectId,
         workspaceId: input.workspaceId,
         marketingStrategyId: input.marketingStrategyId,
         socialConnectionId: connection?.id ?? null,
-        provider: requireProvider(input.provider),
+        provider: scopedProvider,
         text: suppliedText
-          ? clipText(suppliedText, input.provider)
-          : placeholderText(input.planning, input.provider),
+          ? suppliedText
+          : placeholderText(input.planning, scopedProvider),
         status: "DRAFT",
         scheduledAt: input.plannedAt,
         timezone: input.timezone,
         creatorUserId: input.userId,
         planning: jsonInput({
-          ...input.planning,
+          ...basePlanning,
+          ...(suppliedText ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: input.applyOpId,
         }),
@@ -2608,12 +2634,16 @@ export async function planSocialPost(
     const spoken = spokenChanged(stored, input.planning);
     const recorded =
       spoken && parseSocialPostMedia(post.media, post.id).length > 0;
+    const { textAuthored: _ignoredAuthored, ...nextPlanning } = input.planning;
     const planned = await writeWithRevision(
       input,
       input.revision,
       {
         planning: jsonInput({
-          ...input.planning,
+          ...nextPlanning,
+          ...(written && !rewrite && stored?.textAuthored
+            ? { textAuthored: true }
+            : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
         }),

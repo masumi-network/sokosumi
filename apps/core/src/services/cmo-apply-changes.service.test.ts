@@ -2,7 +2,9 @@ import {
   type CmoCalendarEntry,
   marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
+import { socialPostTextLength } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
+import { clipText, postWritten } from "@/helpers/cmo-post-plan";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
@@ -768,5 +770,39 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       ),
     ).toMatchObject({ approved: false, costUsd: 0 });
     expect(neverCalled).not.toHaveBeenCalled();
+  });
+
+  it("clips X text by weighted length and account tier and honors textAuthored when caption equals brief (C10a/C10b)", () => {
+    const han141 = "测".repeat(141);
+    expect(socialPostTextLength("x", han141)).toBe(282);
+    const clippedBasic = clipText(han141, "x", null);
+    expect(clippedBasic).toBe("测".repeat(140));
+    expect(socialPostTextLength("x", clippedBasic)).toBe(280);
+    expect(clipText(han141, "x", "Premium")).toBe(han141);
+
+    const emoji141 = "😀".repeat(141);
+    const clippedEmoji = clipText(emoji141, "x", null);
+    expect(clippedEmoji).toBe("😀".repeat(140));
+    expect(socialPostTextLength("x", clippedEmoji)).toBe(280);
+
+    const verbatim = "Launch Starter at $29/mo with zero setup fees.";
+    expect(
+      postWritten(
+        { text: verbatim, provider: "x" },
+        { id: "e1", title: "Launch", format: "post", brief: verbatim },
+      ),
+    ).toBe(false);
+    expect(
+      postWritten(
+        { text: verbatim, provider: "x" },
+        {
+          id: "e1",
+          title: "Launch",
+          format: "post",
+          brief: verbatim,
+          textAuthored: true,
+        },
+      ),
+    ).toBe(true);
   });
 });
