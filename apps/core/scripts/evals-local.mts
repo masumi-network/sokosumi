@@ -26,6 +26,12 @@ const { values } = parseArgs({
     "soko-bot-version": { type: "string" },
     "cuso-version": { type: "string" },
     /**
+     * B8: the 3 repeats of a dev owner journey send its own words, then its
+     * two frozen rewordings (journey-variants.ts). Needs --repeats 3; held-out
+     * journeys keep their words.
+     */
+    "wording-variants": { type: "boolean", default: false },
+    /**
      * Write the run's report as JSON here, for ownerbench-compare and
      * ownerbench-parity. With held-out journeys it holds their per-case
      * results: the evaluator's private file, never shared or committed.
@@ -305,9 +311,17 @@ if (busy > 0) {
   process.exit(1);
 }
 
+if (values["wording-variants"] && Number(values.repeats) !== 3) {
+  console.error(
+    "--wording-variants needs --repeats 3: one repeat per wording (the original and its two variants).",
+  );
+  process.exit(2);
+}
+
 const git = (...args: string[]) =>
   execFileSync("git", args, { encoding: "utf8" }).trim();
 const run = await createEvalRun({
+  wordingVariants: values["wording-variants"],
   trigger: "MANUAL",
   suites,
   caseIds,

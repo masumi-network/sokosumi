@@ -73,6 +73,12 @@ export interface SokoBotVersion {
    */
   autoResultCards?: true;
   /**
+   * Tells the model to batch independent read/lookup calls in the same step
+   * while keeping writes and external actions sequential, and explicitly sets
+   * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
+   */
+  parallelReads?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification

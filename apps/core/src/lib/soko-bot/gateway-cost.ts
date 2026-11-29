@@ -52,11 +52,53 @@ export function gatewayCallUsage(result: {
 export function gatewayRanTool(content: unknown, toolName: string): boolean {
   return (
     Array.isArray(content) &&
-    content.some(
-      (part) =>
-        part !== null &&
-        typeof part === "object" &&
-        (part as { toolName?: unknown }).toolName === toolName,
-    )
+    content.some((part) => {
+      if (part === null || typeof part !== "object") return false;
+      const record = part as {
+        type?: unknown;
+        toolName?: unknown;
+        providerExecuted?: unknown;
+      };
+      return (
+        record.toolName === toolName &&
+        (record.type === "tool-result" || record.providerExecuted === true)
+      );
+    })
   );
+}
+
+/** Count of agent-executed tool calls emitted in one Gateway step stream. */
+export function gatewayAgentToolCallCount(content: unknown): number {
+  if (!Array.isArray(content)) return 0;
+  const providerResultIds = new Set<string>();
+  for (const part of content) {
+    if (
+      part !== null &&
+      typeof part === "object" &&
+      (part as { type?: unknown }).type === "tool-result" &&
+      typeof (part as { toolCallId?: unknown }).toolCallId === "string"
+    ) {
+      providerResultIds.add((part as { toolCallId: string }).toolCallId);
+    }
+  }
+  let count = 0;
+  for (const part of content) {
+    if (part === null || typeof part !== "object") continue;
+    const record = part as {
+      type?: unknown;
+      toolCallId?: unknown;
+      providerExecuted?: unknown;
+    };
+    if (
+      record.type === "tool-call" &&
+      record.providerExecuted !== true &&
+      !(
+        typeof record.toolCallId === "string" &&
+        providerResultIds.has(record.toolCallId)
+      )
+    ) {
+      count += 1;
+    }
+  }
+  return count;
 }
