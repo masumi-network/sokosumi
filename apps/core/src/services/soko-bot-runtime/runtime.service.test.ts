@@ -16,6 +16,7 @@ import {
   vi,
 } from "vitest";
 import { badRequest } from "@/helpers/error";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
 import {
@@ -573,6 +574,7 @@ vi.mock("@/lib/db/database-now", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({
     agent: { findFirst: agentFindFirstMock },
+    blob: { findFirst: files.blobFindFirst },
     job: { findFirst: jobFindFirstMock },
   }),
   default: {
@@ -596,7 +598,6 @@ vi.mock("@/lib/db/prisma", () => ({
       upsert: files.taskFileUpsert,
       findFirst: files.taskFileFindFirst,
     },
-    blob: { findFirst: files.blobFindFirst },
     dataRoom: { findMany: files.rooms },
     contact: { findUniqueOrThrow: research.contactName },
     projectImageAsset: { findFirst: images.assetFindFirst },
@@ -14544,6 +14545,7 @@ describe("Drive file tools", () => {
         sokoBotId: SCOPE.sokoBotId,
       },
       reader: authorized.reader,
+      scope: createNetworkScope("mainnet"),
     };
     const bytes = new Uint8Array([137, 80, 78, 71]);
 

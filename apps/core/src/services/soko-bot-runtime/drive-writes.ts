@@ -14,6 +14,7 @@ import {
   buildSokoBotReaderJobWhere,
   buildSokoBotReaderTaskWhere,
 } from "@/helpers/task-visibility";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   driveDel,
@@ -326,6 +327,7 @@ async function isReadyFileOfReadWork(
   url: string,
 ): Promise<boolean> {
   const { workspaceId } = authorized.turn;
+  const networkScope: NetworkScope = authorized.scope;
   const [taskIds, jobIds] = await Promise.all([
     workReadThisTurn(authorized.turn.id, "get_task_status", "taskId"),
     workReadThisTurn(authorized.turn.id, "get_job_status", "jobId"),
@@ -357,7 +359,7 @@ async function isReadyFileOfReadWork(
         })
       : null,
     jobIds.length
-      ? prisma.blob.findFirst({
+      ? networkScope.networkDb.blob.findFirst({
           where: {
             status: "READY",
             fileUrl: url,
