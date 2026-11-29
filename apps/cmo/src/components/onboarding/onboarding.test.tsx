@@ -232,6 +232,52 @@ describe("Site while Cuso reads", () => {
     expect(html).not.toContain("questions come when the read lands");
   });
 
+  it("keeps the research checklist forward-only between competitor calls and advances once sections are saved", () => {
+    const checklistStates = (html: string) =>
+      [...html.matchAll(/<li class="(done|working|next)">/g)].map(
+        (match) => match[1],
+      );
+    const pausedBetweenSearches = site(
+      reading({
+        work: work("research", {
+          sectionsSaved: 0,
+          steps: [
+            {
+              id: "s1",
+              kind: "read",
+              label: "Reading acme.io/pricing",
+              url: "https://acme.io/pricing",
+              status: "done",
+              at: new Date("2026-10-05T09:00:05Z"),
+            },
+            {
+              id: "s2",
+              kind: "search",
+              label: "Searching “acme competitors”",
+              url: null,
+              status: "done",
+              at: new Date("2026-10-05T09:00:15Z"),
+            },
+          ],
+        }),
+      }),
+    );
+    expect(checklistStates(pausedBetweenSearches)).toEqual([
+      "done",
+      "working",
+      "next",
+    ]);
+
+    const sectionsSavedWithoutBrainStep = site(
+      reading({ work: work("research", { sectionsSaved: 3 }) }),
+    );
+    expect(checklistStates(sectionsSavedWithoutBrainStep)).toEqual([
+      "done",
+      "done",
+      "working",
+    ]);
+  });
+
   it("asks the questions once the read lands, with Skip", () => {
     const html = site(asking({ work: work("research") }));
     expect(html).toContain("Answer a few while you wait");
