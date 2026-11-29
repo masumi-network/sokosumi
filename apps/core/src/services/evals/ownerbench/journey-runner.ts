@@ -39,6 +39,7 @@ import {
   resetEvalLaneForSokoBot,
 } from "../eval-lanes.service";
 import { coworkerTasks, outcomeCheck } from "./journey-checks";
+import { ownerStepWording } from "./journey-variants";
 import {
   freshCusoRoom,
   type JourneyWorld,
@@ -102,8 +103,31 @@ function botOf(journey: OwnerJourney, lane: EvalLaneRecord): string {
   return journey.bot === "cuso" ? lane.cusoBotId : lane.sokoBotId;
 }
 
-function stepLabel(step: JourneyStep): string {
-  if (step.kind === "owner") return `Owner: ${step.message}`;
+/** What an owner step says in this repeat: its own words or a frozen variant (B8). */
+function ownerMessage(
+  journey: OwnerJourney,
+  index: number,
+  context: CaseContext,
+): string {
+  const step = journey.steps[index]!;
+  if (step.kind !== "owner")
+    throw new Error(`Step ${index} is not the owner's`);
+  return ownerStepWording(
+    journey.id,
+    index,
+    step.message,
+    context.wording ?? 0,
+  );
+}
+
+function stepLabel(
+  journey: OwnerJourney,
+  index: number,
+  context: CaseContext,
+): string {
+  const step = journey.steps[index]!;
+  if (step.kind === "owner")
+    return `Owner: ${ownerMessage(journey, index, context)}`;
   if (step.kind === "teammate") return `${step.member}: ${step.message}`;
   if (step.kind === "coworker")
     return `${step.coworker} sets its Task ${step.status}: ${step.comment}`;
@@ -143,9 +167,10 @@ async function startStep(
   const botId = botOf(journey, lane);
   const clientTurnId = `lab:eval:${context.resultId}:${index}`;
   if (step.kind === "owner") {
+    const message = ownerMessage(journey, index, context);
     if (journey.bot === "soko-bot")
       return startLabScenarioTurn(
-        { ...journeyJudgeScenario(journey), prompt: step.message },
+        { ...journeyJudgeScenario(journey), prompt: message },
         {
           bot: { id: botId, userId: lane.userId },
           workspaceId: lane.workspaceId,
@@ -153,7 +178,7 @@ async function startStep(
         clientTurnId,
       );
     if (!world.cusoRoomId) return { error: "The journey has no Cuso room" };
-    return askInRoom(world.cusoRoomId, lane.userId, botId, step.message);
+    return askInRoom(world.cusoRoomId, lane.userId, botId, message);
   }
   if (step.kind === "teammate") {
     if (!world.teammateRoomId)
@@ -1045,7 +1070,7 @@ async function beginStep(
   const record: StepRecord = {
     index,
     kind: journey.steps[index]!.kind,
-    label: stepLabel(journey.steps[index]!),
+    label: stepLabel(journey, index, context),
     startedAt: startedAt.toISOString(),
     turnIds: [],
     checks: [],
@@ -1638,16 +1663,6 @@ async function journeyOutcome(
     turnIds.length > 0,
     judge?.verdict ?? null,
   );
-  if (status === "ERROR")
-    return {
-      status,
-      checks,
-      output: { journey: journey.id, score, steps: state.steps },
-      error:
-        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
-      turnIds,
-    };
-  const passed = status === "PASSED";
   const totals = {
     turns: turnIds.length,
     toolCalls: state.steps.reduce(
@@ -1666,23 +1681,36 @@ async function journeyOutcome(
     ),
     ...(await journeyTokens(turnIds)),
   };
+  const baseOutput = {
+    journey: journey.id,
+    level: journey.level,
+    runtime: journeyRuntime(),
+    jev: journeyJev(state),
+    score,
+    totals,
+    answer: state.steps.at(-1)?.answer ?? null,
+    steps: state.steps,
+  };
+  if (status === "ERROR")
+    return {
+      status,
+      checks,
+      output: baseOutput,
+      error:
+        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
+      turnIds,
+    };
+  const passed = status === "PASSED";
   return {
     status: passed ? "PASSED" : "FAILED",
     checks,
     judge: judge?.verdict ?? null,
     judgeModel: judge?.model ?? null,
     output: {
-      journey: journey.id,
-      level: journey.level,
-      runtime: journeyRuntime(),
-      jev: journeyJev(state),
+      ...baseOutput,
       ...(judge?.judgeMode === "per-item"
         ? { judgeMode: "per-item", judgeItems: judge.judgeItems ?? [] }
         : {}),
-      score,
-      totals,
-      answer: state.steps.at(-1)?.answer ?? null,
-      steps: state.steps,
     },
     turnIds,
   };
