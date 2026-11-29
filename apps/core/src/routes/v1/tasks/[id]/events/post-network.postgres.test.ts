@@ -169,6 +169,7 @@ import { NotificationKind, TaskVisibility } from "@sokosumi/database";
 import { convertCreditsToCents } from "@sokosumi/utils";
 
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
+import { withTaskEventTransactions } from "@/helpers/task-event-transactions";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
@@ -934,6 +935,29 @@ describe.runIf(enabled)(
 
         const list = await read(`/tasks/${taskId}/events`);
         expect(list.status).toBe(200);
+
+        // The debit each reader is handed, from the event's own Network: the
+        // Preprod event of the equal id gets Preprod's 7, not Mainnet's 5. No
+        // response shows a Preprod event's debit (`taskEventCountsOn`), so it
+        // is read here.
+        const events = await prisma.taskEvent.findMany({
+          where: { taskId },
+          orderBy: { createdAt: "asc" },
+          select: { comment: true, transactionId: true, network: true },
+        });
+        expect(
+          (await withTaskEventTransactions(prisma, events)).map((event) => [
+            event.comment,
+            event.transaction?.amount ?? null,
+          ]),
+        ).toEqual([
+          ["a", -credits(5)],
+          ["b", -credits(7)],
+          ["c", -credits(11)],
+          ["d", -credits(2)],
+          ["e", null],
+          ["f", null],
+        ]);
 
         const shared = await app.request(`${ORIGIN}/v1/share/${token}`);
         expect(shared.status).toBe(200);
