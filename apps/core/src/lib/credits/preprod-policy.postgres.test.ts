@@ -99,6 +99,23 @@ describe.runIf(enabled)(
     }, SETUP_TIMEOUT);
 
     afterAll(async () => {
+      // The Tasks whose events link these debits go first: the split test
+      // layout has no key that would empty the link (ticket 29, slice 3).
+      for (const name of ["mainnet", "preprod"] as const) {
+        const debits = await network
+          .createNetworkScope(name)
+          .networkDb.transaction.findMany({
+            where: { userId: { in: userIds } },
+            select: { id: true },
+          });
+        await prisma.task.deleteMany({
+          where: {
+            events: {
+              some: { transactionId: { in: debits.map(({ id }) => id) } },
+            },
+          },
+        });
+      }
       for (const name of ["mainnet", "preprod"] as const) {
         const db = network.createNetworkScope(name).networkDb;
         const billed = { userId: { in: userIds } };

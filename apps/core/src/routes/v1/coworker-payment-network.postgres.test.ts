@@ -109,33 +109,6 @@ vi.mock("@/clients/masumi", async (load) => {
   };
 });
 
-// shortcut: the event's response read joins Transaction on the default client,
-// which has no Network table on the split layout until ticket 27. There this
-// reads the same event without that join; drop it when that read moves.
-vi.mock(
-  "@/routes/v1/tasks/[id]/events/map-created-event",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@/routes/v1/tasks/[id]/events/map-created-event")
-      >();
-    if (!onSplitLayout) return actual;
-    const { mapTaskEvent } = await import("@/helpers/task");
-    const { taskEventApiInclude } = await import("@/types/task");
-    const { transaction: _joined, ...include } = taskEventApiInclude;
-    return {
-      mapCreatedTaskEventForResponse: (async (tx, eventId) =>
-        mapTaskEvent({
-          ...(await tx.taskEvent.findUniqueOrThrow({
-            where: { id: eventId },
-            include,
-          })),
-          transaction: null,
-        })) satisfies typeof actual.mapCreatedTaskEventForResponse,
-    };
-  },
-);
-
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -1318,11 +1291,10 @@ describe.runIf(enabled && onSplitLayout)(
       status: 422,
       body: { kind: "insufficient_balance" },
     };
-    // Preprod costs no credits: the charge is recorded at its price on
-    // Preprod's Transaction, and the event's write refuses it, because
-    // `taskEvent.transactionId` has a foreign key to Mainnet's Transaction
-    // (ticket 29). The request rolls back: nothing stays on either Network.
-    const crossingKey = { status: 500 };
+    // Every Preprod Task charge is refused before any side effect (29-3b),
+    // also with `taskEvent.transactionId`'s key to Mainnet's Transaction
+    // dropped in the test layout: nothing is written on either Network.
+    const preprodRefused = { status: 403, body: { kind: "network_mismatch" } };
 
     it(
       "routes authenticated registry browsing and refuses deferred Preprod payments before booking or sending",
@@ -1533,12 +1505,13 @@ describe.runIf(enabled && onSplitLayout)(
           const node = stubMasumiSyncHttp();
           outside.useNode = true;
           try {
+            // The x402 payment still stops on the split layout (29-5).
             expectCoreLog(
               "error",
               "Kept a database schema mismatch out of Sentry",
-              2,
+              1,
             );
-            const before = await world.ledger();
+            const before = plain(world, await world.ledger()) as Sent["rows"];
             const claim = await send(
               loaded,
               world,
@@ -1553,9 +1526,44 @@ describe.runIf(enabled && onSplitLayout)(
               agent.pay("split-mainnet"),
               mainnet,
             );
-            expect([claim.status, x402.status]).toEqual([500, 500]);
-            expect(node.requests).toEqual([]);
-            expect(await world.ledger()).toEqual(before);
+            expect([claim.status, x402.status]).toEqual([201, 500]);
+            // One purchase on Mainnet's node, the claim's own Network.
+            expect(
+              node.requests.map((request) => [
+                request.method,
+                new URL(request.url).pathname,
+                request.credential,
+                JSON.parse(request.body ?? "{}").network,
+              ]),
+            ).toEqual([
+              ["POST", "/payment/purchase", "mainnet payment", "Mainnet"],
+            ]);
+            // The debit, its one consumption, the event and the claim, all on
+            // Mainnet; nothing on Preprod. The x402 request wrote nothing.
+            const [debit] = claim.rows.mainnet.transactions.slice(
+              before.mainnet.transactions.length,
+            );
+            expect(claim.rows).toEqual({
+              ...before,
+              mainnet: {
+                ...before.mainnet,
+                transactions: [
+                  ...before.mainnet.transactions,
+                  { amount: debit?.amount, _count: { creditConsumptions: 1 } },
+                ],
+                consumptions: [{ amount: String(-BigInt(debit?.amount ?? 0)) }],
+                claims: [
+                  {
+                    network: "Mainnet",
+                    status: "PURCHASED",
+                    blockchainIdentifier: "<split claim>",
+                  },
+                ],
+              },
+              events: [expect.objectContaining({ network: "mainnet" })],
+            });
+            expect(BigInt(debit?.amount ?? 0)).toBeLessThan(0n);
+            expect(plain(world, await world.ledger())).toEqual(claim.rows);
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();
@@ -1574,10 +1582,10 @@ describe.runIf(enabled && onSplitLayout)(
       expect(answer.rows.events).toEqual([]);
     }
 
-    // A Preprod charge cannot commit here yet (`crossingKey`). So the proof is
-    // which Network the charge goes to: Preprod's rolls back and leaves
-    // Mainnet's credits untouched, and a Mainnet charge without Mainnet
-    // credits pauses the Task as out of credits.
+    // A Preprod charge is refused (`preprodRefused`). So the proof is which
+    // Network the charge goes to: Preprod's is refused and leaves Mainnet's
+    // credits untouched, and a Mainnet charge without Mainnet credits pauses
+    // the Task as out of credits.
     it(
       "charges a Task event's credits on the Network the request names, and only there",
       {
@@ -1614,7 +1622,7 @@ describe.runIf(enabled && onSplitLayout)(
             );
 
           const namedPreprod = await charge(onMainnet, preprod);
-          expect(namedPreprod).toMatchObject(crossingKey);
+          expect(namedPreprod).toMatchObject(preprodRefused);
           expectNothingWritten(namedPreprod);
 
           for (const headers of [undefined, mainnet]) {
@@ -1672,7 +1680,7 @@ describe.runIf(enabled && onSplitLayout)(
           expectNothingWritten(inClosed);
 
           // The Organization's flag is on; its member needs none. The charge
-          // passes the access check and reaches the event (`crossingKey`).
+          // passes the access check and is refused after it (`preprodRefused`).
           const open = await world.organization(
             plain.id,
             { mainnet: 10 },
@@ -1685,7 +1693,7 @@ describe.runIf(enabled && onSplitLayout)(
             { credits: 1 },
             preprod,
           );
-          expect(inOpen).toMatchObject(crossingKey);
+          expect(inOpen).toMatchObject(preprodRefused);
           expectNothingWritten(inOpen);
         }),
     );

@@ -75,14 +75,6 @@ async function seed() {
     ORIGIN,
   } = await import("@/test-fixtures/core-session");
 
-  if (onSplitLayout) {
-    // Until 29-3b refuses split Preprod payments, only this private fixture
-    // database can hold a Task event whose debit exists only on Preprod.
-    const { DATABASE_SCHEMA_SHARED: schema } = testSchemaNames();
-    await prisma.$executeRawUnsafe(
-      `ALTER TABLE "${schema}"."taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey"`,
-    );
-  }
   const owner = await createPasswordUser("Task reader");
   const creator = await createPasswordUser("Task creator");
   const workspace = await createPersonalWorkspace(owner.id);
