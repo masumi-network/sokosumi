@@ -113,9 +113,12 @@ function AuthorizedClientsLoadingRows() {
 
 export function OAuthAuthorizedClients({
   onSetUpMcp,
+  onFocusFallback,
 }: {
   /** Shows the MCP tab, the usual way an app gets connected. */
   onSetUpMcp: () => void;
+  /** Focuses an always-mounted control when no row or MCP setup is left. */
+  onFocusFallback: () => void;
 }) {
   const t = useTranslations("App.Account.AuthorizedClients");
   const formatter = useFormatter();
@@ -206,23 +209,27 @@ export function OAuthAuthorizedClients({
 
   /**
    * Cancel returns focus to the row's button. After a revoke that button is
-   * gone: focus the next row's, else MCP setup.
+   * gone: focus the next row's, else MCP setup. A filter can hide both, and a
+   * background read can drop the row: then the fallback takes focus.
    */
   function restoreFocus(event: Event) {
     event.preventDefault();
     const index = revokedIndexRef.current;
     revokedIndexRef.current = null;
-    if (index === null) {
-      openerRef.current?.focus();
-      return;
-    }
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>(
       "[data-consent-row] button",
     );
-    const target = buttons?.length
-      ? buttons[Math.min(index, buttons.length - 1)]
-      : setUpMcpRef.current;
-    target?.focus();
+    const target =
+      index === null
+        ? openerRef.current
+        : buttons?.length
+          ? buttons[Math.min(index, buttons.length - 1)]
+          : setUpMcpRef.current;
+    if (target?.isConnected) {
+      target.focus();
+    } else {
+      onFocusFallback();
+    }
   }
 
   return (

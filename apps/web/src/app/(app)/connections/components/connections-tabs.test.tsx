@@ -10,11 +10,20 @@ vi.mock("next-intl", () => ({
 }));
 
 vi.mock("./authorized-clients", () => ({
-  OAuthAuthorizedClients: ({ onSetUpMcp }: { onSetUpMcp: () => void }) => (
+  OAuthAuthorizedClients: ({
+    onSetUpMcp,
+    onFocusFallback,
+  }: {
+    onSetUpMcp: () => void;
+    onFocusFallback: () => void;
+  }) => (
     <div>
       Connected apps panel
       <button type="button" onClick={onSetUpMcp}>
         setUpMcp
+      </button>
+      <button type="button" onClick={onFocusFallback}>
+        focusFallback
       </button>
     </div>
   ),
@@ -78,5 +87,16 @@ describe("ConnectionsTabs", () => {
         "mcp",
       ),
     );
+  });
+
+  it("uses the Connected apps tab as the panel's focus fallback", async () => {
+    const user = userEvent.setup();
+    renderTabs("");
+
+    await user.click(screen.getByRole("button", { name: "focusFallback" }));
+
+    expect(
+      screen.getByRole("tab", { name: "tabs.connectedApps" }),
+    ).toHaveFocus();
   });
 });

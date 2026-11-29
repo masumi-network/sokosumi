@@ -29,6 +29,7 @@ export function ConnectionsTabs({ mcpContent }: ConnectionsTabsProps) {
     ENABLED_TABS,
     "connected-apps",
   );
+  const appsTabRef = useRef<HTMLButtonElement>(null);
   const mcpTabRef = useRef<HTMLButtonElement>(null);
 
   // The empty apps list's "Set up MCP" leaves a panel that is about to hide,
@@ -48,6 +49,7 @@ export function ConnectionsTabs({ mcpContent }: ConnectionsTabsProps) {
     >
       <TabsList className={cn(SEGMENTED_TABS_LIST_CLASS_NAME, "w-fit")}>
         <TabsTrigger
+          ref={appsTabRef}
           value="connected-apps"
           className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
         >
@@ -63,7 +65,10 @@ export function ConnectionsTabs({ mcpContent }: ConnectionsTabsProps) {
       </TabsList>
 
       <TabsContent value="connected-apps">
-        <OAuthAuthorizedClients onSetUpMcp={showMcp} />
+        <OAuthAuthorizedClients
+          onSetUpMcp={showMcp}
+          onFocusFallback={() => appsTabRef.current?.focus()}
+        />
       </TabsContent>
       <TabsContent value="mcp">{mcpContent}</TabsContent>
     </Tabs>

@@ -10,7 +10,8 @@ import { createMailbox } from "./mailbox.ts";
 // A new user per size (disposable mail.tm inbox) opens Connections through
 // the app's own navigation. Connected apps finishes loading into its empty
 // state and says so in its status region; a filter that matches nothing
-// leaves no empty Sign-in or apps box behind; returning from the MCP tab
+// leaves no empty Sign-in or apps box behind; Set up MCP in the empty state
+// opens the MCP tab in place and focuses it; returning to Connected apps
 // shows the list at once and reads it again in the background. Signs up
 // nobody else and connects no account.
 const BASE_URL = resolveBaseUrl(process.env);
@@ -119,7 +120,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
       const apps = page.getByRole("tabpanel", { name: "Connected apps" });
       const status = apps.getByRole("status");
-      await apps.getByText("No applications have been authorized.").waitFor();
+      await apps.getByText("No connected apps yet").waitFor();
       assert.equal(await status.textContent(), "Connected apps loaded");
       await shot(page, size, "1-empty");
 
@@ -136,12 +137,23 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await shot(page, size, "2-no-match");
       await filter.fill("");
 
-      // Back from MCP: the list shows at once and is read again.
-      await page.getByRole("tab", { name: "MCP" }).click();
+      // Set up MCP, by keyboard: the MCP tab opens in place and takes focus.
+      await apps.getByRole("button", { name: "Set up MCP" }).focus();
+      await page.keyboard.press("Enter");
+      const mcpTab = page.getByRole("tab", { name: "MCP" });
       await page.getByText("MCP server URL").waitFor();
+      assert.equal(await mcpTab.getAttribute("aria-selected"), "true");
+      assert.ok(
+        await mcpTab.evaluate((tab) => tab === document.activeElement),
+        "MCP tab not focused after Set up MCP",
+      );
+      await page.waitForURL((url) => url.searchParams.get("tab") === "mcp");
+      await shot(page, size, "3-set-up-mcp");
+
+      // Back from MCP: the list shows at once and is read again.
       const readsBefore = consentReads;
       await page.getByRole("tab", { name: "Connected apps" }).click();
-      await apps.getByText("No applications have been authorized.").waitFor({
+      await apps.getByText("No connected apps yet").waitFor({
         timeout: 2_000,
       });
       assert.equal(
@@ -154,7 +166,7 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         await page.waitForTimeout(250);
       }
       assert.ok(consentReads > readsBefore, "no background read on tab return");
-      await shot(page, size, "3-tab-return");
+      await shot(page, size, "4-tab-return");
 
       const overflow = await page.evaluate(
         () =>
