@@ -6433,10 +6433,13 @@ describe("ProjectSocialPosts", () => {
     );
     expect(updateProjectSocialPost).toHaveBeenCalledWith(
       expect.objectContaining({
-        socialConnectionId: connection.id,
+        text: "Fixed copy",
         revision: 5,
       }),
     );
+    expect(
+      vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0],
+    ).not.toHaveProperty("socialConnectionId");
     expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
     expect(publishProjectSocialPost).not.toHaveBeenCalled();
     expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
@@ -10387,5 +10390,63 @@ describe("ProjectSocialPosts", () => {
     expect(
       within(scheduleDialog).getByRole("complementary", { name: "Preview" }),
     ).toHaveTextContent(han141);
+  });
+
+  it("omits unchanged socialConnectionId when saving an accountless LinkedIn draft", async () => {
+    const user = userEvent.setup();
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLinkedInDraft = buildPost({
+      id: "post-li-accountless",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 2,
+      socialConnection: null,
+      canEdit: true,
+      planning: {
+        id: "entry-li-accountless",
+        title: "Accountless LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...accountlessLinkedInDraft,
+        revision: 3,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[]}
+        posts={[accountlessLinkedInDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, accountlessLinkedInDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: accountlessLinkedInDraft.id,
+      revision: 2,
+    });
+    expect(payload).not.toHaveProperty("socialConnectionId");
+    expect(payload).not.toHaveProperty("text");
   });
 });

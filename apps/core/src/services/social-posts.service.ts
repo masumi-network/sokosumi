@@ -803,7 +803,9 @@ export async function botSocialPostUpdateProblems(input: {
 
   let providerRaw = post.provider;
   if (input.socialConnectionId === null) {
-    providerRaw = "x";
+    if (post.socialConnectionId !== null) {
+      providerRaw = "x";
+    }
   } else if (input.socialConnectionId !== undefined) {
     const connection = await prisma.projectSocialConnection.findFirst({
       where: { id: input.socialConnectionId, projectId: input.projectId },
@@ -1951,7 +1953,9 @@ export async function updateSocialPost(
       throw badRequest("A scheduled post must keep a social connection");
     }
     data.socialConnectionId = null;
-    provider = "x";
+    if (post.socialConnectionId !== null) {
+      provider = "x";
+    }
     subscriptionType = null;
   } else if (input.socialConnectionId !== undefined) {
     const connection =

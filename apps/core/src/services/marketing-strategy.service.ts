@@ -914,8 +914,19 @@ export async function planMarketingStrategyPosts(
     }
   }
 
-  // Pass 2: derive wanted video copies and removed-copy cancellations from
-  // non-copy parent entries, merging into any matching staged explicit entry.
+  // Pass 2: collect all wanted video copies across non-copy parent entries,
+  // reserve every canonical copy id across the whole batch before considering
+  // legacy truncated aliases, and attach existing/canonical matches first so
+  // legacy aliases never steal another video's canonical caption.
+  interface DerivedCopyRequest {
+    parentId: string;
+    target: VideoCopy;
+    desiredId: string;
+    legacyId: string;
+    copyPost: PlannedPostRow | undefined;
+    copy: CmoCalendarEntry;
+  }
+  const derivedRequests: DerivedCopyRequest[] = [];
   const explicitItems = [...plannedByKey.values()];
   for (const item of explicitItems) {
     const entry = item.explicit;
@@ -984,45 +995,14 @@ export async function planMarketingStrategyPosts(
         draft: undefined,
         socialPostId: undefined,
       };
-      let copyKey: string;
-      if (copyPost) {
-        copyKey = `post:${copyPost.id}`;
-      } else {
-        const directKey = `new:${copy.id}`;
-        const directCandidate = plannedByKey.get(directKey);
-        const legacyKey = `new:${legacyId}`;
-        const legacyCandidate =
-          legacyId !== copy.id ? plannedByKey.get(legacyKey) : undefined;
-        const matchesCandidate = (
-          candidate: PlannedWrite | undefined,
-        ): boolean =>
-          Boolean(
-            candidate &&
-              !candidate.post &&
-              !candidate.derivedCopy &&
-              candidate.provider === target.channel &&
-              (!candidate.explicit?.videoOf ||
-                candidate.explicit.videoOf === planning.id),
-          );
-        if (matchesCandidate(directCandidate)) {
-          copyKey = directKey;
-        } else if (matchesCandidate(legacyCandidate)) {
-          copyKey = legacyKey;
-        } else {
-          copyKey = `new-copy:${planning.id}\0${target.name}`;
-        }
-      }
-      const existingCopy = plannedByKey.get(copyKey);
-      if (existingCopy) {
-        existingCopy.derivedCopy = copy;
-        existingCopy.provider = target.channel;
-      } else {
-        plannedByKey.set(copyKey, {
-          post: copyPost,
-          derivedCopy: copy,
-          provider: target.channel,
-        });
-      }
+      derivedRequests.push({
+        parentId: planning.id,
+        target,
+        desiredId,
+        legacyId,
+        copyPost,
+        copy,
+      });
     }
     // Cancel any unpublished copy of this parent that no wanted destination
     // matched: a network can carry two (a Reel and a feed video), and taking
@@ -1032,6 +1012,93 @@ export async function planMarketingStrategyPosts(
         canceledCopies.set(copy.id, copy);
       }
     }
+  }
+
+  const reservedCanonicalIds = new Set<string>();
+  const legacyAliasCounts = new Map<string, number>();
+  for (const req of derivedRequests) {
+    reservedCanonicalIds.add(req.copy.id);
+    reservedCanonicalIds.add(req.desiredId);
+    if (!req.copyPost && req.legacyId !== req.copy.id) {
+      const aliasKey = `${req.target.channel}\0${req.legacyId}`;
+      legacyAliasCounts.set(
+        aliasKey,
+        (legacyAliasCounts.get(aliasKey) ?? 0) + 1,
+      );
+    }
+  }
+
+  const matchesNewExplicitCopy = (
+    candidate: PlannedWrite | undefined,
+    parentId: string,
+    channel: string,
+  ): boolean =>
+    Boolean(
+      candidate &&
+        !candidate.post &&
+        !candidate.derivedCopy &&
+        candidate.provider === channel &&
+        (!candidate.explicit?.videoOf ||
+          candidate.explicit.videoOf === parentId),
+    );
+
+  const attachDerivedCopy = (copyKey: string, req: DerivedCopyRequest) => {
+    const existingCopy = plannedByKey.get(copyKey);
+    if (existingCopy) {
+      existingCopy.derivedCopy = req.copy;
+      existingCopy.provider = req.target.channel;
+    } else {
+      plannedByKey.set(copyKey, {
+        post: req.copyPost,
+        derivedCopy: req.copy,
+        provider: req.target.channel,
+      });
+    }
+  };
+
+  // Phase 2a: attach existing DB copies and exact canonical copy ID matches.
+  const unmatchedNewRequests: DerivedCopyRequest[] = [];
+  for (const req of derivedRequests) {
+    if (req.copyPost) {
+      attachDerivedCopy(`post:${req.copyPost.id}`, req);
+      continue;
+    }
+    const directKey = `new:${req.copy.id}`;
+    if (
+      matchesNewExplicitCopy(
+        plannedByKey.get(directKey),
+        req.parentId,
+        req.target.channel,
+      )
+    ) {
+      attachDerivedCopy(directKey, req);
+      continue;
+    }
+    unmatchedNewRequests.push(req);
+  }
+
+  // Phase 2b: match legacy aliases only when unreserved as a canonical ID and
+  // uniquely identifying a single parent + destination (or explicitly named by videoOf).
+  for (const req of unmatchedNewRequests) {
+    const legacyKey = `new:${req.legacyId}`;
+    const legacyCandidate =
+      req.legacyId !== req.copy.id ? plannedByKey.get(legacyKey) : undefined;
+    const aliasKey = `${req.target.channel}\0${req.legacyId}`;
+    const canUseLegacyAlias =
+      !reservedCanonicalIds.has(req.legacyId) &&
+      matchesNewExplicitCopy(
+        legacyCandidate,
+        req.parentId,
+        req.target.channel,
+      ) &&
+      (legacyCandidate?.explicit?.videoOf === req.parentId ||
+        legacyAliasCounts.get(aliasKey) === 1);
+    attachDerivedCopy(
+      canUseLegacyAlias
+        ? legacyKey
+        : `new-copy:${req.parentId}\0${req.target.name}`,
+      req,
+    );
   }
 
   async function strategyStillCurrent(

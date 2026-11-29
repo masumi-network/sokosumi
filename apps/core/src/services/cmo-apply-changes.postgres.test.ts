@@ -4635,4 +4635,123 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     });
     expect(activeOnV1).toHaveLength(0);
   });
+
+  it("reserves canonical copy IDs before legacy aliases and keeps accountless LinkedIn drafts on LinkedIn when saving with null connection (C16)", async () => {
+    const world = await seed();
+
+    // 1. Canonical copy ID wins over another parent's legacy alias even when the longer parent appears first.
+    const shortId = "q".repeat(57);
+    const longId = `${shortId}extra`;
+    const longReel: CmoCalendarEntry = {
+      ...entry(longId, 4, "instagram", "Long reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Long reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const shortReel: CmoCalendarEntry = {
+      ...entry(shortId, 4, "instagram", "Short reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Short reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const explicitForShort: CmoCalendarEntry = {
+      ...entry(`${shortId}@tiktok`, 4, "tiktok", "Short reel brief"),
+      format: "video",
+      draft: "Authored TikTok caption for the 57-char reel.",
+      status: "draft",
+    };
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [longReel, shortReel, explicitForShort],
+      creator: { userId: world.ownerId },
+    });
+
+    const ttDrafts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { text: true, planning: true },
+    });
+    expect(ttDrafts).toHaveLength(2);
+    const shortCopy = ttDrafts.find(
+      (row) =>
+        (row.planning as { videoOf?: string } | null)?.videoOf === shortId,
+    );
+    const longCopy = ttDrafts.find(
+      (row) =>
+        (row.planning as { videoOf?: string } | null)?.videoOf === longId,
+    );
+    expect(shortCopy?.text).toBe(
+      "Authored TikTok caption for the 57-char reel.",
+    );
+    expect(shortCopy?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: shortId,
+      textAuthored: true,
+    });
+    expect(longCopy?.text).toBe("Long reel brief");
+    expect((longCopy?.planning as { id?: string } | null)?.id).not.toBe(
+      `${shortId}@tiktok`,
+    );
+    expect(planningMetaOf(longCopy?.planning)?.textAuthored).toBeUndefined();
+
+    // 2. Saving an accountless LinkedIn draft with unchanged socialConnectionId: null
+    //    (or omitted) keeps provider "linkedin" and preserves the full 141-Han caption.
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLi = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: null,
+        provider: "linkedin",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c16-accountless-li",
+          title: "Accountless LinkedIn",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+
+    const savedWithNull = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: accountlessLi.revision,
+      socialConnectionId: null,
+    });
+    expect(savedWithNull.provider).toBe("linkedin");
+    expect(savedWithNull.text).toBe(han141);
+    const afterNullRow = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: accountlessLi.id },
+      select: { provider: true, text: true, planning: true, revision: true },
+    });
+    expect(afterNullRow.provider).toBe("linkedin");
+    expect(afterNullRow.text).toBe(han141);
+    expect(
+      postWritten(afterNullRow, planningMetaOf(afterNullRow.planning)),
+    ).toBe(false);
+
+    const savedOmitted = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: afterNullRow.revision,
+    });
+    expect(savedOmitted.provider).toBe("linkedin");
+    expect(savedOmitted.text).toBe(han141);
+  });
 });

@@ -1212,7 +1212,11 @@ export function SocialPostComposerDialog({
       if (mode.kind === "edit") {
         // Send caption text only when the owner edited it so comment-only,
         // media-order, account-only, or unchanged saves preserve Core's
-        // placeholder authorship state.
+        // placeholder authorship state; omit socialConnectionId when unchanged
+        // (including null -> null on accountless drafts).
+        const nextConnectionId = connectionIds[0] ?? null;
+        const connectionChanged =
+          nextConnectionId !== (mode.post.socialConnection?.id ?? null);
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
@@ -1221,7 +1225,9 @@ export function SocialPostComposerDialog({
           media,
           ...threadPayload,
           ...quotePayload,
-          socialConnectionId: connectionIds[0] ?? null,
+          ...(connectionChanged
+            ? { socialConnectionId: nextConnectionId }
+            : {}),
           ...keptTime,
           revision: revisionRef.current,
         });

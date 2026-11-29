@@ -1438,4 +1438,185 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     expect(copyId.length).toBeLessThanOrEqual(64);
     expect(copyId.isWellFormed()).toBe(true);
   });
+
+  it("reserves canonical copy IDs before matching legacy aliases across short and extended-prefix videos in either order", async () => {
+    const shortId = "s".repeat(57);
+    const longId = `${shortId}extra`;
+    const shortVideo = {
+      id: shortId,
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Short parent",
+      brief: "Short parent placeholder brief",
+      alsoOn: ["tiktok"],
+      status: "idea",
+    };
+    const longVideo = {
+      id: longId,
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Long parent",
+      brief: "Long parent placeholder brief",
+      alsoOn: ["tiktok"],
+      status: "idea",
+    };
+    const explicitForShort = {
+      id: `${shortId}@tiktok`,
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "tiktok",
+      format: "video",
+      title: "Short parent",
+      draft: "Authored caption strictly for the 57-char video",
+      status: "draft",
+    };
+
+    for (const batch of [
+      [longVideo, shortVideo, explicitForShort],
+      [shortVideo, longVideo, explicitForShort],
+      [explicitForShort, longVideo, shortVideo],
+    ]) {
+      const created: {
+        provider: string;
+        text: string;
+        planning: { id: string; videoOf?: string; textAuthored?: boolean };
+      }[] = [];
+      const tx = {
+        socialPost: {
+          findMany: async () => [],
+          updateMany: async () => ({ count: 1 }),
+          createMany: async ({
+            data,
+          }: {
+            data: {
+              provider: string;
+              text: string;
+              planning: {
+                id: string;
+                videoOf?: string;
+                textAuthored?: boolean;
+              };
+            }[];
+          }) => {
+            created.push(...data);
+          },
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: batch as never[],
+      });
+
+      const ttRows = created.filter((row) => row.provider === "tiktok");
+      expect(ttRows).toHaveLength(2);
+      const shortCopy = ttRows.find((row) => row.planning.videoOf === shortId);
+      const longCopy = ttRows.find((row) => row.planning.videoOf === longId);
+      expect(shortCopy).toMatchObject({
+        text: "Authored caption strictly for the 57-char video",
+        planning: expect.objectContaining({
+          id: `${shortId}@tiktok`,
+          videoOf: shortId,
+          textAuthored: true,
+        }),
+      });
+      expect(longCopy).toMatchObject({
+        text: "Long parent placeholder brief",
+        planning: expect.objectContaining({
+          videoOf: longId,
+        }),
+      });
+      expect(longCopy?.planning.id).not.toBe(`${shortId}@tiktok`);
+      expect(longCopy?.planning.textAuthored).toBeUndefined();
+    }
+  });
+
+  it("refuses to assign an ambiguous legacy alias without videoOf when two long parents share its prefix", async () => {
+    const prefix = "p".repeat(57);
+    const longA = `${prefix}alpha`;
+    const longB = `${prefix}bravo`;
+    const created: {
+      provider: string;
+      text: string;
+      planning: { id: string; videoOf?: string; textAuthored?: boolean };
+    }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async ({
+          data,
+        }: {
+          data: {
+            provider: string;
+            text: string;
+            planning: {
+              id: string;
+              videoOf?: string;
+              textAuthored?: boolean;
+            };
+          }[];
+        }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: longA,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Video A",
+          brief: "Brief A",
+          alsoOn: ["tiktok"],
+          status: "idea",
+        },
+        {
+          id: longB,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Video B",
+          brief: "Brief B",
+          alsoOn: ["tiktok"],
+          status: "idea",
+        },
+        {
+          id: `${prefix}@tiktok`,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Ambiguous",
+          draft: "Ambiguous legacy caption",
+          status: "draft",
+        },
+      ] as never[],
+    });
+
+    const linkedA = created.find((row) => row.planning.videoOf === longA);
+    const linkedB = created.find((row) => row.planning.videoOf === longB);
+    expect(linkedA?.text).toBe("Brief A");
+    expect(linkedB?.text).toBe("Brief B");
+  });
 });
