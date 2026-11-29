@@ -46,7 +46,10 @@ export function SeoSiteBrand({
   const points = split?.points[bucket] ?? [];
   const label = `${t(`siteTraffic.brandBuckets.${bucket}`)} · ${t(`siteTraffic.${metric}`)}`;
   return (
-    <SeoSection title={t("traffic.brandSplit")}>
+    <SeoSection
+      title={t("traffic.brandSplit")}
+      description={t("traffic.brandSplitHelp")}
+    >
       <div className={cn(HOLDER_ITEM_CLASS, "space-y-4 p-4 sm:p-5")}>
         {split ? (
           <>

@@ -13383,7 +13383,7 @@
       "brief": {
         "completionEvent": "Google-Analytics-Ereignis, wenn ein Besucher das Ziel erreicht (optional)",
         "title": "Audit-Briefing",
-        "private": "Nur du kannst dieses Briefing lesen. Ein vollständiges Audit teilt ein Seitenziel nur, wenn du es auswählst.",
+        "private": "Sag dem Agenten, was Besucher auf deiner Website erreichen sollen. Nur du kannst dieses Briefing lesen. Ein vollständiges Audit teilt ein Seitenziel nur, wenn du es auswählst.",
         "confirmed": "Von dir am {date} bestätigt.",
         "objective": "Ziel der Website",
         "audience": "An wen richtet sich die Website?",
@@ -13540,7 +13540,7 @@
         "failedCheck": "<prefix>Problem:</prefix> {name}",
         "checkedOn": "Geprüft am",
         "diagnostics": "Seitendetails",
-        "diagnosticsHelp": "Was wir auf deinen Seiten gefunden haben.",
+        "diagnosticsHelp": "Nutze die Messwerte, um Probleme auf den einzelnen Seiten zu untersuchen.",
         "rank": {
           "title": "Google-Ranking",
           "absent": "Nicht in Googles Top {top}",
@@ -14177,7 +14177,8 @@
         "labLcp": "Das größte Element wurde im Test nach {seconds} s sichtbar.",
         "trace": "Suche das größte Bild oder Textfeld. Prüfe, was seine Anzeige verzögert.",
         "retest": "Wiederhole denselben Test ({device}) und vergleiche die Zeiten.",
-        "inspectionHistory": "Prüfverlauf"
+        "inspectionHistory": "Prüfverlauf",
+        "help": "Entscheide, welche Seite oder welches Keyword du als Nächstes bearbeitest."
       },
       "research": {
         "latest": "Zuletzt",
@@ -14319,7 +14320,8 @@
         "recoverPageSpeed": "Lade Seitenleistung aus dem gespeicherten Bericht",
         "speedChecked": "Seitenleistung aus dem Bericht geladen",
         "noPageMetrics": "Für diese Prüfung wurden keine Leistungsdaten zu den Seiten gespeichert.",
-        "consoleResults": "Search Console-Ergebnisse"
+        "consoleResults": "Search Console-Ergebnisse",
+        "description": "Öffne den Prüfbericht oder sieh dir die Daten zu einem Befund an."
       },
       "timeline": {
         "statuses": {
@@ -14763,10 +14765,11 @@
         "sortHighest": "{column}, höchste zuerst",
         "sortLowest": "{column}, niedrigste zuerst",
         "sortBest": "{column}, beste zuerst",
-        "sortWorst": "{column}, schlechteste zuerst"
+        "sortWorst": "{column}, schlechteste zuerst",
+        "purpose": "Sieh, welche Suchanfragen zu Klicks führten und bei welchen deine Seiten ohne Klick erschienen."
       },
       "planMessage": {
-        "title": "Audit-Überblick",
+        "title": "Plan für diese Prüfung",
         "pdf": "Vollständiges Audit als PDF öffnen",
         "pdfMissing": "Keine PDF für diese Prüfung",
         "reasoning": "Begründung",
@@ -14885,7 +14888,7 @@
             "ga4": "Verbinde Google Analytics, um Besuche und Seitenaufrufe zu messen."
           },
           "sync": {
-            "search_console": "Search Console ist verbunden. Statistiken für die ausgewählten Seiten werden automatisch geladen.",
+            "search_console": "Statistiken für die ausgewählten Seiten werden automatisch geladen.",
             "ga4": "Google Analytics ist verbunden. Statistiken für die ausgewählten Seiten werden automatisch geladen."
           },
           "competitors": {
@@ -15317,7 +15320,8 @@
         "brandListedOnly": "Diese Zahlen zählen nur die aufgeführten Suchanfragen. Die Tagessummen konnten nicht verglichen werden, deshalb gibt es keine Anteile.",
         "brandUnavailable": "Die Suchanfragen für diesen Zeitraum konnten nicht gelesen werden. Deshalb gibt es keine Markenaufteilung.",
         "brandLoading": "Die Markenaufteilung wird gelesen…",
-        "brandEmpty": "Fügen Sie Ihre Markenbegriffe hinzu. Dann sehen Sie, wie viele Zugriffe aus Suchen nach Ihrem Namen kommen."
+        "brandEmpty": "Fügen Sie Ihre Markenbegriffe hinzu. Dann sehen Sie, wie viele Zugriffe aus Suchen nach Ihrem Namen kommen.",
+        "pagesHelp": "Finde Seiten, die oft in der Suche erscheinen, aber nur wenige Klicks erhalten."
       },
       "traffic": {
         "periodInsight": {
@@ -15378,7 +15382,8 @@
         "brandSaved": "Markenbegriffe gespeichert",
         "noQueryData": "Für diesen Suchtyp gibt es keine Suchanfragen",
         "keyEventsNotRead": "Nicht gelesen: teilt einen Landingpage-Pfad mit einer anderen ausgewählten Seite",
-        "keyEventsNotSelected": "Nicht in diesem Abruf"
+        "keyEventsNotSelected": "Nicht in diesem Abruf",
+        "brandSplitHelp": "Vergleiche Suchanfragen, die deine Marke nennen, mit solchen, die andere Begriffe verwenden."
       },
       "export": {
         "menu": "Exportieren: {table}",

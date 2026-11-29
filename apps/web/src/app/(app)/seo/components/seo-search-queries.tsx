@@ -144,6 +144,7 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   return (
     <SeoSection
       title={t("queries.title")}
+      description={t("queries.purpose")}
       actions={
         // The unfiltered list: a search or brand view that leaves nothing keeps the menu, so a failed copy can finish.
         source?.rows.length ? (

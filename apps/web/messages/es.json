@@ -13383,7 +13383,7 @@
       "brief": {
         "completionEvent": "Evento de Google Analytics cuando un visitante completa el objetivo (opcional)",
         "title": "Objetivos de la auditoría",
-        "private": "Solo tú puedes leer este documento. La auditoría completa solo comparte los objetivos de las páginas que selecciones.",
+        "private": "Indica al agente qué deberían lograr los visitantes en tu sitio. Solo tú puedes leer este documento. Una auditoría completa solo comparte un objetivo de página cuando lo seleccionas.",
         "confirmed": "Lo confirmaste el {date}.",
         "objective": "Objetivo del sitio",
         "audience": "¿A quién se dirige el sitio?",
@@ -13540,7 +13540,7 @@
         "failedCheck": "<prefix>Problema:</prefix> {name}",
         "checkedOn": "Comprobado el",
         "diagnostics": "Detalles de la página",
-        "diagnosticsHelp": "Lo que encontramos en tus páginas.",
+        "diagnosticsHelp": "Usa las mediciones para investigar problemas en cada página.",
         "rank": {
           "title": "Posición en Google",
           "absent": "Fuera del top {top} de Google",
@@ -14177,7 +14177,8 @@
         "labLcp": "En la prueba, el mayor elemento apareció tras {seconds} s.",
         "trace": "Busca la imagen o el bloque de texto más grande. Comprueba qué retrasa su aparición.",
         "retest": "Repite la misma prueba ({device}) y compara los tiempos.",
-        "inspectionHistory": "Historial de inspecciones"
+        "inspectionHistory": "Historial de inspecciones",
+        "help": "Decide qué página o palabra clave merece atención primero."
       },
       "research": {
         "latest": "Última revisión",
@@ -14319,7 +14320,8 @@
         "recoverPageSpeed": "Leer el rendimiento de página del informe guardado",
         "speedChecked": "Se leyó el rendimiento de página del informe guardado",
         "noPageMetrics": "No se guardaron datos de rendimiento de las páginas para esta comprobación.",
-        "consoleResults": "Resultados de Search Console"
+        "consoleResults": "Resultados de Search Console",
+        "description": "Abre el informe de una comprobación o consulta los datos que respaldan un hallazgo."
       },
       "timeline": {
         "statuses": {
@@ -14763,10 +14765,11 @@
         "sortHighest": "{column}, de mayor a menor",
         "sortLowest": "{column}, de menor a mayor",
         "sortBest": "{column}, mejor primero",
-        "sortWorst": "{column}, peor primero"
+        "sortWorst": "{column}, peor primero",
+        "purpose": "Descubre qué búsquedas generaron clics y en cuáles aparecieron tus páginas sin recibir clics."
       },
       "planMessage": {
-        "title": "Resumen de la auditoría",
+        "title": "Plan para esta comprobación",
         "pdf": "Abrir el PDF completo de la auditoría",
         "pdfMissing": "Esta comprobación no tiene PDF",
         "reasoning": "Razonamiento",
@@ -14885,7 +14888,7 @@
             "ga4": "Conecta Google Analytics para medir visitas y páginas vistas."
           },
           "sync": {
-            "search_console": "Search Console está conectado. Las estadísticas de las páginas seleccionadas se cargan automáticamente.",
+            "search_console": "Las estadísticas de las páginas seleccionadas se cargan automáticamente.",
             "ga4": "Google Analytics está conectado. Las estadísticas de las páginas seleccionadas se cargan automáticamente."
           },
           "competitors": {
@@ -15317,7 +15320,8 @@
         "brandListedOnly": "Estas cifras solo cuentan las consultas listadas. No se pudieron comparar los totales diarios, por lo que no hay porcentajes.",
         "brandUnavailable": "No se pudieron leer las consultas de este periodo, por lo que no hay división por marca.",
         "brandLoading": "Leyendo la división por marca…",
-        "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre."
+        "brandEmpty": "Añade tus términos de marca para ver cuánto tráfico viene de búsquedas de tu nombre.",
+        "pagesHelp": "Encuentra páginas que aparecen a menudo en las búsquedas pero reciben pocos clics."
       },
       "traffic": {
         "periodInsight": {
@@ -15378,7 +15382,8 @@
         "brandSaved": "Términos de marca guardados",
         "noQueryData": "Este tipo de búsqueda no tiene datos de consultas",
         "keyEventsNotRead": "No leído: comparte una ruta de página de destino con otra página seleccionada",
-        "keyEventsNotSelected": "No está en esta lectura"
+        "keyEventsNotSelected": "No está en esta lectura",
+        "brandSplitHelp": "Compara las búsquedas que mencionan tu marca con las que usan otros términos."
       },
       "export": {
         "menu": "Exportar: {table}",

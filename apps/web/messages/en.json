@@ -13383,7 +13383,7 @@
       "brief": {
         "completionEvent": "Google Analytics event when a visitor completes the goal (optional)",
         "title": "Audit brief",
-        "private": "Only you can read this brief. A full audit shares a page goal only when you select it.",
+        "private": "Tell the agent what visitors should accomplish on your site. Only you can read this brief. A full audit shares a page goal only when you select it.",
         "confirmed": "Confirmed by you on {date}.",
         "objective": "Site goal",
         "audience": "Who is the site for?",
@@ -13540,7 +13540,7 @@
         "failedCheck": "<prefix>Issue:</prefix> {name}",
         "checkedOn": "Checked",
         "diagnostics": "Page details",
-        "diagnosticsHelp": "What we found on your pages.",
+        "diagnosticsHelp": "Use the measured values to investigate problems on each page.",
         "rank": {
           "title": "Google ranking",
           "absent": "Not in Google's top {top}",
@@ -14177,7 +14177,8 @@
         "labLcp": "The largest item appeared after {seconds} s in the test.",
         "trace": "Find the largest image or text block. Check what delays it.",
         "retest": "Rerun the same {device} test and compare times.",
-        "inspectionHistory": "Inspection history"
+        "inspectionHistory": "Inspection history",
+        "help": "Decide which page or keyword to work on next."
       },
       "research": {
         "latest": "Latest",
@@ -14319,7 +14320,8 @@
         "recoverPageSpeed": "Read page speed from the saved report",
         "speedChecked": "Read page speed from the saved report",
         "noPageMetrics": "No page performance figures were saved for this check.",
-        "consoleResults": "Search Console results"
+        "consoleResults": "Search Console results",
+        "description": "Open a check’s report or inspect the data behind a finding."
       },
       "timeline": {
         "statuses": {
@@ -14763,10 +14765,11 @@
         "sortHighest": "{column}, highest first",
         "sortLowest": "{column}, lowest first",
         "sortBest": "{column}, best first",
-        "sortWorst": "{column}, worst first"
+        "sortWorst": "{column}, worst first",
+        "purpose": "See which searches led to clicks and which showed your pages without a click."
       },
       "planMessage": {
-        "title": "Audit overview",
+        "title": "Plan for this check",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
         "reasoning": "Reasoning",
@@ -14885,7 +14888,7 @@
             "ga4": "Connect Google Analytics to measure visits and page views."
           },
           "sync": {
-            "search_console": "Search Console is connected. Statistics for the selected pages load automatically.",
+            "search_console": "Statistics for the selected pages load automatically.",
             "ga4": "Google Analytics is connected. Statistics for the selected pages load automatically."
           },
           "competitors": {
@@ -15317,7 +15320,8 @@
         "brandListedOnly": "These numbers count the listed queries only. The day totals could not be compared, so there are no shares.",
         "brandUnavailable": "Could not read the queries for this period, so there is no brand split.",
         "brandLoading": "Reading the brand split…",
-        "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name."
+        "brandEmpty": "Add your brand terms to see how much traffic comes from searches for your name.",
+        "pagesHelp": "Find pages that appear often in search but get few clicks."
       },
       "traffic": {
         "periodInsight": {
@@ -15378,7 +15382,8 @@
         "brandSaved": "Brand terms saved",
         "noQueryData": "This search type has no query data",
         "keyEventsNotRead": "Not read: shares a landing path with another selected page",
-        "keyEventsNotSelected": "Not in this read"
+        "keyEventsNotSelected": "Not in this read",
+        "brandSplitHelp": "Compare searches that mention your brand with searches that use other terms."
       },
       "export": {
         "menu": "Export: {table}",

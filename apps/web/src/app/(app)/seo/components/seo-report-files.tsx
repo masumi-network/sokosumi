@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -36,12 +37,10 @@ export function SeoReportFiles({ model, versions }: SeoReportFileProps) {
   return (
     <Dialog>
       <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent
-        aria-describedby={undefined}
-        className="max-h-[85dvh] grid-cols-1 overflow-y-auto"
-      >
+      <DialogContent className="max-h-[85dvh] grid-cols-1 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <SeoReportFileSelection model={model} versions={versions} />
       </DialogContent>

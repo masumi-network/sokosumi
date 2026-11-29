@@ -1749,7 +1749,7 @@ describe("SEO workspace integration", () => {
     ).toBe(true);
     // The fold counts suggestions apart from notes, as the Agent tab does.
     expect(details.querySelector("summary")).toHaveTextContent(
-      /^Page details1 suggestionWhat we found on your pages\./,
+      /^Page details1 suggestionUse the measured values to investigate problems on each page\./,
     );
     // Rows from different checks keep their own date.
     expect(within(details).queryByText(/Checked on/)).toBeNull();
@@ -6314,6 +6314,17 @@ describe("SEO workspace integration", () => {
     expect(await screen.findByText("Awaiting crawl evidence.")).toBeVisible();
     gate.resolve();
     expect(await screen.findByText("Review the new crawl.")).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Priority from your brief",
+      }),
+    ).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Priority from your brief" }),
+      ).queryByText("Recommended next step"),
+    ).toBeNull();
   });
 
   it("shows newly synced Search Console metrics under the organic filter", async () => {
@@ -9566,7 +9577,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   );
   renderWorkspace(workspace);
   const card = within(
-    await screen.findByRole("region", { name: "Audit overview" }),
+    await screen.findByRole("region", { name: "Plan for this check" }),
   );
   expect(
     card.getByText("The audit found two prices on the home page."),
@@ -9698,7 +9709,9 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   await user.click(await screen.findByRole("option", { name: /2025/ }));
   const block = await screen.findByRole("region", { name: "Recommended plan" });
   expect(block).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Audit overview" })).toBeNull();
+  expect(
+    screen.queryByRole("region", { name: "Plan for this check" }),
+  ).toBeNull();
   await user.click(within(block).getByRole("combobox"));
   await user.click(await screen.findByRole("option", { name: /2026/ }));
   // The action no step names is one press away, on its tab.
@@ -9725,7 +9738,7 @@ it("shows the worker's written plan in place of the plan block and the verdict, 
   }
   renderWorkspace(workspace);
   expect(
-    await screen.findByRole("region", { name: "Audit overview" }),
+    await screen.findByRole("region", { name: "Plan for this check" }),
   ).toBeVisible();
   expect(
     within(
@@ -9777,12 +9790,12 @@ it("keeps long audit text available on demand and background refresh below the s
   );
   renderWorkspace(workspace, "?tab=agent");
   const card = within(
-    await screen.findByRole("region", { name: "Audit overview" }),
+    await screen.findByRole("region", { name: "Plan for this check" }),
   );
   const summaryDetails = card.getByText("Reasoning").closest("details")!;
   expect(summaryDetails.open).toBe(false);
   expect(summaryDetails).toHaveTextContent("Fix both.");
-  const heading = card.getByRole("heading", { name: "Audit overview" });
+  const heading = card.getByRole("heading", { name: "Plan for this check" });
   expect(heading.nextElementSibling).toHaveTextContent(
     "The audit found two prices on the home page.",
   );
@@ -9983,7 +9996,7 @@ it("keeps an older plan's guide action out of the home step, in its text and in 
   );
   renderWorkspace(workspace);
   const card = within(
-    await screen.findByRole("region", { name: "Audit overview" }),
+    await screen.findByRole("region", { name: "Plan for this check" }),
   );
   // The audit's read names its window; the three dates stay apart: window end Nov 27, audit Nov 28.
   const search = screen.getByRole("region", { name: "Search performance" });
