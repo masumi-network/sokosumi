@@ -745,26 +745,74 @@ describe("requireRealJevPlanEvaluator", () => {
     const freshExport = receiptToReplayScenario(observedTrueReceipt, null, {
       expect: { acceptedChoices: ["HIRE_AGENT"] },
     });
+    expect(freshExport.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
     expect(freshExport.unobservedAtExecution).toEqual([]);
     const [reloadedFresh] = parseReplayScenarios(
       serializeReplayScenariosJsonl([freshExport]),
     );
+    expect(reloadedFresh).toEqual(freshExport);
     expect(reloadedFresh?.availableAtExecution).toContain("HIRE_AGENT");
     expect(reloadedFresh?.unobservedAtExecution).toEqual([]);
 
-    // 2. Previously exported 9627255aad-era JSONL (omitting `exportVersion` and
-    // `unobservedAtExecution`) that blindly listed HIRE_AGENT on a non-hire turn
-    // is normalized on load.
+    // 2. Unversioned historical JSONL lacking the observation marker (e.g.,
+    // 6396bedb62 dropping empty `unobservedAtExecution: []` on a confirmed-online
+    // non-hire receipt, byte-identical to a 9627255aad unchecked non-hire JSONL)
+    // is rejected with the affected receipt ID instead of silently scoring 0.
     const {
       exportVersion: _dropVersion,
       unobservedAtExecution: _dropMarker,
       ...legacyJsonlScenario
     } = freshExport;
-    const [loadedLegacyJsonl] = parseReplayScenarios(
-      JSON.stringify(legacyJsonlScenario),
+    let caughtMissingMarker: unknown;
+    try {
+      parseReplayScenarios(JSON.stringify(legacyJsonlScenario));
+    } catch (error) {
+      caughtMissingMarker = error;
+    }
+    expect(caughtMissingMarker).toBeInstanceOf(UnversionedReplayExportError);
+    expect(
+      (caughtMissingMarker as UnversionedReplayExportError).receiptIds,
+    ).toEqual([observedTrueReceipt.receiptId]);
+    const untouchedMissingMarkerJev = vi.fn<ReplayJevEvaluator>();
+    await expect(
+      runDecisionReplayComparison({
+        scenarios: [legacyJsonlScenario],
+        baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+        candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        jev: untouchedMissingMarkerJev,
+      }),
+    ).rejects.toBeInstanceOf(UnversionedReplayExportError);
+    expect(untouchedMissingMarkerJev).not.toHaveBeenCalled();
+
+    // Fresh DB re-export of a 9627255aad unchecked non-hire receipt (which
+    // lacks `unobservedAtExecution` in DB) emits `exportVersion: 2` with
+    // `unobservedAtExecution: ["HIRE_AGENT"]`, round-trips cleanly, and stays excluded.
+    const legacyUncheckedDbReceipt = {
+      ...observedTrueReceipt,
+      receiptId: "rcpt_legacy_9627_unchecked_db",
+      validation: {
+        status: "valid" as const,
+        availableAtExecution:
+          observedTrueReceipt.validation.availableAtExecution,
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+    };
+    const [freshUncheckedFromDb] = parseReplayScenarios(
+      serializeReplayScenariosJsonl([
+        receiptToReplayScenario(legacyUncheckedDbReceipt, null, {
+          expect: { acceptedChoices: ["HIRE_AGENT"] },
+        }),
+      ]),
     );
-    expect(loadedLegacyJsonl?.availableAtExecution).not.toContain("HIRE_AGENT");
-    expect(loadedLegacyJsonl?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+    expect(freshUncheckedFromDb?.exportVersion).toBe(
+      CURRENT_REPLAY_SCENARIO_EXPORT_VERSION,
+    );
+    expect(freshUncheckedFromDb?.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(freshUncheckedFromDb?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
 
     // 3. Historical fdf6b38d46-style low-confidence HIRE_AGENT abstention receipt.
     const legacyLowConfReceipt = {
@@ -813,7 +861,19 @@ describe("requireRealJevPlanEvaluator", () => {
       costUsd: 0.00004,
     });
 
-    for (const scenario of [loadedLegacyJsonl!, lowConfExport]) {
+    // Fresh confirmed-online export (`exportVersion: 2`) scores 1 selector win + 1 pass.
+    const freshOnlineRun = await runDecisionReplay({
+      scenarios: [reloadedFresh!],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: hireJev,
+    });
+    expect(freshOnlineRun.summary).toMatchObject({
+      scored: 1,
+      selectorWins: 1,
+      effectivePasses: 1,
+    });
+
+    for (const scenario of [freshUncheckedFromDb!, lowConfExport]) {
       const { comparison } = await runDecisionReplayComparison({
         scenarios: [scenario],
         baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
@@ -833,7 +893,7 @@ describe("requireRealJevPlanEvaluator", () => {
     // 4. Unpaired pass: baseline chooses unobserved HIRE_AGENT while candidate
     // chooses observed DIRECT_RESPONSE; cannot return "approve".
     const unpairedScenario: ReplayScenario = {
-      ...loadedLegacyJsonl!,
+      ...freshUncheckedFromDb!,
       expect: { acceptedChoices: ["HIRE_AGENT", "DIRECT_RESPONSE"] },
     };
     const divergingJev: ReplayJevEvaluator = async ({ questions }) => {
@@ -1338,9 +1398,11 @@ describe("requireRealJevPlanEvaluator", () => {
       });
     }
 
-    // Conversely, an unchecked 9627255aad selector-error JSONL row that
-    // blindly included HIRE_AGENT stays unobserved and unscored.
-    const unchecked9627ErrorJsonl = JSON.stringify({
+    // Unversioned selector-error JSONL listing HIRE_AGENT without an observation
+    // marker is ambiguous (could be 6396bedb62 confirmed-online or 9627255aad
+    // unchecked) and fails closed, while a fresh DB export of the unchecked
+    // 9627255aad receipt (`exportVersion: 2`) stays unobserved and unscored.
+    const unversionedErrorListedHireRow: ReplayScenario = {
       ...jsonl2a84ErrorOfflineRaw,
       id: "receipt:route:rcpt_9627_error_unchecked",
       availableAtExecution: [
@@ -1348,27 +1410,50 @@ describe("requireRealJevPlanEvaluator", () => {
         "HIRE_AGENT",
       ],
       expect: { acceptedChoices: ["HIRE_AGENT"] },
-    });
-    const [loadedUncheckedError] = parseReplayScenarios(
-      unchecked9627ErrorJsonl,
+    };
+    expect(() =>
+      parseReplayScenarios(JSON.stringify(unversionedErrorListedHireRow)),
+    ).toThrow(UnversionedReplayExportError);
+
+    const freshDbUncheckedError = receiptToReplayScenario(
+      {
+        ...historical2a84ErrorOfflineReceipt,
+        receiptId: "rcpt_9627_error_unchecked_db",
+        validation: {
+          ...historical2a84ErrorOfflineReceipt.validation,
+          availableAtExecution: [
+            ...(historical2a84ErrorOfflineReceipt.validation
+              .availableAtExecution ?? []),
+            "HIRE_AGENT",
+          ],
+        },
+      },
+      null,
+      { expect: { acceptedChoices: ["HIRE_AGENT"] } },
     );
-    expect(loadedUncheckedError?.availableAtExecution).not.toContain(
+    const [reloadedDbUncheckedError] = parseReplayScenarios(
+      serializeReplayScenariosJsonl([freshDbUncheckedError]),
+    );
+    expect(reloadedDbUncheckedError?.availableAtExecution).not.toContain(
       "HIRE_AGENT",
     );
-    expect(loadedUncheckedError?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+    expect(reloadedDbUncheckedError?.unobservedAtExecution).toEqual([
+      "HIRE_AGENT",
+    ]);
     const uncheckedErrorRun = await runDecisionReplay({
-      scenarios: [loadedUncheckedError!],
+      scenarios: [reloadedDbUncheckedError!],
       policy: REPLAY_POLICIES["route-keel"]!,
       jev: hireJev,
     });
     expect(uncheckedErrorRun.summary.scored).toBe(0);
 
-    // 8. Older unversioned JSONL exports (e.g. saved by 7cffba65e9 for a
-    // 2a84e8c5cc non-hire outage or by 87b697113f for a selector-error outage)
-    // marked known outages as `unobservedAtExecution: ["HIRE_AGENT"]` without
-    // `exportVersion`. Detect and list all affected receipt IDs and require
-    // re-export before comparing, while keeping freshly exported (`exportVersion: 2`)
-    // genuinely unobserved hires loadable and unscored.
+    // 8. Older unversioned JSONL exports (7cffba65e9 non-hire outage marked
+    // unobserved, 87b697113f error outage marked unobserved, AND 6396bedb62
+    // confirmed-online non-hire dropping empty `unobservedAtExecution: []`)
+    // cannot be safely scored without re-exporting from original DB receipts.
+    // Detect and list ALL affected receipt IDs before any Jev call, while
+    // keeping freshly exported (`exportVersion: 2`) confirmed-online AND
+    // genuinely unobserved hires loadable with exact parity.
     const exported7cffOutageRow: ReplayScenario = {
       id: "receipt:route:rcpt_7cff_non_hire_outage",
       kind: "route",
@@ -1397,6 +1482,20 @@ describe("requireRealJevPlanEvaluator", () => {
       expect: dbExported2a84ErrorOffline.expect,
       observedOutcome: dbExported2a84ErrorOffline.observedOutcome,
     };
+    const exported6396OnlineMissingMarkerRow: ReplayScenario = {
+      id: "receipt:route:rcpt_6396_non_hire_online",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot"],
+      candidates: preCandidates,
+      availableAtExecution: [
+        ...(dbExported2a84Offline.availableAtExecution ?? []),
+        "HIRE_AGENT",
+      ],
+      input: dbExported2a84Offline.input,
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+      observedOutcome: dbExported2a84Offline.observedOutcome,
+    };
     const unaffectedCmoRow: ReplayScenario = {
       id: "receipt:route:rcpt_cmo_ok",
       kind: "route",
@@ -1420,16 +1519,19 @@ describe("requireRealJevPlanEvaluator", () => {
         unaffectedCmoRow,
         exported7cffOutageRow,
         exported87b6ErrorOutageRow,
+        exported6396OnlineMissingMarkerRow,
       ]).map((scenario) => scenario.id),
     ).toEqual([
       "receipt:route:rcpt_7cff_non_hire_outage",
       "receipt:route:rcpt_87b6_error_outage",
+      "receipt:route:rcpt_6396_non_hire_online",
     ]);
 
     const mixedUnversionedJsonl = [
       unaffectedCmoRow,
       exported7cffOutageRow,
       exported87b6ErrorOutageRow,
+      exported6396OnlineMissingMarkerRow,
     ]
       .map((row) => JSON.stringify(row))
       .join("\n");
@@ -1443,6 +1545,7 @@ describe("requireRealJevPlanEvaluator", () => {
     expect((caughtJsonl as UnversionedReplayExportError).receiptIds).toEqual([
       "rcpt_7cff_non_hire_outage",
       "rcpt_87b6_error_outage",
+      "rcpt_6396_non_hire_online",
     ]);
     expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
       "rcpt_7cff_non_hire_outage",
@@ -1451,12 +1554,15 @@ describe("requireRealJevPlanEvaluator", () => {
       "rcpt_87b6_error_outage",
     );
     expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
+      "rcpt_6396_non_hire_online",
+    );
+    expect((caughtJsonl as UnversionedReplayExportError).message).toContain(
       "re-export",
     );
 
     expect(() =>
       parseReplayScenarios(
-        JSON.stringify([unaffectedCmoRow, exported7cffOutageRow]),
+        JSON.stringify([unaffectedCmoRow, exported6396OnlineMissingMarkerRow]),
       ),
     ).toThrow(UnversionedReplayExportError);
 
@@ -1464,20 +1570,59 @@ describe("requireRealJevPlanEvaluator", () => {
     const untouchedJev2 = vi.fn<ReplayJevEvaluator>();
     await expect(
       runDecisionReplay({
-        scenarios: [exported7cffOutageRow],
+        scenarios: [exported6396OnlineMissingMarkerRow],
         policy: REPLAY_POLICIES["route-keel"]!,
         jev: untouchedJev2,
       }),
     ).rejects.toBeInstanceOf(UnversionedReplayExportError);
     await expect(
       runDecisionReplayComparison({
-        scenarios: [exported7cffOutageRow, exported87b6ErrorOutageRow],
+        scenarios: [
+          exported7cffOutageRow,
+          exported87b6ErrorOutageRow,
+          exported6396OnlineMissingMarkerRow,
+        ],
         baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
         candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
         jev: untouchedJev2,
       }),
     ).rejects.toBeInstanceOf(UnversionedReplayExportError);
     expect(untouchedJev2).not.toHaveBeenCalled();
+
+    // Freshly re-exported confirmed-online non-hire (`exportVersion: 2`)
+    // round-trips cleanly and scores 1 selector win + 1 effective pass.
+    const confirmedOnlineNonHireReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_confirmed_online_non_hire_v2",
+      message: "Update the roadmap task",
+      classification: nonHireClassified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: true,
+      grantedCapabilities: ["update_task", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    const freshOnlineNonHireExport = receiptToReplayScenario(
+      confirmedOnlineNonHireReceipt,
+      null,
+      { expect: { acceptedChoices: ["HIRE_AGENT"] } },
+    );
+    const [reloadedFreshOnlineNonHire] = parseReplayScenarios(
+      serializeReplayScenariosJsonl([freshOnlineNonHireExport]),
+    );
+    expect(reloadedFreshOnlineNonHire).toEqual(freshOnlineNonHireExport);
+    const freshOnlineNonHireRun = await runDecisionReplay({
+      scenarios: [reloadedFreshOnlineNonHire!],
+      policy: REPLAY_POLICIES["route-keel"]!,
+      jev: hireJev,
+    });
+    expect(freshOnlineNonHireRun.summary).toMatchObject({
+      scored: 1,
+      selectorWins: 1,
+      effectivePasses: 1,
+    });
 
     // Freshly re-exported genuinely unobserved hire (`exportVersion: 2`)
     // round-trips cleanly through JSONL and remains unscored.

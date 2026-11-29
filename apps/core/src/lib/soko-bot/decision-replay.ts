@@ -104,18 +104,22 @@ function extractReceiptIdFromScenarioId(scenarioId: string): string {
 }
 
 /**
- * True when an unversioned receipt-derived route scenario omits `HIRE_AGENT`
- * from `availableAtExecution` AND marks `HIRE_AGENT` in `unobservedAtExecution`.
- * Older unversioned exporters (`6396bedb62`–`87b697113f`) wrote this exact
- * shape both for genuinely unobserved hires and for confirmed dispatch outages
- * (non-hire outages under `7cffba65e9`, low-confidence raw-hire outages under
- * `39f9c3ba4f`/`6396bedb62`, and selector-error outages under `87b697113f`).
- * Such files cannot be safely disambiguated without re-exporting from the
- * original database receipts (`exportVersion >= 2`).
+ * True when an unversioned receipt-derived route scenario leaves `HIRE_AGENT`
+ * dispatch availability ambiguous relative to a fresh DB export:
+ * 1. `availableAtExecution` omits `HIRE_AGENT` AND `unobservedAtExecution`
+ *    includes `HIRE_AGENT` — older unversioned exporters (`6396bedb62`–`87b697113f`)
+ *    wrote this exact shape for both genuinely unobserved hires and confirmed
+ *    dispatch outages.
+ * 2. `availableAtExecution` includes `HIRE_AGENT` AND `unobservedAtExecution`
+ *    is omitted, while surviving fields cannot prove dispatch checked the hire
+ *    (non-hire turn, selector error, or Gen 1 format) — older exporters wrote
+ *    this exact shape both for `6396bedb62` confirmed-online hires (dropping
+ *    empty `unobservedAtExecution: []`) and for `9627255aad` unchecked hires.
+ *
+ * Such unversioned archives cannot be safely scored or normalized without
+ * re-exporting from the original database receipts (`exportVersion >= 2`).
  */
-function isAmbiguousUnversionedHireOutageExport(
-  scenario: ReplayScenario,
-): boolean {
+function isAmbiguousUnversionedHireExport(scenario: ReplayScenario): boolean {
   if (!isReceiptDerivedScenario(scenario)) return false;
   if (
     scenario.exportVersion !== undefined &&
@@ -128,19 +132,31 @@ function isAmbiguousUnversionedHireOutageExport(
     (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
   );
   if (!hireOffered) return false;
-  return (
-    scenario.availableAtExecution !== undefined &&
-    !scenario.availableAtExecution.includes("HIRE_AGENT") &&
-    scenario.unobservedAtExecution !== undefined &&
-    scenario.unobservedAtExecution.includes("HIRE_AGENT")
-  );
+  if (scenario.availableAtExecution === undefined) return false;
+  const hireListedAvailable =
+    scenario.availableAtExecution.includes("HIRE_AGENT");
+  if (scenario.unobservedAtExecution !== undefined) {
+    return (
+      !hireListedAvailable &&
+      scenario.unobservedAtExecution.includes("HIRE_AGENT")
+    );
+  }
+  if (!hireListedAvailable) return false;
+  const isLegacyGen1Export =
+    scenario.observedOutcome?.originalFallbackApplied === undefined;
+  const provenCheckedHire =
+    !isLegacyGen1Export &&
+    scenario.observedOutcome?.originalFailed !== true &&
+    (scenario.observedOutcome?.originalChoice === "HIRE_AGENT" ||
+      scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT");
+  return !provenCheckedHire;
 }
 
-/** Returns every unversioned receipt scenario whose unobserved hire marker may hide a confirmed outage. */
+/** Returns every unversioned receipt scenario whose `HIRE_AGENT` dispatch availability is ambiguous. */
 export function findUnversionedAmbiguousHireExports(
   scenarios: readonly ReplayScenario[],
 ): ReplayScenario[] {
-  return scenarios.filter(isAmbiguousUnversionedHireOutageExport);
+  return scenarios.filter(isAmbiguousUnversionedHireExport);
 }
 
 export class UnversionedReplayExportError extends Error {
@@ -157,7 +173,7 @@ export class UnversionedReplayExportError extends Error {
       ),
     ];
     super(
-      `Unversioned receipt-export scenario(s) marked an omitted HIRE_AGENT as unobserved and may hide a confirmed marketplace outage; re-export from the original database receipts before comparing scores. Affected receipt IDs: ${receiptIds.join(", ")} (scenarios: ${scenarioIds.join(", ")})`,
+      `Unversioned receipt-export scenario(s) have ambiguous HIRE_AGENT dispatch availability (either an omitted HIRE_AGENT marked unobserved that may hide a confirmed outage, or a listed HIRE_AGENT lacking an observation marker that cannot prove whether dispatch checked it); re-export from the original database receipts before comparing scores. Affected receipt IDs: ${receiptIds.join(", ")} (scenarios: ${scenarioIds.join(", ")})`,
     );
     this.name = "UnversionedReplayExportError";
     this.receiptIds = receiptIds;
