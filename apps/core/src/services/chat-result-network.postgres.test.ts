@@ -21,7 +21,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { SOKO_BOT_TURN_TOKEN_HEADER } from "@sokosumi/soko-bot";
 import type { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
 import {
   PREPROD_GENERATION_KEY,
@@ -602,221 +610,255 @@ describe.runIf(Boolean(privateDatabase))(
       }
     });
 
-    it("answers Mainnet's result reads as origin/main does, saved and live parts apart", async () => {
-      const routes = await app();
-      const { recordStatements } = await import("@/test/record-statements");
-      const { prepareTurnActionResultPreviews } = await import(
-        "./turn-action-result-previews.service"
-      );
-      const observed: Record<string, Observation> = {};
-      /** The same reads with Preprod switched on (split layout only). */
-      const enabled: Record<string, Observation> = {};
-      async function observe(
-        name: string,
-        run: () => Promise<unknown>,
-        into = observed,
-      ) {
-        const recorded = recordStatements();
-        try {
-          const outcome = await run();
-          into[name] = {
-            outcome,
-            statements: recorded.texts.map((text, index) => ({
-              text,
-              binds: recorded.statements[index],
-            })),
-          };
-        } finally {
-          recorded.restore();
-        }
+    // Every case starts from the seeded Jobs' live names and outputs, so a
+    // case that stopped early (a timeout) leaves no summary to the next one.
+    beforeEach(async () => {
+      for (const [scope, label] of [
+        [mainnet, "Mainnet"],
+        ...(onSplitLayout ? [[preprod, "Preprod"] as const] : []),
+      ] as const) {
+        await changeJob(scope, SAME, {
+          name: `${label} Job`,
+          result: `${label} Job`,
+        });
+        await changeJob(scope, ELSEWHERE, {
+          name: `${label} elsewhere`,
+          result: `${label} elsewhere`,
+        });
       }
-      await postMessages([
-        { id: id(211), snapshots: [snapshot(SAME, id(311))] },
-        { id: id(212), snapshots: [snapshot(ELSEWHERE, id(312))] },
-      ]);
+    });
+
+    // Measured alone, 20 runs at one-minute load 14 to 21: 1.2 to 3.3 s. In
+    // CI's full command beside three other workers the 5 s default timed out
+    // once (Codex, round 4), and its body, still running, then renamed the
+    // Jobs under the next case: it stops at its abort signal instead.
+    it("answers Mainnet's result reads as origin/main does, saved and live parts apart", {
+      timeout: 30_000,
+    }, async ({ signal }) => {
+      const routes = await app();
       const turnId = id(131);
-      await turn(turnId, "mainnet");
-      for (const [toolCallId, capability, targetId, result] of [
-        ["hire", "hire_agent", ELSEWHERE, {}],
-        // A recorded preview of the same Job keeps the settlement's card id.
-        ["preview", "preview_result", null, snapshot(ELSEWHERE, id(313))],
-      ] as const)
-        await prisma.sokoBotToolCall.create({
-          data: {
-            turnId,
-            toolCallId,
-            capability,
-            inputHash: `fixture-${toolCallId}`,
-            input: {},
-            targetId,
-            result,
-            status: "COMPLETED",
-            verification: "LOCAL_TRANSACTION",
-            disposition: "APPLIED",
-            createdAt: CLOCK,
-            committedAt: CLOCK,
-          },
-        });
-      const settled = await prisma.sokoBotTurn.findUniqueOrThrow({
-        where: { id: turnId },
-        include: { sokoBot: { select: { userId: true } } },
-      });
-      await observe("settlement", () =>
-        prisma.$transaction(async (tx) => {
-          await prepareTurnActionResultPreviews(turnId, settled, mainnet, tx);
-          return tx.sokoBotToolCall.findMany({
-            where: { turnId, capability: "preview_result" },
-            select: { toolCallId: true, result: true },
-          });
-        }),
-      );
-      await prisma.sokoBotTurn.update({
-        where: { id: turnId },
-        data: { status: "COMPLETED", completedAt: CLOCK },
-      });
-      // After every card was saved: a card shows its saved title and the
-      // Job's live output, so the two parts tell apart on each mount.
-      for (const jobId of [SAME, ELSEWHERE])
-        await changeJob(mainnet, jobId, {
-          name: `Renamed ${jobId}`,
-          result: `Updated ${jobId}`,
-        });
-      // Production's state: Preprod off, so every route sends origin/main's
-      // exact statements (the turn lookup's projection included).
-      const env = (await import("@/config/env")).getEnv();
-      const preprodWasOn = env.NETWORK_PREPROD_ENABLED;
-      env.NETWORK_PREPROD_ENABLED = false;
       try {
-        await observe("batch", () =>
-          get(
-            routes,
-            `/${ROOM}/message-results?messageIds=${id(211)},${id(212)}`,
-          ),
+        const { recordStatements } = await import("@/test/record-statements");
+        const { prepareTurnActionResultPreviews } = await import(
+          "./turn-action-result-previews.service"
         );
-        await observe("message", () =>
-          get(routes, `/${ROOM}/messages/${id(211)}/results`),
+        const observed: Record<string, Observation> = {};
+        /** The same reads with Preprod switched on (split layout only). */
+        const enabled: Record<string, Observation> = {};
+        async function observe(
+          name: string,
+          run: () => Promise<unknown>,
+          into = observed,
+        ) {
+          signal.throwIfAborted();
+          const recorded = recordStatements();
+          try {
+            const outcome = await run();
+            into[name] = {
+              outcome,
+              statements: recorded.texts.map((text, index) => ({
+                text,
+                binds: recorded.statements[index],
+              })),
+            };
+          } finally {
+            recorded.restore();
+          }
+        }
+        await postMessages([
+          { id: id(211), snapshots: [snapshot(SAME, id(311))] },
+          { id: id(212), snapshots: [snapshot(ELSEWHERE, id(312))] },
+        ]);
+        await turn(turnId, "mainnet");
+        for (const [toolCallId, capability, targetId, result] of [
+          ["hire", "hire_agent", ELSEWHERE, {}],
+          // A recorded preview of the same Job keeps the settlement's card id.
+          ["preview", "preview_result", null, snapshot(ELSEWHERE, id(313))],
+        ] as const)
+          await prisma.sokoBotToolCall.create({
+            data: {
+              turnId,
+              toolCallId,
+              capability,
+              inputHash: `fixture-${toolCallId}`,
+              input: {},
+              targetId,
+              result,
+              status: "COMPLETED",
+              verification: "LOCAL_TRANSACTION",
+              disposition: "APPLIED",
+              createdAt: CLOCK,
+              committedAt: CLOCK,
+            },
+          });
+        const settled = await prisma.sokoBotTurn.findUniqueOrThrow({
+          where: { id: turnId },
+          include: { sokoBot: { select: { userId: true } } },
+        });
+        await observe("settlement", () =>
+          prisma.$transaction(async (tx) => {
+            await prepareTurnActionResultPreviews(turnId, settled, mainnet, tx);
+            return tx.sokoBotToolCall.findMany({
+              where: { turnId, capability: "preview_result" },
+              select: { toolCallId: true, result: true },
+            });
+          }),
         );
-        await observe("turn-results", () =>
-          get(routes, `/me/turns/${turnId}/results`),
-        );
-        await observe("turn-results-by-id", () =>
-          get(routes, `/${BOT}/turns/${turnId}/results`),
-        );
-        await observe("turn-results-mainnet", () =>
-          get(routes, `/me/turns/${turnId}/results`, "mainnet"),
-        );
-        // Codex, round 4: the same reads with Preprod on.
-        if (onSplitLayout) {
-          env.NETWORK_PREPROD_ENABLED = true;
-          for (const [name, path, network] of [
-            [
-              "batch",
+        await prisma.sokoBotTurn.update({
+          where: { id: turnId },
+          data: { status: "COMPLETED", completedAt: CLOCK },
+        });
+        // After every card was saved: a card shows its saved title and the
+        // Job's live output, so the two parts tell apart on each mount.
+        signal.throwIfAborted();
+        for (const jobId of [SAME, ELSEWHERE])
+          await changeJob(mainnet, jobId, {
+            name: `Renamed ${jobId}`,
+            result: `Updated ${jobId}`,
+          });
+        // Production's state: Preprod off, so every route sends origin/main's
+        // exact statements (the turn lookup's projection included).
+        const env = (await import("@/config/env")).getEnv();
+        const preprodWasOn = env.NETWORK_PREPROD_ENABLED;
+        env.NETWORK_PREPROD_ENABLED = false;
+        try {
+          await observe("batch", () =>
+            get(
+              routes,
               `/${ROOM}/message-results?messageIds=${id(211)},${id(212)}`,
-            ],
-            ["message", `/${ROOM}/messages/${id(211)}/results`],
-            ["turn-results", `/me/turns/${turnId}/results`],
-            ["turn-results-by-id", `/${BOT}/turns/${turnId}/results`],
-            ["turn-results-mainnet", `/me/turns/${turnId}/results`, "mainnet"],
-          ] as const)
-            await observe(name, () => get(routes, path, network), enabled);
+            ),
+          );
+          await observe("message", () =>
+            get(routes, `/${ROOM}/messages/${id(211)}/results`),
+          );
+          await observe("turn-results", () =>
+            get(routes, `/me/turns/${turnId}/results`),
+          );
+          await observe("turn-results-by-id", () =>
+            get(routes, `/${BOT}/turns/${turnId}/results`),
+          );
+          await observe("turn-results-mainnet", () =>
+            get(routes, `/me/turns/${turnId}/results`, "mainnet"),
+          );
+          // Codex, round 4: the same reads with Preprod on.
+          if (onSplitLayout) {
+            env.NETWORK_PREPROD_ENABLED = true;
+            for (const [name, path, network] of [
+              [
+                "batch",
+                `/${ROOM}/message-results?messageIds=${id(211)},${id(212)}`,
+              ],
+              ["message", `/${ROOM}/messages/${id(211)}/results`],
+              ["turn-results", `/me/turns/${turnId}/results`],
+              ["turn-results-by-id", `/${BOT}/turns/${turnId}/results`],
+              [
+                "turn-results-mainnet",
+                `/me/turns/${turnId}/results`,
+                "mainnet",
+              ],
+            ] as const)
+              await observe(name, () => get(routes, path, network), enabled);
+          }
+        } finally {
+          env.NETWORK_PREPROD_ENABLED = preprodWasOn;
+          await changeJob(mainnet, SAME, {
+            name: "Mainnet Job",
+            result: "Mainnet Job",
+          });
+          await changeJob(mainnet, ELSEWHERE, {
+            name: "Mainnet elsewhere",
+            result: "Mainnet elsewhere",
+          });
+        }
+        const recording = comparable(observed);
+        const layout = onSplitLayout ? "split" : "today";
+        if (process.env.RECORD_RESULT_NETWORK_BASE === "true") {
+          const bases = existsSync(basePath)
+            ? JSON.parse(readFileSync(basePath, "utf8"))
+            : {};
+          bases[layout] = recording;
+          writeFileSync(basePath, `${JSON.stringify(bases, null, 2)}\n`);
+        }
+        const base: Record<string, ComparableObservation> = JSON.parse(
+          readFileSync(basePath, "utf8"),
+        )[layout];
+        // Each mount shows the saved title beside the Job's updated output.
+        const cards = (name: string) => {
+          const body = JSON.parse(
+            (recording[name].outcome as { body: string }).body,
+          ).data;
+          return (
+            name === "batch" ? body.flatMap((m: never) => m["results"]) : body
+          ).map(({ title, summary }: { title: string; summary: string }) => ({
+            title,
+            summary,
+          }));
+        };
+        expect(cards("batch")).toEqual([
+          { title: "Recorded title", summary: `Updated ${SAME}` },
+          { title: "Recorded title", summary: `Updated ${ELSEWHERE}` },
+        ]);
+        expect(cards("message")).toEqual([
+          { title: "Recorded title", summary: `Updated ${SAME}` },
+        ]);
+        for (const name of [
+          "turn-results",
+          "turn-results-by-id",
+          "turn-results-mainnet",
+        ])
+          expect(cards(name), name).toEqual([
+            { title: "Mainnet elsewhere", summary: `Updated ${ELSEWHERE}` },
+          ]);
+        // The outcomes and the statements are origin/main's, unrewritten.
+        expect(Object.keys(recording)).toEqual(Object.keys(base));
+        for (const [name, expected] of Object.entries(base)) {
+          const actual = recording[name];
+          expect(actual.outcome, name).toEqual(expected.outcome);
+          expect(actual.statements, name).toEqual(expected.statements);
+          expect(actual.digest, name).toBe(digest(expected.statements));
+        }
+        // With Preprod on, each turn mount's lookup alone also selects the
+        // stored turn's Network: origin/main's statement plus that one column.
+        // Every other statement, every bind and each body are origin/main's.
+        if (onSplitLayout) {
+          const on = comparable(enabled);
+          const turnColumn = '"shared"."soko_bot_turn"."id"';
+          for (const [name, expected] of Object.entries(base)) {
+            if (name === "settlement") continue;
+            const actual = on[name];
+            expect(actual.outcome, `${name} on`).toEqual(expected.outcome);
+            // The room reads' first pass created their vendor grant, so only
+            // the turn mounts' statements compare here.
+            if (!name.startsWith("turn-results")) continue;
+            const key = (statement: unknown) => JSON.stringify(statement);
+            const onlyOnMain = expected.statements.filter(
+              (statement) =>
+                !actual.statements.map(key).includes(key(statement)),
+            );
+            const onlyOn = actual.statements.filter(
+              (statement) =>
+                !expected.statements.map(key).includes(key(statement)),
+            );
+            expect(actual.statements, `${name} on`).toHaveLength(
+              expected.statements.length,
+            );
+            expect(onlyOnMain, `${name} on`).toHaveLength(1);
+            const projected = onlyOnMain[0].text.replace(
+              `SELECT ${turnColumn} FROM`,
+              `SELECT ${turnColumn}, "shared"."soko_bot_turn"."network" FROM`,
+            );
+            expect(projected, `${name} on`).not.toBe(onlyOnMain[0].text);
+            expect(onlyOn, `${name} on`).toEqual([
+              { text: projected, binds: onlyOnMain[0].binds },
+            ]);
+          }
         }
       } finally {
-        env.NETWORK_PREPROD_ENABLED = preprodWasOn;
-        await changeJob(mainnet, SAME, {
-          name: "Mainnet Job",
-          result: "Mainnet Job",
-        });
-        await changeJob(mainnet, ELSEWHERE, {
-          name: "Mainnet elsewhere",
-          result: "Mainnet elsewhere",
+        await prisma.sokoBotTurn.deleteMany({ where: { id: turnId } });
+        await prisma.chatRoomMessage.deleteMany({
+          where: { id: { in: [id(211), id(212)] } },
         });
       }
-      const recording = comparable(observed);
-      const layout = onSplitLayout ? "split" : "today";
-      if (process.env.RECORD_RESULT_NETWORK_BASE === "true") {
-        const bases = existsSync(basePath)
-          ? JSON.parse(readFileSync(basePath, "utf8"))
-          : {};
-        bases[layout] = recording;
-        writeFileSync(basePath, `${JSON.stringify(bases, null, 2)}\n`);
-      }
-      const base: Record<string, ComparableObservation> = JSON.parse(
-        readFileSync(basePath, "utf8"),
-      )[layout];
-      // Each mount shows the saved title beside the Job's updated output.
-      const cards = (name: string) => {
-        const body = JSON.parse(
-          (recording[name].outcome as { body: string }).body,
-        ).data;
-        return (
-          name === "batch" ? body.flatMap((m: never) => m["results"]) : body
-        ).map(({ title, summary }: { title: string; summary: string }) => ({
-          title,
-          summary,
-        }));
-      };
-      expect(cards("batch")).toEqual([
-        { title: "Recorded title", summary: `Updated ${SAME}` },
-        { title: "Recorded title", summary: `Updated ${ELSEWHERE}` },
-      ]);
-      expect(cards("message")).toEqual([
-        { title: "Recorded title", summary: `Updated ${SAME}` },
-      ]);
-      for (const name of [
-        "turn-results",
-        "turn-results-by-id",
-        "turn-results-mainnet",
-      ])
-        expect(cards(name), name).toEqual([
-          { title: "Mainnet elsewhere", summary: `Updated ${ELSEWHERE}` },
-        ]);
-      // The outcomes and the statements are origin/main's, unrewritten.
-      expect(Object.keys(recording)).toEqual(Object.keys(base));
-      for (const [name, expected] of Object.entries(base)) {
-        const actual = recording[name];
-        expect(actual.outcome, name).toEqual(expected.outcome);
-        expect(actual.statements, name).toEqual(expected.statements);
-        expect(actual.digest, name).toBe(digest(expected.statements));
-      }
-      // With Preprod on, each turn mount's lookup alone also selects the
-      // stored turn's Network: origin/main's statement plus that one column.
-      // Every other statement, every bind and each body are origin/main's.
-      if (onSplitLayout) {
-        const on = comparable(enabled);
-        const turnColumn = '"shared"."soko_bot_turn"."id"';
-        for (const [name, expected] of Object.entries(base)) {
-          if (name === "settlement") continue;
-          const actual = on[name];
-          expect(actual.outcome, `${name} on`).toEqual(expected.outcome);
-          // The room reads' first pass created their vendor grant, so only
-          // the turn mounts' statements compare here.
-          if (!name.startsWith("turn-results")) continue;
-          const key = (statement: unknown) => JSON.stringify(statement);
-          const onlyOnMain = expected.statements.filter(
-            (statement) => !actual.statements.map(key).includes(key(statement)),
-          );
-          const onlyOn = actual.statements.filter(
-            (statement) =>
-              !expected.statements.map(key).includes(key(statement)),
-          );
-          expect(actual.statements, `${name} on`).toHaveLength(
-            expected.statements.length,
-          );
-          expect(onlyOnMain, `${name} on`).toHaveLength(1);
-          const projected = onlyOnMain[0].text.replace(
-            `SELECT ${turnColumn} FROM`,
-            `SELECT ${turnColumn}, "shared"."soko_bot_turn"."network" FROM`,
-          );
-          expect(projected, `${name} on`).not.toBe(onlyOnMain[0].text);
-          expect(onlyOn, `${name} on`).toEqual([
-            { text: projected, binds: onlyOnMain[0].binds },
-          ]);
-        }
-      }
-      await prisma.sokoBotTurn.delete({ where: { id: turnId } });
-      await prisma.chatRoomMessage.deleteMany({
-        where: { id: { in: [id(211), id(212)] } },
-      });
     });
 
     // Carbon and Codex, round 2: every credential, every header, the four
