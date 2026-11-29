@@ -368,6 +368,17 @@ export function summarizePerItemVerdict(
   });
 }
 
+/**
+ * Run-wide fatal stop coordinator shared across concurrent journeys and vote
+ * pools. Once any vote hits a fatal quota/budget/guard error, every sibling
+ * journey and retry loop observes `fatalError` before starting new calls while
+ * already-in-flight calls settle.
+ */
+export interface JudgeRunStopSignal {
+  readonly fatalError: unknown;
+  stop(error: unknown): void;
+}
+
 async function askStructuredJudge<T>(options: {
   instructions: string;
   prompt: string;
@@ -377,6 +388,8 @@ async function askStructuredJudge<T>(options: {
   recordUsage?: boolean;
   /** Fail closed instead of calling the paid AI Gateway (used by local `--rejudge`). */
   requireLocalJudge?: boolean;
+  /** Shared run-wide stop signal checked before every call and retry. */
+  stopSignal?: JudgeRunStopSignal;
 }): Promise<{ output: T; usage: JudgeCall["usage"] }> {
   // Structured output occasionally comes back empty; one retry is cheap.
   let lastError: unknown;
@@ -402,6 +415,10 @@ async function askStructuredJudge<T>(options: {
   }
   const gatewayModel = options.modelOverride ?? env.SOKO_BOT_JUDGE_MODEL;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (options.stopSignal?.fatalError != null) {
+      lastError = options.stopSignal.fatalError;
+      break;
+    }
     try {
       if (runner === "claude-code") {
         // The subscription pays for it, so nothing is added to the usage.
@@ -474,7 +491,14 @@ async function askStructuredJudge<T>(options: {
     } catch (error) {
       if (error instanceof SokoBotModelPolicyError) throw error;
       lastError = error;
-      if (isFatalJudgeError(error)) break;
+      if (isFatalJudgeError(error)) {
+        options.stopSignal?.stop(error);
+        break;
+      }
+      if (options.stopSignal?.fatalError != null) {
+        lastError = options.stopSignal.fatalError;
+        break;
+      }
     }
   }
   // Both attempts spent tokens. Throwing without reporting them would hide a
@@ -722,6 +746,8 @@ export async function judgeEvalChainPerItem(input: {
   storeOnTurn?: boolean;
   /** Refuse the paid AI Gateway and fail closed unless a local judge runner is active. */
   requireLocalJudge?: boolean;
+  /** Shared run-wide fatal stop signal checked before every vote and retry. */
+  stopSignal?: JudgeRunStopSignal;
 }): Promise<{
   verdict: SokoBotJudgeVerdict;
   model: string;
@@ -740,6 +766,7 @@ export async function judgeEvalChainPerItem(input: {
     throw new SokoBotLabJudgeError(
       `Per-item judge vote count must be an odd positive integer (got ${votes})`,
     );
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
   const concurrency = Math.max(
     1,
     input.concurrency ?? PER_ITEM_JUDGE_CONCURRENCY,
@@ -767,6 +794,7 @@ export async function judgeEvalChainPerItem(input: {
     }
   }
   const runOne = async (job: { itemIndex: number; voteIndex: number }) => {
+    if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
     const item = input.items[job.itemIndex]!;
     const prompt = `Grade ONLY this single atomic criterion against the trajectory:\n- Criterion ID: ${item.id} (${item.kind})\n- Criterion: ${item.criterion}\n\nReturn pass=true if satisfied, pass=false otherwise, with a concise 1-2 sentence reason citing the concrete evidence.`;
     const call = await askStructuredJudge({
@@ -777,6 +805,7 @@ export async function judgeEvalChainPerItem(input: {
       modelOverride: input.model,
       recordUsage: input.storeOnTurn !== false,
       requireLocalJudge: input.requireLocalJudge,
+      stopSignal: input.stopSignal,
     });
     votesMatrix[job.itemIndex]![job.voteIndex] = call.output;
     totalUsage.inputTokens += call.usage.inputTokens;
@@ -786,22 +815,30 @@ export async function judgeEvalChainPerItem(input: {
       totalUsage.inference?.push(...call.usage.inference);
   };
   // Prime the static trajectory prompt cache before fanning out parallel votes.
-  await runOne(jobs[0]!);
+  try {
+    await runOne(jobs[0]!);
+  } catch (error) {
+    if (isFatalJudgeError(error)) input.stopSignal?.stop(error);
+    throw error;
+  }
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
   const limit = pLimit(concurrency);
   let stopError: unknown = null;
   const settled = await Promise.allSettled(
     jobs.slice(1).map((job) =>
       limit(async () => {
-        if (stopError) return;
+        if (stopError || input.stopSignal?.fatalError != null) return;
         try {
           await runOne(job);
         } catch (error) {
           stopError ??= error;
+          if (isFatalJudgeError(error)) input.stopSignal?.stop(error);
           throw error;
         }
       }),
     ),
   );
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
   const fatal = settled.find(
     (entry): entry is PromiseRejectedResult =>
       entry.status === "rejected" && isFatalJudgeError(entry.reason),

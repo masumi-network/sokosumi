@@ -20,7 +20,10 @@ import {
   evalOutcome,
   passRate,
 } from "@/lib/evals/eval-compare";
-import type { PerItemJudgeItemResult } from "@/services/soko-bot-lab-judge.service";
+import type {
+  JudgeRunStopSignal,
+  PerItemJudgeItemResult,
+} from "@/services/soko-bot-lab-judge.service";
 import { HOLDOUT_PREFIX } from "./holdout";
 import type { StepRecord } from "./journey-runner";
 import { journeyJudgeScenario, type OwnerJourney } from "./journeys";
@@ -185,6 +188,7 @@ export type PerItemJudgeFn = (input: {
   split: JourneyRubricSplit;
   turnIds: string[];
   roomLog: { room: string; from: string; content: string }[];
+  stopSignal?: JudgeRunStopSignal;
 }) => Promise<{
   verdict: SokoBotJudgeVerdict;
   model: string;
@@ -391,7 +395,7 @@ export async function rejudgeEvalRunReport<
         "Local --rejudge requires a local judge runner (claude-code or chatgpt-plan) and refuses the paid AI Gateway.",
       );
     }
-    judgeFn = ({ journey, split, turnIds, roomLog }) =>
+    judgeFn = ({ journey, split, turnIds, roomLog, stopSignal }) =>
       judgeEvalChainPerItem({
         turnIds,
         scenario: journeyJudgeScenario(journey),
@@ -399,6 +403,7 @@ export async function rejudgeEvalRunReport<
         items: split.items,
         storeOnTurn: false,
         requireLocalJudge: true,
+        stopSignal,
       });
   }
 
@@ -454,6 +459,17 @@ export async function rejudgeEvalRunReport<
   let holdoutCounter = 0;
   const holdoutIndexByCase = new Map<string, number>();
   let fatalError: unknown = null;
+  const currentFatalError = (): unknown => fatalError;
+  const stopSignal: JudgeRunStopSignal = {
+    get fatalError() {
+      return fatalError;
+    },
+    stop(error: unknown) {
+      if (fatalError !== null) return;
+      fatalError = error;
+      input.onFatalError?.(error);
+    },
+  };
 
   await Promise.all(
     tasks.map((task) =>
@@ -463,10 +479,11 @@ export async function rejudgeEvalRunReport<
         const checksPass = checksPassedOf(task.result.checks);
         let judged: Awaited<ReturnType<PerItemJudgeFn>> | null = null;
         let stopMessage: string | null = null;
-        if (fatalError !== null) {
+        const alreadyStopped = currentFatalError();
+        if (alreadyStopped !== null) {
           stopMessage =
-            fatalError instanceof Error
-              ? `Re-judging stopped early: ${fatalError.message}`
+            alreadyStopped instanceof Error
+              ? `Re-judging stopped early: ${alreadyStopped.message}`
               : "Re-judging stopped early after a fatal judge error";
         } else if (turnIds.length > 0) {
           try {
@@ -475,17 +492,23 @@ export async function rejudgeEvalRunReport<
               split: task.split,
               turnIds,
               roomLog: journeyRoomLog(steps),
+              stopSignal,
             });
           } catch (error) {
             if (isQuotaOrGuardStop(error)) {
-              if (fatalError === null) {
-                fatalError = error;
-                input.onFatalError?.(error);
-              }
+              stopSignal.stop(error);
               stopMessage =
                 error instanceof Error
                   ? error.message
                   : "The per-item judge hit a fatal quota or guard stop";
+            } else {
+              const sharedFatal = currentFatalError();
+              if (sharedFatal !== null) {
+                stopMessage =
+                  sharedFatal instanceof Error
+                    ? `Re-judging stopped early: ${sharedFatal.message}`
+                    : "Re-judging stopped early after a fatal judge error";
+              }
             }
             judged = null;
           }
@@ -531,7 +554,7 @@ export async function rejudgeEvalRunReport<
           output: {
             ...cleanPrevOutput,
             ...backfilled,
-            judgeMode: "per-item",
+            ...(turnIds.length > 0 ? { judgeMode: "per-item" } : {}),
             ...(judged ? { judgeItems: judged.items } : {}),
           },
         };

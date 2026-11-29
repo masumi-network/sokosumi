@@ -59,16 +59,22 @@ function totalsLine(label: string, totals: VersionDelta["baseline"]) {
   return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn`;
 }
 
-function summary(delta: VersionDelta) {
+function summary(delta: VersionDelta, environmentProblem: string | null) {
   const coverage = tokenCoverage(delta);
   console.log(totalsLine("baseline", delta.baseline));
   console.log(totalsLine("candidate", delta.candidate));
   console.log(
     `${delta.rows.filter((row) => row.regressed).length} journey(s) passed before and fail now; tokens measured on ${coverage.measured} of ${coverage.total}`,
   );
-  console.log(
-    delta.meetsBar ? "Bar met on this set." : "Bar NOT met on this set.",
-  );
+  if (environmentProblem) {
+    console.log(
+      `Not comparable (${environmentProblem}); bar NOT met on this set.`,
+    );
+  } else {
+    console.log(
+      delta.meetsBar ? "Bar met on this set." : "Bar NOT met on this set.",
+    );
+  }
 }
 
 console.log("## Dev journeys");
@@ -85,7 +91,7 @@ for (const row of sets.dev.rows)
       row.regressed ? "REGRESSED" : "",
     ].join("\t"),
   );
-summary(sets.dev);
+summary(sets.dev, sets.environmentProblem);
 
 // Totals and a verdict only: a held-out journey's id or wording here would
 // show builders what the set asks.
@@ -93,7 +99,7 @@ if (sets.holdout) {
   console.log(
     `\n## Held-out journeys (${sets.holdout.rows.length}, ids not shown)`,
   );
-  summary(sets.holdout);
+  summary(sets.holdout, sets.environmentProblem);
 } else
   console.log(
     values.holdout

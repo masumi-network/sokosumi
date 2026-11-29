@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("local rejudge and plan adapter selection (unmocked env)", () => {
@@ -150,5 +151,70 @@ describe("local rejudge and plan adapter selection (unmocked env)", () => {
       expect(status).not.toBe(0);
       expect(stderr).toContain("requires a non-empty RUN_ID");
     }
+  });
+
+  it("suppresses positive per-set and parity verdicts in CLI scripts when judge models differ", async () => {
+    const { OWNER_JOURNEYS } = await import("../journeys");
+    const dir = mkdtempSync(join(tmpdir(), "judge-mismatch-cli-"));
+    const makeReport = (
+      adapter: string,
+      models: string,
+      judgeModel: string,
+    ) => ({
+      run: { environment: "mainnet", status: "COMPLETED" },
+      cases: OWNER_JOURNEYS.map((journey) => ({
+        caseId: journey.id,
+        results: [
+          {
+            status: "PASSED",
+            judgeModel,
+            output: {
+              runtime: { adapter, models },
+              judgeMode: "per-item",
+              score: { stepsPassed: 1 },
+              steps: [{ index: 0, passed: true, turnIds: ["t1"] }],
+              totals: {
+                turns: 1,
+                tokenTurns: 1,
+                inputTokens: 100,
+                inputTokensPerTurn: 100,
+              },
+            },
+          },
+        ],
+      })),
+    });
+    const aPath = join(dir, "claude.json");
+    const bPath = join(dir, "astra.json");
+    writeFileSync(
+      aPath,
+      JSON.stringify(
+        makeReport("in-process", "chatgpt-plan", "claude-code:claude-opus-5-5"),
+      ),
+    );
+    writeFileSync(
+      bPath,
+      JSON.stringify(
+        makeReport("sandbox", "gateway", "chatgpt-plan:gpt-6.2-astra"),
+      ),
+    );
+
+    const tsxBin = resolve(process.cwd(), "node_modules/.bin/tsx");
+    const parityOut = execFileSync(
+      tsxBin,
+      ["scripts/ownerbench-parity.mts", aPath, bPath],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(parityOut).toContain("0 of 18 journeys agree across runtimes");
+    expect(parityOut).toContain("different judge models");
+
+    const compareOut = execFileSync(
+      tsxBin,
+      ["scripts/ownerbench-compare.mts", aPath, bPath],
+      { cwd: process.cwd(), encoding: "utf8" },
+    );
+    expect(compareOut).not.toContain("Bar met on this set.");
+    expect(compareOut).toContain("Not comparable");
+    expect(compareOut).toContain("Benchmark bar NOT met.");
   });
 });
