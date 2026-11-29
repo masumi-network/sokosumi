@@ -1250,6 +1250,7 @@ describe("saving versions", () => {
           title: "Customer story",
           format: "post",
           hook: "Ten minutes.",
+          textAuthored: true,
         },
         scheduledAt: new Date("2026-10-20T09:00:00Z"),
         text: "Written.",

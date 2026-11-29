@@ -32,10 +32,13 @@ import {
 import {
   applyCmoChange,
   type CmoApplyOutcome,
+  type CmoTurnSourceExcerpts,
   loadPreviousAssistantReply,
+  loadTurnSourceExcerpts,
   ownerChatApproves,
   ownerChatRequestsChange,
 } from "@/services/cmo-apply-changes.service";
+import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import {
   findCusoForBot,
@@ -143,11 +146,13 @@ export type StepEnd =
       base?: { versionId: string; updatedAt: string } | null;
       /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
       apply?: CmoApplyOutcome;
-      /** Upcoming unsent posts outside the approved plan, linked video copies, and planned posts with existing first comments. */
+      /** True when G1+G2 confirmed a direct owner chat change request on an apply-enabled version. */
+      ownerRequestedChange?: true;
+      /** Upcoming unsent posts outside the active plan, linked video copies, and planned posts with existing first comments. */
       outsidePlanPosts?: OutsidePlanUpcomingPost[];
       /** Count of additional surfaced upcoming posts beyond the cap. */
       outsidePlanPostsMore?: number;
-      /** True when Core could not inspect other upcoming posts or linked video copies after applying. */
+      /** True when Core could not inspect other upcoming posts or linked video copies. */
       outsidePlanPostsIncomplete?: true;
       /** True when calendar brief excerpts or outside-post excerpts were clipped or omitted by a char budget. */
       calendarDetailsTruncated?: true;
@@ -320,6 +325,8 @@ export function buildCmoStrategyChangeBrief(
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
+    "Only when the owner asks to plan or build a dated launch or campaign (not when they ask to edit, move, or add specific named posts, channels, or dates), plan a full arc (a teaser before, a launch-day announcement, and a follow-up after) across the active connected social channels; whenever the owner names specific posts, channels, or dates, keep the change strictly to those.",
+    "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
       ? [
@@ -1062,11 +1069,16 @@ async function awaitStep(
  */
 export async function listOutsidePlanUpcomingPosts(input: {
   projectId: string;
-  strategyId: string;
+  /** Currently approved strategy ID on the Project, or null if none is approved. */
+  strategyId: string | null;
   planIds: ReadonlySet<string>;
   now?: Date;
   limit?: number;
-}): Promise<{ items: OutsidePlanUpcomingPost[]; more: number }> {
+}): Promise<{
+  items: OutsidePlanUpcomingPost[];
+  more: number;
+  incomplete?: true;
+}> {
   const now = input.now ?? new Date();
   const limit = input.limit ?? OUTSIDE_PLAN_POST_CAP;
   const rows = await prisma.socialPost.findMany({
@@ -1086,62 +1098,104 @@ export async function listOutsidePlanUpcomingPosts(input: {
       firstComment: true,
       marketingStrategyId: true,
       planning: true,
+      marketingStrategy: {
+        select: {
+          approvedAt: true,
+          plan: true,
+        },
+      },
     },
   });
-  const outside = rows.flatMap((post) => {
-    if (post.marketingStrategyId !== input.strategyId) {
-      return [
-        {
-          post,
-          videoCopyOf: undefined as string | undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+  const outside: Array<{
+    post: (typeof rows)[number];
+    videoCopyOf: string | undefined;
+    plannedEntryId: string | undefined;
+  }> = [];
+  for (const post of rows) {
+    if (
+      post.marketingStrategyId !== null &&
+      post.marketingStrategyId !== input.strategyId
+    ) {
+      if (post.marketingStrategy?.approvedAt != null) {
+        // Another strategy is currently approved on the Project: our active
+        // plan snapshot is stale, so fail closed instead of directing direct
+        // edits at another approved plan's primary posts.
+        return { items: [], more: 0, incomplete: true };
+      }
+      const applyState = cmoApplyLogOf(post.marketingStrategy?.plan)?.state;
+      if (
+        applyState === "applying" ||
+        applyState === "undoing" ||
+        applyState === "undone"
+      ) {
+        continue;
+      }
+      const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+      if (
+        post.marketingStrategy?.approvedAt === null &&
+        planning?.applyCreateOpId &&
+        applyState !== "applied"
+      ) {
+        continue;
+      }
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (input.strategyId === null || post.marketingStrategyId === null) {
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (post.marketingStrategy?.approvedAt === null) {
+      // The strategy we expected to be approved was already demoted: fail
+      // closed so callers never misclassify primary vs outside posts.
+      return { items: [], more: 0, incomplete: true };
     }
     const planning = socialPostPlanningSchema.safeParse(post.planning).data;
     if (!planning) {
-      return [
-        {
-          post,
-          videoCopyOf: undefined as string | undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
     }
     if (planning.videoOf) {
-      return [
-        {
-          post,
-          videoCopyOf: input.planIds.has(planning.videoOf)
-            ? planning.videoOf
-            : undefined,
-          plannedEntryId: undefined as string | undefined,
-        },
-      ];
+      outside.push({
+        post,
+        videoCopyOf: input.planIds.has(planning.videoOf)
+          ? planning.videoOf
+          : undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
     }
     if (input.planIds.has(planning.id)) {
       // Strategy rewrites reset body copy but never clear an existing
       // firstComment (and production keeps it when none is supplied); surface
       // planned posts with a firstComment so Cuso can edit or clear it directly.
       if (post.firstComment?.trim()) {
-        return [
-          {
-            post,
-            videoCopyOf: undefined as string | undefined,
-            plannedEntryId: planning.id,
-          },
-        ];
+        outside.push({
+          post,
+          videoCopyOf: undefined,
+          plannedEntryId: planning.id,
+        });
       }
-      return [];
+      continue;
     }
-    return [
-      {
-        post,
-        videoCopyOf: undefined as string | undefined,
-        plannedEntryId: undefined as string | undefined,
-      },
-    ];
-  });
+    outside.push({
+      post,
+      videoCopyOf: undefined,
+      plannedEntryId: undefined,
+    });
+  }
   const items: OutsidePlanUpcomingPost[] = outside
     .slice(0, limit)
     .map(({ post, videoCopyOf, plannedEntryId }) => {
@@ -1192,55 +1246,65 @@ export function cmoStrategyStepAnswer(
     problemsFixed: end.fixed,
     ...(end.left.length > 0 ? { problemsLeft: end.left } : {}),
   };
+  const outsidePosts = end.outsidePlanPosts ?? [];
+  const outsideIncomplete = end.outsidePlanPostsIncomplete === true;
+  const moreCount =
+    end.outsidePlanPostsMore && end.outsidePlanPostsMore > 0
+      ? end.outsidePlanPostsMore
+      : 0;
+  const clippedIds = [
+    ...new Set([
+      ...(end.clippedPostIds ?? []),
+      ...outsidePosts
+        .filter((item) => item.copyClipped || item.commentClipped)
+        .map((item) => item.id),
+    ]),
+  ];
+  const clippedPostIds = clippedIds.slice(0, CLIPPED_POST_ID_CAP);
+  const clippedPostIdsMore =
+    (end.clippedPostIdsMore ?? 0) +
+    Math.max(0, clippedIds.length - clippedPostIds.length);
+  const uniqueEntryIds = [...new Set(end.clippedEntryIds ?? [])];
+  const clippedEntryIds = uniqueEntryIds.slice(0, CLIPPED_POST_ID_CAP);
+  const clippedEntryIdsMore =
+    (end.clippedEntryIdsMore ?? 0) +
+    Math.max(0, uniqueEntryIds.length - clippedEntryIds.length);
+  const detailsTruncated =
+    end.calendarDetailsTruncated === true ||
+    clippedPostIds.length > 0 ||
+    clippedEntryIds.length > 0;
+  const moreNote =
+    moreCount > 0
+      ? ` (${moreCount} more upcoming posts were omitted by the cap; call list_social_posts to inspect the rest.)`
+      : "";
+  const outsideNote =
+    outsidePosts.length > 0
+      ? ` outsidePlanPosts lists upcoming unsent posts Core did not rewrite or whose existing first comment Core kept (standalone posts, older-version posts, linked video copies, and planned posts carrying a plannedEntryId + firstComment). Check their copy, firstComment, scheduled dates/days, and channels, and update, reschedule, or replace any affected posts directly (for example via update_social_post using their id) before saying nothing else matched.${moreNote}`
+      : moreNote;
+  const versionArg = JSON.stringify(end.versionId);
+  const clippedNote = detailsTruncated
+    ? clippedPostIds.length > 0 && clippedEntryIds.length > 0
+      ? ` Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds), and read full plan-only calendar entries with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
+      : clippedPostIds.length > 0
+        ? " Some upcoming posts had clipped copy, clipped first comments, or omitted calendar details (calendarDetailsTruncated: true). Read their full text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds) before telling the owner nothing else matched."
+        : clippedEntryIds.length > 0
+          ? ` Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Read their full details with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
+          : ` Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full entries with read_calendar({ versionId: ${versionArg} }) or inspect upcoming posts with list_social_posts before telling the owner nothing else matched.`
+    : "";
+  const incompleteNote = outsideIncomplete
+    ? " Core could not inspect other upcoming posts, planned first comments, or linked video copies (outsidePlanPostsIncomplete: true). Call list_social_posts to check standalone posts, older-version posts, linked video copies, and planned posts' firstComment (including their copy, firstComment, scheduled dates/days, and channels) before telling the owner nothing else matched."
+    : "";
+  const outsideFields = {
+    ...(outsidePosts.length > 0 ? { outsidePlanPosts: outsidePosts } : {}),
+    ...(moreCount > 0 ? { outsidePlanPostsMore: moreCount } : {}),
+    ...(outsideIncomplete ? { outsidePlanPostsIncomplete: true } : {}),
+    ...(detailsTruncated ? { calendarDetailsTruncated: true } : {}),
+    ...(clippedPostIds.length > 0 ? { clippedPostIds } : {}),
+    ...(clippedPostIdsMore > 0 ? { clippedPostIdsMore } : {}),
+    ...(clippedEntryIds.length > 0 ? { clippedEntryIds } : {}),
+    ...(clippedEntryIdsMore > 0 ? { clippedEntryIdsMore } : {}),
+  };
   if (!strategyTurn && end.apply?.applied) {
-    const outsidePosts = end.outsidePlanPosts ?? [];
-    const outsideIncomplete = end.outsidePlanPostsIncomplete === true;
-    const moreCount =
-      end.outsidePlanPostsMore && end.outsidePlanPostsMore > 0
-        ? end.outsidePlanPostsMore
-        : 0;
-    const clippedIds = [
-      ...new Set([
-        ...(end.clippedPostIds ?? []),
-        ...outsidePosts
-          .filter((item) => item.copyClipped || item.commentClipped)
-          .map((item) => item.id),
-      ]),
-    ];
-    const clippedPostIds = clippedIds.slice(0, CLIPPED_POST_ID_CAP);
-    const clippedPostIdsMore =
-      (end.clippedPostIdsMore ?? 0) +
-      Math.max(0, clippedIds.length - clippedPostIds.length);
-    const uniqueEntryIds = [...new Set(end.clippedEntryIds ?? [])];
-    const clippedEntryIds = uniqueEntryIds.slice(0, CLIPPED_POST_ID_CAP);
-    const clippedEntryIdsMore =
-      (end.clippedEntryIdsMore ?? 0) +
-      Math.max(0, uniqueEntryIds.length - clippedEntryIds.length);
-    const detailsTruncated =
-      end.calendarDetailsTruncated === true ||
-      clippedPostIds.length > 0 ||
-      clippedEntryIds.length > 0;
-    const moreNote =
-      moreCount > 0
-        ? ` (${moreCount} more upcoming posts were omitted by the cap; call list_social_posts to inspect the rest.)`
-        : "";
-    const outsideNote =
-      outsidePosts.length > 0
-        ? ` outsidePlanPosts lists upcoming unsent posts Core did not rewrite or whose existing first comment Core kept (standalone posts, older-version posts, linked video copies, and planned posts carrying a plannedEntryId + firstComment). Check both copy and firstComment on each item and update affected posts directly via update_social_post using their id before saying nothing else matched.${moreNote}`
-        : moreNote;
-    const versionArg = JSON.stringify(end.versionId);
-    const clippedNote = detailsTruncated
-      ? clippedPostIds.length > 0 && clippedEntryIds.length > 0
-        ? ` Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds), and read full plan-only calendar entries with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
-        : clippedPostIds.length > 0
-          ? " Some upcoming posts had clipped copy, clipped first comments, or omitted calendar details (calendarDetailsTruncated: true). Read their full text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds) before telling the owner nothing else matched."
-          : clippedEntryIds.length > 0
-            ? ` Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Read their full details with read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) before telling the owner nothing else matched.`
-            : ` Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full entries with read_calendar({ versionId: ${versionArg} }) or inspect upcoming posts with list_social_posts before telling the owner nothing else matched.`
-      : "";
-    const incompleteNote = outsideIncomplete
-      ? " Core could not inspect other upcoming posts, planned first comments, or linked video copies (outsidePlanPostsIncomplete: true). Call list_social_posts to check standalone posts, older-version posts, linked video copies, and planned posts' firstComment before telling the owner nothing else matched."
-      : "";
     const hasReceipts = end.apply.receipts.length > 0;
     const hasRefused = end.apply.refused.length > 0;
     const refusedNote = hasRefused
@@ -1262,35 +1326,35 @@ export function cmoStrategyStepAnswer(
       approved: true,
       postsChanged: end.apply.receipts,
       ...(hasRefused ? { postsNotChanged: end.apply.refused } : {}),
-      ...(outsidePosts.length > 0 ? { outsidePlanPosts: outsidePosts } : {}),
-      ...(moreCount > 0 ? { outsidePlanPostsMore: moreCount } : {}),
-      ...(outsideIncomplete ? { outsidePlanPostsIncomplete: true } : {}),
-      ...(detailsTruncated ? { calendarDetailsTruncated: true } : {}),
-      ...(clippedPostIds.length > 0 ? { clippedPostIds } : {}),
-      ...(clippedPostIdsMore > 0 ? { clippedPostIdsMore } : {}),
-      ...(clippedEntryIds.length > 0 ? { clippedEntryIds } : {}),
-      ...(clippedEntryIdsMore > 0 ? { clippedEntryIdsMore } : {}),
+      ...outsideFields,
       next,
     };
   }
-  return strategyTurn
-    ? { ...saved, endTurn: end.toOwner }
-    : pending
-      ? {
-          ...saved,
-          toOwner: end.toOwner,
-          ...(end.apply && !end.apply.applied
-            ? { notApplied: end.apply.reason }
-            : {}),
-          upcomingPosts:
-            "unchanged: they follow this version once the owner approves it",
-          next: "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
-        }
-      : {
-          ...saved,
-          toOwner: end.toOwner,
-          next: "The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.",
-        };
+  if (strategyTurn) {
+    return { ...saved, endTurn: end.toOwner };
+  }
+  if (pending) {
+    const surfaceOutside = end.ownerRequestedChange === true;
+    return {
+      ...saved,
+      toOwner: end.toOwner,
+      ...(end.apply && !end.apply.applied
+        ? { notApplied: end.apply.reason }
+        : {}),
+      upcomingPosts:
+        "unchanged: they follow this version once the owner approves it",
+      ...(surfaceOutside ? outsideFields : {}),
+      next: surfaceOutside
+        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${incompleteNote}`
+        : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+    };
+  }
+  return {
+    ...saved,
+    toOwner: end.toOwner,
+    ...outsideFields,
+    next: `The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.${outsideNote}${incompleteNote}`,
+  };
 }
 
 export interface OwnerApplyGateResult {
@@ -1379,9 +1443,18 @@ export async function withOwnerApply(
   deps: {
     applyChange?: typeof applyCmoChange;
     charge?: typeof chargeCheck;
-    loadVersion?: (
-      versionId: string,
-    ) => Promise<{ projectId: string; plan: unknown } | null>;
+    loadVersion?: (versionId: string) => Promise<{
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null>;
+    loadApprovedVersion?: (projectId: string) => Promise<{
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null>;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
     startProduction?: typeof startCmoProductionForProject;
     listOutsidePlanPosts?: typeof listOutsidePlanUpcomingPosts;
   } = {},
@@ -1397,11 +1470,143 @@ export async function withOwnerApply(
         }
       : end;
   }
+  const loadVersion =
+    deps.loadVersion ??
+    ((versionId: string) =>
+      prisma.marketingStrategy.findUnique({
+        where: { id: versionId },
+        select: { projectId: true, plan: true, approvedAt: true },
+      }));
+  const loadApprovedVersion =
+    deps.loadApprovedVersion ??
+    ((projectId: string) =>
+      prisma.marketingStrategy.findFirst({
+        where: { projectId, approvedAt: { not: null } },
+        select: { id: true, projectId: true, plan: true, approvedAt: true },
+      }));
+  const loadOutside = async (
+    targetStrategyId: string | null,
+    knownVersion?: {
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null,
+    options: {
+      projectId?: string;
+      excludePlanIds?: boolean;
+      requireApproved?: boolean;
+    } = {},
+  ): Promise<{
+    outsidePlanPosts?: OutsidePlanUpcomingPost[];
+    outsidePlanPostsMore?: number;
+    outsidePlanPostsIncomplete?: true;
+  }> => {
+    const excludePlanIds = options.excludePlanIds ?? true;
+    const requireApproved = options.requireApproved ?? false;
+    let projectId = options.projectId;
+    const planIds = new Set<string>();
+    if (targetStrategyId !== null) {
+      let version = knownVersion;
+      if (version === undefined) {
+        try {
+          version = await loadVersion(targetStrategyId);
+        } catch {
+          return { outsidePlanPostsIncomplete: true };
+        }
+      }
+      if (!version || (requireApproved && version.approvedAt === null)) {
+        return { outsidePlanPostsIncomplete: true };
+      }
+      projectId = version.projectId;
+      if (excludePlanIds) {
+        const activePlan = parseMarketingPlan(version.plan);
+        if (!activePlan) {
+          return { outsidePlanPostsIncomplete: true };
+        }
+        for (const entry of activePlan.calendar) {
+          planIds.add(entry.id);
+        }
+      }
+    }
+    if (!projectId) {
+      return { outsidePlanPostsIncomplete: true };
+    }
+    try {
+      const outside = await (
+        deps.listOutsidePlanPosts ?? listOutsidePlanUpcomingPosts
+      )({
+        projectId,
+        strategyId: targetStrategyId,
+        planIds,
+      });
+      if (outside.incomplete) {
+        return { outsidePlanPostsIncomplete: true };
+      }
+      return {
+        ...(outside.items.length > 0
+          ? { outsidePlanPosts: outside.items }
+          : {}),
+        ...(outside.more > 0 ? { outsidePlanPostsMore: outside.more } : {}),
+      };
+    } catch {
+      return { outsidePlanPostsIncomplete: true };
+    }
+  };
   if (!end.base) {
+    let candidateProjectId: string | null = null;
+    try {
+      candidateProjectId =
+        (await loadVersion(end.versionId))?.projectId ?? null;
+    } catch {
+      candidateProjectId = null;
+    }
+    if (!candidateProjectId) {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    let liveApproved: {
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null;
+    try {
+      liveApproved = await loadApprovedVersion(candidateProjectId);
+    } catch {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    const outside = liveApproved
+      ? await loadOutside(liveApproved.id, liveApproved, {
+          excludePlanIds: true,
+          requireApproved: true,
+        })
+      : await loadOutside(null, undefined, {
+          projectId: candidateProjectId,
+          excludePlanIds: false,
+        });
     return {
       ...end,
+      ownerRequestedChange: true,
       apply: { applied: false, reason: "no approved month to change" },
+      ...outside,
     };
+  }
+  let sourceReads: CmoTurnSourceExcerpts;
+  try {
+    sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
+      turn.id,
+    );
+  } catch {
+    sourceReads = { excerpts: [], truncated: true };
   }
   const apply = await (deps.applyChange ?? applyCmoChange)({
     candidateId: end.versionId,
@@ -1410,6 +1615,8 @@ export async function withOwnerApply(
     ownerAuthorization: {
       ownerMessage: input.ownerMessage,
       previousAssistantReply: input.gate.previousAssistantReply ?? null,
+      sourceExcerpts: sourceReads.excerpts,
+      sourceExcerptsTruncated: sourceReads.truncated,
     },
   }).catch(
     (error: unknown): CmoApplyOutcome => ({
@@ -1424,63 +1631,37 @@ export async function withOwnerApply(
       apply.costUsd,
     ).catch(() => undefined);
   }
-  let outsidePlanPosts: OutsidePlanUpcomingPost[] | undefined;
-  let outsidePlanPostsMore: number | undefined;
-  let outsidePlanPostsIncomplete: true | undefined;
+  let knownVersion:
+    | { projectId: string; plan: unknown; approvedAt?: Date | null }
+    | null
+    | undefined;
   if (apply.applied) {
-    const loadVersion =
-      deps.loadVersion ??
-      ((versionId: string) =>
-        prisma.marketingStrategy.findUnique({
-          where: { id: versionId },
-          select: { projectId: true, plan: true },
-        }));
-    let version: { projectId: string; plan: unknown } | null = null;
     try {
-      version = await loadVersion(end.versionId);
+      knownVersion = await loadVersion(end.versionId);
     } catch {
-      outsidePlanPostsIncomplete = true;
+      knownVersion = null;
     }
-    if (version) {
-      if (apply.receipts.length > 0) {
-        // New and rewritten drafts get their words and pictures from production.
-        await (deps.startProduction ?? startCmoProductionForProject)(
-          version.projectId,
-        ).catch(() => {});
-      }
-      const approvedPlan = parseMarketingPlan(version.plan);
-      if (!approvedPlan) {
-        outsidePlanPostsIncomplete = true;
-      } else {
-        const planIds = new Set(approvedPlan.calendar.map((entry) => entry.id));
-        try {
-          const outside = await (
-            deps.listOutsidePlanPosts ?? listOutsidePlanUpcomingPosts
-          )({
-            projectId: version.projectId,
-            strategyId: end.versionId,
-            planIds,
-          });
-          if (outside.items.length > 0) {
-            outsidePlanPosts = outside.items;
-          }
-          if (outside.more > 0) {
-            outsidePlanPostsMore = outside.more;
-          }
-        } catch {
-          outsidePlanPostsIncomplete = true;
-        }
-      }
-    } else {
-      outsidePlanPostsIncomplete = true;
+    if (knownVersion && apply.receipts.length > 0) {
+      // New and rewritten drafts get their words and pictures from production.
+      await (deps.startProduction ?? startCmoProductionForProject)(
+        knownVersion.projectId,
+      ).catch(() => {});
     }
   }
+  const outside = apply.applied
+    ? await loadOutside(end.versionId, knownVersion, {
+        excludePlanIds: true,
+        requireApproved: true,
+      })
+    : await loadOutside(end.base.versionId, undefined, {
+        excludePlanIds: true,
+        requireApproved: true,
+      });
   return {
     ...end,
+    ownerRequestedChange: true,
     apply,
-    ...(outsidePlanPosts ? { outsidePlanPosts } : {}),
-    ...(outsidePlanPostsMore ? { outsidePlanPostsMore } : {}),
-    ...(outsidePlanPostsIncomplete ? { outsidePlanPostsIncomplete } : {}),
+    ...outside,
   };
 }
 

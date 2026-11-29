@@ -10,6 +10,7 @@ import {
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import { isCmoShapedVideoFormat, isCmoTalkingFormat } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -35,6 +36,8 @@ import {
 } from "@/services/cmo-change-apply.service";
 import {
   cmoStrategyStepTurn,
+  cmoVideoCopies,
+  cusoPostsVideoShapes,
   mayApproveMarketingStrategy,
   parseMarketingPlan,
   planEntryFormat,
@@ -42,6 +45,7 @@ import {
   planTimeZone,
   socialPostProvider,
   UNPUBLISHED_POST_STATUSES,
+  videoCopyId,
 } from "@/services/marketing-strategy.service";
 import {
   cancelSocialPost,
@@ -80,6 +84,19 @@ const WORDED_FIELDS = [
   "approach",
   "stage",
   "campaignId",
+] as const satisfies readonly (keyof CmoCalendarEntry)[];
+
+/** Production and cross-posting fields whose edits also materialize an unlinked entry. */
+const PRODUCTION_FIELDS = [
+  "visualFileIds",
+  "styleReferenceId",
+  "pictureKind",
+  "presenter",
+  "voice",
+  "shortFormat",
+  "hookLine",
+  "languageCode",
+  "alsoOn",
 ] as const satisfies readonly (keyof CmoCalendarEntry)[];
 
 /** An upcoming post of the approved month, as the change reads it. */
@@ -130,6 +147,8 @@ export type CmoPlannedOp =
       entryId: string;
       post: CmoApplyPost;
       entry: CmoCalendarEntry;
+      /** True when wording changed (rewrites caption to draft); false for production-only edits. */
+      rewrite?: boolean;
     }
   | {
       kind: "create";
@@ -160,40 +179,121 @@ function worded(left: CmoCalendarEntry, right: CmoCalendarEntry): boolean {
   );
 }
 
+function productionChanged(
+  left: CmoCalendarEntry,
+  right: CmoCalendarEntry,
+): boolean {
+  return PRODUCTION_FIELDS.some(
+    (field) => JSON.stringify(left[field]) !== JSON.stringify(right[field]),
+  );
+}
+
+function materiallyChanged(
+  old: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    old.status === "skipped" ||
+    next.channel !== old.channel ||
+    next.format !== old.format ||
+    next.date !== old.date ||
+    next.time !== old.time ||
+    worded(old, next) ||
+    productionChanged(old, next)
+  );
+}
+
+function videoCopyKey(videoOf: string, id: string): string {
+  return `${videoOf}|${id}`;
+}
+
+function buildVideoCopyEntry(
+  parent: CmoCalendarEntry,
+  parentProvider: string,
+  parentFormat: string,
+  target: { name: string; channel: string; format: string },
+): CmoCalendarEntry {
+  return {
+    ...parent,
+    id: videoCopyId(parent.id, target.name),
+    channel: target.channel,
+    format: target.format,
+    alsoOn: undefined,
+    videoOf: parent.id,
+    videoOfTalking: isCmoShapedVideoFormat(target.channel, target.format)
+      ? isCmoTalkingFormat(parentProvider, parentFormat)
+      : undefined,
+    draft: undefined,
+    socialPostId: undefined,
+  };
+}
+
+function wantedVideoTargets(
+  entry: CmoCalendarEntry,
+  provider: string,
+  videoShapes: boolean,
+) {
+  const parentFormat = planEntryFormat({ ...entry, channel: provider });
+  const targets = cmoVideoCopies(
+    { channel: provider, format: parentFormat, alsoOn: entry.alsoOn },
+    videoShapes,
+  );
+  return { parentFormat, targets };
+}
+
 /**
  * What the new calendar changes on the upcoming posts, entry by entry
  * against the approved calendar: an entry gone or skipped cancels its post
  * (and its video's copies on other networks); another network or format
  * swaps it for a new post; another day or time moves it (copies too);
- * other words rewrite it; a new entry on a social network adds a draft.
- * Posts already out, or on no entry of the approved month, are left alone.
+ * added/removed `alsoOn` video destinations create or cancel their copies;
+ * other words or production fields update it; a new entry, or an un-skipped
+ * or materially changed upcoming entry with no non-canceled post on the
+ * approved month, adds a draft (and its video copies). Posts already out, or
+ * on no entry of the approved month, are left alone.
  */
 export function cmoChangeOps(input: {
   base: CmoCalendarEntry[];
   candidate: CmoCalendarEntry[];
   posts: CmoApplyPost[];
+  /** Entry IDs that already have any non-canceled main post on the base strategy. */
+  existingEntryIds?: ReadonlySet<string>;
+  /** `${videoOf}|${copyId}` keys that already have any non-canceled videoOf copy on the base strategy. */
+  existingCopyKeys?: ReadonlySet<string>;
+  /** Whether the Project's live Cuso posts videos in extra shapes (cmo-video-shapes). */
+  videoShapes?: boolean;
   timeZone: string;
   now: Date;
 }): CmoPlannedOp[] {
   const today = input.now.toISOString().slice(0, 10);
+  const videoShapes = Boolean(input.videoShapes);
   const before = new Map(input.base.map((entry) => [entry.id, entry]));
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
   const mains: CmoApplyPost[] = [];
+  const blockedEntryIds = new Set<string>(input.existingEntryIds);
+  const blockedCopyKeys = new Set<string>(input.existingCopyKeys);
   for (const post of input.posts) {
+    if (post.status === "CANCELED") continue;
     const planning = planningOf(post);
-    if (planning?.videoOf)
+    if (planning?.videoOf) {
+      blockedCopyKeys.add(videoCopyKey(planning.videoOf, planning.id));
       copiesOf.set(planning.videoOf, [
         ...(copiesOf.get(planning.videoOf) ?? []),
         post,
       ]);
-    else mains.push(post);
+    } else {
+      if (planning?.id) blockedEntryIds.add(planning.id);
+      mains.push(post);
+    }
   }
   const ops: CmoPlannedOp[] = [];
+  const matchedEntryIds = new Set<string>();
   for (const post of mains) {
     const entryId = planningOf(post)?.id;
     const old = entryId ? before.get(entryId) : undefined;
     if (!entryId || !old || !upcoming(old, today)) continue;
+    matchedEntryIds.add(entryId);
     const copies = copiesOf.get(entryId) ?? [];
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
@@ -208,8 +308,32 @@ export function cmoChangeOps(input: {
       (next.channel !== old.channel || next.format !== old.format)
     ) {
       ops.push({ kind: "swap", entryId, post, entry: next, provider });
-      for (const copy of copies)
+      const canceledCopyIds = new Set<string>();
+      for (const copy of copies) {
         ops.push({ kind: "cancel", entryId, post: copy });
+        const copyId = planningOf(copy)?.id;
+        if (copyId) canceledCopyIds.add(copyId);
+      }
+      const nextWanted = wantedVideoTargets(next, provider, videoShapes);
+      for (const target of nextWanted.targets) {
+        const copyEntry = buildVideoCopyEntry(
+          next,
+          provider,
+          nextWanted.parentFormat,
+          target,
+        );
+        if (
+          !blockedCopyKeys.has(videoCopyKey(entryId, copyEntry.id)) ||
+          canceledCopyIds.has(copyEntry.id)
+        ) {
+          ops.push({
+            kind: "create",
+            entryId: copyEntry.id,
+            entry: copyEntry,
+            provider: target.channel,
+          });
+        }
+      }
       continue;
     }
     if (!provider) {
@@ -218,30 +342,179 @@ export function cmoChangeOps(input: {
         ops.push({ kind: "cancel", entryId, post: copy });
       continue;
     }
+    const oldProvider = socialPostProvider(old.channel) ?? provider;
+    const oldWanted = wantedVideoTargets(old, oldProvider, videoShapes);
+    const nextWanted = wantedVideoTargets(next, provider, videoShapes);
+    const targetSignature = (target: {
+      name: string;
+      channel: string;
+      format: string;
+    }) =>
+      `${videoCopyId(entryId, target.name)}|${target.channel}|${target.format}`;
+    const oldWantedSignatures = new Set(oldWanted.targets.map(targetSignature));
+    const nextWantedSignatures = new Set(
+      nextWanted.targets.map(targetSignature),
+    );
+    const oldWantedIds = new Set(
+      oldWanted.targets.map((target) => videoCopyId(entryId, target.name)),
+    );
+    const normalizeAlsoOn = (list: readonly string[] | undefined) =>
+      [...(list ?? [])]
+        .map((name) => name.trim().toLowerCase())
+        .filter(Boolean);
+    const rawAlsoOnChanged =
+      JSON.stringify(normalizeAlsoOn(old.alsoOn)) !==
+      JSON.stringify(normalizeAlsoOn(next.alsoOn));
+    const alsoOnChanged =
+      rawAlsoOnChanged ||
+      oldWantedSignatures.size !== nextWantedSignatures.size ||
+      [...nextWantedSignatures].some((sig) => !oldWantedSignatures.has(sig));
+
+    let keptCopies = copies;
+    const removedCopies: CmoApplyPost[] = [];
+    const addedCopyEntries: Array<{
+      entry: CmoCalendarEntry;
+      provider: string;
+    }> = [];
+    if (alsoOnChanged) {
+      const matchedTargetIds = new Set<string>();
+      keptCopies = [];
+      for (const copy of copies) {
+        const copyPlan = planningOf(copy);
+        const matched = nextWanted.targets.find((target) => {
+          const targetId = videoCopyId(entryId, target.name);
+          if (matchedTargetIds.has(targetId)) return false;
+          if (copyPlan?.id === targetId && copy.provider === target.channel) {
+            return true;
+          }
+          return (
+            copy.provider === target.channel &&
+            (copyPlan?.format ?? "") === target.format
+          );
+        });
+        if (matched) {
+          matchedTargetIds.add(videoCopyId(entryId, matched.name));
+          keptCopies.push(copy);
+        } else {
+          removedCopies.push(copy);
+        }
+      }
+      for (const target of nextWanted.targets) {
+        const copyId = videoCopyId(entryId, target.name);
+        if (
+          matchedTargetIds.has(copyId) ||
+          oldWantedIds.has(copyId) ||
+          blockedCopyKeys.has(videoCopyKey(entryId, copyId))
+        ) {
+          continue;
+        }
+        addedCopyEntries.push({
+          entry: buildVideoCopyEntry(
+            next,
+            provider,
+            nextWanted.parentFormat,
+            target,
+          ),
+          provider: target.channel,
+        });
+      }
+    }
+    for (const copy of removedCopies) {
+      ops.push({ kind: "cancel", entryId, post: copy });
+    }
     const at = plannedAt(next, input.timeZone);
     if (at && (next.date !== old.date || next.time !== old.time)) {
-      for (const moved of [post, ...copies])
+      for (const moved of [post, ...keptCopies])
         ops.push({ kind: "move", entryId, post: moved, scheduledAt: at });
     }
-    if (worded(old, next))
-      ops.push({ kind: "update", entryId, post, entry: next });
+    const needsWords = worded(old, next);
+    if (needsWords || productionChanged(old, next)) {
+      ops.push({
+        kind: "update",
+        entryId,
+        post,
+        entry: next,
+        rewrite: needsWords,
+      });
+    }
+    for (const added of addedCopyEntries) {
+      ops.push({
+        kind: "create",
+        entryId: added.entry.id,
+        entry: added.entry,
+        provider: added.provider,
+      });
+    }
   }
   for (const entry of input.candidate) {
     const provider = socialPostProvider(entry.channel);
-    if (before.has(entry.id) || !provider || !upcoming(entry, today)) continue;
+    if (!provider || !upcoming(entry, today)) continue;
+    if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id))
+      continue;
+    const old = before.get(entry.id);
+    if (old && (old.status === "published" || !materiallyChanged(old, entry)))
+      continue;
+    matchedEntryIds.add(entry.id);
     ops.push({ kind: "create", entryId: entry.id, entry, provider });
+    const wanted = wantedVideoTargets(entry, provider, videoShapes);
+    for (const target of wanted.targets) {
+      const copyEntry = buildVideoCopyEntry(
+        entry,
+        provider,
+        wanted.parentFormat,
+        target,
+      );
+      if (!blockedCopyKeys.has(videoCopyKey(entry.id, copyEntry.id))) {
+        ops.push({
+          kind: "create",
+          entryId: copyEntry.id,
+          entry: copyEntry,
+          provider: target.channel,
+        });
+      }
+    }
   }
   return ops;
 }
 
-/** The plan a post takes from its changed entry, keeping Core's own marks. */
+/**
+ * The plan a post takes from its changed entry: applies explicit calendar
+ * removals cleanly while preserving ONLY Core-owned tracking and copy-link
+ * metadata (`id`, `applyOpId`, `applyCreateOpId`, `textAuthored`, `videoOf`,
+ * `videoOfTalking`).
+ */
 function entryPlanning(entry: CmoCalendarEntry, stored: unknown) {
   const kept = socialPostPlanningSchema.safeParse(stored).data;
-  const fresh = socialPostPlanningSchema.parse({
+  const format = entry.videoOf
+    ? entry.format
+    : planEntryFormat({
+        ...entry,
+        channel: socialPostProvider(entry.channel) ?? entry.channel,
+      });
+  const parsed = socialPostPlanningSchema.parse({
     ...entry,
-    format: planEntryFormat(entry),
+    format,
   });
-  return { ...kept, ...fresh, id: kept?.id ?? entry.id };
+  const fresh = Object.fromEntries(
+    Object.entries(parsed).filter(([, value]) => value !== undefined),
+  ) as typeof parsed;
+  return {
+    ...fresh,
+    id: kept?.id ?? entry.id,
+    ...(kept?.applyOpId !== undefined ? { applyOpId: kept.applyOpId } : {}),
+    ...(kept?.applyCreateOpId !== undefined
+      ? { applyCreateOpId: kept.applyCreateOpId }
+      : {}),
+    ...(kept?.textAuthored !== undefined
+      ? { textAuthored: kept.textAuthored }
+      : {}),
+    ...(fresh.videoOf === undefined && kept?.videoOf !== undefined
+      ? { videoOf: kept.videoOf }
+      : {}),
+    ...(fresh.videoOfTalking === undefined && kept?.videoOfTalking !== undefined
+      ? { videoOfTalking: kept.videoOfTalking }
+      : {}),
+  };
 }
 
 function prior(post: CmoApplyPost): NonNullable<CmoApplyOp["prior"]> {
@@ -333,7 +606,9 @@ export function cmoApplyReceipt(
     case "move":
       return `Moved the ${network} post "${title}" (post ${op.post.id}) from ${dayOf(op.post.scheduledAt, timeZone)} to ${dayOf(op.scheduledAt, timeZone)}`;
     case "update":
-      return `Rewrote the ${network} post "${title}" (post ${op.post.id}) for the new plan; it is a draft again until its words are written`;
+      return op.rewrite === false
+        ? `Updated the ${network} post "${title}" (post ${op.post.id}) for the new plan`
+        : `Rewrote the ${network} post "${title}" (post ${op.post.id}) for the new plan; it is a draft again until its words are written`;
     case "create":
       return `Added a ${network} draft "${title}" (${createdPostId ? `post ${createdPostId}` : `entry ${op.entry.id}`}, for ${op.entry.date})`;
     case "swap":
@@ -403,6 +678,7 @@ async function resolveActiveConnectionId(
 async function runOp(
   scope: ApplyScope,
   candidateId: string,
+  baseVersionId: string,
   op: CmoPlannedOp,
   opId: string,
   timeZone: string,
@@ -432,6 +708,7 @@ async function runOp(
     entry: CmoCalendarEntry,
     provider: string,
     socialConnectionId: string | null,
+    guardBaseStrategyId?: string,
   ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
@@ -439,6 +716,9 @@ async function runOp(
       ...base,
       organizationId,
       marketingStrategyId: candidateId,
+      ...(guardBaseStrategyId
+        ? { baseMarketingStrategyId: guardBaseStrategyId }
+        : {}),
       provider,
       socialConnectionId,
       plannedAt: at,
@@ -523,7 +803,7 @@ async function runOp(
         revision: op.post.revision,
         planning: entryPlanning(op.entry, op.post.planning),
         applyOpId: opId,
-        rewrite: true,
+        rewrite: op.rewrite ?? true,
         expectedCopyRevisions: expectedCopyRevisions ?? {},
       });
       return {
@@ -559,7 +839,12 @@ async function runOp(
         projectId,
         op.provider,
       );
-      const post = await create(op.entry, op.provider, connectionId);
+      const post = await create(
+        op.entry,
+        op.provider,
+        connectionId,
+        baseVersionId,
+      );
       return {
         revision: null,
         postId: post.id,
@@ -1362,7 +1647,8 @@ function plannedOpKey(op: CmoPlannedOp): string {
   const scheduledAt = op.kind === "move" ? op.scheduledAt.toISOString() : "";
   const provider = "provider" in op ? op.provider : "";
   const format = "entry" in op ? op.entry.format : "";
-  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}`;
+  const rewrite = op.kind === "update" ? String(op.rewrite ?? true) : "";
+  return `${op.kind}|${op.entryId}|${postId}|${revision}|${scheduledAt}|${provider}|${format}|${rewrite}`;
 }
 
 export type CmoSummaryFieldDiff = {
@@ -1597,6 +1883,30 @@ async function loadEditableVideoCopies(
   });
 }
 
+async function loadNonCanceledBasePostKeys(
+  marketingStrategyId: string,
+): Promise<{ entryIds: Set<string>; copyKeys: Set<string> }> {
+  const rows = await prisma.socialPost.findMany({
+    where: {
+      marketingStrategyId,
+      status: { not: "CANCELED" },
+    },
+    select: { planning: true },
+  });
+  const entryIds = new Set<string>();
+  const copyKeys = new Set<string>();
+  for (const row of rows) {
+    const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+    if (!planning) continue;
+    if (planning.videoOf) {
+      copyKeys.add(videoCopyKey(planning.videoOf, planning.id));
+    } else {
+      entryIds.add(planning.id);
+    }
+  }
+  return { entryIds, copyKeys };
+}
+
 /**
  * Applies a saved change to the running month and approves it, as the
  * owner's own chat turn asked: the approved version is the base, its
@@ -1621,6 +1931,10 @@ export async function applyCmoChange(input: {
   ownerAuthorization?: {
     ownerMessage: string;
     previousAssistantReply?: string | null;
+    /** Completed source reads from this turn (files, URLs, videos, emails) for grounding candidate values. */
+    sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+    /** True when turn source reads could not be loaded or exceeded the verifier budget; fails closed. */
+    sourceExcerptsTruncated?: boolean;
     verify?: typeof ownerChatAuthorizesCandidate;
   };
   now?: Date;
@@ -1661,6 +1975,11 @@ export async function applyCmoChange(input: {
   if (!base || !basePlan || !nextPlan)
     return { applied: false, reason: "no approved month to change" };
   const timeZone = await planTimeZone(candidate.projectId);
+  const videoShapes = [...basePlan.calendar, ...nextPlan.calendar].some(
+    (entry) => (entry.alsoOn?.length ?? 0) > 0,
+  )
+    ? await cusoPostsVideoShapes(candidate.projectId)
+    : false;
   const candidateDigest = candidatePlanDigest(nextPlan);
   let authorizationCostUsd = 0;
   let authorizedOpKeys: string[] | null = null;
@@ -1680,10 +1999,14 @@ export async function applyCmoChange(input: {
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
       select: APPLY_POST_SELECT,
     });
+    const previewExisting = await loadNonCanceledBasePostKeys(base.id);
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
       posts: previewPosts,
+      existingEntryIds: previewExisting.entryIds,
+      existingCopyKeys: previewExisting.copyKeys,
+      videoShapes,
       timeZone,
       now,
     });
@@ -1764,6 +2087,8 @@ export async function applyCmoChange(input: {
     )({
       ownerMessage: input.ownerAuthorization.ownerMessage,
       previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
+      sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
+      sourceExcerptsTruncated: input.ownerAuthorization.sourceExcerptsTruncated,
       candidateSummary: summary,
     });
     authorizationCostUsd = verdict.costUsd;
@@ -1809,10 +2134,14 @@ export async function applyCmoChange(input: {
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     select: APPLY_POST_SELECT,
   });
+  const existing = await loadNonCanceledBasePostKeys(base.id);
   const ops = cmoChangeOps({
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
     posts,
+    existingEntryIds: existing.entryIds,
+    existingCopyKeys: existing.copyKeys,
+    videoShapes,
     timeZone,
     now,
   });
@@ -1948,9 +2277,10 @@ export async function applyCmoChange(input: {
         }
       }
     }
-    // If a swap op is refused (e.g. disconnected target network), never cancel
-    // its linked videoOf copies either.
+    // If a swap or main create op is refused (e.g. disconnected target network
+    // or invalid text), never cancel or create its linked videoOf copies either.
     const refusedSwapEntryIds = new Set<string>();
+    const refusedCreateEntryIds = new Set<string>();
     for (const planned of ops) {
       if (
         planned.kind === "cancel" &&
@@ -1959,6 +2289,20 @@ export async function applyCmoChange(input: {
       ) {
         refused.push(
           `${cmoApplyReceipt(planned, timeZone)}: not done, the main post swap was refused`,
+        );
+        continue;
+      }
+      if (
+        planned.kind === "create" &&
+        planned.entry.videoOf &&
+        (refusedSwapEntryIds.has(planned.entry.videoOf) ||
+          refusedCreateEntryIds.has(planned.entry.videoOf))
+      ) {
+        const reason = refusedSwapEntryIds.has(planned.entry.videoOf)
+          ? "the main post swap was refused"
+          : "the main post create was refused";
+        refused.push(
+          `${cmoApplyReceipt(planned, timeZone)}: not done, ${reason}`,
         );
         continue;
       }
@@ -2084,6 +2428,9 @@ export async function applyCmoChange(input: {
               : null;
       if (oversizeReason) {
         if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
+        if (op.kind === "create" && !op.entry.videoOf) {
+          refusedCreateEntryIds.add(op.entryId);
+        }
         await recordCmoApplyOp(input.candidateId, {
           opId: randomUUID(),
           entryId: op.entryId,
@@ -2116,6 +2463,9 @@ export async function applyCmoChange(input: {
         const reason =
           "the operation could not be logged safely for rollback; apply it manually";
         if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
+        if (op.kind === "create" && !op.entry.videoOf) {
+          refusedCreateEntryIds.add(op.entryId);
+        }
         await recordCmoApplyOp(input.candidateId, {
           opId: logged.opId,
           entryId: op.entryId,
@@ -2133,6 +2483,7 @@ export async function applyCmoChange(input: {
         const after = await runOp(
           scope,
           input.candidateId,
+          base.id,
           op,
           logged.opId,
           timeZone,
@@ -2161,6 +2512,9 @@ export async function applyCmoChange(input: {
       } catch (error) {
         if (!isRefusal(error)) throw error;
         if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
+        if (op.kind === "create" && !op.entry.videoOf) {
+          refusedCreateEntryIds.add(op.entryId);
+        }
         const reason = error instanceof Error ? error.message : "refused";
         await recordCmoApplyOp(input.candidateId, {
           ...logged,
@@ -2435,17 +2789,54 @@ export async function ownerChatRequestsChange(
   }
 }
 
+const MAX_SOURCE_EXCERPTS = 12;
+const MAX_SOURCE_EXCERPT_CHARS = 24_000;
+const MAX_TOTAL_SOURCE_EXCERPTS_CHARS = 40_000;
+
+const CMO_SOURCE_READ_CAPABILITIES = [
+  "read_file",
+  "web_fetch",
+  "web_search",
+  "search_exa",
+  "read_social_profile",
+  "read_email",
+  "search_inbox",
+  "read_table",
+  "read_chat",
+  "workspace_read",
+  "get_task_status",
+  "preview_result",
+] as const;
+
+export type CmoSourceReadExcerpt = {
+  tool: string;
+  target?: string;
+  content: string;
+};
+
+export type CmoTurnSourceExcerpts = {
+  excerpts: CmoSourceReadExcerpt[];
+  truncated: boolean;
+};
+
 const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Read the complete ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions, and dependent quote moves), exact calendar field diffs (old -> new values), and exact strategy field diffs Core is about to apply and approve. Answer yes ONLY if EVERY operation AND EVERY concrete changed value (dates, times, prices, offers, hooks, copy, claims, cadences, channels) in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, altered values, or wider changes. Answer no if candidateSummary changes any value differently from what the owner asked, or cancels, modifies, adds, or drops anything the owner did not ask to change.",
+      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option, and sourceExcerpts if sources were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply. Answer yes if candidateSummary stays within what ownerMessage asked for, with no unrequested removals, contradicted constraints, or off-topic edits. Authorized actions include: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); adding drafts or updating posts on active channels with reasonable upcoming dates, times, and copy to fulfill a video, link, launch, or proof request (treat a chosen calendar date as matching a relative day/week unless it contradicts an explicit calendar date); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, channel, or constraint stated in ownerMessage or sourceExcerpts; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
+  },
+  candidateFactsGrounded: {
+    type: "boolean" as const,
+    instructions:
+      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. When ownerMessage states the changed fact directly without referencing an external URL, video, or file, no sourceExcerpts are needed. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts, or supplies a specific price, percentage, or metric for a URL, video, or file referenced in ownerMessage when sourceExcerpts is absent or does not contain that value.",
   },
 };
 
 export interface OwnerCandidateAuthInput {
   ownerMessage: string;
   previousAssistantReply?: string | null;
+  sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+  sourceExcerptsTruncated?: boolean;
   candidateSummary: CmoCandidateChangesSummary;
 }
 
@@ -2484,6 +2875,45 @@ export async function ownerChatAuthorizesCandidate(
         "the saved candidate changes are too large to verify automatically; it waits for their approval",
     };
   }
+  if (input.sourceExcerptsTruncated) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the referenced source material could not be verified automatically; it waits for their approval",
+    };
+  }
+  const sourceExcerpts = (input.sourceExcerpts ?? []).filter(
+    (item) => item.content.trim().length > 0,
+  );
+  if (sourceExcerpts.length > MAX_SOURCE_EXCERPTS) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the referenced source material is too large to verify automatically; it waits for their approval",
+    };
+  }
+  let totalSourceChars = 0;
+  for (const excerpt of sourceExcerpts) {
+    if (excerpt.content.length > MAX_SOURCE_EXCERPT_CHARS) {
+      return {
+        approved: false,
+        costUsd: 0,
+        reason:
+          "the referenced source material is too large to verify automatically; it waits for their approval",
+      };
+    }
+    totalSourceChars += excerpt.content.length;
+    if (totalSourceChars > MAX_TOTAL_SOURCE_EXCERPTS_CHARS) {
+      return {
+        approved: false,
+        costUsd: 0,
+        reason:
+          "the referenced source material is too large to verify automatically; it waits for their approval",
+      };
+    }
+  }
   const previousAssistantReply = input.previousAssistantReply?.trim() || null;
   if (
     previousAssistantReply &&
@@ -2501,21 +2931,30 @@ export async function ownerChatAuthorizesCandidate(
       state: {
         ownerMessage,
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
+        ...(sourceExcerpts.length > 0 ? { sourceExcerpts } : {}),
         candidateSummary: input.candidateSummary,
       },
       questions: CANDIDATE_AUTH_QUESTIONS,
       timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
     });
     const match = answers.get("candidateMatchesOwnerRequest");
-    const prob = match?.type === "boolean" ? match.probability : 0;
-    if (prob >= MIN_OWNER_CHANGE_CONFIDENCE) {
+    const grounded = answers.get("candidateFactsGrounded");
+    const matchProb = match?.type === "boolean" ? match.probability : 0;
+    const groundedProb =
+      grounded?.type === "boolean" ? grounded.probability : 0;
+    if (
+      matchProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
+      groundedProb >= MIN_OWNER_CHANGE_CONFIDENCE
+    ) {
       return { approved: true, costUsd };
     }
     return {
       approved: false,
       costUsd,
       reason:
-        "the saved candidate includes changes beyond what the owner asked; it waits for their approval",
+        matchProb < MIN_OWNER_CHANGE_CONFIDENCE
+          ? "the saved candidate includes changes beyond what the owner asked; it waits for their approval"
+          : "could not verify that the candidate's facts or prices match the owner's request or referenced sources; it waits for their approval",
     };
   } catch {
     return {
@@ -2525,6 +2964,150 @@ export async function ownerChatAuthorizesCandidate(
         "could not verify the saved candidate against the owner's request; it waits for their approval",
     };
   }
+}
+
+function sourceReadTarget(input: unknown, result: unknown): string | undefined {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const record = input as Record<string, unknown>;
+    for (const key of [
+      "url",
+      "fileId",
+      "path",
+      "emailId",
+      "tableId",
+      "chatId",
+      "taskId",
+      "jobId",
+      "query",
+    ]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) {
+        return value.trim().slice(0, 300);
+      }
+    }
+  }
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const sources = (result as { sources?: unknown }).sources;
+    if (
+      Array.isArray(sources) &&
+      typeof sources[0] === "string" &&
+      sources[0].trim()
+    ) {
+      return sources[0].trim().slice(0, 300);
+    }
+  }
+  return undefined;
+}
+
+function sourceReadContent(result: unknown): string {
+  if (typeof result === "string") return result.trim();
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const output = (result as { output?: unknown }).output;
+    if (typeof output === "string" && output.trim()) {
+      return output.trim();
+    }
+  }
+  if (result == null) return "";
+  return JSON.stringify(result);
+}
+
+const MAX_SOURCE_TRUNCATION_DEPTH = 10;
+
+/**
+ * Detects whether a stored source-read tool result was truncated either by the
+ * tool itself (e.g. `read_file` `truncated: true`, `hasMore: true`, `omittedCount > 0`)
+ * or by the audit-row serializer (`persistedToolResult` `truncated: true`,
+ * `sanitizePersistedValue` `_truncated: true` or `"[Truncated]"`).
+ */
+export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
+  if (value === "[Truncated]") return true;
+  if (!value || typeof value !== "object") return false;
+  if (depth >= MAX_SOURCE_TRUNCATION_DEPTH) return true;
+  if (Array.isArray(value)) {
+    return value.some((item) => hasSourceResultTruncation(item, depth + 1));
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    record.truncated === true ||
+    record._truncated === true ||
+    record.isTruncated === true ||
+    record.hasMore === true ||
+    record.partial === true ||
+    record.clipped === true
+  ) {
+    return true;
+  }
+  if (
+    record.more === true ||
+    (typeof record.more === "number" && record.more > 0)
+  ) {
+    return true;
+  }
+  if (
+    (typeof record.omittedCount === "number" && record.omittedCount > 0) ||
+    (typeof record.omitted === "number" && record.omitted > 0) ||
+    (Array.isArray(record.omitted) && record.omitted.length > 0) ||
+    (record.omitted !== null &&
+      typeof record.omitted === "object" &&
+      !Array.isArray(record.omitted) &&
+      Object.keys(record.omitted).length > 0)
+  ) {
+    return true;
+  }
+  for (const child of Object.values(record)) {
+    if (hasSourceResultTruncation(child, depth + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Completed source reads (files, webpages, videos, emails, tables, chats)
+ * fetched in the current turn so candidate verification can check concrete
+ * values against the actual referenced source instead of trusting them blindly.
+ */
+export async function loadTurnSourceExcerpts(
+  turnId: string,
+): Promise<CmoTurnSourceExcerpts> {
+  const rows = await prisma.sokoBotToolCall.findMany({
+    where: {
+      turnId,
+      status: "COMPLETED",
+      capability: { in: [...CMO_SOURCE_READ_CAPABILITIES] },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      capability: true,
+      input: true,
+      result: true,
+    },
+  });
+  const excerpts: CmoSourceReadExcerpt[] = [];
+  let totalChars = 0;
+  let truncated = false;
+  for (const row of rows) {
+    if (hasSourceResultTruncation(row.result)) {
+      truncated = true;
+      break;
+    }
+    const content = sourceReadContent(row.result);
+    if (!content) continue;
+    if (
+      excerpts.length >= MAX_SOURCE_EXCERPTS ||
+      content.length > MAX_SOURCE_EXCERPT_CHARS ||
+      totalChars + content.length > MAX_TOTAL_SOURCE_EXCERPTS_CHARS
+    ) {
+      truncated = true;
+      break;
+    }
+    const target = sourceReadTarget(row.input, row.result);
+    excerpts.push({
+      tool: row.capability,
+      ...(target ? { target } : {}),
+      content,
+    });
+    totalChars += content.length;
+  }
+  return { excerpts, truncated };
 }
 
 /** Previous assistant answer in the same chat room, for multi-turn option confirmation. */

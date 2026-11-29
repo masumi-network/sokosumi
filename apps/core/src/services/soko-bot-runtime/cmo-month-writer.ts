@@ -95,6 +95,7 @@ import { getSocialPost } from "@/services/social-posts.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
+  SokoBotRuntimeConflictError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import { chargeCheck } from "./cmo";
@@ -573,11 +574,66 @@ export async function writeCmoMonthPieces(
   const connected = await cmoConnectedChannels(cuso.projectId);
   const read = () =>
     readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
-  const { strategy, pending, failedMedia } = await read();
+  const { version, strategy, pending, postRevisions, failedMedia } =
+    await read();
   if (!strategy)
     throw new SokoBotRuntimeValidationError(
       "No strategy is approved: there is no month to write.",
     );
+  const sourceVersionId = version?.id;
+  const expectedPostRevisions = new Map(postRevisions ?? []);
+  const copyIdsOf = new Map<string, string[]>();
+  for (const entry of strategy.calendar) {
+    if (
+      !entry.videoOf ||
+      entry.status === "published" ||
+      entry.status === "skipped"
+    ) {
+      continue;
+    }
+    copyIdsOf.set(entry.videoOf, [
+      ...(copyIdsOf.get(entry.videoOf) ?? []),
+      entry.id,
+    ]);
+  }
+  const saveGuardsFor = (
+    entries: readonly CmoCalendarEntry[],
+  ): Pick<
+    ExecuteSokoBotToolInput,
+    "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+  > => {
+    const revisions: Record<string, number> = {};
+    for (const entry of entries) {
+      const revision = expectedPostRevisions.get(entry.id);
+      if (revision !== undefined) revisions[entry.id] = revision;
+      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+        const copyRevision = expectedPostRevisions.get(copyId);
+        if (copyRevision !== undefined) revisions[copyId] = copyRevision;
+      }
+    }
+    return {
+      ...(sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : {}),
+      ...(Object.keys(revisions).length > 0
+        ? { cmoExpectedPostRevisions: revisions }
+        : {}),
+    };
+  };
+  const advanceSavedRevisions = (
+    entries: readonly CmoCalendarEntry[],
+  ): void => {
+    for (const entry of entries) {
+      const revision = expectedPostRevisions.get(entry.id);
+      if (revision !== undefined) {
+        expectedPostRevisions.set(entry.id, revision + 1);
+      }
+      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+        const copyRevision = expectedPostRevisions.get(copyId);
+        if (copyRevision !== undefined) {
+          expectedPostRevisions.set(copyId, copyRevision + 1);
+        }
+      }
+    }
+  };
   const batch = cmoWriterPieces(pending).slice(0, PIECES_PER_CALL);
   if (batch.length === 0)
     return {
@@ -705,9 +761,14 @@ export async function writeCmoMonthPieces(
   const child = (
     capability: "save_strategy" | "update_social_post",
     body: unknown,
+    extra?: Pick<
+      ExecuteSokoBotToolInput,
+      "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+    >,
   ) =>
     runtime.executeTool({
       ...input,
+      ...extra,
       capability,
       toolCallId: `${input.toolCallId}:${(saveCall += 1)}`,
       input: body,
@@ -742,17 +803,20 @@ export async function writeCmoMonthPieces(
                 "points",
               ),
             );
+    const pointEntries = open.flatMap((entry) => {
+      const claim = assigned.get(entry.id);
+      return claim ? [{ ...pieceEntry(entry), claim }] : [];
+    });
     const saved =
-      assigned.size > 0 &&
-      (await child("save_strategy", {
-        part: "pieces",
-        strategy: {
-          calendar: open.flatMap((entry) => {
-            const claim = assigned.get(entry.id);
-            return claim ? [{ ...pieceEntry(entry), claim }] : [];
-          }),
+      pointEntries.length > 0 &&
+      (await child(
+        "save_strategy",
+        {
+          part: "pieces",
+          strategy: { calendar: pointEntries },
         },
-      }).then(
+        saveGuardsFor(pointEntries),
+      ).then(
         () => true,
         writerInputFailed(false, authorized.turn.id, "points_save"),
       ));
@@ -878,17 +942,27 @@ export async function writeCmoMonthPieces(
       // One save for the chunk; a refusal there is retried piece by piece,
       // so one piece's problem never holds back the rest.
       try {
-        await child("save_strategy", {
-          part: "pieces",
-          strategy: { calendar: entries },
-        });
+        await child(
+          "save_strategy",
+          {
+            part: "pieces",
+            strategy: { calendar: entries },
+          },
+          saveGuardsFor(entries),
+        );
+        advanceSavedRevisions(entries);
       } catch {
         for (const entry of entries) {
           try {
-            await child("save_strategy", {
-              part: "pieces",
-              strategy: { calendar: [entry] },
-            });
+            await child(
+              "save_strategy",
+              {
+                part: "pieces",
+                strategy: { calendar: [entry] },
+              },
+              saveGuardsFor([entry]),
+            );
+            advanceSavedRevisions([entry]);
           } catch (error) {
             refused.set(entry.id, { draft: null, reason: errorReason(error) });
           }
@@ -907,20 +981,33 @@ export async function writeCmoMonthPieces(
         continue;
       }
       try {
+        const expectedRev = expectedPostRevisions.get(piece.id);
         const post = await getSocialPost({
           projectId: cuso.projectId,
           postId: piece.id,
           workspaceId: authorized.turn.workspaceId,
         });
+        if (
+          (sourceVersionId && post.marketingStrategyId !== sourceVersionId) ||
+          (expectedRev !== undefined && post.revision !== expectedRev)
+        ) {
+          throw new SokoBotRuntimeConflictError(
+            `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
+          );
+        }
+        const draftRevision = expectedRev ?? post.revision;
         await child("update_social_post", {
           projectId: cuso.projectId,
           postId: piece.id,
-          revision: post.revision,
+          revision: draftRevision,
           text: written.draft,
           ...(written.firstComment?.trim()
             ? { firstComment: written.firstComment }
             : {}),
         });
+        if (expectedRev !== undefined) {
+          expectedPostRevisions.set(piece.id, draftRevision + 1);
+        }
       } catch (error) {
         refused.set(piece.id, {
           draft: written.draft,

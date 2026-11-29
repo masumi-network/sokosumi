@@ -6,16 +6,20 @@ import { socialPostTextLength } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
 import {
   clipText,
+  mediaInputsChanged,
   placeholderText,
   planningMetaOf,
   postWritten,
+  videoInputsChanged,
 } from "@/helpers/cmo-post-plan";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
 const {
   cmoApplyReceipt,
   cmoChangeOps,
+  hasSourceResultTruncation,
   ownerChatAuthorizesCandidate,
   ownerChatRequestsChange,
   summarizeCandidateChanges,
@@ -229,6 +233,69 @@ describe("cmoChangeOps", () => {
     expect(receipt).toContain("(post post-zh-1)");
     expect(receipt).toContain("from Fri, Dec 4, 09:00 AM");
     expect(receipt).toContain("to Mon, Dec 7, 09:00 AM");
+  });
+
+  it("creates drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating existing posts", () => {
+    const base = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "skipped" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Original booking brief.",
+      }),
+      entry("unmat-move", "2026-12-08", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Old canceled pitch.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "published",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Published early via Post now.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Failed publish earlier.",
+      }),
+    ];
+    const candidate = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "idea" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Updated booking brief with customer metrics.",
+      }),
+      entry("unmat-move", "2026-12-14", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Refreshed pitch after feedback.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "idea",
+        brief: "Changed brief on published entry.",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Changed brief on entry with published SocialPost.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Changed brief on entry with FAILED SocialPost.",
+      }),
+    ];
+    const result = cmoChangeOps({
+      base,
+      candidate,
+      posts: [
+        post("p-canceled", "was-canceled", "2026-12-09T09:00:00Z", {
+          provider: "x",
+          status: "CANCELED",
+        }),
+      ],
+      existingEntryIds: new Set(["already-pub-row", "already-failed"]),
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(result.map((op) => [op.kind, op.entryId])).toEqual([
+      ["create", "unskip"],
+      ["create", "unmat-edit"],
+      ["create", "unmat-move"],
+      ["create", "was-canceled"],
+    ]);
   });
 });
 
@@ -466,6 +533,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00002,
     }));
@@ -588,6 +659,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       answers: new Map([
         [
           "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+        [
+          "candidateFactsGrounded",
           { type: "boolean" as const, probability: 0.95 },
         ],
       ]),
@@ -746,6 +821,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00001,
     }));
@@ -839,5 +918,368 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(postWritten({ text: "Standalone copy", provider: "x" }, null)).toBe(
       true,
     );
+  });
+
+  it("emits production-only updates (rewrite: false) for materialized posts when presenter, voice, or visualFileIds change without wording changes", () => {
+    const base = [
+      entry("vid-1", "2026-12-06", "linkedin", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ada",
+        voice: "warm",
+      }),
+    ];
+    const candidate = [
+      entry("vid-1", "2026-12-06", "linkedin", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ben",
+        voice: "warm",
+      }),
+    ];
+    const result = ops(base, candidate, [
+      post("p-vid-1", "vid-1", "2026-12-06T09:00:00Z"),
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      kind: "update",
+      entryId: "vid-1",
+      rewrite: false,
+    });
+    expect(cmoApplyReceipt(result[0]!, "UTC")).toBe(
+      'Updated the linkedin post "Piece vid-1" (post p-vid-1) for the new plan',
+    );
+  });
+
+  it("instructs candidate verification to ground source-derived values in sourceExcerpts and fails closed on ungrounded, truncated, or oversized excerpts", async () => {
+    let matchInstructions = "";
+    let groundInstructions = "";
+    let capturedState: Record<string, unknown> | undefined;
+    const inspectEval = vi.fn(
+      async (input: {
+        state: Record<string, unknown>;
+        questions: Record<string, { instructions: string }>;
+      }) => {
+        capturedState = input.state;
+        matchInstructions =
+          input.questions.candidateMatchesOwnerRequest?.instructions ?? "";
+        groundInstructions =
+          input.questions.candidateFactsGrounded?.instructions ?? "";
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.9 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, probability: 0.93 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    const summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: basePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const sourceExcerpts = [
+      {
+        tool: "read_file",
+        target: "price-list.pdf",
+        content: "Starter plan is $19/month. Pro plan is $49/month.",
+      },
+    ];
+    const result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use the attached price list to update our posts.",
+        sourceExcerpts,
+        candidateSummary: summary,
+      },
+      inspectEval as never,
+    );
+    expect(result.approved).toBe(true);
+    expect(capturedState).toMatchObject({ sourceExcerpts });
+    expect(matchInstructions).toContain("sourceExcerpts");
+    expect(matchInstructions).toContain("cancels, removes, or skips");
+    expect(matchInstructions).toContain("off-topic");
+    expect(matchInstructions).not.toContain(
+      "the source contents are not pasted",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts");
+    expect(groundInstructions).toContain(
+      "contradicts ownerMessage or sourceExcerpts",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts is absent");
+
+    // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
+    const ungroundedEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.9 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.13 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          candidateSummary: summary,
+        },
+        ungroundedEval as never,
+      ),
+    ).toMatchObject({
+      approved: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("facts or prices"),
+    });
+
+    // Truncated or oversized sourceExcerpts fail closed with zero Jev calls.
+    const neverCalled = vi.fn();
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts,
+          sourceExcerptsTruncated: true,
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts: [
+            {
+              tool: "read_file",
+              target: "huge.pdf",
+              content: "x".repeat(24_001),
+            },
+          ],
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
+
+  it("cancels removed alsoOn video copies and creates added ones without resurrecting unchanged missing copies", () => {
+    const baseVideo = entry("vid-1", "2026-12-06", "youtube", {
+      format: "talking_video",
+      script: "Why teams ship faster every week.",
+      alsoOn: ["linkedin", "tiktok"],
+    });
+    const nextVideo = entry("vid-1", "2026-12-06", "youtube", {
+      format: "talking_video",
+      script: "Why teams ship faster every week.",
+      alsoOn: ["instagram", "tiktok"],
+    });
+    const mainPost = {
+      ...post("p-main", "vid-1", "2026-12-06T09:00:00Z", {
+        provider: "youtube",
+      }),
+      planning: {
+        id: "vid-1",
+        title: "Piece vid-1",
+        format: "talking_video",
+        alsoOn: ["linkedin", "tiktok"],
+      },
+    };
+    const linkedinCopy = {
+      ...post("p-li", "vid-1", "2026-12-06T09:00:00Z", {
+        provider: "linkedin",
+        videoOf: "vid-1",
+      }),
+      planning: {
+        id: "vid-1@linkedin",
+        title: "Piece vid-1",
+        format: "talking_video",
+        videoOf: "vid-1",
+      },
+    };
+    // tiktok copy was previously canceled (absent from posts), linkedin exists.
+    const ops = cmoChangeOps({
+      base: [baseVideo],
+      candidate: [nextVideo],
+      posts: [mainPost, linkedinCopy],
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(
+      ops.map((op) => ({
+        kind: op.kind,
+        entryId: op.entryId,
+        postId: "post" in op ? op.post.id : null,
+        provider: "provider" in op ? op.provider : null,
+        videoOf: "entry" in op ? (op.entry.videoOf ?? null) : null,
+        rewrite: op.kind === "update" ? op.rewrite : null,
+      })),
+    ).toEqual([
+      {
+        kind: "cancel",
+        entryId: "vid-1",
+        postId: "p-li",
+        provider: null,
+        videoOf: null,
+        rewrite: null,
+      },
+      {
+        kind: "update",
+        entryId: "vid-1",
+        postId: "p-main",
+        provider: null,
+        videoOf: null,
+        rewrite: false,
+      },
+      {
+        kind: "create",
+        entryId: "vid-1@instagram",
+        postId: null,
+        provider: "instagram",
+        videoOf: "vid-1",
+        rewrite: null,
+      },
+    ]);
+
+    // Shaped video destination (x) works when videoShapes is enabled.
+    const shapedOps = cmoChangeOps({
+      base: [baseVideo],
+      candidate: [
+        entry("vid-1", "2026-12-06", "youtube", {
+          format: "talking_video",
+          script: "Why teams ship faster every week.",
+          alsoOn: ["linkedin", "tiktok", "x"],
+        }),
+      ],
+      posts: [mainPost, linkedinCopy],
+      videoShapes: true,
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(
+      shapedOps.find((op) => op.kind === "create" && op.entryId === "vid-1@x"),
+    ).toMatchObject({
+      kind: "create",
+      entryId: "vid-1@x",
+      provider: "x",
+      entry: {
+        format: "video",
+        videoOf: "vid-1",
+        videoOfTalking: true,
+      },
+    });
+  });
+
+  it("detects every video and image render-input change (including hookLine and clearing presenter)", () => {
+    const baseShort = {
+      id: "s1",
+      title: "Short 1",
+      format: "short",
+      shortFormat: "voiceover" as const,
+      hookLine: "Old hook",
+      script: "Keep it simple.",
+      languageCode: "en",
+      visual: "Clean workspace",
+      visualFileIds: ["file-1"],
+      presenter: "Ada",
+      voice: "Nova",
+      styleReferenceId: "ref-1",
+      pictureKind: "bold graphic" as const,
+      headline: "Fast launch",
+      slides: ["Slide 1"],
+      slideHeadlines: ["Hook 1"],
+    };
+    expect(mediaInputsChanged(null, baseShort)).toBe(false);
+    expect(videoInputsChanged(null, baseShort)).toBe(false);
+    expect(mediaInputsChanged(baseShort, { ...baseShort })).toBe(false);
+    expect(
+      videoInputsChanged(baseShort, { ...baseShort, hookLine: "New hook" }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(baseShort, { ...baseShort, presenter: undefined }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(baseShort, { ...baseShort, languageCode: "de" }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(baseShort, { ...baseShort, shortFormat: "top_three" }),
+    ).toBe(true);
+    expect(
+      videoInputsChanged(baseShort, {
+        ...baseShort,
+        visualFileIds: ["file-2"],
+      }),
+    ).toBe(true);
+    const changedHeadline = { ...baseShort, headline: "Other" };
+    expect(videoInputsChanged(baseShort, changedHeadline)).toBe(false);
+    expect(mediaInputsChanged(baseShort, changedHeadline)).toBe(true);
+    expect(
+      mediaInputsChanged(baseShort, {
+        ...baseShort,
+        styleReferenceId: "ref-2",
+      }),
+    ).toBe(true);
+    expect(
+      mediaInputsChanged(baseShort, {
+        ...baseShort,
+        slides: ["Slide 1", "Slide 2"],
+      }),
+    ).toBe(true);
+  });
+
+  it("detects truncation markers from both persistedToolResult and source readers", () => {
+    const sharedPrefix = `Retail price: $99/month. ${"catalog ".repeat(2_600)}`;
+    const sheetA = persistedToolResult(
+      { text: `${sharedPrefix} Wholesale price: $19/month.` },
+      "read_file",
+    );
+    const sheetB = persistedToolResult(
+      { text: `${sharedPrefix} Wholesale price: $49/month.` },
+      "read_file",
+    );
+    // Production serializer clips past 16 KB into identical previews with truncated: true.
+    expect(sheetA).toEqual(sheetB);
+    expect(hasSourceResultTruncation(sheetA)).toBe(true);
+    expect(
+      hasSourceResultTruncation({ truncated: true, text: "partial" }),
+    ).toBe(true);
+    expect(hasSourceResultTruncation({ nested: { _truncated: true } })).toBe(
+      true,
+    );
+    expect(hasSourceResultTruncation({ items: ["ok", "[Truncated]"] })).toBe(
+      true,
+    );
+    expect(hasSourceResultTruncation({ hasMore: true, items: [] })).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        coverage: { omittedCount: 2 },
+        messages: [],
+      }),
+    ).toBe(true);
+    expect(hasSourceResultTruncation({ more: 3, rows: [] })).toBe(true);
+    expect(hasSourceResultTruncation({ partial: true, text: "excerpt" })).toBe(
+      true,
+    );
+    expect(
+      hasSourceResultTruncation({
+        truncated: false,
+        hasMore: false,
+        more: 0,
+        omittedCount: 0,
+        text: "Complete price list: $19/month.",
+      }),
+    ).toBe(false);
   });
 });

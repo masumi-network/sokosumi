@@ -41,7 +41,10 @@ import {
   withdrawBrandBrainFix,
 } from "@/services/brand-brain.service";
 import { isCmoProjectUnpaid } from "@/services/cmo-billing.service";
-import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
+import {
+  cmoApplyLogOf,
+  hasOpenCmoApply,
+} from "@/services/cmo-change-apply.service";
 import {
   CmoConflictError,
   CmoNotFoundError,
@@ -1639,8 +1642,12 @@ export async function saveCmoStrategy(
     part?: CmoStrategySavePart;
     /** A rhythm or production turn: it builds on the approved version. */
     executing?: boolean;
-    /** Core-internal (cmoApplyChanges): build a fresh candidate strictly on this pinned version, never an unrelated pending draft. */
+    /** Core-internal (cmoApplyChanges / cmo-month-writer): pin a candidate patch or piece write to this approved version. */
     baseVersionId?: string;
+    /** Core-internal (cmo-production turns): expected approvedAt timestamp (ms) of the strategy being produced. */
+    expectedApprovedAtMs?: number;
+    /** Core-internal (cmo-month-writer): expected post revisions captured when production read the month. */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
     /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
     candidateId?: string;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
@@ -1685,44 +1692,69 @@ export async function saveCmoStrategy(
     .find((problem) => problem !== null);
   if (alsoOn && options.turnId) throw unprocessableEntity(alsoOn);
   if (options.part === "pieces") {
-    // Pieces write the approved version's Social posts and never a plan.
-    const approved = await approvedMarketingStrategy(cuso.projectId, db);
-    if (!approved) {
-      throw new CmoConflictError(
-        "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
-      );
-    }
-    if (options.turnId && referenceLibraryAvailable()) {
-      const problem = await pictureStyleProblem(
-        db,
+    const writePieces = async (tx: Prisma.TransactionClient) => {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${cuso.projectId}::uuid FOR UPDATE`;
+      // Pieces write the approved version's Social posts and never a plan.
+      const approved = await approvedMarketingStrategy(cuso.projectId, tx);
+      if (!approved) {
+        throw new CmoConflictError(
+          "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
+        );
+      }
+      if (options.baseVersionId && approved.id !== options.baseVersionId) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (
+        options.expectedApprovedAtMs !== undefined &&
+        approved.approvedAt?.getTime() !== options.expectedApprovedAtMs
+      ) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (await hasOpenCmoApply(tx, cuso.projectId)) {
+        throw new CmoConflictError(
+          "A strategy change is currently being applied to this project; wait for it to finish before writing pieces",
+        );
+      }
+      if (options.turnId && referenceLibraryAvailable()) {
+        const problem = await pictureStyleProblem(
+          tx,
+          approved,
+          (strategy.calendar ?? []) as CmoCalendarEntry[],
+          options.pictureKinds ?? false,
+        );
+        if (problem) throw unprocessableEntity(problem);
+        const scene = options.sceneVisuals
+          ? cmoSceneVisualProblem(
+              ((strategy.calendar ?? []) as CmoCalendarEntry[]).filter(
+                (entry) => entry.status !== "skipped",
+              ),
+            )
+          : null;
+        if (scene) throw unprocessableEntity(scene);
+      }
+      await planMarketingStrategyPosts(tx, {
+        version: approved,
+        workspaceId: cuso.workspaceId,
+        entries: (strategy.calendar ?? []) as CmoCalendarEntry[],
+        creator:
+          "sokoBotId" in where
+            ? { sokoBotId: cuso.sokoBotId }
+            : { userId: where.userId },
+        ...(options.expectedPostRevisions
+          ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
+      });
+      return keepFilePieces(
+        tx,
         approved,
         (strategy.calendar ?? []) as CmoCalendarEntry[],
-        options.pictureKinds ?? false,
       );
-      if (problem) throw unprocessableEntity(problem);
-      const scene = options.sceneVisuals
-        ? cmoSceneVisualProblem(
-            ((strategy.calendar ?? []) as CmoCalendarEntry[]).filter(
-              (entry) => entry.status !== "skipped",
-            ),
-          )
-        : null;
-      if (scene) throw unprocessableEntity(scene);
-    }
-    await planMarketingStrategyPosts(db, {
-      version: approved,
-      workspaceId: cuso.workspaceId,
-      entries: (strategy.calendar ?? []) as CmoCalendarEntry[],
-      creator:
-        "sokoBotId" in where
-          ? { sokoBotId: cuso.sokoBotId }
-          : { userId: where.userId },
-    });
-    return keepFilePieces(
-      db,
-      approved,
-      (strategy.calendar ?? []) as CmoCalendarEntry[],
-    );
+    };
+    return db === prisma ? prisma.$transaction(writePieces) : writePieces(db);
   }
   const own = options.baseVersionId
     ? options.candidateId

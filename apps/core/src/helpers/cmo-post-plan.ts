@@ -111,6 +111,27 @@ export function postWritten(
   );
 }
 
+function normalizedTrim(value: string | undefined): string {
+  return value?.trim() ?? "";
+}
+
+function normalizedLower(value: string | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
+function normalizedStringList(values: readonly string[] | undefined): string[] {
+  return (values ?? []).map((item) => item.trim());
+}
+
+function stringListEqual(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  const a = normalizedStringList(left);
+  const b = normalizedStringList(right);
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 /** Whether a talking video's post now speaks other words, or with another presenter or voice. */
 export function spokenChanged(
   before: SocialPostPlanning | null | undefined,
@@ -119,8 +140,71 @@ export function spokenChanged(
   if (!before?.script?.trim()) return false;
   return (
     before.script.trim() !== after.script?.trim() ||
-    (before.presenter ?? "").toLowerCase() !==
-      (after.presenter ?? "").toLowerCase() ||
-    (before.voice ?? "").toLowerCase() !== (after.voice ?? "").toLowerCase()
+    normalizedLower(before.presenter) !== normalizedLower(after.presenter) ||
+    normalizedLower(before.voice) !== normalizedLower(after.voice)
+  );
+}
+
+/** Video render inputs shared between a parent video post and its `videoOf` copies. */
+export type VideoRenderInputs = Pick<
+  SocialPostPlanning,
+  | "script"
+  | "presenter"
+  | "voice"
+  | "shortFormat"
+  | "hookLine"
+  | "languageCode"
+  | "visual"
+  | "visualFileIds"
+>;
+
+/** Whether any video render input used by the media maker changed. */
+export function videoInputsChanged(
+  before: SocialPostPlanning | null | undefined,
+  after: VideoRenderInputs,
+): boolean {
+  if (!before) return false;
+  return (
+    normalizedTrim(before.script) !== normalizedTrim(after.script) ||
+    normalizedLower(before.presenter) !== normalizedLower(after.presenter) ||
+    normalizedLower(before.voice) !== normalizedLower(after.voice) ||
+    normalizedTrim(before.shortFormat) !== normalizedTrim(after.shortFormat) ||
+    normalizedTrim(before.hookLine) !== normalizedTrim(after.hookLine) ||
+    normalizedLower(before.languageCode) !==
+      normalizedLower(after.languageCode) ||
+    normalizedTrim(before.visual) !== normalizedTrim(after.visual) ||
+    !stringListEqual(before.visualFileIds, after.visualFileIds)
+  );
+}
+
+/** Whether any image, carousel, or video render input used by the media maker changed. */
+export function mediaInputsChanged(
+  before: SocialPostPlanning | null | undefined,
+  after: Pick<
+    SocialPostPlanning,
+    | "script"
+    | "presenter"
+    | "voice"
+    | "shortFormat"
+    | "hookLine"
+    | "languageCode"
+    | "visual"
+    | "visualFileIds"
+    | "styleReferenceId"
+    | "pictureKind"
+    | "headline"
+    | "slides"
+    | "slideHeadlines"
+  >,
+): boolean {
+  if (!before) return false;
+  return (
+    videoInputsChanged(before, after) ||
+    normalizedTrim(before.styleReferenceId) !==
+      normalizedTrim(after.styleReferenceId) ||
+    normalizedTrim(before.pictureKind) !== normalizedTrim(after.pictureKind) ||
+    normalizedTrim(before.headline) !== normalizedTrim(after.headline) ||
+    !stringListEqual(before.slides, after.slides) ||
+    !stringListEqual(before.slideHeadlines, after.slideHeadlines)
   );
 }

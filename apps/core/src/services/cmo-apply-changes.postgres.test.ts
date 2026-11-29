@@ -35,6 +35,7 @@ import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   applyCmoChange,
+  loadTurnSourceExcerpts,
   ownerChatApproves,
   recoverStaleCmoApplies,
 } from "@/services/cmo-apply-changes.service";
@@ -46,8 +47,11 @@ import {
   runCmoApplyUndoStep,
   setCmoApplyState,
 } from "@/services/cmo-change-apply.service";
-import { CmoConflictError } from "@/services/cmo-cuso.service";
-import { cmoWriterPieces } from "@/services/cmo-production.service";
+import { CmoConflictError, findCusoForBot } from "@/services/cmo-cuso.service";
+import {
+  cmoWriterPieces,
+  readCmoProduction,
+} from "@/services/cmo-production.service";
 import { saveCmoStrategy } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
@@ -251,12 +255,12 @@ afterEach(async () => {
     });
     const ids = workspaces.map((workspace) => workspace.id);
     await withFixtureSchemas(async (tx) => {
-      await tx.sokoBotTurn.deleteMany({ where: { workspaceId: { in: ids } } });
-      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.socialPost.deleteMany({
         where: { workspaceId: { in: ids }, quotedPostId: { not: null } },
       });
       await tx.socialPost.deleteMany({ where: { workspaceId: { in: ids } } });
+      await tx.sokoBotTurn.deleteMany({ where: { workspaceId: { in: ids } } });
+      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.projectSocialConnection.deleteMany({
         where: { project: { workspaceId: { in: ids } } },
       });
@@ -4172,5 +4176,1559 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         authorized as never,
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
+  });
+
+  it("materializes drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating published or failed posts (Gap #1a)", async () => {
+    const world = await seed();
+    const unskipBase: CmoCalendarEntry = {
+      ...entry("unskip", 3, "linkedin", "Skipped LinkedIn post."),
+      status: "skipped",
+    };
+    const unmatEditBase = entry(
+      "unmat-edit",
+      4,
+      "linkedin",
+      "Original unmaterialized booking brief.",
+    );
+    const wasCanceledBase = entry(
+      "was-canceled",
+      5,
+      "x",
+      "Original canceled X post.",
+    );
+    const unmatKeepBase = entry(
+      "unmat-keep",
+      6,
+      "linkedin",
+      "Untouched unmaterialized post.",
+    );
+    const alreadyPubBase = entry(
+      "already-pub",
+      2,
+      "x",
+      "Already published early.",
+    );
+    const alreadyFailedBase = entry(
+      "already-failed",
+      3,
+      "x",
+      "Already failed publish.",
+    );
+
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: {
+        plan: jsonInput(
+          plan([
+            unskipBase,
+            unmatEditBase,
+            wasCanceledBase,
+            unmatKeepBase,
+            alreadyPubBase,
+            alreadyFailedBase,
+          ]),
+        ),
+      },
+      select: { updatedAt: true },
+    });
+
+    // Seed a CANCELED post for was-canceled, a PUBLISHED post for already-pub,
+    // and a FAILED post for already-failed. Leave unskip, unmat-edit, and unmat-keep
+    // with zero SocialPost rows.
+    await prisma.socialPost.createMany({
+      data: [
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Old canceled text",
+          status: "CANCELED",
+          canceledAt: new Date(),
+          scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "was-canceled",
+            title: "Piece was-canceled",
+            format: "post",
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Already published text",
+          status: "PUBLISHED",
+          publishedAt: new Date(),
+          scheduledAt: new Date(`${day(2)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "already-pub",
+            title: "Piece already-pub",
+            format: "post",
+          }),
+        },
+        {
+          projectId: world.projectId,
+          workspaceId: world.workspaceId,
+          provider: "x",
+          text: "Already failed text",
+          status: "FAILED",
+          lastError: "503 error",
+          scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+          timezone: "UTC",
+          creatorUserId: world.ownerId,
+          marketingStrategyId: world.baseId,
+          planning: jsonInput({
+            id: "already-failed",
+            title: "Piece already-failed",
+            format: "post",
+          }),
+        },
+      ],
+    });
+
+    const cand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            { ...unskipBase, status: "idea" },
+            {
+              ...unmatEditBase,
+              brief: "Updated booking brief with verified customer proof.",
+            },
+            {
+              ...wasCanceledBase,
+              brief: "Fresh X pitch replacing the canceled draft.",
+            },
+            unmatKeepBase,
+            { ...alreadyPubBase, brief: "Edited brief on published entry." },
+            { ...alreadyFailedBase, brief: "Edited brief on failed entry." },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+
+    const outcome = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseRow.updatedAt.toISOString(),
+      },
+    });
+    expect(outcome.applied).toBe(true);
+    if (outcome.applied) {
+      expect(outcome.refused).toEqual([]);
+      expect(outcome.receipts).toHaveLength(3);
+      expect(outcome.receipts).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('Added a linkedin draft "Piece unskip"'),
+          expect.stringContaining('Added a linkedin draft "Piece unmat-edit"'),
+          expect.stringContaining('Added a x draft "Piece was-canceled"'),
+        ]),
+      );
+    }
+
+    const candDrafts = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        marketingStrategyId: cand.id,
+        status: "DRAFT",
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    const createdByEntry = new Map(
+      candDrafts
+        .map((row) => {
+          const planId = (row.planning as { id?: string } | null)?.id;
+          return planId ? ([planId, row] as const) : null;
+        })
+        .filter(
+          (pair): pair is readonly [string, (typeof candDrafts)[number]] =>
+            Boolean(pair),
+        ),
+    );
+    expect(createdByEntry.has("unskip")).toBe(true);
+    expect(createdByEntry.get("unmat-edit")?.text).toContain(
+      "Updated booking brief with verified customer proof.",
+    );
+    expect(createdByEntry.get("was-canceled")?.text).toContain(
+      "Fresh X pitch replacing the canceled draft.",
+    );
+    expect(createdByEntry.has("unmat-keep")).toBe(false);
+    expect(createdByEntry.has("already-pub")).toBe(false);
+    expect(createdByEntry.has("already-failed")).toBe(false);
+
+    // Original PUBLISHED and FAILED posts remain untouched with no duplicates.
+    const pubRows = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        planning: { path: ["id"], equals: "already-pub" },
+      },
+      select: { status: true },
+    });
+    expect(pubRows).toEqual([{ status: "PUBLISHED" }]);
+    const failedRows = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        planning: { path: ["id"], equals: "already-failed" },
+      },
+      select: { status: true },
+    });
+    expect(failedRows).toEqual([{ status: "FAILED" }]);
+
+    // Part 2: Rollback cleanly cancels a newly materialized draft for an edited
+    // unmaterialized base entry if commit fails (base_changed).
+    const approvedNow = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand.id },
+      select: { updatedAt: true },
+    });
+    const rollbackCand = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            { ...unskipBase, status: "idea" },
+            {
+              ...unmatEditBase,
+              brief: "Updated booking brief with verified customer proof.",
+            },
+            {
+              ...wasCanceledBase,
+              brief: "Fresh X pitch replacing the canceled draft.",
+            },
+            {
+              ...unmatKeepBase,
+              brief: "Edited unmaterialized entry that will roll back.",
+            },
+            { ...alreadyPubBase, brief: "Edited brief on published entry." },
+            { ...alreadyFailedBase, brief: "Edited brief on failed entry." },
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCreate = socialPosts.createPlannedSocialPost;
+    let rolledBackPostId: string | undefined;
+    const createSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const res = await realCreate(input);
+        rolledBackPostId = res.id;
+        await prisma.marketingStrategy.update({
+          where: { id: cand.id },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const rbOutcome = await applyCmoChange({
+        candidateId: rollbackCand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: cand.id,
+          updatedAt: approvedNow.updatedAt.toISOString(),
+        },
+      });
+      expect(rbOutcome.applied).toBe(false);
+    } finally {
+      createSpy.mockRestore();
+    }
+    expect(rolledBackPostId).toBeDefined();
+    expect((await read(rolledBackPostId!)).status).toBe("CANCELED");
+  });
+
+  it("prevents duplicate active drafts when production races apply on an unmaterialized entry (Finding 1)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const unmatBase = entry(
+      "race-entry",
+      4,
+      "x",
+      "Original unmaterialized brief.",
+    );
+    const unmatNext = entry(
+      "race-entry",
+      4,
+      "x",
+      "Owner-approved updated brief with $19 pricing.",
+    );
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([unmatBase])) },
+      select: { updatedAt: true },
+    });
+
+    // (a) saveCmoStrategy(part: "pieces") MUST reject with CmoConflictError while an apply is open.
+    const candA = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([unmatNext])),
+      },
+      select: { id: true },
+    });
+    await beginCmoChangeApply({
+      candidateId: candA.id,
+      baseVersionId: world.baseId,
+      baseUpdatedAt: baseRow.updatedAt.toISOString(),
+      actorUserId: world.ownerId,
+    });
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: bot.id },
+        { calendar: [unmatBase] },
+        { part: "pieces" },
+      ),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+    await setCmoApplyState(candA.id, "undoing");
+    await setCmoApplyState(candA.id, "undone");
+
+    // (b) If a concurrent writer materializes the entry on base BEFORE createPlannedSocialPost,
+    // createPlannedSocialPost throws PlannedSocialPostEntryExistsError and apply rolls back
+    // (NOT soft-refused + committed with stale draft!).
+    const candB = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([unmatNext])),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realCreate = socialPosts.createPlannedSocialPost;
+    const preCreateSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        await planMarketingStrategyPosts(prisma, {
+          version: { id: world.baseId, projectId: world.projectId },
+          workspaceId: world.workspaceId,
+          entries: [unmatBase],
+          creator: { sokoBotId: bot.id },
+        });
+        return realCreate(input);
+      });
+    try {
+      const outB = await applyCmoChange({
+        candidateId: candB.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(outB.applied).toBe(false);
+    } finally {
+      preCreateSpy.mockRestore();
+    }
+    const activeAfterB = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        status: { not: "CANCELED" },
+        planning: { path: ["id"], equals: "race-entry" },
+      },
+      select: { id: true, marketingStrategyId: true },
+    });
+    expect(activeAfterB).toHaveLength(1);
+    expect(activeAfterB[0]?.marketingStrategyId).toBe(world.baseId);
+    const stillApprovedB = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { approvedAt: true },
+    });
+    expect(stillApprovedB.approvedAt).not.toBeNull();
+
+    // Clean up the base draft before testing commit-time overlap detection.
+    await prisma.socialPost.deleteMany({
+      where: {
+        projectId: world.projectId,
+        planning: { path: ["id"], equals: "race-entry" },
+      },
+    });
+
+    // (c) If a concurrent writer materializes the entry on base AFTER createPlannedSocialPost
+    // and BEFORE commitCmoChangeApply, commit returns base_changed and rolls back candidate's draft.
+    const candC = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([unmatNext])),
+      },
+      select: { id: true },
+    });
+    let candDraftId: string | undefined;
+    const postCreateSpy = vi
+      .spyOn(socialPosts, "createPlannedSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const made = await realCreate(input);
+        candDraftId = made.id;
+        await planMarketingStrategyPosts(prisma, {
+          version: { id: world.baseId, projectId: world.projectId },
+          workspaceId: world.workspaceId,
+          entries: [unmatBase],
+          creator: { sokoBotId: bot.id },
+        });
+        return made;
+      });
+    try {
+      const outC = await applyCmoChange({
+        candidateId: candC.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(outC.applied).toBe(false);
+    } finally {
+      postCreateSpy.mockRestore();
+    }
+    expect(candDraftId).toBeDefined();
+    expect((await read(candDraftId!)).status).toBe("CANCELED");
+    const activeAfterC = await prisma.socialPost.findMany({
+      where: {
+        projectId: world.projectId,
+        status: { not: "CANCELED" },
+        planning: { path: ["id"], equals: "race-entry" },
+      },
+      select: { id: true, marketingStrategyId: true },
+    });
+    expect(activeAfterC).toHaveLength(1);
+    expect(activeAfterC[0]?.marketingStrategyId).toBe(world.baseId);
+  });
+
+  it("never drops an approved presenter-only edit when production materializes mid-verify, and updates the materialized video on retry (Finding 2)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const vidBase: CmoCalendarEntry = {
+      ...entry("vid-pres", 4, "x", "Show our checkout speed."),
+      format: "talking_video",
+      script: "Watch a checkout finish in two seconds.",
+      presenter: "Ada",
+      voice: "warm",
+    };
+    const vidNext: CmoCalendarEntry = {
+      ...vidBase,
+      presenter: "Ben",
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([vidBase])) },
+      select: { updatedAt: true },
+    });
+    const cand1 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([vidNext])),
+      },
+      select: { id: true },
+    });
+
+    // Part A: Production materializes the old presenter ("Ada") DURING verification.
+    // applyCmoChange MUST reject the op-set drift (create -> update) instead of approving silently.
+    const raced = await applyCmoChange({
+      candidateId: cand1.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseRow.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage: "Switch the presenter on our talking video to Ben.",
+        verify: async () => {
+          await planMarketingStrategyPosts(prisma, {
+            version: { id: world.baseId, projectId: world.projectId },
+            workspaceId: world.workspaceId,
+            entries: [vidBase],
+            creator: { sokoBotId: bot.id },
+          });
+          return { approved: true, costUsd: 0 };
+        },
+      },
+    });
+    expect(raced.applied).toBe(false);
+    const baseStillApproved = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { approvedAt: true, updatedAt: true },
+    });
+    expect(baseStillApproved.approvedAt).not.toBeNull();
+
+    // Give the materialized post a written caption + recorded video media + linked copy.
+    const materialized = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        projectId: world.projectId,
+        marketingStrategyId: world.baseId,
+        status: { not: "CANCELED" },
+        planning: { path: ["id"], equals: "vid-pres" },
+      },
+      select: { id: true },
+    });
+    await prisma.socialPost.update({
+      where: { id: materialized.id },
+      data: {
+        text: "Custom written caption kept across presenter change.",
+        status: "SCHEDULED",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        media: jsonInput([
+          {
+            fileUrl: "https://cdn.example.test/ada-video.mp4",
+            mimeType: "video/mp4",
+            kind: "video",
+            name: "ada-video.mp4",
+            pathname: "drive/users/apply/ada-video.mp4",
+            size: 1024,
+          },
+        ]),
+      },
+    });
+    const copy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "linkedin",
+        text: "LinkedIn copy caption.",
+        status: "SCHEDULED",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        media: jsonInput([
+          {
+            fileUrl: "https://cdn.example.test/ada-video.mp4",
+            mimeType: "video/mp4",
+            kind: "video",
+            name: "ada-video.mp4",
+            pathname: "drive/users/apply/ada-video.mp4",
+            size: 1024,
+          },
+        ]),
+        planning: jsonInput({
+          id: "vid-pres@linkedin",
+          title: vidBase.title,
+          format: "talking_video",
+          script: vidBase.script,
+          presenter: "Ada",
+          voice: "warm",
+          videoOf: "vid-pres",
+          videoOfTalking: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    // Part B: Next apply against the materialized post replans as update(rewrite: false),
+    // updates presenter to Ben, clears old video recording on main + linked copy,
+    // preserves the written caption, and approves cleanly!
+    const cand2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([vidNext])),
+      },
+      select: { id: true },
+    });
+    const retried = await applyCmoChange({
+      candidateId: cand2.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: baseStillApproved.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage: "Switch the presenter on our talking video to Ben.",
+        verify: async () => ({ approved: true, costUsd: 0 }),
+      },
+    });
+    expect(retried.applied).toBe(true);
+    if (retried.applied) {
+      expect(retried.receipts).toHaveLength(1);
+      expect(retried.receipts[0]).toContain("Updated the x post");
+    }
+    const updatedMain = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: materialized.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    expect(
+      (updatedMain.planning as { presenter?: string } | null)?.presenter,
+    ).toBe("Ben");
+    expect(updatedMain.text).toBe(
+      "Custom written caption kept across presenter change.",
+    );
+    expect(updatedMain.status).toBe("DRAFT");
+    expect(updatedMain.media).toEqual([]);
+    const updatedCopy = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: copy.id },
+      select: { status: true, media: true, planning: true },
+    });
+    expect(
+      (updatedCopy.planning as { presenter?: string } | null)?.presenter,
+    ).toBe("Ben");
+    expect(updatedCopy.status).toBe("DRAFT");
+    expect(updatedCopy.media).toEqual([]);
+  });
+
+  it("excludes active/unapproved candidate drafts from listOutsidePlanUpcomingPosts and fails closed on stale strategy snapshots (Finding 3)", async () => {
+    const world = await seed();
+    // Create an active applying candidate with a newly created draft.
+    await beginCmoChangeApply({
+      candidateId: world.candidateId,
+      baseVersionId: world.baseId,
+      baseUpdatedAt: world.baseUpdatedAt,
+      actorUserId: world.ownerId,
+    });
+    const activeCandDraft = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.candidateId,
+        provider: "x",
+        text: "In-flight competing candidate draft.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "add",
+          title: "Piece add",
+          format: "post",
+          applyCreateOpId: randomUUID(),
+        }),
+      },
+      select: { id: true },
+    });
+    const standalone = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        text: "Genuine standalone post.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+      },
+      select: { id: true },
+    });
+
+    const planIds = new Set(BASE.map((item) => item.id));
+    // Against the approved base: active candidate draft MUST be excluded, standalone included.
+    const liveOutside = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: world.baseId,
+      planIds,
+    });
+    expect(liveOutside.incomplete).toBeUndefined();
+    expect(liveOutside.items.map((item) => item.id)).toEqual([standalone.id]);
+    expect(liveOutside.items.map((item) => item.id)).not.toContain(
+      activeCandDraft.id,
+    );
+
+    // Against null or an unapproved strategy while an approved strategy has primary posts:
+    // MUST fail closed (incomplete: true, items: []) instead of exposing approved primary posts!
+    const staleNull = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: null,
+      planIds: new Set(),
+    });
+    expect(staleNull).toEqual({ items: [], more: 0, incomplete: true });
+
+    const stalePending = await listOutsidePlanUpcomingPosts({
+      projectId: world.projectId,
+      strategyId: world.candidateId,
+      planIds: new Set(),
+    });
+    expect(stalePending).toEqual({ items: [], more: 0, incomplete: true });
+  });
+
+  it("loads completed source-read tool calls in order and marks truncation over budget (Finding 4)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        clientTurnId: `turn-${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage: "Use the attached price list and pricing page.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotToolCall.createMany({
+      data: [
+        {
+          turnId: turn.id,
+          toolCallId: "tc-file-1",
+          capability: "read_file",
+          inputHash: "hash-file-1",
+          status: "COMPLETED",
+          input: jsonInput({ fileId: "file-price-1" }),
+          result: jsonInput({
+            name: "price-list.pdf",
+            text: "Starter plan is $19/month.",
+          }),
+        },
+        {
+          turnId: turn.id,
+          toolCallId: "tc-web-2",
+          capability: "web_fetch",
+          inputHash: "hash-web-2",
+          status: "COMPLETED",
+          input: jsonInput({ url: "https://example.test/pricing" }),
+          result: jsonInput({
+            output: "Pro plan is $49/month with unlimited seats.",
+            sources: ["https://example.test/pricing"],
+          }),
+        },
+        {
+          turnId: turn.id,
+          toolCallId: "tc-failed-3",
+          capability: "web_fetch",
+          inputHash: "hash-failed-3",
+          status: "FAILED",
+          input: jsonInput({ url: "https://example.test/404" }),
+          result: jsonInput({ output: "Not found" }),
+        },
+        {
+          turnId: turn.id,
+          toolCallId: "tc-other-4",
+          capability: "save_strategy",
+          inputHash: "hash-other-4",
+          status: "COMPLETED",
+          input: jsonInput({ part: "patch" }),
+          result: jsonInput({ versionId: world.candidateId }),
+        },
+      ],
+    });
+
+    const loaded = await loadTurnSourceExcerpts(turn.id);
+    expect(loaded.truncated).toBe(false);
+    expect(loaded.excerpts).toHaveLength(2);
+    expect(loaded.excerpts[0]).toMatchObject({
+      tool: "read_file",
+      target: "file-price-1",
+      content: expect.stringContaining("$19/month"),
+    });
+    expect(loaded.excerpts[1]).toEqual({
+      tool: "web_fetch",
+      target: "https://example.test/pricing",
+      content: "Pro plan is $49/month with unlimited seats.",
+    });
+
+    // Adding an oversized source read marks truncated: true (fail closed).
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: turn.id,
+        toolCallId: "tc-huge-5",
+        capability: "read_file",
+        inputHash: "hash-huge-5",
+        status: "COMPLETED",
+        input: jsonInput({ fileId: "file-huge" }),
+        result: jsonInput({ text: "x".repeat(25_000) }),
+      },
+    });
+    const overBudget = await loadTurnSourceExcerpts(turn.id);
+    expect(overBudget.truncated).toBe(true);
+  });
+
+  it("refuses late production saveCmoStrategy(part: 'pieces') after an approved move or same-version revision bump (Gap 1)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const cuso = await findCusoForBot(bot.id);
+    expect(cuso).not.toBeNull();
+
+    // Capture production read BEFORE owner's 3-day move (day(2) -> day(5)).
+    const prodRead = await readCmoProduction(cuso!, {
+      connected: new Set(["x"]),
+      subscribed: true,
+      now: new Date(),
+    });
+    expect(prodRead.version?.id).toBe(world.baseId);
+    const moveRevBefore = prodRead.postRevisions.get(world.posts.move.id);
+    expect(moveRevBefore).toBeTypeOf("number");
+
+    // Owner applies a 3-day move (day(2) -> day(5)), approving a new strategy version.
+    const movedCand = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [entry("move", 5, "x")] },
+      { part: "patch", baseVersionId: world.baseId },
+    );
+    const movedOutcome = await applyCmoChange({
+      candidateId: movedCand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+    });
+    expect(movedOutcome.applied).toBe(true);
+
+    // Late production write carrying the old strategy version MUST reject under lock!
+    const staleEntry: CmoCalendarEntry = {
+      ...entry("move", 2, "x"),
+      id: world.posts.move.id,
+      visual: "Old production scene",
+    };
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: bot.id },
+        { calendar: [staleEntry] },
+        {
+          part: "pieces",
+          baseVersionId: prodRead.version!.id,
+          expectedPostRevisions: { [world.posts.move.id]: moveRevBefore! },
+        },
+      ),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+
+    // Post stays on its moved date (day(5)), never reversed back to day(2).
+    const movedPost = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: world.posts.move.id },
+      select: { scheduledAt: true, revision: true, marketingStrategyId: true },
+    });
+    expect(movedPost.marketingStrategyId).toBe(movedCand.id);
+    expect(movedPost.scheduledAt?.toISOString().slice(0, 10)).toBe(day(5));
+
+    // Even on the SAME approved strategy version, a stale post revision MUST reject!
+    const bumped = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: world.posts.move.id,
+      revision: movedPost.revision,
+      scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+    });
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: bot.id },
+        {
+          calendar: [
+            {
+              ...entry("move", 5, "x"),
+              id: world.posts.move.id,
+              visual: "Late",
+            },
+          ],
+        },
+        {
+          part: "pieces",
+          baseVersionId: movedCand.id,
+          expectedPostRevisions: { [world.posts.move.id]: movedPost.revision },
+        },
+      ),
+    ).rejects.toBeInstanceOf(CmoConflictError);
+
+    const stillOnDay6 = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: world.posts.move.id },
+      select: { scheduledAt: true, revision: true },
+    });
+    expect(stillOnDay6.revision).toBe(bumped.revision);
+    expect(stillOnDay6.scheduledAt?.toISOString().slice(0, 10)).toBe(day(6));
+  });
+
+  it("cancels removed alsoOn video copies, creates added ones, and restores both cleanly on rollback (Gap 2)", async () => {
+    const world = await seed();
+    const liConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "linkedin",
+        externalAccountId: `li-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_li",
+        composioConnectedAccountId: `ca-li-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `linkedin:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const ytConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "youtube",
+        externalAccountId: `yt-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_yt",
+        composioConnectedAccountId: `ca-yt-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `youtube:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const videoMedia = [
+      {
+        pathname: "drive/users/apply/talk.mp4",
+        fileUrl: "https://example.test/talk.mp4",
+        name: "talk.mp4",
+        size: 4096,
+        mimeType: "video/mp4",
+        kind: "video" as const,
+      },
+    ];
+    const baseVid: CmoCalendarEntry = {
+      ...entry("vid-dest", 4, "youtube", "Walkthrough video"),
+      format: "talking_video",
+      script: "Three reasons teams upgrade.",
+      alsoOn: ["linkedin"],
+    };
+    const nextVid: CmoCalendarEntry = {
+      ...baseVid,
+      alsoOn: ["instagram"],
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([baseVid])) },
+      select: { updatedAt: true },
+    });
+    const at = new Date(`${day(4)}T09:00:00Z`);
+    const mainPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: ytConn.id,
+        provider: "youtube",
+        text: "Owner YouTube caption.",
+        media: jsonInput(videoMedia),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "vid-dest",
+          title: baseVid.title,
+          format: "talking_video",
+          brief: baseVid.brief,
+          script: baseVid.script,
+          alsoOn: ["linkedin"],
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+    const liCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: liConn.id,
+        provider: "linkedin",
+        text: "Owner LinkedIn copy caption.",
+        media: jsonInput(videoMedia),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "vid-dest@linkedin",
+          title: baseVid.title,
+          format: "talking_video",
+          brief: baseVid.brief,
+          script: baseVid.script,
+          videoOf: "vid-dest",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    // 1. Force rollback on commit (by bumping base.updatedAt during planSocialPost):
+    // LinkedIn copy MUST return to SCHEDULED and newly created Instagram copy MUST be canceled.
+    const rollbackCand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextVid])) },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realPlan = socialPosts.planSocialPost;
+    const planSpy = vi
+      .spyOn(socialPosts, "planSocialPost")
+      .mockImplementationOnce(async (...args) => {
+        const res = await realPlan(...args);
+        await prisma.marketingStrategy.update({
+          where: { id: world.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const rolled = await applyCmoChange({
+        candidateId: rollbackCand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(rolled.applied).toBe(false);
+    } finally {
+      planSpy.mockRestore();
+    }
+    const liRestored = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liCopy.id },
+      select: { status: true, scheduledAt: true },
+    });
+    expect(liRestored.status).toBe("SCHEDULED");
+    expect(liRestored.scheduledAt?.toISOString()).toBe(at.toISOString());
+    const rolledIg = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: rollbackCand.id,
+        provider: "instagram",
+      },
+      select: { status: true },
+    });
+    expect(rolledIg.every((row) => row.status === "CANCELED")).toBe(true);
+
+    // 2. Clean apply: cancels LinkedIn copy, keeps main scheduled + media, creates Instagram copy.
+    const freshBase = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { updatedAt: true },
+    });
+    const applyCand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextVid])) },
+      select: { id: true },
+    });
+    const applied = await applyCmoChange({
+      candidateId: applyCand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: freshBase.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage:
+          "Drop LinkedIn cross-posting for this video and cross-post it to Instagram instead.",
+        verify: async () => ({ approved: true, costUsd: 0 }),
+      },
+    });
+    expect(applied.applied).toBe(true);
+    if (applied.applied) {
+      expect(applied.refused).toEqual([]);
+      expect(applied.receipts.length).toBe(3);
+    }
+    const liAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liCopy.id },
+      select: { status: true },
+    });
+    expect(liAfter.status).toBe("CANCELED");
+    const mainAfter = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: mainPost.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    expect(mainAfter.status).toBe("SCHEDULED");
+    expect(mainAfter.text).toBe("Owner YouTube caption.");
+    expect(mainAfter.media).toHaveLength(1);
+    expect(
+      (mainAfter.planning as { alsoOn?: string[] } | null)?.alsoOn,
+    ).toEqual(["instagram"]);
+    const igCopies = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: applyCand.id,
+        provider: "instagram",
+        status: { not: "CANCELED" },
+      },
+      select: { status: true, planning: true },
+    });
+    expect(igCopies).toHaveLength(1);
+    expect(igCopies[0]?.status).toBe("DRAFT");
+    expect(igCopies[0]?.planning).toMatchObject({
+      id: "vid-dest@instagram",
+      videoOf: "vid-dest",
+      format: "talking_video",
+    });
+  });
+
+  it("invalidates stale Short MP4 and unschedules main + copy when hookLine changes, preserving authored captions and rollback (Gap 3)", async () => {
+    const world = await seed();
+    const ytConn = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world.projectId,
+        provider: "youtube",
+        externalAccountId: `yt-${randomUUID().slice(0, 8)}`,
+        externalHandle: "acme_yt",
+        composioConnectedAccountId: `ca-yt-${randomUUID().slice(0, 8)}`,
+        status: "active",
+        activeExternalAccountKey: `youtube:${randomUUID().slice(0, 8)}`,
+        connectorUserId: `sokosumi:user:${world.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    const mp4 = [
+      {
+        pathname: "drive/users/apply/short.mp4",
+        fileUrl: "https://example.test/short.mp4",
+        name: "short.mp4",
+        size: 8192,
+        mimeType: "video/mp4",
+        kind: "video" as const,
+      },
+    ];
+    const baseShort: CmoCalendarEntry = {
+      ...entry("short-1", 4, "youtube", "Fast onboarding Short"),
+      format: "short",
+      shortFormat: "voiceover",
+      hookLine: "Old 3-second hook",
+      script: "Watch how teams launch in one click.",
+      alsoOn: ["tiktok"],
+    };
+    const nextShort: CmoCalendarEntry = {
+      ...baseShort,
+      hookLine: "New 3-second hook",
+    };
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([baseShort])) },
+      select: { updatedAt: true },
+    });
+    const at = new Date(`${day(4)}T09:00:00Z`);
+    const mainShort = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: ytConn.id,
+        provider: "youtube",
+        text: "Owner-authored Short caption kept intact.",
+        media: jsonInput(mp4),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "short-1",
+          title: baseShort.title,
+          format: "short",
+          brief: baseShort.brief,
+          shortFormat: "voiceover",
+          hookLine: "Old 3-second hook",
+          script: baseShort.script,
+          alsoOn: ["tiktok"],
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+    const ttCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+        text: "Owner-authored TikTok caption kept intact.",
+        media: jsonInput(mp4),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "short-1@tiktok",
+          title: baseShort.title,
+          format: "video",
+          brief: baseShort.brief,
+          shortFormat: "voiceover",
+          hookLine: "Old 3-second hook",
+          script: baseShort.script,
+          videoOf: "short-1",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    // 1. Rollback check: stale hookLine + MP4 + SCHEDULED restore on both posts.
+    const rollbackCand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextShort])) },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realPlan = socialPosts.planSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "planSocialPost")
+      .mockImplementationOnce(async (...args) => {
+        const res = await realPlan(...args);
+        await prisma.marketingStrategy.update({
+          where: { id: world.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const rolled = await applyCmoChange({
+        candidateId: rollbackCand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(rolled.applied).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    const restoredMain = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: mainShort.id },
+      select: { status: true, media: true, planning: true },
+    });
+    expect(restoredMain.status).toBe("SCHEDULED");
+    expect(restoredMain.media).toHaveLength(1);
+    expect(
+      (restoredMain.planning as { hookLine?: string } | null)?.hookLine,
+    ).toBe("Old 3-second hook");
+    const restoredCopy = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: ttCopy.id },
+      select: { status: true, media: true, planning: true },
+    });
+    expect(restoredCopy.status).toBe("SCHEDULED");
+    expect(restoredCopy.media).toHaveLength(1);
+    expect(
+      (restoredCopy.planning as { hookLine?: string } | null)?.hookLine,
+    ).toBe("Old 3-second hook");
+
+    // 2. Clean apply: updates hookLine, clears MP4, unschedules for render, preserves authored captions.
+    const freshBase = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { updatedAt: true },
+    });
+    const cand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextShort])) },
+      select: { id: true },
+    });
+    const applied = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: freshBase.updatedAt.toISOString(),
+      },
+    });
+    expect(applied.applied).toBe(true);
+    const afterMain = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: mainShort.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    expect(afterMain.status).toBe("DRAFT");
+    expect(afterMain.media).toEqual([]);
+    expect(afterMain.text).toBe("Owner-authored Short caption kept intact.");
+    expect(afterMain.planning).toMatchObject({
+      hookLine: "New 3-second hook",
+      textAuthored: true,
+    });
+    const afterCopy = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: ttCopy.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    expect(afterCopy.status).toBe("DRAFT");
+    expect(afterCopy.media).toEqual([]);
+    expect(afterCopy.text).toBe("Owner-authored TikTok caption kept intact.");
+    expect(afterCopy.planning).toMatchObject({
+      hookLine: "New 3-second hook",
+      textAuthored: true,
+    });
+  });
+
+  it("clears removed presenter from both main post and videoOf copy while keeping Core tracking fields (Gap 4)", async () => {
+    const world = await seed();
+    const mp4 = [
+      {
+        pathname: "drive/users/apply/presenter.mp4",
+        fileUrl: "https://example.test/presenter.mp4",
+        name: "presenter.mp4",
+        size: 4096,
+        mimeType: "video/mp4",
+        kind: "video" as const,
+      },
+    ];
+    const baseTalk: CmoCalendarEntry = {
+      ...entry("talk-clear", 4, "youtube", "Founder update"),
+      format: "talking_video",
+      script: "Here is what shipped this sprint.",
+      presenter: "Ada",
+      voice: "Nova",
+      alsoOn: ["linkedin"],
+    };
+    const { presenter: _removedPresenter, ...nextTalk } = baseTalk;
+    const baseRow = await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([baseTalk])) },
+      select: { updatedAt: true },
+    });
+    const at = new Date(`${day(4)}T09:00:00Z`);
+    const mainTalk = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "youtube",
+        text: "Authored founder video caption.",
+        media: jsonInput(mp4),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "talk-clear",
+          title: baseTalk.title,
+          format: "talking_video",
+          brief: baseTalk.brief,
+          script: baseTalk.script,
+          presenter: "Ada",
+          voice: "Nova",
+          alsoOn: ["linkedin"],
+          applyCreateOpId: "keep-create-op",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+    const liCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "linkedin",
+        text: "Authored LinkedIn video caption.",
+        media: jsonInput(mp4),
+        status: "SCHEDULED",
+        scheduledAt: at,
+        nextAttemptAt: at,
+        scheduledByUserId: world.ownerId,
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "talk-clear@linkedin",
+          title: baseTalk.title,
+          format: "talking_video",
+          brief: baseTalk.brief,
+          script: baseTalk.script,
+          presenter: "Ada",
+          voice: "Nova",
+          videoOf: "talk-clear",
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    // 1. Rollback check: clearing presenter then failing commit restores presenter + MP4 + SCHEDULED on both.
+    const rollbackCand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextTalk])) },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realPlan = socialPosts.planSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "planSocialPost")
+      .mockImplementationOnce(async (...args) => {
+        const res = await realPlan(...args);
+        await prisma.marketingStrategy.update({
+          where: { id: world.baseId },
+          data: { updatedAt: new Date(Date.now() + 60_000) },
+        });
+        return res;
+      });
+    try {
+      const rolled = await applyCmoChange({
+        candidateId: rollbackCand.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(rolled.applied).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    const restoredMain = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: mainTalk.id },
+      select: { status: true, media: true, planning: true },
+    });
+    expect(restoredMain.status).toBe("SCHEDULED");
+    expect(restoredMain.media).toHaveLength(1);
+    expect(
+      (restoredMain.planning as { presenter?: string } | null)?.presenter,
+    ).toBe("Ada");
+    const restoredCopy = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liCopy.id },
+      select: { status: true, media: true, planning: true },
+    });
+    expect(restoredCopy.status).toBe("SCHEDULED");
+    expect(restoredCopy.media).toHaveLength(1);
+    expect(
+      (restoredCopy.planning as { presenter?: string } | null)?.presenter,
+    ).toBe("Ada");
+
+    // 2. Clean apply: presenter is removed on both main post and copy while tracking fields stay.
+    const freshBase = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { updatedAt: true },
+    });
+    const cand = await prisma.marketingStrategy.create({
+      data: { projectId: world.projectId, plan: jsonInput(plan([nextTalk])) },
+      select: { id: true },
+    });
+    const applied = await applyCmoChange({
+      candidateId: cand.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: freshBase.updatedAt.toISOString(),
+      },
+    });
+    expect(applied.applied).toBe(true);
+
+    const afterMain = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: mainTalk.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    const mainPlan = afterMain.planning as Record<string, unknown>;
+    expect("presenter" in mainPlan).toBe(false);
+    expect(mainPlan.voice).toBe("Nova");
+    expect(mainPlan.applyCreateOpId).toBe("keep-create-op");
+    expect(mainPlan.textAuthored).toBe(true);
+    expect(afterMain.status).toBe("DRAFT");
+    expect(afterMain.media).toEqual([]);
+    expect(afterMain.text).toBe("Authored founder video caption.");
+
+    const afterCopy = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: liCopy.id },
+      select: { status: true, text: true, media: true, planning: true },
+    });
+    const copyPlan = afterCopy.planning as Record<string, unknown>;
+    expect("presenter" in copyPlan).toBe(false);
+    expect(copyPlan.voice).toBe("Nova");
+    expect(copyPlan.videoOf).toBe("talk-clear");
+    expect(copyPlan.textAuthored).toBe(true);
+    expect(afterCopy.status).toBe("DRAFT");
+    expect(afterCopy.media).toEqual([]);
+    expect(afterCopy.text).toBe("Authored LinkedIn video caption.");
+  });
+
+  it("marks persistedToolResult-truncated price-sheet receipts as truncated and fails closed in applyCmoChange (Gap 5)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        clientTurnId: `chat:gap5:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage:
+          "Update our wholesale price from the attached price sheet.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    const sharedCatalog = `Retail price: $99/month. ${"product-row ".repeat(2_200)}`;
+    const persistedA = persistedToolResult(
+      { text: `${sharedCatalog} Wholesale price: $19/month.` },
+      "read_file",
+    );
+    const persistedB = persistedToolResult(
+      { text: `${sharedCatalog} Wholesale price: $49/month.` },
+      "read_file",
+    );
+    expect(persistedA).toEqual(persistedB);
+    expect((persistedA as { truncated?: boolean }).truncated).toBe(true);
+
+    await prisma.sokoBotToolCall.create({
+      data: {
+        turnId: turn.id,
+        toolCallId: "tc-price-sheet-trunc",
+        capability: "read_file",
+        inputHash: "hash-price-sheet-trunc",
+        status: "COMPLETED",
+        input: jsonInput({ fileId: "price-sheet-2026" }),
+        result: persistedA,
+      },
+    });
+
+    const loaded = await loadTurnSourceExcerpts(turn.id);
+    expect(loaded.truncated).toBe(true);
+
+    // Passing the loaded result into applyCmoChange MUST fail closed without auto-applying.
+    const outcome = await applyCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage:
+          "Update our wholesale price from the attached price sheet.",
+        sourceExcerpts: loaded.excerpts,
+        sourceExcerptsTruncated: loaded.truncated,
+      },
+    });
+    expect(outcome).toMatchObject({
+      applied: false,
+      reason: expect.stringContaining("referenced source material"),
+    });
+    const cand = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.candidateId },
+      select: { approvedAt: true },
+    });
+    expect(cand.approvedAt).toBeNull();
   });
 });

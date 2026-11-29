@@ -34,9 +34,9 @@ import {
 } from "@sokosumi/utils";
 import {
   clipText,
+  mediaInputsChanged,
   placeholderText,
   postWritten,
-  spokenChanged,
 } from "@/helpers/cmo-post-plan";
 import {
   conflict,
@@ -56,7 +56,7 @@ import {
   zonedDateTimeLocalToUtc,
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
-import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import {
   settledTurnStatus,
@@ -610,7 +610,7 @@ export function cmoAlsoOnProblem(
 }
 
 /** The planning id of a talking video's post on another network. */
-function videoCopyId(entryId: string, network: string): string {
+export function videoCopyId(entryId: string, network: string): string {
   return `${entryId.slice(0, 63 - network.length)}@${network}`;
 }
 
@@ -655,6 +655,12 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Expected post revisions captured when production read the approved month
+     * (keyed by post id or calendar entry id). Checked atomically before any
+     * write so late production saves never overwrite intervening edits or moves.
+     */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
   },
 ): Promise<void> {
   const { version } = input;
@@ -668,6 +674,7 @@ export async function planMarketingStrategyPosts(
       id: true,
       status: true,
       provider: true,
+      revision: true,
       socialConnectionId: true,
       socialConnection: { select: { subscriptionType: true } },
       planning: true,
@@ -688,6 +695,43 @@ export async function planMarketingStrategyPosts(
     byEntry.set(post.id, post);
     const entryId = parseSocialPostPlanning(post.planning)?.id;
     if (entryId) byEntry.set(entryId, post);
+  }
+  if (input.expectedPostRevisions) {
+    const touchedParentIds = new Set<string>();
+    for (const entry of input.entries) {
+      if (!socialPostProvider(entry.channel)) continue;
+      const post = byEntry.get(entry.id);
+      const stored = parseSocialPostPlanning(post?.planning);
+      const expected =
+        input.expectedPostRevisions[entry.id] ??
+        (post ? input.expectedPostRevisions[post.id] : undefined) ??
+        (stored?.id ? input.expectedPostRevisions[stored.id] : undefined);
+      if (expected !== undefined && (!post || post.revision !== expected)) {
+        throw new CmoConflictError(
+          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+      if (!stored?.videoOf) {
+        touchedParentIds.add(stored?.id ?? entry.id);
+      }
+    }
+    for (const post of posts) {
+      const copyPlanning = parseSocialPostPlanning(post.planning);
+      if (
+        !copyPlanning?.videoOf ||
+        !touchedParentIds.has(copyPlanning.videoOf)
+      ) {
+        continue;
+      }
+      const expected =
+        input.expectedPostRevisions[post.id] ??
+        input.expectedPostRevisions[copyPlanning.id];
+      if (expected !== undefined && post.revision !== expected) {
+        throw new CmoConflictError(
+          `Post ${post.id} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+    }
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
@@ -816,10 +860,10 @@ export async function planMarketingStrategyPosts(
       continue;
     }
     if (!unpublished(post.status)) continue;
-    // A talking video made for other words is taken off, so Core makes the
-    // new one: a carried-over post kept a video of an older script.
+    // A piece whose render inputs changed loses stale rendered media so Core
+    // regenerates it before scheduling.
     const remake =
-      spokenChanged(stored, planning) &&
+      mediaInputsChanged(stored, planning) &&
       parseSocialPostMedia(post.media, post.id).length > 0;
     // A scheduled post's words and time change through Social, which checks them.
     const draft = post.status !== "SCHEDULED" || remake;
