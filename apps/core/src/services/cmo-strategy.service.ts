@@ -1642,8 +1642,12 @@ export async function saveCmoStrategy(
     part?: CmoStrategySavePart;
     /** A rhythm or production turn: it builds on the approved version. */
     executing?: boolean;
-    /** Core-internal (cmoApplyChanges): build a fresh candidate strictly on this pinned version, never an unrelated pending draft. */
+    /** Core-internal (cmoApplyChanges / cmo-month-writer): pin a candidate patch or piece write to this approved version. */
     baseVersionId?: string;
+    /** Core-internal (cmo-production turns): expected approvedAt timestamp (ms) of the strategy being produced. */
+    expectedApprovedAtMs?: number;
+    /** Core-internal (cmo-month-writer): expected post revisions captured when production read the month. */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
     /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
     candidateId?: string;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
@@ -1697,6 +1701,19 @@ export async function saveCmoStrategy(
           "Pieces fill in the approved strategy; no version is approved yet; until the owner approves, change entries with part patch (only those entries, by id) or the whole month with part calendar",
         );
       }
+      if (options.baseVersionId && approved.id !== options.baseVersionId) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
+      if (
+        options.expectedApprovedAtMs !== undefined &&
+        approved.approvedAt?.getTime() !== options.expectedApprovedAtMs
+      ) {
+        throw new CmoConflictError(
+          "The approved strategy changed while pieces were being written; reread the latest month before saving pieces",
+        );
+      }
       if (await hasOpenCmoApply(tx, cuso.projectId)) {
         throw new CmoConflictError(
           "A strategy change is currently being applied to this project; wait for it to finish before writing pieces",
@@ -1727,6 +1744,9 @@ export async function saveCmoStrategy(
           "sokoBotId" in where
             ? { sokoBotId: cuso.sokoBotId }
             : { userId: where.userId },
+        ...(options.expectedPostRevisions
+          ? { expectedPostRevisions: options.expectedPostRevisions }
+          : {}),
       });
       return keepFilePieces(
         tx,

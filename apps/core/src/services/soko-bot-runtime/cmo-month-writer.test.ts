@@ -844,6 +844,102 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(result).toMatchObject({ written: 1, refused: [] });
     expect(warnings[0]?.event).toMatchObject({ writerInput: "points" });
   });
+
+  it("carries source strategy version and post revisions through batch/per-piece retries and refuses stale draft writes", async () => {
+    const pieces = [
+      piece("p1", { format: "image" }),
+      piece("p2", { format: "image" }),
+    ];
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "strat-v1", monthReview: null },
+        strategy: { ...strategy, calendar: pieces },
+        pending: pieces,
+        postRevisions: new Map([
+          ["p1", 4],
+          ["p2", 7],
+        ]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "strat-v1", monthReview: null },
+        strategy,
+        pending: [],
+        postRevisions: new Map(),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValue({
+      output: {
+        pieces: [
+          written("p1", {
+            visual: "Desk calendar view",
+            styleLook: "poster",
+            headline: "Ship on time",
+          }),
+          written("p2", {
+            visual: "Studio desk",
+            styleLook: "label",
+          }),
+        ],
+      },
+      usage: { inputTokens: 1_000, outputTokens: 200 },
+    });
+    const tools = runtime();
+    // Batch save fails -> retries piece by piece; p1 succeeds (rev 4 -> 5), p2 conflicts.
+    let saveAttempt = 0;
+    tools.executeTool.mockImplementation(
+      async (call: { capability: string; input: any }) => {
+        if (call.capability === "save_strategy") {
+          saveAttempt += 1;
+          if (saveAttempt === 1) throw new Error("chunk conflict");
+          if (
+            call.input.strategy.calendar.some(
+              (entry: { id: string }) => entry.id === "p2",
+            )
+          ) {
+            throw new Error("The approved strategy changed");
+          }
+        }
+        return {};
+      },
+    );
+    // p1 was moved to a newer approved strategy before draft write; p2 drifted revision.
+    m.getSocialPost.mockImplementation(
+      async ({ postId }: { postId: string }) =>
+        postId === "p1"
+          ? { revision: 5, marketingStrategyId: "strat-v2" }
+          : { revision: 8, marketingStrategyId: "strat-v1" },
+    );
+
+    const result = await writeCmoMonthPieces(tools as never, input, authorized);
+    const saveCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "save_strategy");
+    // 1 batch + 2 per-piece retries + repair round: every single save carries
+    // cmoBaseVersionId + cmoExpectedPostRevisions.
+    expect(saveCalls.length).toBeGreaterThanOrEqual(3);
+    expect(
+      saveCalls.every((call) => call.cmoBaseVersionId === "strat-v1"),
+    ).toBe(true);
+    expect(saveCalls[0]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p1: 4, p2: 7 },
+    });
+    expect(saveCalls[1]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p1: 4 },
+    });
+    expect(saveCalls[2]).toMatchObject({
+      cmoBaseVersionId: "strat-v1",
+      cmoExpectedPostRevisions: { p2: 7 },
+    });
+    // Neither stale post gets an update_social_post call.
+    const draftCalls = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .filter((call) => call.capability === "update_social_post");
+    expect(draftCalls).toHaveLength(0);
+    expect(result.refused.map((item) => item.id).sort()).toEqual(["p1", "p2"]);
+  });
 });
 
 describe("a cmo-v20 short video", () => {

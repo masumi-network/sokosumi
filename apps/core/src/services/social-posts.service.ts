@@ -38,10 +38,12 @@ import {
   socialProviderWorkspaceForProject,
 } from "@/config/social-providers";
 import {
+  mediaInputsChanged,
   placeholderText,
   planningMetaOf,
   postWritten,
-  spokenChanged,
+  type VideoRenderInputs,
+  videoInputsChanged,
 } from "@/helpers/cmo-post-plan";
 import { requireWorkspaceDriveFileUrl } from "@/helpers/drive-file-ref";
 import {
@@ -2567,7 +2569,7 @@ export async function createPlannedSocialPost(
       include: socialPostInclude,
     });
     if (made) return mapSocialPost(made);
-    if (input.baseMarketingStrategyId && !input.planning.videoOf) {
+    if (input.baseMarketingStrategyId) {
       const existing = await tx.socialPost.findMany({
         where: {
           projectId: input.projectId,
@@ -2579,13 +2581,16 @@ export async function createPlannedSocialPost(
         },
         select: { planning: true },
       });
-      const hasMain = existing.some((row) => {
+      const expectedVideoOf = input.planning.videoOf ?? null;
+      const hasSameEntry = existing.some((row) => {
         const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
         return Boolean(
-          parsed && !parsed.videoOf && parsed.id === input.planning.id,
+          parsed &&
+            (parsed.videoOf ?? null) === expectedVideoOf &&
+            parsed.id === input.planning.id,
         );
       });
-      if (hasMain) {
+      if (hasSameEntry) {
         throw new PlannedSocialPostEntryExistsError(
           `Entry ${input.planning.id} already has an active post on the approved month`,
         );
@@ -2688,9 +2693,11 @@ export async function planSocialPost(
     // A post without a plan holds the words someone wrote.
     const written = !stored || postWritten(post, stored);
     const rewrite = Boolean(input.rewrite) && written;
-    const spoken = spokenChanged(stored, input.planning);
+    const videoChanged = videoInputsChanged(stored, input.planning);
+    const mediaChanged =
+      videoChanged || mediaInputsChanged(stored, input.planning);
     const recorded =
-      spoken && parseSocialPostMedia(post.media, post.id).length > 0;
+      mediaChanged && parseSocialPostMedia(post.media, post.id).length > 0;
     const { textAuthored: _ignoredAuthored, ...nextPlanning } = input.planning;
     const planned = await writeWithRevision(
       input,
@@ -2698,9 +2705,7 @@ export async function planSocialPost(
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(written && !rewrite && stored?.textAuthored
-            ? { textAuthored: true }
-            : {}),
+          ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
         }),
@@ -2713,7 +2718,7 @@ export async function planSocialPost(
       tx,
     );
     const copies =
-      spoken && stored && post.marketingStrategyId
+      videoChanged && stored && post.marketingStrategyId
         ? await respeakCopies(
             tx,
             post.marketingStrategyId,
@@ -2750,15 +2755,15 @@ export type PlannedSocialPost = SocialPostSummary & {
 };
 
 /**
- * A talking video's copies speak its words: they take the new ones, and a
- * copy holding a recording of the old ones loses it. Only its own month's
- * copies: entry ids repeat from month to month.
+ * A video's copies share its rendered file: when any parent video render input
+ * changes (or is cleared), every editable copy on the same month updates those
+ * inputs and drops any stale recording while keeping its own authored caption.
  */
 async function respeakCopies(
   tx: Prisma.TransactionClient,
   marketingStrategyId: string,
   entryId: string,
-  spoken: Pick<SocialPostPlanning, "script" | "presenter" | "voice">,
+  videoInputs: VideoRenderInputs,
   applyOpId: string,
   expectedCopyRevisions?: Readonly<Record<string, number>>,
 ): Promise<ChangedSocialPostCopy[]> {
@@ -2797,16 +2802,48 @@ async function respeakCopies(
     }
     const expectedRevision = expectedCopyRevisions?.[copy.id];
     const planning = socialPostPlanningSchema.safeParse(copy.planning).data;
+    const {
+      script: _script,
+      presenter: _presenter,
+      voice: _voice,
+      shortFormat: _shortFormat,
+      hookLine: _hookLine,
+      languageCode: _languageCode,
+      visual: _visual,
+      visualFileIds: _visualFileIds,
+      ...keptPlanning
+    } = planning ?? {};
     const recorded = parseSocialPostMedia(copy.media, copy.id).length > 0;
     const written = await tx.socialPost.updateMany({
       where: { id: copy.id, revision: expectedRevision ?? copy.revision },
       data: {
         ...(recorded ? { ...UNWRITE, media: [] } : {}),
         planning: jsonInput({
-          ...planning,
-          script: spoken.script,
-          presenter: spoken.presenter,
-          voice: spoken.voice,
+          ...keptPlanning,
+          ...(videoInputs.script !== undefined
+            ? { script: videoInputs.script }
+            : {}),
+          ...(videoInputs.presenter !== undefined
+            ? { presenter: videoInputs.presenter }
+            : {}),
+          ...(videoInputs.voice !== undefined
+            ? { voice: videoInputs.voice }
+            : {}),
+          ...(videoInputs.shortFormat !== undefined
+            ? { shortFormat: videoInputs.shortFormat }
+            : {}),
+          ...(videoInputs.hookLine !== undefined
+            ? { hookLine: videoInputs.hookLine }
+            : {}),
+          ...(videoInputs.languageCode !== undefined
+            ? { languageCode: videoInputs.languageCode }
+            : {}),
+          ...(videoInputs.visual !== undefined
+            ? { visual: videoInputs.visual }
+            : {}),
+          ...(videoInputs.visualFileIds !== undefined
+            ? { visualFileIds: videoInputs.visualFileIds }
+            : {}),
           applyOpId,
         }),
         revision: { increment: 1 },

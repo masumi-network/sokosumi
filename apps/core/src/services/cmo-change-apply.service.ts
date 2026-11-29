@@ -374,12 +374,14 @@ export async function commitCmoChangeApply(input: {
       },
       select: { planning: true },
     });
-    const candidateEntryIds = new Set<string>();
+    const candidatePostKeys = new Set<string>();
     for (const row of candidatePosts) {
       const planning = socialPostPlanningSchema.safeParse(row.planning).data;
-      if (planning && !planning.videoOf) candidateEntryIds.add(planning.id);
+      if (planning) {
+        candidatePostKeys.add(`${planning.videoOf ?? ""}|${planning.id}`);
+      }
     }
-    if (candidateEntryIds.size > 0) {
+    if (candidatePostKeys.size > 0) {
       const basePosts = await tx.socialPost.findMany({
         where: {
           marketingStrategyId: log.baseVersionId,
@@ -390,7 +392,8 @@ export async function commitCmoChangeApply(input: {
       const overlaps = basePosts.some((row) => {
         const planning = socialPostPlanningSchema.safeParse(row.planning).data;
         return Boolean(
-          planning && !planning.videoOf && candidateEntryIds.has(planning.id),
+          planning &&
+            candidatePostKeys.has(`${planning.videoOf ?? ""}|${planning.id}`),
         );
       });
       if (overlaps) return "base_changed";

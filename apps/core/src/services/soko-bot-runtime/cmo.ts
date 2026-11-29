@@ -696,6 +696,15 @@ export async function saveCmoRecord(
               `save_strategy saved nothing: an ad on competitor searches takes only keywords research_competitor_keywords returned (the search and its alsoSearchedAs, spelled the same). Not among them: ${unread.join(", ")}. Take them out, or give a general ad its own entry without campaignId "${COMPETITOR_SEARCHES_CAMPAIGN}".`,
             );
         }
+        const turnApprovedAtMs = (() => {
+          if (!pieces || input.cmoBaseVersionId) return undefined;
+          const prefix = `${CMO_PRODUCTION_TURN_PREFIX}${authorized.turn.sokoBotId}:`;
+          if (!turn?.clientTurnId?.startsWith(prefix)) return undefined;
+          const raw = turn.clientTurnId.slice(prefix.length).split(":")[0];
+          if (!raw || !/^\d{10,}$/.test(raw)) return undefined;
+          const ms = Number(raw);
+          return Number.isSafeInteger(ms) ? ms : undefined;
+        })();
         const saved = await write((tx) =>
           saveCmoStrategy(
             where,
@@ -706,6 +715,12 @@ export async function saveCmoRecord(
               executing,
               ...(input.cmoBaseVersionId
                 ? { baseVersionId: input.cmoBaseVersionId }
+                : {}),
+              ...(turnApprovedAtMs !== undefined
+                ? { expectedApprovedAtMs: turnApprovedAtMs }
+                : {}),
+              ...(input.cmoExpectedPostRevisions
+                ? { expectedPostRevisions: input.cmoExpectedPostRevisions }
                 : {}),
               ...(input.cmoCandidateId
                 ? { candidateId: input.cmoCandidateId }

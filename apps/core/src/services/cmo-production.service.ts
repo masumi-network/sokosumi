@@ -765,6 +765,8 @@ interface ProductionRead {
   pieces: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
   pending: CmoPiece[];
+  /** Post revisions captured from this read, keyed by post id and entry id. */
+  postRevisions: ReadonlyMap<string, number>;
   /** Pieces whose picture failed twice for their visual. */
   failedMedia: Set<string>;
   /** This approval's runs, newest first. */
@@ -808,6 +810,7 @@ export async function readCmoProduction(
       approvedAt,
       pieces: [],
       pending: [],
+      postRevisions: new Map(),
       failedMedia: new Set(),
       runs: [],
       working: false,
@@ -817,6 +820,11 @@ export async function readCmoProduction(
     listMarketingStrategyPosts(approved),
     listMarketingStrategyFiles(approved),
   ]);
+  const postRevisions = new Map<string, number>();
+  for (const post of posts) {
+    postRevisions.set(post.entry.id, post.revision);
+    if (post.entryId) postRevisions.set(post.entryId, post.revision);
+  }
   const strategy = withMarketingFiles(
     withSocialPostCalendar(plan, posts),
     files,
@@ -939,6 +947,7 @@ export async function readCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
     failedMedia,
     runs,
     working,
