@@ -9,7 +9,7 @@ import { use } from "react";
 import { SokoBotDirectRowContext } from "@/components/chat/personal-assistant-chrome-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { BotFace } from "@/components/soko-bot/bot-face";
-import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-badges";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
 import { SheetClose } from "@/components/ui/sheet";
 import {

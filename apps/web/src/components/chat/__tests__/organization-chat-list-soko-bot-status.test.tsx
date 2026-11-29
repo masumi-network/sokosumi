@@ -1,6 +1,6 @@
 import { SokoBotStatus } from "@sokosumi/core-client";
-import { act, screen, within } from "@testing-library/react";
-import { use } from "react";
+import { act, render, screen, within } from "@testing-library/react";
+import { type ComponentProps, use } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   publishLiveSokoBot,
@@ -71,6 +71,48 @@ describe("OrganizationChatList your Soko Bot's Direct", () => {
       ),
     ).toBeInTheDocument();
     expect(personRow).not.toHaveTextContent("BotStatus");
+  });
+
+  // Pinned and the All unreads filter draw the Direct with the shared row
+  // props, not the bot row's. The face's dot is aria-hidden, so the row's
+  // link must still say an idle bot's status, after its name.
+  it("says an idle bot's status after its name on a pinned Direct", async () => {
+    const { ChatRoomSidebarRow } = await vi.importActual<
+      typeof import("@/components/chat/chat-room-sidebar-row")
+    >("@/components/chat/chat-room-sidebar-row");
+    const { SidebarProvider } = await import("@/components/ui/sidebar");
+    const pinnedBotDirect = makeRoom({
+      id: "bot-direct",
+      kind: "direct",
+      myAccess: "member",
+      userMembers: [makeUser("user-1")],
+      sokoBotMembers: [sokoBot],
+      starredAt: new Date("2026-08-01T00:00:00.000Z"),
+    });
+    clearLiveBot = publishLiveSokoBot({
+      id: sokoBot.id,
+      status: SokoBotStatus.IDLE,
+      lastActivityAt: null,
+    });
+    listRoomsMock.mockResolvedValue(emptyListResult([pinnedBotDirect]));
+    await act(async () =>
+      renderOrganizationChatList({ rooms: [pinnedBotDirect] }),
+    );
+
+    const props = harnessRowProps.get(
+      "bot-direct",
+    ) as unknown as ComponentProps<typeof ChatRoomSidebarRow>;
+    render(
+      <SidebarProvider defaultOpen>
+        <ul>
+          <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+        </ul>
+      </SidebarProvider>,
+    );
+    const link = document.querySelector('a[href="/chat/rooms/bot-direct"]');
+    expect(link).toHaveAccessibleName(
+      /^room ?, App\.Sidebar\.Content\.SokoBot\.ready$/,
+    );
   });
 
   it("says nothing extra while no bot row is live", async () => {

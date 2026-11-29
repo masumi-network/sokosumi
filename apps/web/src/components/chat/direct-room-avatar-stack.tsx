@@ -6,7 +6,7 @@ import {
   LiveMemberPresenceText,
 } from "@/components/chat/live-member-presence-dot";
 import { useLiveSokoBotStatus } from "@/components/chat/personal-assistant-chrome-store";
-import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-badges";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-status";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/utils/text";
