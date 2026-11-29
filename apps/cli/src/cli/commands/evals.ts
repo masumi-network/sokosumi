@@ -231,8 +231,19 @@ function formatReportMarkdown(report: EvalRunReport): string[] {
 }
 
 function bots(models: EvalRun["models"]): string {
-  const bot = (name: string, version?: string | null, model?: string | null) =>
-    version ? `${name} ${version}${model ? ` (${model})` : ""}` : null;
+  const str = (value: string | boolean | null | undefined) =>
+    typeof value === "string" ? value : null;
+  const bot = (
+    name: string,
+    version?: string | boolean | null,
+    model?: string | boolean | null,
+  ) => {
+    const versionText = str(version);
+    const modelText = str(model);
+    return versionText
+      ? `${name} ${versionText}${modelText ? ` (${modelText})` : ""}`
+      : null;
+  };
   return (
     [
       bot("Soko Bot", models.sokoBotVersionId, models.sokoBotModel),

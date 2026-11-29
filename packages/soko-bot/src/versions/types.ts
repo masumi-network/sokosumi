@@ -73,6 +73,12 @@ export interface SokoBotVersion {
    */
   autoResultCards?: true;
   /**
+   * Tells the model to batch independent read/lookup calls in the same step
+   * while keeping writes and external actions sequential, and explicitly sets
+   * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
+   */
+  parallelReads?: true;
+  /**
    * CMO only: appends concise chat guidance covering post-level statistics
    * checks + confirmation on review asks, and plain disclosure + clarification
    * on exploratory questions about unconnected channels (while keeping explicit

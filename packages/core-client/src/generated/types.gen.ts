@@ -1906,7 +1906,7 @@ export type EvalRun = {
     label: string | null;
     startedByUserId: string | null;
     models: {
-        [key: string]: string | null;
+        [key: string]: string | boolean | null;
     };
 };
 

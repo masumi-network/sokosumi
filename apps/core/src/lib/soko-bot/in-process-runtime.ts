@@ -212,6 +212,9 @@ async function runTurn(
             openai: {
               ...options.providerOptions?.openai,
               ...turn.reasoningEffort.openai,
+              ...(turn.parallelReads && turn.model.startsWith("openai/")
+                ? { parallelToolCalls: true }
+                : {}),
             },
           },
           telemetry: modelCallTelemetryFor("soko-bot-agent"),
@@ -223,9 +226,13 @@ async function runTurn(
               role: "agent",
             });
             await options.onStepFinish?.(step);
+            const toolCallCount = (
+              Array.isArray(step.toolCalls) ? step.toolCalls : []
+            ).filter((call) => call.providerExecuted !== true).length;
             await log.append(
               runtimeEvent("step.completed", {
                 modelId: turn.model,
+                toolCallCount,
                 inference: sokoBotInferenceEvidence(step.providerMetadata),
                 usage: {
                   inputTokens: step.usage?.inputTokens ?? 0,
