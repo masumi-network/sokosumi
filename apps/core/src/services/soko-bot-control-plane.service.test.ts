@@ -1634,6 +1634,8 @@ describe("SokoBotControlPlane lifecycle", () => {
         askedByUserId: "user_teammate",
         classifyMessage: "yes",
         said: "yes, the Dec 7 one",
+        // Typed with a file; `said` above carries the model's version.
+        question: "yes, the Dec 7 one ![plan.png](https://x.test/plan.png)",
       },
     });
 
@@ -1645,7 +1647,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     // Kept as typed at dispatch: activity shows it, never the attributed prompt.
     expect(turnCreateMock.mock.calls[0]?.[0]?.data).toMatchObject({
       userMessage: "Patrick (a teammate, not your owner) asked:\nyes",
-      question: "yes, the Dec 7 one",
+      question: "yes, the Dec 7 one ![plan.png](https://x.test/plan.png)",
     });
     const request = jevEvaluate.mock.calls[0][0];
     expect(request.state.message).toBe("yes");

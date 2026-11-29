@@ -250,6 +250,7 @@ import {
   shouldShowRoomMentionShortcut,
   shouldUseCoworkerRoomStream,
   sokoBotMentionSlug,
+  unansweredSokoBotOfRoom,
 } from "./room-helpers";
 import { RoomMembersPanel } from "./room-members-panel";
 import { RoomMessageListSkeleton } from "./room-message-list-skeleton";
@@ -271,10 +272,7 @@ import {
 import { RoomStatusRow } from "./room-status-row";
 import { RoomTypingProvider } from "./room-typing-provider";
 import { SokoBotConnectPrompt } from "./soko-bot-connect-prompt.client";
-import {
-  SokoBotMentionHint,
-  unansweredSokoBotOfRoom,
-} from "./soko-bot-mention-hint";
+import { SokoBotMentionHint } from "./soko-bot-mention-hint";
 import { ThreadPanel } from "./thread-panel";
 import type { TranscriptPosition } from "./transcript-viewport";
 import { useRoomDisplayName } from "./use-room-display-name";
@@ -3442,24 +3440,27 @@ function RoomView({
                       <SokoBotConnectPrompt
                         sokoBotId={selectedRoom.sokoBotMembers[0]!.id}
                       />
-                    ) : unansweredSokoBot ? (
-                      // Sits right under the last message, which is mine.
-                      <SokoBotMentionHint
-                        sokoBot={unansweredSokoBot}
-                        onMention={(mention) =>
-                          roomComposerRef.current?.addMention(mention)
-                        }
-                      />
                     ) : (
-                      <RoomCatchUpLine
-                        key={selectedRoom.id}
-                        roomId={selectedRoom.id}
-                        unreadAtOpen={
-                          selectedRoom.channelUnreadCount ??
-                          selectedRoom.unreadCount
-                        }
-                        onJump={handleJumpToMessage}
-                      />
+                      <>
+                        {/* Catch-up stays mounted: it reads the room once
+                            per visit, before reading empties it. */}
+                        <RoomCatchUpLine
+                          key={selectedRoom.id}
+                          roomId={selectedRoom.id}
+                          unreadAtOpen={
+                            selectedRoom.channelUnreadCount ??
+                            selectedRoom.unreadCount
+                          }
+                          onJump={handleJumpToMessage}
+                        />
+                        {/* Right under the last message, which is mine. */}
+                        <SokoBotMentionHint
+                          sokoBot={unansweredSokoBot}
+                          onMention={(mention) =>
+                            roomComposerRef.current?.addMention(mention)
+                          }
+                        />
+                      </>
                     )
                   }
                   ref={roomComposerRef}

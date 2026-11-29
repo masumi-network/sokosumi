@@ -5,10 +5,8 @@ import { expect, it, vi } from "vitest";
 
 import messages from "@/messages/en.json";
 
-import {
-  SokoBotMentionHint,
-  unansweredSokoBotOfRoom,
-} from "./soko-bot-mention-hint";
+import { unansweredSokoBotOfRoom } from "./room-helpers";
+import { SokoBotMentionHint } from "./soko-bot-mention-hint";
 
 const BOT = {
   id: "01a2262c-0000-7000-8000-000000000001",
@@ -64,13 +62,28 @@ it("says the bot answers when mentioned and puts the mention in the composer", (
     </NextIntlClientProvider>,
   );
 
-  expect(
-    screen.getByText("Studio Helper answers when you mention it."),
-  ).toBeInTheDocument();
+  // Announced politely; the button sits outside the announcement.
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Studio Helper answers when you mention it.",
+  );
+  expect(screen.getByRole("status")).not.toContainElement(
+    screen.getByRole("button"),
+  );
   fireEvent.click(
     screen.getByRole("button", { name: "Mention Studio Helper" }),
   );
   expect(onMention).toHaveBeenCalledWith(
     "@01a2262c-0000-7000-8000-000000000001:studio-helper",
   );
+});
+
+it("keeps an empty status region in place while there is nothing to say", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <SokoBotMentionHint sokoBot={null} onMention={vi.fn()} />
+    </NextIntlClientProvider>,
+  );
+
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });

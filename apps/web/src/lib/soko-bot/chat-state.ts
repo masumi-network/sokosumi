@@ -248,7 +248,8 @@ function toDelegation(delegation: SokoBotDelegation): ChatDelegation {
 
 /**
  * What the person asked, as they wrote it: a mention token
- * (`@<id>:<handle>`) reads as `@handle`. Falls back to the stored prompt.
+ * (`@<id>:<handle>`) reads as `@handle`, a file or link as its name. Falls
+ * back to the stored prompt.
  */
 export function turnQuestion(
   turn: Pick<ChatTurn, "question" | "userMessage">,
@@ -262,7 +263,11 @@ export function turnQuestion(
     text += `${question.slice(last, mention.start)}@${mention.slug}`;
     last = mention.end;
   }
-  return text + question.slice(last);
+  // A file or link reads as its name, as the chat shows it.
+  return (text + question.slice(last)).replace(
+    /!?\[([^\]]*)\]\([^)]*\)/g,
+    "$1",
+  );
 }
 
 function toChatTurn(turn: SokoBotTurn): ChatTurn {

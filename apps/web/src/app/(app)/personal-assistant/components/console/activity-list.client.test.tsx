@@ -112,6 +112,18 @@ it("titles a mention turn with the question kept at dispatch, the prompt only in
   ).toBeGreaterThan(1);
 });
 
+it("names a file in the question instead of its link", () => {
+  renderList([
+    turn({
+      question:
+        "post this\n![1-sign-in.png](https://blob.test/users/u/chats/r/1-sign-in.png)",
+    }),
+  ]);
+
+  expect(rowButton(/^post this 1-sign-in\.png · Done/)).toBeInTheDocument();
+  expect(screen.queryByText(/blob\.test/)).not.toBeInTheDocument();
+});
+
 it.each([
   ["FAILED", "Didn't finish"],
   ["CANCELLED", "Cancelled"],

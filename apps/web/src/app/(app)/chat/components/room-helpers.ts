@@ -1126,3 +1126,27 @@ export function sokoBotMentionSlug(
 ): string {
   return slugifyMentionValue(sokoBot.name) || sokoBot.id;
 }
+
+/**
+ * The shared bot whose own room this is, when my latest message there names
+ * no one: the bot answers only mentions, so that message gets no reply.
+ */
+export function unansweredSokoBotOfRoom<
+  T extends Pick<ChatRoomSokoBotParticipant, "sharedRoomId">,
+>(
+  room: { id: string; sokoBotMembers: readonly T[] },
+  last: ChatRoomMessage | undefined,
+  currentUserId: string,
+): T | null {
+  if (
+    !last ||
+    last.deletedAt ||
+    last.sender.type !== "user" ||
+    last.sender.user.id !== currentUserId ||
+    last.mentions.length > 0
+  )
+    return null;
+  return (
+    room.sokoBotMembers.find((bot) => bot.sharedRoomId === room.id) ?? null
+  );
+}

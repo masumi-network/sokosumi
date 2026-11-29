@@ -87,6 +87,11 @@ export interface StartSokoBotTurnInput {
      * older message never picks a calendar week.
      */
     said?: string;
+    /**
+     * The chat message as the person wrote it, without the quote line and
+     * file note `said` adds for the model. Kept on the turn for activity.
+     */
+    question?: string;
     /** Bot-to-bot hops behind this turn; see lib/soko-bot/chat-chain.ts. */
     chainDepth?: number;
   };

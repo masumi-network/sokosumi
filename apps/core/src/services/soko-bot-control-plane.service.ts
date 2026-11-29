@@ -3101,7 +3101,7 @@ export class SokoBotControlPlane {
             modelReason: turnModel.reason,
             createdAt: reservedAt,
             userMessage: message,
-            question: input.chat?.said ?? null,
+            question: input.chat?.question ?? null,
             destinationRoomId: destinationRoom?.id ?? null,
             ...(destinationAudience
               ? {

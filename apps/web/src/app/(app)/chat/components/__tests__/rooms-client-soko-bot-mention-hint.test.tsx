@@ -1,16 +1,35 @@
 import "./rooms-client-harness";
-import { fireEvent, screen } from "@testing-library/react";
-import { type ReactNode, type Ref, useImperativeHandle } from "react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+} from "react";
 import { describe, expect, it, vi } from "vitest";
-import type { RoomSessionComposerHandle } from "../room-session-composer";
+import type {
+  RoomSessionComposerHandle,
+  RoomSessionSendRequest,
+} from "../room-session-composer";
 import {
   channelRoom,
   renderRoomsClient,
   sampleMessage,
+  sendRoomMessageAction,
   userParticipant,
 } from "./rooms-client-harness";
 
 const addMention = vi.fn();
+const catchUpMounts = vi.fn();
+
+vi.mock("@/components/chat/signals/room-catch-up-line", () => ({
+  RoomCatchUpLine: () => {
+    useEffect(() => {
+      catchUpMounts();
+    }, []);
+    return <div>catch-up</div>;
+  },
+}));
 
 vi.mock("@/app/chat/components/room-search-panel", () => ({
   RoomSearchPanel: () => null,
@@ -30,9 +49,11 @@ vi.mock("../room-session-composer", () => ({
   RoomSessionComposer: ({
     ref,
     aboveCard,
+    onSend,
   }: {
     ref?: Ref<RoomSessionComposerHandle>;
     aboveCard?: ReactNode;
+    onSend: (request: RoomSessionSendRequest) => unknown;
   }) => {
     useImperativeHandle(ref, () => ({
       attachFiles: () => undefined,
@@ -41,7 +62,24 @@ vi.mock("../room-session-composer", () => ({
       addText: () => undefined,
       addMention,
     }));
-    return <div data-testid="room-session-composer">{aboveCard}</div>;
+    return (
+      <div data-testid="room-session-composer">
+        {aboveCard}
+        <button
+          type="button"
+          onClick={() =>
+            onSend({
+              content: "Hi, what is your name?",
+              attachments: [],
+              mentionedIds: [],
+              clientMessageId: "client-1",
+            })
+          }
+        >
+          send
+        </button>
+      </div>
+    );
   },
 }));
 
@@ -83,6 +121,25 @@ describe("RoomsClient in a shared bot's own room", () => {
     expect(screen.getByText("answersWhenMentioned")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "mention" }));
     expect(addMention).toHaveBeenCalledWith(`@${BOT_ID}:studio-helper`);
+  });
+
+  it("keeps a busy room's catch-up line through my send and shows the hint beside it", async () => {
+    sendRoomMessageAction.mockReturnValue(new Promise(() => {}));
+    renderRoomsClient({
+      rooms: [{ ...botRoom("room-channel"), unreadCount: 8 }],
+      selectedRoomId: "room-channel",
+      messages: [],
+    });
+    expect(screen.getByText("catch-up")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "send" }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("answersWhenMentioned")).toBeInTheDocument();
+    expect(screen.getByText("catch-up")).toBeInTheDocument();
+    expect(catchUpMounts).toHaveBeenCalledTimes(1);
   });
 
   it("says nothing in another room the bot is in", () => {
