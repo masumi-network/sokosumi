@@ -20,6 +20,12 @@ import {
   type ParityReport,
 } from "../src/services/evals/ownerbench/parity";
 import {
+  MIN_REGRESSION_SET,
+  type Paired,
+  type SplitSet,
+  splitBarBySet,
+} from "../src/services/evals/ownerbench/split-bar";
+import {
   tokenCoverage,
   type VersionDelta,
   versionDeltaBySet,
@@ -27,7 +33,13 @@ import {
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { holdout: { type: "string" } },
+  options: {
+    holdout: { type: "string" },
+    /** The control run again on the same code (A/A): the split bar's noise floor. */
+    aa: { type: "string" },
+    /** Journeys graduated to the regression set, comma-separated. */
+    graduated: { type: "string" },
+  },
 });
 const [baselinePath, candidatePath] = positionals;
 if (!baselinePath || !candidatePath) {
@@ -56,7 +68,7 @@ const percent = (share: number | null) =>
   share === null ? "?" : `${Math.round(share * 100)}%`;
 
 function totalsLine(label: string, totals: VersionDelta["baseline"]) {
-  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn, ${usd(totals.pricedUsdPerTurn)} per turn at list price (the bar's cost, B6)`;
+  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn, ${usd(totals.pricedUsdPerTurn)} per turn at list price (the bar's cost, B6), ${usd(totals.pricedUsdPerPass)} per passed journey (R10-B)`;
 }
 
 /** List-price cost per turn, in micro-dollars for readability. */
@@ -110,4 +122,67 @@ console.log(
   sets.meetsBar
     ? "\nBenchmark bar met on both sets."
     : "\nBenchmark bar NOT met.",
+);
+
+// B7: the split bar, beside the old one. The baseline is the control; --aa
+// is the control run again on the same code, whose gap is the noise floor.
+const split = splitBarBySet({
+  baselines: [
+    await read(baselinePath),
+    ...(values.aa ? [await read(values.aa)] : []),
+  ],
+  candidate: await read(candidatePath),
+  devJourneyIds: OWNER_JOURNEYS.map((journey) => journey.id),
+  holdoutJourneyIds: holdoutJourneys(values.holdout).map(
+    (journey) => journey.id,
+  ),
+  graduated: values.graduated?.split(",").map((id) => id.trim()),
+});
+
+function pairedLine(label: string, paired: Paired) {
+  const noise =
+    paired.noise === null ? "no A/A run" : `A/A gap ${paired.noise}`;
+  return `${label}: control ${paired.control}, candidate ${paired.candidate}, gain ${paired.gain} (${noise}) → ${paired.verdict}`;
+}
+
+/** Ids for the dev set; the held-out set shows counts only. */
+function splitSummary(set: SplitSet, showIds: boolean) {
+  const names = (ids: string[]) =>
+    showIds && ids.length ? `: ${ids.join(", ")}` : "";
+  const gate = set.regression.gates
+    ? "gates"
+    : `shown, not gating (under ${MIN_REGRESSION_SET} journeys)`;
+  console.log(
+    `regression set ${set.regression.ids.length} (${gate})${names(set.regression.ids)}`,
+  );
+  console.log(
+    `  dropped ${set.regression.dropped.length}${names(set.regression.dropped)}; not fully scored ${set.regression.incomplete.length}${names(set.regression.incomplete)}`,
+  );
+  console.log(
+    `capability set ${set.capability.ids.length}; not fully scored ${set.capability.incomplete.length}`,
+  );
+  console.log(`  ${pairedLine("passed repeats", set.capability.passes)}`);
+  console.log(`  ${pairedLine("steps right", set.capability.stepsPassed)}`);
+  if (set.baselineIncomplete.length)
+    console.log(
+      `baseline runs not fully scored or with unequal repeats: ${set.baselineIncomplete.length}${names(set.baselineIncomplete)} (the A/A gap can't be trusted)`,
+    );
+  console.log(
+    set.meetsSplit ? "Split met on this set." : "Split NOT met on this set.",
+  );
+}
+
+console.log("\n## Split bar (B7), dev");
+splitSummary(split.dev, true);
+if (split.holdout) {
+  console.log("\n## Split bar (B7), held-out (counts only)");
+  splitSummary(split.holdout, false);
+}
+if (split.aaProblem)
+  console.log(`\nThe A/A run is not the control again: ${split.aaProblem}.`);
+console.log(
+  `\nEvery journey scored and cost by price (from the bar above): ${split.completeAndCost ? "yes" : "no"}`,
+);
+console.log(
+  split.meetsBar ? "Split bar met on both sets." : "Split bar NOT met.",
 );

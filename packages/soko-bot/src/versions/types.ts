@@ -44,6 +44,13 @@ export interface SokoBotVersion {
    */
   planLoop?: true;
   /**
+   * Before a foreground turn answers, Jev picks finish / continue / ask_owner
+   * from Core's receipts, the plan (when any), and the draft; continue sends
+   * the turn back once (experiment E3, standalone or combined with planLoop).
+   * Omitted: only planLoop's deterministic done check runs, as before.
+   */
+  completionDecider?: true;
+  /**
    * Tells the model to batch independent read/lookup calls in the same step
    * while keeping writes and external actions sequential, and explicitly sets
    * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
