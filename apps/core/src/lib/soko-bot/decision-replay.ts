@@ -87,6 +87,62 @@ export interface DecisionReplayPolicy {
   ): Promise<DecisionReceipt>;
 }
 
+function isReceiptDerivedScenario(scenario: ReplayScenario): boolean {
+  return (
+    scenario.id.startsWith("receipt:") ||
+    scenario.source === "receipt-export" ||
+    scenario.source.startsWith("dev-eval:") ||
+    scenario.observedOutcome?.originalEffectiveChoice !== undefined ||
+    scenario.observedOutcome?.originalChoice !== undefined ||
+    scenario.observedOutcome?.originalFallbackApplied !== undefined ||
+    scenario.observedOutcome?.originalFailed !== undefined
+  );
+}
+
+/**
+ * Legacy JSONL files exported before `unobservedAtExecution` existed could list
+ * an unchecked `HIRE_AGENT` in `availableAtExecution` (or omit availability on
+ * a low-confidence fallback). Unless the saved scenario carries the observation
+ * marker or proves `HIRE_AGENT` was executed cleanly or rejected as stale, mark
+ * `HIRE_AGENT` unknown on load so old JSONL cannot bypass the receipt guard.
+ */
+function normalizeLoadedReplayScenario(
+  scenario: ReplayScenario,
+): ReplayScenario {
+  if (
+    scenario.unobservedAtExecution !== undefined ||
+    scenario.kind !== "route" ||
+    !isReceiptDerivedScenario(scenario)
+  ) {
+    return scenario;
+  }
+  const hireOffered = scenario.candidates.some(
+    (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
+  );
+  if (!hireOffered) return scenario;
+  const provenValidHire =
+    scenario.observedOutcome?.originalEffectiveChoice === "HIRE_AGENT" &&
+    scenario.observedOutcome.originalFallbackApplied === false &&
+    scenario.observedOutcome.originalFailed === false;
+  const provenStaleHire =
+    scenario.availableAtExecution !== undefined &&
+    !scenario.availableAtExecution.includes("HIRE_AGENT");
+  if (provenValidHire || provenStaleHire) {
+    return { ...scenario, unobservedAtExecution: [] };
+  }
+  return {
+    ...scenario,
+    ...(scenario.availableAtExecution !== undefined
+      ? {
+          availableAtExecution: scenario.availableAtExecution.filter(
+            (id) => id !== "HIRE_AGENT",
+          ),
+        }
+      : {}),
+    unobservedAtExecution: ["HIRE_AGENT"],
+  };
+}
+
 /** Parses JSONL (one scenario per line) or a JSON array of replay scenarios. */
 export function parseReplayScenarios(raw: string): ReplayScenario[] {
   const trimmed = raw.trim();
@@ -96,7 +152,9 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
     if (!Array.isArray(parsed)) {
       throw new Error("Expected JSON array of replay scenarios");
     }
-    return parsed.map((item) => replayScenarioSchema.parse(item));
+    return parsed.map((item) =>
+      normalizeLoadedReplayScenario(replayScenarioSchema.parse(item)),
+    );
   }
   return trimmed
     .split(/\r?\n/)
@@ -104,7 +162,9 @@ export function parseReplayScenarios(raw: string): ReplayScenario[] {
     .filter((line) => line.length > 0 && !line.startsWith("#"))
     .map((line, index) => {
       try {
-        return replayScenarioSchema.parse(JSON.parse(line));
+        return normalizeLoadedReplayScenario(
+          replayScenarioSchema.parse(JSON.parse(line)),
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(

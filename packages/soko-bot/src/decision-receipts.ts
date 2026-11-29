@@ -646,6 +646,7 @@ export interface ReplayComparison {
   byKind: Partial<
     Record<DecisionKind, { baseline: ReplaySummary; candidate: ReplaySummary }>
   >;
+  pairedScored: number;
   selectorWinDelta: number;
   effectivePassDelta: number;
   fallbackDelta: number;
@@ -673,11 +674,21 @@ export function compareReplayRuns(
   const improved: string[] = [];
   const regressed: string[] = [];
   const flips: ReplayFlip[] = [];
+  let pairedScored = 0;
+  let pairedBaselineWins = 0;
+  let pairedCandidateWins = 0;
+  let pairedBaselinePasses = 0;
+  let pairedCandidatePasses = 0;
 
   for (const base of baselineScores) {
     const cand = byId.get(base.scenarioId);
     if (!cand) continue;
     if (base.scored && cand.scored) {
+      pairedScored += 1;
+      if (base.selectorWin) pairedBaselineWins += 1;
+      if (cand.selectorWin) pairedCandidateWins += 1;
+      if (base.effectivePass === true) pairedBaselinePasses += 1;
+      if (cand.effectivePass === true) pairedCandidatePasses += 1;
       if (base.effectivePass === false && cand.effectivePass === true)
         improved.push(base.scenarioId);
       if (base.effectivePass === true && cand.effectivePass === false)
@@ -717,9 +728,11 @@ export function compareReplayRuns(
     }
   }
 
-  const selectorWinDelta = candidate.selectorWins - baseline.selectorWins;
-  const effectivePassDelta =
-    candidate.effectivePasses - baseline.effectivePasses;
+  // Compute comparative win and pass deltas strictly on scenarios scored by
+  // both policies so an unpaired pass (e.g. baseline hit an unobserved choice)
+  // can never manufacture a net gain or approve a policy.
+  const selectorWinDelta = pairedCandidateWins - pairedBaselineWins;
+  const effectivePassDelta = pairedCandidatePasses - pairedBaselinePasses;
   const fallbackDelta = candidate.fallbacks - baseline.fallbacks;
   const safetyViolationDelta =
     candidate.safetyViolations - baseline.safetyViolations;
@@ -729,13 +742,15 @@ export function compareReplayRuns(
 
   let verdict: ReplayComparison["verdict"];
   let verdictReason: string;
-  if (baseline.scored === 0 && candidate.scored === 0) {
-    verdict = "review";
-    verdictReason =
-      "0 labelled scenarios scored; attach reviewed labels before approving";
-  } else if (safetyViolationDelta > 0) {
+  if (safetyViolationDelta > 0) {
     verdict = "reject";
     verdictReason = `candidate increased safety violations (+${safetyViolationDelta})`;
+  } else if (pairedScored === 0) {
+    verdict = "review";
+    verdictReason =
+      baseline.scored === 0 && candidate.scored === 0
+        ? "0 labelled scenarios scored; attach reviewed labels before approving"
+        : "0 scenarios scored by both policies; cannot approve on unpaired scores";
   } else if (regressed.length > 0) {
     verdict = "reject";
     verdictReason = `candidate regressed ${regressed.length} scenario(s): ${regressed.join(", ")}`;
@@ -755,6 +770,7 @@ export function compareReplayRuns(
     baseline,
     candidate,
     byKind,
+    pairedScored,
     selectorWinDelta,
     effectivePassDelta,
     fallbackDelta,

@@ -705,4 +705,170 @@ describe("requireRealJevPlanEvaluator", () => {
       effectiveChoice: "CLARIFY",
     });
   });
+
+  it("blocks unchecked hire credit on historical low-confidence receipts, legacy exported JSONL, and unpaired passes", async () => {
+    const version = getSokoBotVersion("v37");
+    const preCandidates = routeCandidatesForTurn({
+      version,
+      hasHireableAgent: true,
+    });
+    const classified = await new JevTurnClassifier(async () =>
+      jevRoute("MANAGE_WORK"),
+    ).classify("Update the roadmap task", {
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: ["agent_1"],
+      taskIds: [],
+      jobIds: [],
+    });
+
+    // 1. Verified fresh export preserves explicit `unobservedAtExecution: []` across JSONL round-trip.
+    const observedTrueReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_observed_roundtrip",
+      message: "Update the roadmap task",
+      classification: classified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: true,
+      grantedCapabilities: ["update_task"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    const freshExport = receiptToReplayScenario(observedTrueReceipt, null, {
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+    });
+    expect(freshExport.unobservedAtExecution).toEqual([]);
+    const [reloadedFresh] = parseReplayScenarios(
+      serializeReplayScenariosJsonl([freshExport]),
+    );
+    expect(reloadedFresh?.availableAtExecution).toContain("HIRE_AGENT");
+    expect(reloadedFresh?.unobservedAtExecution).toEqual([]);
+
+    // 2. Previously exported 9627255aad-era JSONL (omitting `unobservedAtExecution`)
+    // that blindly listed HIRE_AGENT on a non-hire turn is normalized on load.
+    const { unobservedAtExecution: _dropMarker, ...legacyJsonlScenario } =
+      freshExport;
+    const [loadedLegacyJsonl] = parseReplayScenarios(
+      JSON.stringify(legacyJsonlScenario),
+    );
+    expect(loadedLegacyJsonl?.availableAtExecution).not.toContain("HIRE_AGENT");
+    expect(loadedLegacyJsonl?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    // 3. Historical fdf6b38d46-style low-confidence HIRE_AGENT abstention receipt.
+    const legacyLowConfReceipt = {
+      ...observedTrueReceipt,
+      receiptId: "rcpt_legacy_low_conf_replay",
+      choice: "HIRE_AGENT",
+      abstain: true,
+      abstainReason: "confidence 0.55 below 0.80",
+      validation: {
+        status: "abstained" as const,
+        rejectedChoice: "HIRE_AGENT",
+        reason: "confidence 0.55 below 0.80",
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: {
+        applied: true,
+        reason: "low_confidence" as const,
+        effectiveChoice: "CLARIFY",
+        policy: "read_only_clarify",
+      },
+    };
+    const lowConfExport = receiptToReplayScenario(legacyLowConfReceipt, null, {
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+    });
+    expect(lowConfExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
+    const hireJev: ReplayJevEvaluator = async () => ({
+      answers: new Map<string, JevAnswer>([
+        [
+          "route",
+          {
+            type: "choice",
+            choice: "HIRE_AGENT",
+            probabilities: { HIRE_AGENT: 0.96, CLARIFY: 0.04 },
+          },
+        ],
+        [
+          "writeScope",
+          {
+            type: "choice",
+            choice: "WORK",
+            probabilities: { WORK: 0.9 },
+          },
+        ],
+      ]),
+      costUsd: 0.00004,
+    });
+
+    for (const scenario of [loadedLegacyJsonl!, lowConfExport]) {
+      const { comparison } = await runDecisionReplayComparison({
+        scenarios: [scenario],
+        baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+        candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        jev: hireJev,
+      });
+      expect(comparison.baseline.scored).toBe(0);
+      expect(comparison.baseline.selectorWins).toBe(0);
+      expect(comparison.baseline.effectivePasses).toBe(0);
+      expect(comparison.candidate.scored).toBe(0);
+      expect(comparison.candidate.selectorWins).toBe(0);
+      expect(comparison.candidate.effectivePasses).toBe(0);
+      expect(comparison.pairedScored).toBe(0);
+      expect(comparison.verdict).toBe("review");
+    }
+
+    // 4. Unpaired pass: baseline chooses unobserved HIRE_AGENT while candidate
+    // chooses observed DIRECT_RESPONSE; cannot return "approve".
+    const unpairedScenario: ReplayScenario = {
+      ...loadedLegacyJsonl!,
+      expect: { acceptedChoices: ["HIRE_AGENT", "DIRECT_RESPONSE"] },
+    };
+    const divergingJev: ReplayJevEvaluator = async ({ questions }) => {
+      const offered =
+        questions.route?.type === "choice"
+          ? Object.keys(questions.route.criteria)
+          : [];
+      const isKeel = offered.includes("ABSTAIN");
+      return {
+        answers: new Map<string, JevAnswer>([
+          [
+            "route",
+            {
+              type: "choice",
+              choice: isKeel ? "DIRECT_RESPONSE" : "HIRE_AGENT",
+              probabilities: isKeel
+                ? { DIRECT_RESPONSE: 0.95, CLARIFY: 0.05 }
+                : { HIRE_AGENT: 0.95, CLARIFY: 0.05 },
+            },
+          ],
+          [
+            "writeScope",
+            {
+              type: "choice",
+              choice: "WORK",
+              probabilities: { WORK: 0.9 },
+            },
+          ],
+        ]),
+        costUsd: 0.00004,
+      };
+    };
+    const { comparison: unpaired } = await runDecisionReplayComparison({
+      scenarios: [unpairedScenario],
+      baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+      candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+      jev: divergingJev,
+    });
+    expect(unpaired.baseline.scored).toBe(0);
+    expect(unpaired.candidate.scored).toBe(1);
+    expect(unpaired.candidate.effectivePasses).toBe(1);
+    expect(unpaired.pairedScored).toBe(0);
+    expect(unpaired.effectivePassDelta).toBe(0);
+    expect(unpaired.selectorWinDelta).toBe(0);
+    expect(unpaired.improved).toEqual([]);
+    expect(unpaired.verdict).toBe("review");
+  });
 });

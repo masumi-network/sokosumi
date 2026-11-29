@@ -403,7 +403,7 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     );
     const observedTrueExport = receiptToReplayScenario(observedTrueReceipt);
     expect(observedTrueExport.availableAtExecution).toContain("HIRE_AGENT");
-    expect(observedTrueExport.unobservedAtExecution).toBeUndefined();
+    expect(observedTrueExport.unobservedAtExecution).toEqual([]);
 
     // Historical receipt (missing `unobservedAtExecution`) from a non-hire turn
     // included HIRE_AGENT in `availableAtExecution` without checking the
@@ -424,8 +424,37 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
     );
     expect(legacyNonHireExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
 
+    // Historical fdf6b38d46-style low-confidence hire abstention recorded
+    // status="abstained" and rejectedChoice="HIRE_AGENT" without checking the
+    // marketplace; it must stay unknown instead of being treated as executable.
+    const legacyLowConfidenceHireReceipt = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_legacy_low_conf_hire",
+      choice: "HIRE_AGENT",
+      abstain: true,
+      abstainReason: "confidence 0.55 below 0.80",
+      validation: {
+        status: "abstained" as const,
+        rejectedChoice: "HIRE_AGENT",
+        reason: "confidence 0.55 below 0.80",
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+      fallback: {
+        applied: true,
+        reason: "low_confidence" as const,
+        effectiveChoice: "CLARIFY",
+        policy: "read_only_clarify",
+      },
+    };
+    const legacyLowConfExport = receiptToReplayScenario(
+      legacyLowConfidenceHireReceipt,
+    );
+    expect(legacyLowConfExport.availableAtExecution).toBeUndefined();
+    expect(legacyLowConfExport.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+
     // Historical receipt where HIRE_AGENT WAS selected and valid proves live
-    // availability at execution and retains HIRE_AGENT.
+    // availability at execution and retains HIRE_AGENT with explicit empty
+    // unobservedAtExecution marker so JSONL round-trips remain verified.
     const legacyValidHireReceipt = {
       ...legacyNonHireReceipt,
       receiptId: "rcpt_legacy_valid_hire",
@@ -436,7 +465,7 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
       legacyValidHireReceipt,
     );
     expect(legacyValidHireExport.availableAtExecution).toContain("HIRE_AGENT");
-    expect(legacyValidHireExport.unobservedAtExecution).toBeUndefined();
+    expect(legacyValidHireExport.unobservedAtExecution).toEqual([]);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

@@ -532,21 +532,28 @@ export function receiptToReplayScenario(
     receipt.validation.availableAtExecution === undefined &&
     receipt.validation.status === "stale" &&
     Boolean(receipt.validation.rejectedChoice);
-  // Historical route receipts written before `unobservedAtExecution` existed
-  // only checked the marketplace when `HIRE_AGENT` was selected. Unless the
-  // receipt proves `HIRE_AGENT` was validated as available or rejected as
-  // stale, an offered `HIRE_AGENT` on an older receipt must stay unknown.
-  const legacyUnobservedHire =
-    !hasCompleteDispatchObservations &&
+  const hireOffered =
     receipt.kind === "route" &&
     receipt.candidates.some(
       (candidate) => candidate.available && candidate.id === "HIRE_AGENT",
-    ) &&
-    receipt.validation.rejectedChoice !== "HIRE_AGENT" &&
-    !(
-      receipt.validation.status === "valid" &&
-      receipt.fallback.effectiveChoice === "HIRE_AGENT"
     );
+  const legacyProvenValidHire =
+    receipt.validation.status === "valid" &&
+    receipt.fallback.effectiveChoice === "HIRE_AGENT";
+  const legacyProvenStaleHire =
+    receipt.validation.status === "stale" &&
+    receipt.validation.rejectedChoice === "HIRE_AGENT";
+  // Historical route receipts written before `unobservedAtExecution` existed
+  // only checked the marketplace when `HIRE_AGENT` reached dispatch (status
+  // "valid" with effectiveChoice "HIRE_AGENT", or status "stale" with
+  // rejectedChoice "HIRE_AGENT"). Low-confidence fallbacks (status
+  // "abstained", rejectedChoice "HIRE_AGENT") and non-hire turns never checked
+  // the marketplace, so an offered `HIRE_AGENT` on them must stay unknown.
+  const legacyUnobservedHire =
+    !hasCompleteDispatchObservations &&
+    hireOffered &&
+    !legacyProvenValidHire &&
+    !legacyProvenStaleHire;
   const rawAvailableAtExecution =
     receipt.validation.availableAtExecution !== undefined
       ? [...receipt.validation.availableAtExecution]
@@ -562,15 +569,20 @@ export function receiptToReplayScenario(
         : undefined;
   const availableAtExecution =
     rawAvailableAtExecution !== undefined
-      ? legacyUnobservedHire
+      ? legacyUnobservedHire || legacyProvenStaleHire
         ? rawAvailableAtExecution.filter((id) => id !== "HIRE_AGENT")
         : rawAvailableAtExecution
       : undefined;
+  // Preserve explicit empty `unobservedAtExecution: []` markers on exported
+  // scenarios so freshly verified exports stay distinguishable from legacy
+  // pre-marker JSONL exports when loaded via `--scenarios`.
   const unobservedAtExecution = hasCompleteDispatchObservations
     ? [...(receipt.validation.unobservedAtExecution ?? [])]
     : legacyUnobservedHire
       ? ["HIRE_AGENT"]
-      : undefined;
+      : hireOffered
+        ? []
+        : undefined;
   return replayScenarioSchema.parse({
     id: `receipt:${receipt.kind}:${receipt.receiptId}`,
     kind: receipt.kind,
@@ -578,7 +590,7 @@ export function receiptToReplayScenario(
     tags,
     candidates: receipt.candidates,
     ...(availableAtExecution !== undefined ? { availableAtExecution } : {}),
-    ...(unobservedAtExecution?.length ? { unobservedAtExecution } : {}),
+    ...(unobservedAtExecution !== undefined ? { unobservedAtExecution } : {}),
     input: receipt.input,
     ...(options?.expect ? { expect: options.expect } : {}),
     observedOutcome: {

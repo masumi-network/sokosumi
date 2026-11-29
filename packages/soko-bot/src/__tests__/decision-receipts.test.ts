@@ -507,6 +507,100 @@ describe("Keel replay scoring invariants", () => {
       candidateEffective: "CLARIFY",
       candidatePass: null,
     });
+
+    // Unpaired pass (baseline picks unobserved HIRE_AGENT -> unscored;
+    // candidate picks observed DIRECT_RESPONSE -> scored pass) keeps
+    // individual summaries visible but computes comparative deltas strictly
+    // on jointly scored scenarios so 0 paired scenarios can never approve.
+    const bothAcceptedScenario: ReplayScenario = {
+      ...unobservedScenario,
+      id: "unpaired-pass-check",
+      candidates: [
+        ...unobservedScenario.candidates,
+        {
+          id: "DIRECT_RESPONSE",
+          description: "Answer directly",
+          available: true,
+        },
+      ],
+      availableAtExecution: ["DIRECT_RESPONSE", "MANAGE_WORK", "CLARIFY"],
+      expect: { acceptedChoices: ["HIRE_AGENT", "DIRECT_RESPONSE"] },
+    };
+    const unpairedBaseScore = scoreReplayCase(
+      bothAcceptedScenario,
+      baselineReceipt,
+      "route-baseline",
+    );
+    const directCandidateReceipt = resolveSelectorDecision({
+      receiptId: "rcpt_keel_direct",
+      kind: "route",
+      turnId: "replay:unpaired-pass-check",
+      policyVersion: "keel",
+      model: "typesafe-ai/jev",
+      candidates: bothAcceptedScenario.candidates,
+      availableAtExecution: bothAcceptedScenario.availableAtExecution,
+      unobservedAtExecution: bothAcceptedScenario.unobservedAtExecution,
+      rawChoice: "DIRECT_RESPONSE",
+      probabilities: { DIRECT_RESPONSE: 0.94, CLARIFY: 0.06 },
+      minConfidence: 0.8,
+      fallbackChoice: "CLARIFY",
+      fallbackPolicy: "read_only_clarify",
+      latencyMs: 180,
+      costUsd: 0.00004,
+      input: bothAcceptedScenario.input,
+    });
+    const unpairedCandScore = scoreReplayCase(
+      bothAcceptedScenario,
+      directCandidateReceipt,
+      "route-keel",
+    );
+    const unpairedDiff = compareReplayRuns(
+      "route-baseline",
+      [unpairedBaseScore],
+      "route-keel",
+      [unpairedCandScore],
+    );
+    expect(unpairedDiff.baseline.scored).toBe(0);
+    expect(unpairedDiff.baseline.effectivePasses).toBe(0);
+    expect(unpairedDiff.candidate.scored).toBe(1);
+    expect(unpairedDiff.candidate.effectivePasses).toBe(1);
+    expect(unpairedDiff.candidate.selectorWins).toBe(1);
+    expect(unpairedDiff.pairedScored).toBe(0);
+    expect(unpairedDiff.effectivePassDelta).toBe(0);
+    expect(unpairedDiff.selectorWinDelta).toBe(0);
+    expect(unpairedDiff.improved).toEqual([]);
+    expect(unpairedDiff.regressed).toEqual([]);
+    expect(unpairedDiff.verdict).toBe("review");
+
+    // Even alongside a paired tie, an extra unpaired pass still yields 0 paired delta -> review.
+    const pairedTieScenario: ReplayScenario = {
+      ...bothAcceptedScenario,
+      id: "paired-tie-check",
+      unobservedAtExecution: [],
+      availableAtExecution: ["DIRECT_RESPONSE", "CLARIFY", "HIRE_AGENT"],
+    };
+    const tiedBase = scoreReplayCase(
+      pairedTieScenario,
+      directCandidateReceipt,
+      "route-baseline",
+    );
+    const tiedCand = scoreReplayCase(
+      pairedTieScenario,
+      directCandidateReceipt,
+      "route-keel",
+    );
+    const mixedDiff = compareReplayRuns(
+      "route-baseline",
+      [unpairedBaseScore, tiedBase],
+      "route-keel",
+      [unpairedCandScore, tiedCand],
+    );
+    expect(mixedDiff.baseline.effectivePasses).toBe(1);
+    expect(mixedDiff.candidate.effectivePasses).toBe(2);
+    expect(mixedDiff.pairedScored).toBe(1);
+    expect(mixedDiff.effectivePassDelta).toBe(0);
+    expect(mixedDiff.selectorWinDelta).toBe(0);
+    expect(mixedDiff.verdict).toBe("review");
   });
 
   it("validates DecisionOutcome payloads", () => {
