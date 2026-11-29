@@ -16,6 +16,8 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 
 const state = vi.hoisted(() => ({
   files: new Map<string, { bytes: Uint8Array; contentType: string }>(),
+  /** Catalog display names by pathname. */
+  names: new Map<string, { id: string; displayName: string }>(),
   member: true,
   rooms: [] as {
     folderPath: string;
@@ -26,22 +28,22 @@ const state = vi.hoisted(() => ({
 }));
 const spies = vi.hoisted(() => ({
   transcribe: vi.fn(async () => "Hello from the call."),
-  write: vi.fn(async (input: { pathname: string; name: string }) => ({
-    id: "res_1",
-    name: input.name,
-    pathname: input.pathname,
-    mimeType: "text/markdown",
-    size: 1,
-    url: "https://blob.example/x",
-  })),
+  put: vi.fn(),
+  reserve: vi.fn(async () => ({ resourceId: "res_1", versionId: "v1" })),
+  activate: vi.fn(async () => ({ resourceId: "res_1" })),
+  nudge: vi.fn(),
 }));
 
 vi.mock("@/lib/voice-transcription", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/voice-transcription")>()),
   transcribeVoice: spies.transcribe,
 }));
-vi.mock("@/services/image-studio-drive.service", () => ({
-  writeOwnerDriveFile: spies.write,
+vi.mock("@/services/file-catalog.service", () => ({
+  reserveDriveUploadResource: spies.reserve,
+  activateDriveUploadResource: spies.activate,
+}));
+vi.mock("@/lib/files/in-process-indexer", () => ({
+  nudgeFileIndexing: spies.nudge,
 }));
 vi.mock("@/helpers/drive-tasks-workspace", () => ({
   resolveDriveTasksWorkspace: vi.fn(async () => ({ workspaceId: "ws_1" })),
@@ -54,7 +56,7 @@ vi.mock("@/lib/drive-blob", async (importOriginal) => ({
       ? { size: file.bytes.byteLength, contentType: file.contentType }
       : null;
   }),
-  driveExists: vi.fn(async (pathname: string) => state.files.has(pathname)),
+  drivePut: spies.put,
   driveRead: vi.fn(async (pathname: string) => {
     const file = state.files.get(pathname);
     return file ? { stream: new Response(Buffer.from(file.bytes)).body } : null;
@@ -63,6 +65,18 @@ vi.mock("@/lib/drive-blob", async (importOriginal) => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     dataRoom: { findMany: vi.fn(async () => state.rooms) },
+    fileResource: {
+      findUnique: vi.fn(
+        async (args: {
+          where: {
+            workspaceId_sourceKind_sourceScope_sourceId: { sourceId: string };
+          };
+        }) =>
+          state.names.get(
+            args.where.workspaceId_sourceKind_sourceScope_sourceId.sourceId,
+          ) ?? null,
+      ),
+    },
     member: {
       findUnique: vi.fn(async () =>
         state.member
@@ -107,6 +121,7 @@ function addFile(pathname: string, contentType = "audio/m4a", size = 16) {
 beforeEach(() => {
   forgetDriveRooms();
   state.files.clear();
+  state.names.clear();
   state.member = true;
   state.rooms = [];
   vi.clearAllMocks();
@@ -115,21 +130,59 @@ beforeEach(() => {
 describe("POST /drive/files/transcript", () => {
   it("saves what was said as Markdown beside the recording", async () => {
     addFile(CALL);
+    state.names.set(CALL, { id: "rec_1", displayName: "Kickoff call.m4a" });
     const response = await transcribe(CALL);
     expect(response.status).toBe(201);
     expect((await response.json()).data).toEqual({
       id: "res_1",
-      name: "Kickoff transcript.md",
+      name: "Kickoff call transcript.md",
       pathname: `${DRIVE}/Calls/Kickoff transcript.md`,
     });
-    const [write] = spies.write.mock.calls[0] as unknown as [
-      { bytes: Uint8Array; contentType: string; organizationId: string },
-    ];
-    expect(new TextDecoder().decode(write.bytes)).toBe(
-      "# Kickoff.m4a\n\nHello from the call.\n",
+    const [target, body, options] = spies.put.mock.calls[0];
+    expect(target).toBe(`${DRIVE}/Calls/Kickoff transcript.md`);
+    expect(new TextDecoder().decode(body)).toBe("Hello from the call.\n");
+    expect(options).toMatchObject({
+      contentType: "text/markdown",
+      allowOverwrite: false,
+    });
+    expect(spies.reserve).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "Kickoff call transcript.md" }),
     );
-    expect(write.contentType).toBe("text/markdown");
-    expect(write.organizationId).toBe("org_1");
+    expect(spies.nudge).toHaveBeenCalled();
+  });
+
+  it("reads a recording stored with a generic type by its name", async () => {
+    addFile(`${DRIVE}/clip.mp4`, "application/octet-stream");
+    expect((await transcribe(`${DRIVE}/clip.mp4`)).status).toBe(201);
+  });
+
+  it("keeps a file that took the name while the model ran", async () => {
+    addFile(CALL);
+    const target = `${DRIVE}/Calls/Kickoff transcript.md`;
+    state.names.set(target, {
+      id: "other",
+      displayName: "Kickoff transcript.md",
+    });
+    spies.put.mockImplementationOnce(async () => {
+      addFile(target, "text/markdown");
+      throw new Error("This blob already exists");
+    });
+    const response = await transcribe(CALL);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      kind: "transcript_exists",
+      id: "other",
+      name: "Kickoff transcript.md",
+    });
+    expect(spies.reserve).not.toHaveBeenCalled();
+    expect(spies.activate).not.toHaveBeenCalled();
+  });
+
+  it("passes on a storage failure that left no file", async () => {
+    addFile(CALL);
+    spies.put.mockRejectedValueOnce(new Error("store down"));
+    expect((await transcribe(CALL)).status).toBe(500);
+    expect(spies.reserve).not.toHaveBeenCalled();
   });
 
   it("refuses a file that is not a recording", async () => {
@@ -145,19 +198,25 @@ describe("POST /drive/files/transcript", () => {
     expect(spies.transcribe).not.toHaveBeenCalled();
   });
 
-  it("keeps an existing transcript", async () => {
+  it("keeps an existing transcript and names it", async () => {
     addFile(CALL);
     addFile(`${DRIVE}/Calls/Kickoff transcript.md`, "text/markdown");
-    expect((await transcribe(CALL)).status).toBe(409);
+    state.names.set(`${DRIVE}/Calls/Kickoff transcript.md`, {
+      id: "t_1",
+      displayName: "Kickoff transcript.md",
+    });
+    const response = await transcribe(CALL);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ id: "t_1" });
     expect(spies.transcribe).not.toHaveBeenCalled();
-    expect(spies.write).not.toHaveBeenCalled();
+    expect(spies.put).not.toHaveBeenCalled();
   });
 
   it("saves nothing when nothing was said", async () => {
     addFile(CALL);
     spies.transcribe.mockResolvedValueOnce("");
     expect((await transcribe(CALL)).status).toBe(422);
-    expect(spies.write).not.toHaveBeenCalled();
+    expect(spies.put).not.toHaveBeenCalled();
   });
 
   it("answers 404 for a missing recording", async () => {
@@ -184,6 +243,21 @@ describe("POST /drive/files/transcript", () => {
     ];
     expect((await transcribe(inRoom)).status).toBe(404);
     expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("never writes into a data room the caller is not in", async () => {
+    addFile(`${DRIVE}/Pitch.m4a`);
+    state.rooms = [
+      {
+        folderPath: "Pitch transcript.md",
+        storage: "PRIVATE",
+        createdByUserId: "someone_else",
+        colleagues: [],
+      },
+    ];
+    expect((await transcribe(`${DRIVE}/Pitch.m4a`)).status).toBe(404);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+    expect(spies.put).not.toHaveBeenCalled();
   });
 });
 

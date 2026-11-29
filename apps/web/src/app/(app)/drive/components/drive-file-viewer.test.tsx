@@ -193,7 +193,7 @@ describe("DriveFileViewer", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("offers Transcribe on a recording only when it knows the Drive pathname", () => {
+  it("puts Transcribe under a recording only when it knows the Drive pathname", () => {
     const { unmount } = open("call.m4a", "audio/m4a");
     expect(screen.queryByRole("button", { name: /^transcribe:/ })).toBeNull();
     unmount();

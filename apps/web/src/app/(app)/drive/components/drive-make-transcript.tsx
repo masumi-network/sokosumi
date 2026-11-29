@@ -5,12 +5,10 @@ import {
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, Loader2 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Captions, FileText } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
-import { toast } from "sonner";
-import { effectiveType } from "@/app/drive/components/drive-file-preview";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DriveTranscriptError,
@@ -21,15 +19,28 @@ import { invalidateDrive } from "@/queries/drive";
 
 const MAX_MB = VOICE_TRANSCRIPTION_MAX_BYTES / 1024 / 1024;
 
-function errorKey(error: unknown) {
-  if (!(error instanceof DriveTranscriptError)) return "failed";
-  if (error.status === 409) return "exists";
-  if (error.status === 413) return "tooLarge";
-  if (error.kind === "no_speech") return "noSpeech";
-  return "failed";
+type ErrorKey = "noSpeech" | "tooLarge" | "failed";
+
+type TranscriptState =
+  | { status: "idle" | "pending" }
+  | { status: "saved" | "exists"; file: { id: string; name: string } }
+  | { status: "error"; key: ErrorKey };
+
+function stateFromError(error: unknown): TranscriptState {
+  if (!(error instanceof DriveTranscriptError))
+    return { status: "error", key: "failed" };
+  if (error.status === 409 && error.file)
+    return { status: "exists", file: error.file };
+  if (error.status === 413) return { status: "error", key: "tooLarge" };
+  if (error.kind === "no_speech") return { status: "error", key: "noSpeech" };
+  return { status: "error", key: "failed" };
 }
 
-/** Saves what was said in a recording as Markdown beside it. */
+/**
+ * Under a recording in the Files viewer: saves what was said as Markdown
+ * beside it, then links to that file. Everything happens inside the viewer,
+ * so the result stays readable and reachable while the dialog is open.
+ */
 export function DriveMakeTranscript({
   pathname,
   name,
@@ -44,52 +55,67 @@ export function DriveMakeTranscript({
   store: FileStore;
 }) {
   const t = useTranslations("App.Drive.Transcript");
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const [pending, setPending] = useState(false);
-  if (!isTranscribableRecording(effectiveType(mimeType, name))) return null;
+  const [state, setState] = useState<TranscriptState>({ status: "idle" });
+  const hintId = useId();
+  if (!isTranscribableRecording(mimeType, name)) return null;
 
-  async function handleClick() {
-    if (sizeBytes !== null && sizeBytes > VOICE_TRANSCRIPTION_MAX_BYTES) {
-      toast.error(t("tooLarge", { max: MAX_MB }));
-      return;
-    }
-    setPending(true);
+  const tooLarge =
+    sizeBytes !== null && sizeBytes > VOICE_TRANSCRIPTION_MAX_BYTES;
+
+  async function handleTranscribe() {
+    setState({ status: "pending" });
     try {
       const file = await transcribeDriveRecording(pathname);
       void invalidateDrive(queryClient, store);
-      toast.success(t("saved", { name: file.name }), {
-        action: {
-          label: t("open"),
-          onClick: () => router.push(`/drive/files/${file.id}`),
-        },
-      });
+      setState({ status: "saved", file });
     } catch (error) {
-      toast.error(t(errorKey(error), { max: MAX_MB }));
-    } finally {
-      setPending(false);
+      setState(stateFromError(error));
     }
   }
 
+  if (state.status === "saved" || state.status === "exists") {
+    return (
+      <div className="flex flex-col items-center gap-3 text-center">
+        <p className="text-sm text-pretty" role="status">
+          {state.status === "saved"
+            ? t("saved", { name: state.file.name })
+            : t("exists", { name: state.file.name })}
+        </p>
+        <Button asChild>
+          <Link href={`/drive/files/${state.file.id}`}>
+            <FileText className="size-4" aria-hidden />
+            {t("open")}
+          </Link>
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon"
-      className="size-10 sm:w-auto sm:gap-1.5 sm:px-3 md:h-8"
-      aria-label={pending ? t("pending") : t("make")}
-      title={t("hint", { max: MAX_MB })}
-      disabled={pending}
-      onClick={handleClick}
-    >
-      {pending ? (
-        <Loader2 className="size-3.5 animate-spin" aria-hidden />
-      ) : (
-        <FileText className="size-3.5" aria-hidden />
-      )}
-      <span className="hidden sm:inline">
-        {pending ? t("pending") : t("make")}
-      </span>
-    </Button>
+    <div className="flex flex-col items-center gap-2 text-center">
+      <Button
+        type="button"
+        variant="outline"
+        loading={state.status === "pending"}
+        disabled={tooLarge}
+        aria-describedby={hintId}
+        onClick={handleTranscribe}
+      >
+        <Captions className="size-4" aria-hidden />
+        {state.status === "pending" ? t("pending") : t("make")}
+      </Button>
+      {state.status === "error" ? (
+        <p
+          className="text-semantic-destructive text-sm text-pretty"
+          role="alert"
+        >
+          {t(state.key, { max: MAX_MB })}
+        </p>
+      ) : null}
+      <p id={hintId} className="text-muted-foreground text-xs text-pretty">
+        {tooLarge ? t("tooLarge", { max: MAX_MB }) : t("hint", { max: MAX_MB })}
+      </p>
+    </div>
   );
 }

@@ -48453,13 +48453,15 @@ export type PostDriveFilesTranscriptErrors = {
         };
     };
     /**
-     * Conflict - the transcript already exists
+     * Conflict - the transcript already exists (`id`, `name`)
      */
     409: {
         error: string;
         message: string;
         kind?: string;
         retryAfterSeconds?: number;
+        id?: string;
+        name?: string;
         meta: {
             timestamp: Date;
             requestId: string;

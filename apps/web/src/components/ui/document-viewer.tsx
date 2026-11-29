@@ -267,7 +267,7 @@ function DocumentViewerContent({
             className="text-muted-foreground size-4 shrink-0"
             aria-hidden
           />
-          <DialogTitle className="truncate text-base font-medium">
+          <DialogTitle className="line-clamp-2 text-base font-medium wrap-anywhere">
             {fileName}
           </DialogTitle>
         </div>

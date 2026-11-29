@@ -559,11 +559,12 @@ export async function decideSuggestion(input: {
   return response.data.data;
 }
 
-/** Core refused a transcript: `status` and `kind` say why. */
+/** Core refused a transcript: `status` and `kind` say why; `file` is the one already there. */
 export class DriveTranscriptError extends Error {
   constructor(
     readonly status: number,
     readonly kind: string | null,
+    readonly file: { id: string; name: string } | null = null,
   ) {
     super(`Transcript failed: ${status} ${kind ?? ""}`);
     this.name = "DriveTranscriptError";
@@ -579,6 +580,10 @@ export async function transcribeDriveRecording(
     body: { pathname },
   });
   if (data) return data.data;
-  const fields: { kind?: string } = error ?? {};
-  throw new DriveTranscriptError(response?.status ?? 0, fields.kind ?? null);
+  const fields: { kind?: string; id?: string; name?: string } = error ?? {};
+  throw new DriveTranscriptError(
+    response?.status ?? 0,
+    fields.kind ?? null,
+    fields.id && fields.name ? { id: fields.id, name: fields.name } : null,
+  );
 }

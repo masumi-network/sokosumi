@@ -175,7 +175,7 @@ export function DriveFileViewer({
     <FileMediaDialog
       {...media}
       media={kind.isVideo ? "video" : kind.isAudio ? "audio" : null}
-      action={
+      footer={
         file.pathname ? (
           <DriveMakeTranscript
             pathname={file.pathname}
@@ -206,6 +206,8 @@ export interface FileMediaDialogProps {
   children?: ReactNode;
   /** One more header button, before Details. */
   action?: ReactNode;
+  /** Shown under the player, such as an action on what is playing. */
+  footer?: ReactNode;
 }
 
 /**
@@ -222,6 +224,7 @@ export function FileMediaDialog({
   onClose,
   children,
   action,
+  footer,
 }: FileMediaDialogProps) {
   const t = useTranslations("App.Drive.Files");
   const sizeLabel = formatBytes(sizeBytes);
@@ -248,7 +251,7 @@ export function FileMediaDialog({
               <FileTypeIcon extension={extension} />
             </span>
             <div className="flex min-w-0 flex-col">
-              <DialogTitle className="truncate text-base font-medium">
+              <DialogTitle className="line-clamp-2 text-base font-medium wrap-anywhere">
                 {fileName}
               </DialogTitle>
               {sizeLabel ? (
@@ -314,48 +317,79 @@ export function FileMediaDialog({
           className={
             children
               ? "min-h-0 overflow-y-auto p-4 sm:p-6"
-              : "flex min-h-64 items-center justify-center p-6"
+              : "flex min-h-64 flex-col items-center justify-center gap-6 overflow-y-auto p-6"
           }
         >
-          {children ? (
-            children
-          ) : media === "video" ? (
-            <video
-              src={url}
-              controls
-              playsInline
-              preload="metadata"
-              aria-label={fileName}
-              className="max-h-[70dvh] w-full rounded-lg bg-scrim-soft"
-            />
-          ) : media === "audio" ? (
-            <audio
-              src={url}
-              controls
-              preload="metadata"
-              aria-label={fileName}
-              className="w-full"
-            />
-          ) : (
-            <div className="flex flex-col items-center gap-3 text-center">
-              <span className="size-10" aria-hidden>
-                <FileTypeIcon extension={extension} />
-              </span>
-              <p className="text-muted-foreground max-w-xs text-sm">
-                {t("viewerNoPreview")}
-              </p>
-              <Button asChild>
-                <a download={fileName} href={downloadUrl}>
-                  <Download className="size-4" aria-hidden />
-                  {sizeLabel
-                    ? t("viewerDownloadWithSize", { size: sizeLabel })
-                    : t("previewDownload")}
-                </a>
-              </Button>
-            </div>
+          {children ?? (
+            <>
+              <MediaPlayer
+                media={media}
+                url={url}
+                downloadUrl={downloadUrl}
+                fileName={fileName}
+                sizeLabel={sizeLabel}
+              />
+              {footer}
+            </>
           )}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The file played in place, or its Download button when it cannot be. */
+function MediaPlayer({
+  media,
+  url,
+  downloadUrl,
+  fileName,
+  sizeLabel,
+}: {
+  media: "video" | "audio" | null;
+  url: string;
+  downloadUrl: string;
+  fileName: string;
+  sizeLabel: string;
+}) {
+  const t = useTranslations("App.Drive.Files");
+  if (media === "video")
+    return (
+      <video
+        src={url}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={fileName}
+        className="max-h-[70dvh] w-full rounded-lg bg-scrim-soft"
+      />
+    );
+  if (media === "audio")
+    return (
+      <audio
+        src={url}
+        controls
+        preload="metadata"
+        aria-label={fileName}
+        className="w-full"
+      />
+    );
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <span className="size-10" aria-hidden>
+        <FileTypeIcon extension={getExtensionFromUrl(fileName) || "file"} />
+      </span>
+      <p className="text-muted-foreground max-w-xs text-sm">
+        {t("viewerNoPreview")}
+      </p>
+      <Button asChild>
+        <a download={fileName} href={downloadUrl}>
+          <Download className="size-4" aria-hidden />
+          {sizeLabel
+            ? t("viewerDownloadWithSize", { size: sizeLabel })
+            : t("previewDownload")}
+        </a>
+      </Button>
+    </div>
   );
 }

@@ -1,11 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
 import {
   DRIVE_FILE_MAX_NAME_LENGTH,
   isTranscribableRecording,
   TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
-
 import { requireAuthorizedUserContext } from "@/helpers/coworker-user-context-binding";
 import {
   drivePathOf,
@@ -15,19 +15,26 @@ import { parseDriveFilePathname } from "@/helpers/drive-file-pathname";
 import { resolveDriveTasksWorkspace } from "@/helpers/drive-tasks-workspace";
 import {
   conflict,
+  errorResponseWithExtensionsSchema,
   notFound,
   payloadTooLarge,
   unprocessableEntity,
 } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
-import { driveExists, driveHead, driveRead } from "@/lib/drive-blob";
+import prisma from "@/lib/db/prisma";
+import { driveHead, drivePut, driveRead } from "@/lib/drive-blob";
+import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
 import {
   type OpenAPIHonoWithAuth,
   withCoworkerContextHeaderParameters,
 } from "@/lib/hono";
 import { transcribeVoice } from "@/lib/voice-transcription";
-import { writeOwnerDriveFile } from "@/services/image-studio-drive.service";
+import {
+  activateDriveUploadResource,
+  type DriveResourceKey,
+  reserveDriveUploadResource,
+} from "@/services/file-catalog.service";
 
 const MARKDOWN = "text/markdown";
 const MAX_MB = VOICE_TRANSCRIPTION_MAX_BYTES / 1024 / 1024;
@@ -37,6 +44,11 @@ const transcriptSchema = z
   .object({ id: z.string(), name: z.string(), pathname: z.string() })
   .openapi("DriveFileTranscript");
 
+const existsErrorSchema = errorResponseWithExtensionsSchema({
+  id: z.string().optional(),
+  name: z.string().optional(),
+});
+
 const route = withCoworkerContextHeaderParameters(
   createRoute({
     method: "post",
@@ -44,7 +56,7 @@ const route = withCoworkerContextHeaderParameters(
     description: [
       "Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`.",
       `Recordings: ${TRANSCRIBABLE_RECORDING_CONTENT_TYPES.join(", ")}, up to ${VOICE_TRANSCRIPTION_MAX_BYTES} bytes. The recording is not changed.`,
-      "Access is reading the recording and writing into its folder. 409 when that transcript already exists; 422 `no_speech` when nothing was said.",
+      "Access is reading the recording and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said.",
     ].join("\n"),
     tags: ["Drive"],
     request: {
@@ -59,7 +71,10 @@ const route = withCoworkerContextHeaderParameters(
       401: jsonErrorResponse("Unauthorized"),
       403: jsonErrorResponse("Forbidden"),
       404: jsonErrorResponse("Not Found - the recording is gone"),
-      409: jsonErrorResponse("Conflict - the transcript already exists"),
+      409: {
+        description: "Conflict - the transcript already exists (`id`, `name`)",
+        content: { "application/json": { schema: existsErrorSchema } },
+      },
       413: jsonErrorResponse("Payload Too Large - the recording is too long"),
       422: jsonErrorResponse(
         "Unprocessable Entity - not a recording (`not_recording`) or nothing was said (`no_speech`)",
@@ -75,6 +90,32 @@ export function transcriptName(recordingName: string): string {
   return `${base.slice(0, DRIVE_FILE_MAX_NAME_LENGTH - suffix.length)}${suffix}`;
 }
 
+/** The catalog row of a Drive file: its id and the name people see. */
+function catalogFile(key: DriveResourceKey) {
+  return prisma.fileResource.findUnique({
+    where: {
+      workspaceId_sourceKind_sourceScope_sourceId: {
+        workspaceId: key.workspaceId,
+        sourceKind: FileSourceKind.DRIVE_UPLOAD,
+        sourceScope:
+          key.scope === "user"
+            ? FileSourceScope.USER
+            : FileSourceScope.ORGANIZATION,
+        sourceId: key.pathname,
+      },
+    },
+    select: { id: true, displayName: true },
+  });
+}
+
+async function transcriptExists(key: DriveResourceKey) {
+  const file = await catalogFile(key);
+  return conflict("This recording already has a transcript in this folder", {
+    kind: "transcript_exists",
+    extensions: file ? { id: file.id, name: file.displayName } : {},
+  });
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
@@ -86,23 +127,34 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
     const slash = pathname.lastIndexOf("/");
     const folder = pathname.slice(0, slash);
-    const name = transcriptName(pathname.slice(slash + 1));
-    const target = `${folder}/${name}`;
+    const target = `${folder}/${transcriptName(pathname.slice(slash + 1))}`;
     await requireDriveFileAccess(authContext, scope, ownerId, {
       changes: [drivePathOf(pathname)],
-      into: [drivePathOf(folder)],
+      into: [drivePathOf(folder), drivePathOf(target)],
+    });
+    const workspace = await resolveDriveTasksWorkspace({
+      userContext,
+      scope: scope === "user" ? "me" : "org",
+      organizationId: scope === "organization" ? ownerId : undefined,
+    });
+    const key = (path: string): DriveResourceKey => ({
+      workspaceId: workspace.workspaceId,
+      scope,
+      ownerId,
+      pathname: path,
     });
 
     const head = await driveHead(pathname);
     if (!head) throw notFound("The recording was not found");
-    if (!isTranscribableRecording(head.contentType))
+    const recording = await catalogFile(key(pathname));
+    const recordingName = recording?.displayName ?? pathname.slice(slash + 1);
+    if (!isTranscribableRecording(head.contentType, recordingName))
       throw unprocessableEntity("Only audio and video recordings", {
         kind: "not_recording",
       });
     if (head.size > VOICE_TRANSCRIPTION_MAX_BYTES)
       throw payloadTooLarge(`Recordings up to ${MAX_MB} MB`);
-    if (await driveExists(target))
-      throw conflict(`"${name}" already exists in this folder`);
+    if (await driveHead(target)) throw await transcriptExists(key(target));
 
     const read = await driveRead(pathname);
     if (!read) throw notFound("The recording was not found");
@@ -115,22 +167,33 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         kind: "no_speech",
       });
 
-    const workspace = await resolveDriveTasksWorkspace({
-      userContext,
-      scope: scope === "user" ? "me" : "org",
-      organizationId: scope === "organization" ? ownerId : undefined,
+    // Create-only: a file that took this name while the model ran is kept,
+    // and its catalog row is untouched because the blob write comes first.
+    const bytes = new TextEncoder().encode(`${text}\n`);
+    try {
+      await drivePut(target, Buffer.from(bytes), {
+        contentType: MARKDOWN,
+        addRandomSuffix: false,
+        allowOverwrite: false,
+      });
+    } catch (error) {
+      if (await driveHead(target)) throw await transcriptExists(key(target));
+      throw error;
+    }
+    const name = transcriptName(recordingName);
+    await reserveDriveUploadResource({
+      key: key(target),
+      displayName: name,
+      mimeType: MARKDOWN,
+      sizeBytes: bytes.byteLength,
     });
-    const recordingName = pathname.slice(slash + 1);
-    const file = await writeOwnerDriveFile({
-      workspaceId: workspace.workspaceId,
-      organizationId: scope === "organization" ? ownerId : null,
-      userId: userContext.userId,
-      pathname: target,
-      name,
-      bytes: new TextEncoder().encode(`# ${recordingName}\n\n${text}\n`),
-      contentType: MARKDOWN,
+    const file = await activateDriveUploadResource({
+      key: key(target),
+      sizeBytes: bytes.byteLength,
+      mimeType: MARKDOWN,
     });
     if (!file) throw new Error(`Transcript ${target} was not activated`);
-    return created(c, { id: file.id, name, pathname: target });
+    nudgeFileIndexing();
+    return created(c, { id: file.resourceId, name, pathname: target });
   });
 }

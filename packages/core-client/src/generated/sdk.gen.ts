@@ -2632,7 +2632,7 @@ export const postDriveFilesCombinePdf = <ThrowOnError extends boolean = false>(o
 /**
  * Transcribe an audio or video recording in Drive and save what was said as a Markdown file beside it, named `<recording> transcript.md`.
  * Recordings: audio/m4a, audio/mp4, audio/mpeg, audio/wav, audio/webm, video/mp4, video/webm, up to 10485760 bytes. The recording is not changed.
- * Access is reading the recording and writing into its folder. 409 when that transcript already exists; 422 `no_speech` when nothing was said.
+ * Access is reading the recording and writing the transcript into its folder. Never replaces a file: 409 when the transcript already exists, with its `id` and `name`; 422 `no_speech` when nothing was said.
  */
 export const postDriveFilesTranscript = <ThrowOnError extends boolean = false>(options: Options<PostDriveFilesTranscriptData, ThrowOnError>): RequestResult<PostDriveFilesTranscriptResponses, PostDriveFilesTranscriptErrors, ThrowOnError> => (options.client ?? client).post<PostDriveFilesTranscriptResponses, PostDriveFilesTranscriptErrors, ThrowOnError>({
     responseTransformer: postDriveFilesTranscriptResponseTransformer,

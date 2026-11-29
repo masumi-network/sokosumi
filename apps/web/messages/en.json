@@ -11000,6 +11000,7 @@
         "bulkDelete": "Delete",
         "bulkMove": "Move",
         "bulkCombinePdf": "Combine PDFs",
+        "bulkTranscribe": "Transcribe",
         "bulkShare": "Share",
         "bulkDeleteTitle": "Delete {count, plural, one {# file} other {# files}}?",
         "bulkDeleteDescription": "They are removed for everyone in this Files workspace. This can't be undone.",
@@ -11377,11 +11378,11 @@
       "Transcript": {
         "make": "Transcribe",
         "pending": "Transcribing…",
-        "hint": "Save what was said as a text file next to this recording. Up to {max} MB.",
-        "saved": "Saved {name} to Files",
-        "open": "Open",
-        "exists": "A transcript of this recording is already in this folder.",
-        "tooLarge": "This recording is over {max} MB. Shorten it or save it at a lower quality, then try again.",
+        "hint": "Saves what was said as a text file next to this recording. Up to {max} MB.",
+        "saved": "Saved {name} next to this recording.",
+        "open": "Open transcript",
+        "exists": "{name} is already in this folder.",
+        "tooLarge": "This recording is over {max} MB, the most that can be transcribed. Shorten it or save it at a lower quality.",
         "noSpeech": "No speech was found in this recording.",
         "failed": "Couldn't transcribe this recording. Try again in a moment."
       }

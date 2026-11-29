@@ -288,6 +288,8 @@ describe("only write paths may buy label evaluations", () => {
   const WRITE_PATHS = [
     "v1/drive/files/finalize.ts",
     "v1/drive/resources/[id]/reindex/post.ts",
+    // Saves a new transcript file, like an upload's finalize.
+    "v1/drive/files/transcript.ts",
   ].sort();
 
   it("is imported by exactly the write paths that declare it", () => {

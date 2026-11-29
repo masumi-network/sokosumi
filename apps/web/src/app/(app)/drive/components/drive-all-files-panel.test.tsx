@@ -84,7 +84,8 @@ vi.mock("next-intl", () => ({
 }));
 
 vi.mock("@/app/drive/components/drive-file-viewer", () => ({
-  DriveFileViewer: () => null,
+  DriveFileViewer: ({ file }: { file: { displayName: string } | null }) =>
+    file ? <div data-testid="viewer">{file.displayName}</div> : null,
 }));
 
 vi.mock("@/components/ui/dropdown-menu", () => ({
@@ -472,6 +473,34 @@ describe("DriveAllFilesPanel on the Drive cache", () => {
     );
     expect(
       screen.queryByRole("button", { name: "bulkCombinePdf" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Transcribe for one selected recording and opens it in the viewer", async () => {
+    const user = userEvent.setup();
+    api.fetchFileSearchPage.mockResolvedValueOnce({
+      items: [
+        makeFile("res_a", "call.m4a", { mimeType: "audio/x-m4a" }),
+        makeFile("res_b", "b.pdf"),
+      ],
+      search: makeMeta({ windowCount: 2 }),
+    });
+
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'selectFile:{"name":"call.m4a"}',
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "bulkTranscribe" }));
+    expect(screen.getByTestId("viewer")).toHaveTextContent("call.m4a");
+
+    await user.click(
+      screen.getByRole("checkbox", { name: 'selectFile:{"name":"b.pdf"}' }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "bulkTranscribe" }),
     ).not.toBeInTheDocument();
   });
 

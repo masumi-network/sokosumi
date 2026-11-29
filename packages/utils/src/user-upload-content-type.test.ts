@@ -9,6 +9,12 @@ describe("normalizeUserUploadContentType", () => {
   it("maps image/jpg to image/jpeg", () => {
     expect(normalizeUserUploadContentType("image/jpg")).toBe("image/jpeg");
   });
+
+  it("maps the audio names browsers report to the allowed ones", () => {
+    expect(normalizeUserUploadContentType("audio/x-m4a")).toBe("audio/m4a");
+    expect(normalizeUserUploadContentType("audio/x-wav")).toBe("audio/wav");
+    expect(normalizeUserUploadContentType("audio/mp3")).toBe("audio/mpeg");
+  });
 });
 
 describe("resolveUserUploadContentType", () => {

@@ -11000,6 +11000,7 @@
         "bulkDelete": "Löschen",
         "bulkMove": "Verschieben",
         "bulkCombinePdf": "PDFs zusammenführen",
+        "bulkTranscribe": "Transkribieren",
         "bulkShare": "Teilen",
         "bulkDeleteTitle": "{count, plural, one {# Datei} other {# Dateien}} löschen?",
         "bulkDeleteDescription": "Sie werden für alle in diesem Dateibereich entfernt. Das kann nicht rückgängig gemacht werden.",
@@ -11378,10 +11379,10 @@
         "make": "Transkribieren",
         "pending": "Wird transkribiert…",
         "hint": "Speichert das Gesprochene als Textdatei neben dieser Aufnahme. Bis zu {max} MB.",
-        "saved": "{name} in Dateien gespeichert",
-        "open": "Öffnen",
-        "exists": "Ein Transkript dieser Aufnahme liegt bereits in diesem Ordner.",
-        "tooLarge": "Diese Aufnahme ist größer als {max} MB. Kürze sie oder speichere sie in geringerer Qualität und versuche es erneut.",
+        "saved": "{name} neben dieser Aufnahme gespeichert.",
+        "open": "Transkript öffnen",
+        "exists": "{name} liegt bereits in diesem Ordner.",
+        "tooLarge": "Diese Aufnahme ist größer als {max} MB, das Maximum für Transkripte. Kürze sie oder speichere sie in geringerer Qualität.",
         "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
         "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es gleich noch einmal."
       }

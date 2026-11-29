@@ -5,9 +5,11 @@ import type {
   FileResource,
   WorkspaceLabel,
 } from "@sokosumi/core-client";
+import { isTranscribableRecording } from "@sokosumi/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Bookmark,
+  Captions,
   FileStack,
   FolderInput,
   Link2,
@@ -654,6 +656,16 @@ export function DriveAllFilesPanel({
     })),
   ];
 
+  const [onlySelected] =
+    activeSelectedIds.length === 1 && deletableSelection.length === 1
+      ? deletableSelection
+      : [];
+  const transcribable =
+    onlySelected?.pathname &&
+    isTranscribableRecording(onlySelected.mimeType, onlySelected.displayName)
+      ? onlySelected
+      : null;
+
   const browsing = request.browsing;
   const selectionCount = activeSelectedIds.length;
 
@@ -990,6 +1002,24 @@ export function DriveAllFilesPanel({
             >
               <FileStack aria-hidden className="size-4" />
               {t("bulkCombinePdf")}
+            </Button>
+          ) : null}
+          {transcribable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                setOpenFile({
+                  id: transcribable.id,
+                  displayName: transcribable.displayName,
+                  mimeType: transcribable.mimeType,
+                  sizeBytes: transcribable.sizeBytes,
+                  pathname: transcribable.pathname,
+                })
+              }
+            >
+              <Captions aria-hidden className="size-4" />
+              {t("bulkTranscribe")}
             </Button>
           ) : null}
           {onShareFile &&
