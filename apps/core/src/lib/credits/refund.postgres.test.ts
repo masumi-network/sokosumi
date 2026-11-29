@@ -1724,14 +1724,35 @@ describe.runIf(enabled)(
             .networkDb.creditBucket.findMany({
               where: { organizationId, createdAt: at },
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              select: { referenceId: true, sourceTransactionId: true },
+              select: {
+                id: true,
+                referenceId: true,
+                sourceTransactionId: true,
+              },
             });
-          expect(buckets).toEqual(
+          expect(
+            buckets.map(({ referenceId, sourceTransactionId }) => ({
+              referenceId,
+              sourceTransactionId,
+            })),
+          ).toEqual(
             refundIds.map((id, n) => ({
               referenceId: `order:${n}`,
               sourceTransactionId: id,
             })),
           );
+          // Each bucket's id lies between its refund's and its write-off's:
+          // all three come from the one generator, in write order.
+          const position = new Map(rows.map((row, i) => [row.id, i]));
+          const misplaced = buckets.flatMap((bucket) => {
+            const i = position.get(bucket.sourceTransactionId ?? "") ?? -1;
+            const refund = rows[i]?.id ?? "";
+            const writeOff = rows[i + 1]?.id ?? "";
+            return refund < bucket.id && bucket.id < writeOff
+              ? []
+              : [{ refund, bucket: bucket.id, writeOff }];
+          });
+          expect(misplaced).toEqual([]);
           // Credit History, newest first: the last write-off above its refund.
           const page = await loaded.readers.page(
             {
