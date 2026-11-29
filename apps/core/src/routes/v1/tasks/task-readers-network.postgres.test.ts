@@ -291,6 +291,7 @@ describe.runIf(enabled)("Task event readers", () => {
       expect(await detail.json()).toMatchObject({
         data: { credits: 7, jobs: [{ id: "mainnet-job" }] },
       });
+      inputs.length = 0;
       for (const list of await world.lists(network)) {
         expect(list.status).toBe(200);
         expect(await list.json()).toMatchObject({
@@ -300,6 +301,13 @@ describe.runIf(enabled)("Task event readers", () => {
           ]),
         });
       }
+      // Today's three batch reads still load the included debit relation.
+      expect(
+        inputs.filter(
+          (binds) =>
+            binds.includes("reader-equal") && binds.includes("reader-legacy"),
+        ),
+      ).toHaveLength(onSplitLayout ? 0 : 3);
     }
     if (onSplitLayout) {
       const detail = await world.detail("preprod");
