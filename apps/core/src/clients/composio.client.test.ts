@@ -1502,10 +1502,7 @@ describe("getComposio", () => {
       const { getComposio } = await import("@/clients/composio.client");
       expect(getComposio()).not.toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 50));
-      const urls = fetchSpy.mock.calls.map((call) => String(call[0]));
-      expect(urls.filter((url) => url.includes("registry.npmjs.org"))).toEqual(
-        [],
-      );
+      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

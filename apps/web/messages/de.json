@@ -8965,15 +8965,22 @@
       "AuthorizedClients": {
         "title": "Autorisierte Anwendungen",
         "description": "Anwendungen, die Zugriff auf deinen Account haben",
-        "loading": "Wird geladen...",
-        "error": "Fehler: {error}",
-        "noApplications": "Keine Anwendungen wurden autorisiert.",
+        "loadErrorTitle": "Verbundene Apps konnten nicht geladen werden",
+        "loadError": "Prüfe deine Verbindung und versuche es erneut.",
+        "retry": "Erneut versuchen",
+        "loadingStatus": "Verbundene Apps werden geladen…",
+        "loadedStatus": "Verbundene Apps geladen",
+        "noApplications": "Noch keine verbundenen Apps",
+        "noApplicationsDescription": "Apps, denen du Zugriff auf deinen Account gibst, etwa ein MCP-Client, erscheinen hier.",
+        "setUpMcp": "MCP einrichten",
         "authorized": "Autorisiert: {date}",
         "revokeAccess": "Zugriff widerrufen",
-        "confirmRevoke": "Möchtest du den Zugriff für diese Anwendung wirklich widerrufen?",
+        "revokeTitle": "Zugriff für {name} widerrufen?",
+        "revokeDescription": "{name} verliert sofort den Zugriff auf deinen Sokosumi-Account. Du kannst die App später wieder verbinden.",
+        "revokeConfirm": "Zugriff widerrufen",
+        "cancel": "Abbrechen",
         "revokeSuccess": "Zugriff erfolgreich widerrufen",
-        "revokeError": "Zugriff konnte nicht widerrufen werden",
-        "fetchError": "Autorisierte Clients konnten nicht geladen werden"
+        "revokeError": "Zugriff konnte nicht widerrufen werden"
       },
       "OAuthConsent": {
         "invalidRequest": {
@@ -9238,6 +9245,7 @@
         "grantFormTitle": "Partner hinzufügen",
         "GrantForm": {
           "vendorLabel": "Partner",
+          "vendorPlaceholder": "Partner auswählen",
           "workspaceAccessHint": "Gewährt vollen Workspace-Zugriff: Aufgaben lesen, kommentieren und erstellen.",
           "submit": "Zugriff gewähren",
           "success": "Vendor-Zugriff gewährt",
@@ -9259,6 +9267,7 @@
         },
         "permissionWorkspace": "Lesen, kommentieren, erstellen",
         "grantedSince": "Hat Zugriff seit {date}. Du kannst ihn jederzeit entfernen.",
+        "grantedOnWorkspaceCreate": "Von Sokosumi beim Erstellen dieses Workspaces hinzugefügt, {date}. Du kannst den Zugriff jederzeit entfernen.",
         "grantedOnRequest": "Hat Zugriff angefragt, genehmigt am {date}. Du kannst ihn jederzeit entfernen."
       },
       "CoworkerAccess": {
@@ -9415,6 +9424,7 @@
           "grantFormTitle": "Zugriff proaktiv gewähren",
           "GrantForm": {
             "vendorLabel": "Anbieter",
+            "vendorPlaceholder": "Anbieter auswählen",
             "workspaceAccessHint": "Gewährt vollen Workspace-Zugriff: Aufgaben lesen, kommentieren und erstellen.",
             "submit": "Zugriff gewähren",
             "success": "Vendor-Zugriff gewährt",
@@ -9436,6 +9446,7 @@
           },
           "permissionWorkspace": "Lesen, kommentieren, erstellen",
           "grantedSince": "Hat Zugriff seit {date}.",
+          "grantedOnWorkspaceCreate": "Von Sokosumi beim Erstellen dieses Workspaces hinzugefügt, {date}. Widerrufe den Zugriff, wenn ihr nicht zusammenarbeitet.",
           "grantedOnRequest": "Hat Zugriff angefragt, genehmigt am {date}."
         },
         "CoworkerAccess": {
