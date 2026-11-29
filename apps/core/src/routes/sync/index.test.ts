@@ -936,6 +936,7 @@ describe("sync routes", () => {
     expect(syncJobsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         resetPurchaseCursor: true,
+        scope: expect.objectContaining({ network: "mainnet" }),
       }),
     );
   });

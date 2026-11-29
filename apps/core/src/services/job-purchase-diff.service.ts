@@ -1,18 +1,16 @@
 import * as Sentry from "@sentry/node";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
-import {
-  type JobWithSokosumiStatus,
-  jobInclude,
-} from "@sokosumi/database/types/job";
+import type { JobWithSokosumiStatus } from "@sokosumi/database/types/job";
 import type { MasumiPurchaseDiffEntry } from "@sokosumi/masumi/clients";
 
 import { masumiClients } from "@/clients/masumi";
 import { doesPurchaseMatchJobTerms } from "@/helpers/purchase";
-import prisma from "@/lib/db/prisma";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { createCoreLogger, emitCoreError, emitCoreWarning } from "@/lib/evlog";
 import { captureExternalServiceError } from "@/lib/external-service-errors";
-import { JOB_SYNC_NETWORK } from "@/lib/network";
+import { networkKey } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { jobSyncInclude } from "@/services/job-sync-state.service";
 
 /**
  * Cursor key for the purchase diff feed. Versioned like the registry cursor
@@ -74,6 +72,7 @@ const PURCHASE_DIFF_OPERATION = "job_purchase_diff_sync";
 const PURCHASE_DIFF_TIMEOUT_BUFFER_MS = 250;
 
 export interface PurchaseDiffSyncOptions {
+  scope: NetworkScope;
   abortSignal: AbortSignal;
   /**
    * Applies one changed purchase to its job. A throw parks the cursor on the
@@ -151,12 +150,13 @@ function shouldStop(
  * agent identifier, amounts, deadlines).
  */
 async function getJobsForDiffPurchases(
+  scope: NetworkScope,
   purchases: MasumiPurchaseDiffEntry[],
   claimedJobIds: Set<string>,
 ): Promise<Map<string, JobWithSokosumiStatus>> {
-  const rows = await prisma.jobPurchase.findMany({
+  const rows = await scope.networkDb.jobPurchase.findMany({
     where: { externalId: { in: purchases.map((purchase) => purchase.id) } },
-    include: { job: { include: jobInclude } },
+    include: { job: { include: jobSyncInclude() } },
   });
   const jobsByPurchaseId = new Map(
     rows.map((row) => [row.externalId, mapJobWithStatus(row.job)]),
@@ -182,13 +182,13 @@ async function getJobsForDiffPurchases(
     return jobsByPurchaseId;
   }
 
-  const rowsByIdentifier = await prisma.jobPurchase.findMany({
+  const rowsByIdentifier = await scope.networkDb.jobPurchase.findMany({
     where: {
       job: {
         blockchainIdentifier: { in: identifiers, mode: "insensitive" },
       },
     },
-    include: { job: { include: jobInclude } },
+    include: { job: { include: jobSyncInclude() } },
   });
   const jobsByIdentifier = new Map<string, JobWithSokosumiStatus[]>();
   for (const row of rowsByIdentifier) {
@@ -358,12 +358,14 @@ async function readCursor(
   run: PurchaseDiffRun,
   stableThrough: Date,
 ): Promise<PurchaseDiffCursorStart> {
+  const { sharedDb, network } = options.scope;
+  const key = networkKey(network, PURCHASE_DIFF_SYNC_METADATA_KEY);
   if (options.resetCursor) {
     const replayStart = new Date(0);
-    await prisma.syncMetadata.upsert({
-      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+    await sharedDb.syncMetadata.upsert({
+      where: { key },
       create: {
-        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+        key,
         cursorId: null,
         lastSyncedAt: replayStart,
       },
@@ -379,17 +381,17 @@ async function readCursor(
     };
   }
 
-  const metadata = await prisma.syncMetadata.findUnique({
-    where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+  const metadata = await sharedDb.syncMetadata.findUnique({
+    where: { key },
   });
   if (!metadata) {
     const initialStart = new Date(
       Date.now() - PURCHASE_DIFF_INITIAL_LOOKBACK_MS,
     );
-    await prisma.syncMetadata.upsert({
-      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+    await sharedDb.syncMetadata.upsert({
+      where: { key },
       create: {
-        key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+        key,
         cursorId: null,
         lastSyncedAt: initialStart,
       },
@@ -416,7 +418,7 @@ async function readCursor(
     emitCoreError(
       {
         operation: PURCHASE_DIFF_OPERATION,
-        syncMetadata: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+        syncMetadata: { key },
       },
       {
         message:
@@ -426,8 +428,8 @@ async function readCursor(
       },
     );
     Sentry.captureException(invalidCursorError);
-    await prisma.syncMetadata.updateMany({
-      where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+    await sharedDb.syncMetadata.updateMany({
+      where: { key },
       data: { cursorId: null },
     });
   }
@@ -446,15 +448,17 @@ async function readCursor(
 
 /** Stores active scan progress without moving the safe watermark. */
 async function persistCursor(
+  scope: NetworkScope,
   safeWatermark: Date,
   cursor: { changedAt: Date; id: string | null },
   stableThrough: Date,
 ): Promise<void> {
   const encodedCursor = encodePersistedCursor(cursor, stableThrough);
-  await prisma.syncMetadata.upsert({
-    where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+  const key = networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY);
+  await scope.sharedDb.syncMetadata.upsert({
+    where: { key },
     create: {
-      key: PURCHASE_DIFF_SYNC_METADATA_KEY,
+      key,
       cursorId: encodedCursor,
       lastSyncedAt: safeWatermark,
     },
@@ -471,9 +475,12 @@ async function persistCursor(
  * window for the next run. `updateMany` because readCursor always creates the
  * metadata row before a request.
  */
-async function markCursorDrained(stableThrough: Date): Promise<void> {
-  await prisma.syncMetadata.updateMany({
-    where: { key: PURCHASE_DIFF_SYNC_METADATA_KEY },
+async function markCursorDrained(
+  scope: NetworkScope,
+  stableThrough: Date,
+): Promise<void> {
+  await scope.sharedDb.syncMetadata.updateMany({
+    where: { key: networkKey(scope.network, PURCHASE_DIFF_SYNC_METADATA_KEY) },
     data: { cursorId: null, lastSyncedAt: stableThrough },
   });
 }
@@ -572,7 +579,7 @@ async function runPurchaseDiff(
     const requestChangedAt = changedAt;
     const requestCursorId = cursorId;
     const purchasesResult = await masumiClients(
-      JOB_SYNC_NETWORK,
+      options.scope.network,
     ).payment.getPurchasesDiff(changedAt, cursorId, PURCHASE_DIFF_PAGE_SIZE, {
       signal,
     });
@@ -630,6 +637,7 @@ async function runPurchaseDiff(
           requestChangedAt.getTime(),
     );
     const jobsByPurchaseId = await getJobsForDiffPurchases(
+      options.scope,
       purchasesToHandle,
       claimedJobIds,
     );
@@ -723,7 +731,12 @@ async function runPurchaseDiff(
     }
 
     if (lastHandledCursor !== null) {
-      await persistCursor(safeWatermark, lastHandledCursor, stableThrough);
+      await persistCursor(
+        options.scope,
+        safeWatermark,
+        lastHandledCursor,
+        stableThrough,
+      );
       // The node treats `lastUpdate` as inclusive and breaks ties on
       // `cursorId`, so a page that ends where the last one ended means the
       // cursor is not moving. Stop instead of re-reading (and re-applying)
@@ -769,6 +782,6 @@ async function runPurchaseDiff(
   }
 
   if (drained) {
-    await markCursorDrained(stableThrough);
+    await markCursorDrained(options.scope, stableThrough);
   }
 }

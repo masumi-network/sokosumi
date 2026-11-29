@@ -1,9 +1,11 @@
 import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
 import { describe, expect, it, vi } from "vitest";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 import { refundJob } from "./job-refund";
 
 const PROJECT_ID = "22222222-2222-7222-8222-222222222222";
+const mainnet = { network: "mainnet" } as NetworkScope;
 
 function jobTx(
   job: unknown,
@@ -20,7 +22,7 @@ function jobTx(
       updateMany: vi.fn().mockResolvedValue({ count: liveCuso ? 1 : 0 }),
     },
     $queryRaw: vi.fn().mockResolvedValue(remaining),
-  } as unknown as Prisma.TransactionClient;
+  } as unknown as NetworkDb;
   const created = () =>
     transactionCreate.mock.calls.map(
       (call) =>
@@ -45,10 +47,19 @@ function spend(overrides: Record<string, unknown> = {}) {
 }
 
 describe("refundJob", () => {
+  it("leaves a price-only Preprod Job outside the credit refund path", async () => {
+    const { tx, update, created } = jobTx(spend());
+    const read = vi.spyOn(tx.job, "findUnique");
+    await refundJob({ network: "preprod" } as NetworkScope, "job-1", tx);
+    expect(read).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(created()).toEqual([]);
+  });
+
   it("creates a refund bucket with REFUND reference type and no expiry, linked to the job", async () => {
     const { tx, update, created } = jobTx(spend());
 
-    await refundJob("job-1", tx);
+    await refundJob(mainnet, "job-1", tx);
 
     expect(created()).toEqual([
       {
@@ -86,7 +97,7 @@ describe("refundJob", () => {
       }),
     );
 
-    await refundJob("job-1", tx);
+    await refundJob(mainnet, "job-1", tx);
 
     expect(created()).toMatchObject([
       {
@@ -109,7 +120,7 @@ describe("refundJob", () => {
       ],
     });
 
-    await refundJob("job-1", tx);
+    await refundJob(mainnet, "job-1", tx);
 
     expect(created().map((data) => data.amount)).toEqual([500n, -500n]);
     expect(created()[1]).toMatchObject({
@@ -125,7 +136,7 @@ describe("refundJob", () => {
       }),
     );
 
-    await refundJob("job-1", tx);
+    await refundJob(mainnet, "job-1", tx);
 
     expect(created()[0]).toMatchObject({
       userId: "user-1",
@@ -142,7 +153,7 @@ describe("refundJob", () => {
       refundedTransaction: { id: "refund-1" },
     });
 
-    await refundJob("job-1", tx);
+    await refundJob(mainnet, "job-1", tx);
 
     expect(update).not.toHaveBeenCalled();
     expect(created()).toEqual([]);
@@ -151,7 +162,7 @@ describe("refundJob", () => {
   it("throws when the original transaction is missing", async () => {
     const { tx } = jobTx({ refundedTransaction: null, transaction: null });
 
-    await expect(refundJob("job-1", tx)).rejects.toThrow(
+    await expect(refundJob(mainnet, "job-1", tx)).rejects.toThrow(
       /Transaction not found/,
     );
   });

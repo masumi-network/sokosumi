@@ -1,18 +1,22 @@
 import type { Prisma } from "@sokosumi/database";
+import { chargesCredits } from "@/lib/credits/policy";
 import {
   COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
   refund,
 } from "@/lib/credits/refund";
-import { createNetworkScope } from "@/lib/db/network-scope";
+import type { NetworkDb, NetworkScope } from "@/lib/db/network-scope";
 
 /**
  * Creates a refund transaction and source credit bucket for a job when the job
  * paid for a failed or refunded on-chain outcome. Core job sync is the only caller.
  */
 export async function refundJob(
+  scope: NetworkScope,
   jobId: string,
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
 ): Promise<void> {
+  if (!chargesCredits(scope.network)) return;
+
   const job = await tx.job.findUnique({
     where: { id: jobId },
     select: {
@@ -32,13 +36,13 @@ export async function refundJob(
   }
 
   const refundId = await refund({
-    // shortcut: the legacy transaction writes this deployment's own ledger;
-    // ticket 25 passes the Job's Network.
-    scope: createNetworkScope("mainnet"),
-    tx,
+    // On split the refund's shared Cuso check uses raw SQL on this connection.
+    scope,
+    tx: tx as unknown as Prisma.TransactionClient,
     charge: transaction,
     referenceId: jobId,
   });
+  if (refundId === null) return;
   await tx.job.update({
     where: { id: jobId },
     data: { refundedTransaction: { connect: { id: refundId } } },

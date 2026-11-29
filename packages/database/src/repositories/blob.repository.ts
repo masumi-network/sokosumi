@@ -16,7 +16,7 @@ export const blobRepository = {
       sourceUrl: string;
       name?: string;
     }[],
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "blob">,
   ): Promise<void> {
     await tx.blob.createMany({
       data: data.map((blob) => ({ ...blob, status: BlobStatus.PENDING })),

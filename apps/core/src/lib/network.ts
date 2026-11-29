@@ -12,9 +12,6 @@ import { getEnv } from "@/config/env";
  */
 export type Network = TableNetwork;
 
-// The job sync runs on Mainnet until ticket 23 gives it the Job's Network.
-export const JOB_SYNC_NETWORK = "mainnet" satisfies Network;
-
 export const NETWORKS = [
   "mainnet",
   "preprod",

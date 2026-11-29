@@ -21,9 +21,12 @@ import { getEnv } from "@/config/env";
 import { getAgentName } from "@/helpers/agent";
 import { transformPurchaseToJobUpdate } from "@/helpers/purchase";
 import { publishJobStatusData } from "@/lib/ably/publish";
-import prisma from "@/lib/db/prisma";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import { emitCoreError, emitCoreWarning } from "@/lib/evlog";
-import { isPreprodOn, JOB_SYNC_NETWORK, type Network } from "@/lib/network";
+import { isPreprodOn, type Network } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sourceImportService } from "@/services/source-import.service";
 
@@ -53,6 +56,19 @@ export const JOB_SYNC_TRANSACTION_OPTIONS = {
   maxWait: 5000,
   timeout: 20_000,
 } as const;
+
+/** Sync uses only the Job's Network relations. Keep the public-layout include unchanged. */
+export function jobSyncInclude() {
+  return networkUsesSharedSchema()
+    ? jobInclude
+    : ({
+        agent: jobInclude.agent,
+        events: jobInclude.events,
+        purchase: jobInclude.purchase,
+        transaction: jobInclude.transaction,
+        refundedTransaction: jobInclude.refundedTransaction,
+      } as const);
+}
 
 function jobStatusToAgentJobStatus(jobStatus: JobStatusValue): AgentJobStatus {
   switch (jobStatus) {
@@ -201,6 +217,7 @@ export async function dispatchJobFailureNotification(
 }
 
 export async function finalizeJobSyncResult(
+  scope: NetworkScope,
   oldJobStatus: SokosumiJobStatus,
   transactionResult: JobSyncTransactionResult,
   enqueueEmail: (input: SendEmailInput) => void,
@@ -212,7 +229,7 @@ export async function finalizeJobSyncResult(
     // waitUntil covers this path. Detaching it left nested link upserts
     // idle-in-transaction after the continuation deadline.
     await sourceImportService
-      .enqueueFromMarkdown(eventId, result)
+      .enqueueFromMarkdown(eventId, result, scope.networkDb)
       .catch((error) => {
         // Job sync runs only in the jobs cron, after its response.
         emitCoreError(
@@ -255,7 +272,7 @@ export async function finalizeJobSyncResult(
     case SokosumiJobStatus.PAYMENT_FAILED:
       await dispatchJobFailureNotification(
         updatedJob,
-        JOB_SYNC_NETWORK,
+        scope.network,
         enqueueEmail,
       );
       break;
@@ -271,7 +288,7 @@ export async function finalizeJobSyncResult(
 
   try {
     await publishJobStatusData({
-      network: JOB_SYNC_NETWORK,
+      network: scope.network,
       workspaceId: updatedJob.workspaceId,
       userId: ownerId,
       jobId: updatedJob.id,
@@ -306,12 +323,13 @@ export async function finalizeJobSyncResult(
  * the agent reports a result to record.
  */
 export async function applyPurchaseState(
+  scope: NetworkScope,
   job: JobWithSokosumiStatus,
   purchase: MasumiPurchase,
   enqueueEmail: (input: SendEmailInput) => void,
 ): Promise<void> {
   const oldJobStatus = job.status;
-  const transactionResult = await prisma.$transaction(
+  const transactionResult = await scope.netTransactionOnce(
     async (tx): Promise<JobSyncTransactionResult> => {
       await jobPurchaseRepository.updateJobPurchaseByJobId(
         job.id,
@@ -321,7 +339,7 @@ export async function applyPurchaseState(
 
       const refreshedJobRow = await tx.job.findUnique({
         where: { id: job.id },
-        include: jobInclude,
+        include: jobSyncInclude(),
       });
       if (!refreshedJobRow) {
         throw new Error("Job not found");
@@ -336,16 +354,22 @@ export async function applyPurchaseState(
     JOB_SYNC_TRANSACTION_OPTIONS,
   );
 
-  await finalizeJobSyncResult(oldJobStatus, transactionResult, enqueueEmail);
+  await finalizeJobSyncResult(
+    scope,
+    oldJobStatus,
+    transactionResult,
+    enqueueEmail,
+  );
 }
 
 export async function applyAgentState(
+  scope: NetworkScope,
   initialJob: JobWithSokosumiStatus,
   agentJobStatus: MasumiAgentJobStatus,
   enqueueEmail: (input: SendEmailInput) => void,
 ): Promise<void> {
   const oldJobStatus = initialJob.status;
-  const transactionResult = await prisma.$transaction(
+  const transactionResult = await scope.netTransactionOnce(
     async (tx): Promise<JobSyncTransactionResult> => {
       let extractionContext: JobSyncTransactionResult["extractionContext"];
 
@@ -380,7 +404,7 @@ export async function applyAgentState(
 
         const refreshedJobRow = await tx.job.findUnique({
           where: { id: initialJob.id },
-          include: jobInclude,
+          include: jobSyncInclude(),
         });
         if (!refreshedJobRow) {
           throw new Error("Job not found");
@@ -406,5 +430,10 @@ export async function applyAgentState(
     JOB_SYNC_TRANSACTION_OPTIONS,
   );
 
-  await finalizeJobSyncResult(oldJobStatus, transactionResult, enqueueEmail);
+  await finalizeJobSyncResult(
+    scope,
+    oldJobStatus,
+    transactionResult,
+    enqueueEmail,
+  );
 }

@@ -8,6 +8,8 @@ import {
 import { SokosumiJobStatus } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { runAsBackgroundWork } from "@/lib/evlog";
 import {
   coreLogEvents,
@@ -156,6 +158,8 @@ vi.mock("@/config/env", () => ({
     PREPROD_JOB_FAILURE_WEBHOOK_URL:
       process.env.PREPROD_JOB_FAILURE_WEBHOOK_URL,
     NETWORK: process.env.NETWORK,
+    DATABASE_SCHEMA_SHARED: process.env.DATABASE_SCHEMA_SHARED ?? "public",
+    DATABASE_SCHEMA_MAINNET: process.env.DATABASE_SCHEMA_MAINNET ?? "public",
     NETWORK_PREPROD_ENABLED: process.env.NETWORK_PREPROD_ENABLED === "true",
     RESEND_FROM_EMAIL: "no-reply@example.com",
   }),
@@ -373,6 +377,13 @@ function mockPurchaseDiff(
   jobPurchaseFindManyMock.mockResolvedValue([{ externalId, job }]);
 }
 
+const mainnetScope = {
+  network: "mainnet",
+  networkDb: prisma,
+  sharedDb: prisma,
+  netTransactionOnce: prismaTransactionMock,
+} as unknown as NetworkScope;
+
 function createExecutionOptions(
   overrides: Partial<{
     abortSignal: AbortSignal;
@@ -381,6 +392,7 @@ function createExecutionOptions(
   }> = {},
 ) {
   return {
+    scope: mainnetScope,
     abortSignal: new AbortController().signal,
     deadlineMs: Date.now() + 60_000,
     shouldContinue: () => true,
@@ -603,6 +615,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_refund",
       syncTransactionClient,
     );
@@ -679,6 +692,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_payment_failed",
       syncTransactionClient,
     );
@@ -719,6 +733,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_purchase_action_failed",
       syncTransactionClient,
     );
@@ -1291,6 +1306,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_missing_purchase",
       syncTransactionClient,
     );
@@ -1326,6 +1342,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_null_payby_fallback",
       syncTransactionClient,
     );
@@ -1363,6 +1380,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_null_on_chain",
       syncTransactionClient,
     );
@@ -1419,6 +1437,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_stale_reconciliation",
       syncTransactionClient,
     );
@@ -1478,6 +1497,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     );
 
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_needs_refund",
       syncTransactionClient,
     );
@@ -1538,6 +1558,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     );
 
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_needs_refund",
       syncTransactionClient,
     );
@@ -1626,11 +1647,30 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
 
     // An unexpected throw in the diff must not take the refund phase with it.
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_missing_purchase",
       syncTransactionClient,
     );
     expect(captureExceptionMock).toHaveBeenCalled();
     expect(JSON.stringify(coreLogEvents())).not.toContain("PRIVATE-MARKER");
+  });
+
+  it("records a split refund deadlock without opening a Sentry issue", async () => {
+    vi.stubEnv("DATABASE_SCHEMA_SHARED", "shared");
+    vi.stubEnv("DATABASE_SCHEMA_MAINNET", "mainnet");
+    expectCoreLog("error", "Could not reconcile a job's refund");
+    mockInitialJobQueries({ pendingLocalRefunds: [createJob()] });
+    refundJobMock.mockRejectedValueOnce(
+      Object.assign(
+        new Error("Raw query failed. Code: `40P01`. deadlock detected"),
+        { code: "P2010" },
+      ),
+    );
+
+    await jobSyncService.syncUnfinishedJobs(createExecutionOptions());
+
+    expect(refundJobMock).toHaveBeenCalledOnce();
+    expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
   it("skips new events and notifications when the agent status hash is unchanged", async () => {
@@ -1792,6 +1832,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
       "event_2",
       "[result](https://example.com/report.pdf)",
+      prisma,
     );
     expect(publishJobStatusDataMock).toHaveBeenCalledWith({
       network: "mainnet",
@@ -2341,7 +2382,11 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       },
       syncTransactionClient,
     );
-    expect(sourceImportEnqueueMock).toHaveBeenCalledWith("event_2", "done");
+    expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
+      "event_2",
+      "done",
+      prisma,
+    );
     expect(refundJobMock).not.toHaveBeenCalled();
     expect(renderJobFailureNotificationEmailMock).toHaveBeenCalledWith({
       network: "Preprod",
@@ -2955,6 +3000,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
     expect(sourceImportEnqueueMock).toHaveBeenCalledWith(
       "event_2",
       "[report](https://example.com/out.pdf)",
+      prisma,
     );
   });
 
@@ -3136,6 +3182,7 @@ describe("jobSyncService.syncUnfinishedJobs", () => {
       }),
     );
     expect(refundJobMock).toHaveBeenCalledWith(
+      mainnetScope,
       "job_refund",
       syncTransactionClient,
     );
