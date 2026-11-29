@@ -2900,9 +2900,11 @@ describe("ProjectSocialPosts", () => {
         expect.objectContaining({
           postId: draft.id,
           socialConnectionId: "connection-1",
-          text: draft.text,
         }),
       ),
+    );
+    expect(updateProjectSocialPost).toHaveBeenCalledWith(
+      expect.not.objectContaining({ text: expect.anything() }),
     );
   });
 
@@ -3020,10 +3022,12 @@ describe("ProjectSocialPosts", () => {
         expect.objectContaining({
           postId: failed.id,
           socialConnectionId: "connection-1",
-          text: failed.text,
           revision: 5,
         }),
       ),
+    );
+    expect(updateProjectSocialPost).toHaveBeenCalledWith(
+      expect.not.objectContaining({ text: expect.anything() }),
     );
     expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
     expect(publishProjectSocialPost).not.toHaveBeenCalled();
@@ -9921,5 +9925,102 @@ describe("ProjectSocialPosts", () => {
         reason,
       ),
     ).toBeVisible();
+  });
+
+  it("omits unchanged caption text on comment-only draft saves while sending intentional verbatim caption edits", async () => {
+    const user = userEvent.setup();
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const briefPlaceholder =
+      "Highlight Starter at $29/mo with zero setup fees.";
+    const draft = buildPost({
+      id: "post-li-planned",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: briefPlaceholder,
+      firstComment: "",
+      socialConnection: linkedIn,
+      revision: 2,
+      canEdit: true,
+    });
+    vi.mocked(updateProjectSocialPost)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...draft,
+          firstComment: "Read the breakdown in comments.",
+          revision: 3,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...draft,
+          firstComment: "Read the breakdown in comments.",
+          revision: 4,
+        },
+      });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // 1. Comment-only save omits unchanged `text` so Core keeps placeholder status intact.
+    await openTab(user, "Drafts");
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog1 = screen.getByRole("dialog");
+    fireEvent.change(within(dialog1).getByLabelText("First comment"), {
+      target: { value: "Read the breakdown in comments." },
+    });
+    await user.click(
+      within(dialog1).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const firstPayload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(firstPayload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: draft.id,
+      firstComment: "Read the breakdown in comments.",
+      revision: 2,
+    });
+    expect(firstPayload).not.toHaveProperty("text");
+
+    // 2. Intentional caption edit returning to the exact verbatim text sends `text`.
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog2 = screen.getByRole("dialog");
+    const textarea = within(dialog2).getByLabelText("Text");
+    fireEvent.change(textarea, {
+      target: { value: `${briefPlaceholder} ` },
+    });
+    fireEvent.change(textarea, {
+      target: { value: briefPlaceholder },
+    });
+    await user.click(
+      within(dialog2).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(2),
+    );
+    expect(vi.mocked(updateProjectSocialPost).mock.calls[1]?.[0]).toMatchObject(
+      {
+        projectId: PROJECT_ID,
+        postId: draft.id,
+        text: briefPlaceholder,
+        firstComment: "Read the breakdown in comments.",
+        revision: 3,
+      },
+    );
   });
 });

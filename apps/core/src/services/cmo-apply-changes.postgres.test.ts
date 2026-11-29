@@ -3533,4 +3533,228 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     });
     expect(scheduledKeep.status).toBe("SCHEDULED");
   });
+
+  it("preserves unwritten status when adding or replacing briefs and keeps comment-only saves unwritten (C12a/C12b)", async () => {
+    const world = await seed();
+
+    // C12a(1): Title-only draft created by planMarketingStrategyPosts stays unwritten when
+    // a brief is added on a second call, and again when that brief is replaced on a third call.
+    const titleOnlyEntry: CmoCalendarEntry = {
+      id: "title-then-brief",
+      date: day(6),
+      time: "09:00",
+      channel: "linkedin",
+      format: "post",
+      title: "Launch announcement",
+      status: "draft",
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [titleOnlyEntry],
+      creator: { userId: world.ownerId },
+    });
+    const afterTitleOnly = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        planning: { path: ["id"], equals: "title-then-brief" },
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterTitleOnly.text).toBe("Launch announcement");
+    expect(
+      postWritten(afterTitleOnly, planningMetaOf(afterTitleOnly.planning)),
+    ).toBe(false);
+
+    const addedBrief = "Explain the new Starter tier and zero setup fees.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [{ ...titleOnlyEntry, brief: addedBrief }],
+      creator: { userId: world.ownerId },
+    });
+    const afterBriefAdded = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterTitleOnly.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterBriefAdded.text).toBe(addedBrief);
+    expect(
+      planningMetaOf(afterBriefAdded.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(afterBriefAdded, planningMetaOf(afterBriefAdded.planning)),
+    ).toBe(false);
+
+    const replacedBrief = "Highlight annual billing savings and team seats.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [{ ...titleOnlyEntry, brief: replacedBrief }],
+      creator: { userId: world.ownerId },
+    });
+    const afterBriefReplaced = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterTitleOnly.id },
+      select: {
+        id: true,
+        provider: true,
+        text: true,
+        revision: true,
+        planning: true,
+      },
+    });
+    expect(afterBriefReplaced.text).toBe(replacedBrief);
+    expect(
+      planningMetaOf(afterBriefReplaced.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(
+        afterBriefReplaced,
+        planningMetaOf(afterBriefReplaced.planning),
+      ),
+    ).toBe(false);
+
+    const listedUnwritten = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    const unwrittenEntry = listedUnwritten.find(
+      (item) => item.entryId === "title-then-brief",
+    );
+    expect(unwrittenEntry?.entry.status).toBe("idea");
+    expect(unwrittenEntry?.entry.draft).toBeUndefined();
+    expect(
+      cmoWriterPieces([
+        {
+          ...unwrittenEntry!.entry,
+          media: unwrittenEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toHaveLength(1);
+
+    // C12a(2): Legacy title-only draft (without textAuthored in planning JSON) also stays
+    // unwritten when a brief is added.
+    const legacyTitleOnly = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "linkedin",
+        text: "Legacy title only",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "legacy-title-only",
+          title: "Legacy title only",
+          format: "post",
+        }),
+      },
+      select: { id: true },
+    });
+    const legacyNewBrief = "Fresh brief added to legacy title-only post.";
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        {
+          id: "legacy-title-only",
+          date: day(7),
+          time: "09:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Legacy title only",
+          brief: legacyNewBrief,
+          status: "draft",
+        },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const afterLegacyBrief = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: legacyTitleOnly.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(afterLegacyBrief.text).toBe(legacyNewBrief);
+    expect(
+      planningMetaOf(afterLegacyBrief.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(afterLegacyBrief, planningMetaOf(afterLegacyBrief.planning)),
+    ).toBe(false);
+
+    // C12b: Comment-only updateSocialPost (omitting text, as Web composer now sends) keeps
+    // a planned LinkedIn draft unwritten, while an intentional verbatim caption
+    // update marks textAuthored: true and survives subsequent brief updates.
+    const afterCommentOnly = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: afterBriefReplaced.id,
+      revision: afterBriefReplaced.revision,
+      firstComment: "Read the full breakdown in the comments.",
+    });
+    const rowAfterCommentOnly = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterBriefReplaced.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(
+      planningMetaOf(rowAfterCommentOnly.planning)?.textAuthored,
+    ).toBeUndefined();
+    expect(
+      postWritten(
+        rowAfterCommentOnly,
+        planningMetaOf(rowAfterCommentOnly.planning),
+      ),
+    ).toBe(false);
+
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: afterBriefReplaced.id,
+      revision: afterCommentOnly.revision,
+      text: replacedBrief,
+      firstComment: "Read the full breakdown in the comments.",
+    });
+    const rowAfterVerbatimSave = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: afterBriefReplaced.id },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(planningMetaOf(rowAfterVerbatimSave.planning)?.textAuthored).toBe(
+      true,
+    );
+    expect(
+      postWritten(
+        rowAfterVerbatimSave,
+        planningMetaOf(rowAfterVerbatimSave.planning),
+      ),
+    ).toBe(true);
+
+    // Subsequent planning brief change on the now-authored draft preserves the written copy.
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        { ...titleOnlyEntry, brief: "Different brief after caption authored." },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const rowAfterAuthoredBriefEdit = await prisma.socialPost.findUniqueOrThrow(
+      {
+        where: { id: afterBriefReplaced.id },
+        select: { id: true, provider: true, text: true, planning: true },
+      },
+    );
+    expect(rowAfterAuthoredBriefEdit.text).toBe(replacedBrief);
+    expect(
+      planningMetaOf(rowAfterAuthoredBriefEdit.planning)?.textAuthored,
+    ).toBe(true);
+    expect(
+      postWritten(
+        rowAfterAuthoredBriefEdit,
+        planningMetaOf(rowAfterAuthoredBriefEdit.planning),
+      ),
+    ).toBe(true);
+  });
 });
