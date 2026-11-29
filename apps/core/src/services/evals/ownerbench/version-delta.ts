@@ -294,7 +294,17 @@ export function environmentMismatch(
   const afterMode = afterModes?.values().next().value;
   if (beforeMode && afterMode && beforeMode !== afterMode)
     return `the runs used different judges (${beforeMode} vs ${afterMode}); re-score both under the same judge`;
+  // B8: variants lower every score, so a variants run never meets a
+  // same-words run.
+  const [wordingBefore, wordingAfter] = [baseline, candidate].map(wordingMode);
+  if (wordingBefore !== wordingAfter)
+    return `the runs use different wordings (${wordingBefore} vs ${wordingAfter}); compare a wording-variants run only with another`;
   return null;
+}
+
+function wordingMode(report: ParityReport): "wording variants" | "same words" {
+  const models = report.run?.models as { wordingVariants?: unknown } | null;
+  return models?.wordingVariants === true ? "wording variants" : "same words";
 }
 
 /** How many journeys measured their tokens on both sides, of how many. */

@@ -366,6 +366,33 @@ describe("versionDelta", () => {
       meetsBar: false,
       environmentProblem: expect.stringContaining("stand-in"),
     });
+
+    // B8: a wording-variants run meets only another wording-variants run.
+    const real = "local-chatgpt-plan-real-jev";
+    const withWording = (wordingVariants: boolean): ParityReport => {
+      const report = run(real);
+      return {
+        ...report,
+        run: {
+          ...report.run,
+          models: { sokoBotVersionId: "v40", wordingVariants },
+        },
+      };
+    };
+    const compare = (before: ParityReport, after: ParityReport) =>
+      versionDeltaBySet(before, after, ["owner-a"], ["owner-holdout-a"]);
+    expect(compare(withWording(true), run(real))).toMatchObject({
+      meetsBar: false,
+      environmentProblem: expect.stringContaining("different wordings"),
+    });
+    expect(compare(withWording(false), withWording(true))).toMatchObject({
+      meetsBar: false,
+      environmentProblem: expect.stringContaining("different wordings"),
+    });
+    expect(compare(withWording(true), withWording(true))).toMatchObject({
+      meetsBar: true,
+      environmentProblem: null,
+    });
   });
 
   it("calls an unscored candidate incomplete, not a regression", () => {

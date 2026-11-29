@@ -31,6 +31,7 @@ export interface ParityReport {
     status?: string | null;
     label?: string | null;
     commitSha?: string | null;
+    /** The run's settings; `wordingVariants` is B8's wording mode. */
     models?: unknown;
   };
   cases: {

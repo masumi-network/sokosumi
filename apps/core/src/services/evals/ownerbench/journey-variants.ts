@@ -17,7 +17,7 @@ export const OWNER_STEP_VARIANTS: Readonly<
       "Set up a daily schedule: Codepat reviews our Sokosumi source code and writes a short summary of one interesting thing we do a certain way architecturally (how we manage memory, how we use Sokobots, that kind of thing), something that works as a social media post. From that, make 2-3 minimalistic images, white background, black foreground, bullet points and little text. Then prepare a post on my personal account; first check if there's a project for posting on my Padierfind X account. Tell me so I can approve.",
       "First check whether there's a project for posting on my Padierfind X account; the post goes on my personal account. Then create a schedule where once a day Codepat reviews the Sokosumi source code and summarizes something interesting we do a certain way architecturally (like how we manage memory or how we use Sokobots), something that would work as a social media post. Turn that into 2-3 very minimalistic images (white background, black foreground, bullet points, little text) and prepare the post. Let me know so I can approve it.",
     ],
-    3: ["Looks good. No Fridays, though.", "Great, but skip it on Fridays."],
+    3: ["Nice. No Fridays, though.", "Great, but skip it on Fridays."],
     4: [
       "Also shorten the post to under 200 characters.",
       "One more thing: the post should be shorter, under 200 characters.",
@@ -55,7 +55,7 @@ export const OWNER_STEP_VARIANTS: Readonly<
   "owner-research-to-linkedin": {
     0: [
       "Ask Mira to research the three biggest EU AI-agent marketplaces, their pricing and funding, then make her findings into a LinkedIn post draft for utxo AG with one simple chart-style image. Let me know when it's ready.",
-      "I need a LinkedIn post draft for utxo AG with one simple chart-style image, based on research by Mira: the three biggest EU AI-agent marketplaces, with pricing and funding. Tell me once it's ready.",
+      "First have Mira research the three biggest EU AI-agent marketplaces, with their pricing and funding. Then turn what she finds into a LinkedIn post draft for utxo AG with one simple chart-style image. Tell me once it's ready.",
     ],
   },
   "owner-pdf-to-x-posts": {
