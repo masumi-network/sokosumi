@@ -1126,7 +1126,10 @@
   },
   "split layout, NETWORK=Mainnet: V2 event price": {
     "outcome": {
-      "code": "P2021"
+      "cents": "30000000000",
+      "transactionId": "<id 1>",
+      "eventStatus": null,
+      "chargedMasumiPayment": true
     },
     "statements": {
       "transactions": [
@@ -1136,8 +1139,36 @@
             "values": ["cardano-v2-rail-readiness", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"CreditCost\".\"id\", \"shared\".\"CreditCost\".\"createdAt\", \"shared\".\"CreditCost\".\"updatedAt\", \"shared\".\"CreditCost\".\"unit\", \"shared\".\"CreditCost\".\"centsPerUnit\" FROM \"shared\".\"CreditCost\" WHERE 1=1 OFFSET $1",
-            "values": ["0"]
+            "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+            "values": []
+          },
+          {
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "values": ["<V2 event payer>", "<time>", "<time>", "30000000000"]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "-30000000000",
+              "<V2 event payer>",
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+            "values": [
+              "<time>",
+              "<id 1>",
+              ["<id 2>", "<id 3>"],
+              ["10000000000", "20000000000"],
+              [
+                "<bucket expiring first of V2 event payer>",
+                "<bucket expiring later of V2 event payer>"
+              ]
+            ]
           }
         ]
       ]
@@ -1296,7 +1327,10 @@
   },
   "split layout, NETWORK=Preprod: V2 event price": {
     "outcome": {
-      "code": "P2021"
+      "cents": "30000000000",
+      "transactionId": "<id 1>",
+      "eventStatus": null,
+      "chargedMasumiPayment": true
     },
     "statements": {
       "transactions": [
@@ -1306,8 +1340,36 @@
             "values": ["cardano-v2-rail-readiness", "1", "0"]
           },
           {
-            "sql": "SELECT \"shared\".\"CreditCost\".\"id\", \"shared\".\"CreditCost\".\"createdAt\", \"shared\".\"CreditCost\".\"updatedAt\", \"shared\".\"CreditCost\".\"unit\", \"shared\".\"CreditCost\".\"centsPerUnit\" FROM \"shared\".\"CreditCost\" WHERE 1=1 OFFSET $1",
-            "values": ["0"]
+            "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+            "values": []
+          },
+          {
+            "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+            "values": ["<V2 event payer>", "<time>", "<time>", "30000000000"]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+            "values": [
+              "<id 1>",
+              "<time>",
+              "<time>",
+              "-30000000000",
+              "<V2 event payer>",
+              null
+            ]
+          },
+          {
+            "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+            "values": [
+              "<time>",
+              "<id 1>",
+              ["<id 2>", "<id 3>"],
+              ["10000000000", "20000000000"],
+              [
+                "<bucket expiring first of V2 event payer>",
+                "<bucket expiring later of V2 event payer>"
+              ]
+            ]
           }
         ]
       ]
