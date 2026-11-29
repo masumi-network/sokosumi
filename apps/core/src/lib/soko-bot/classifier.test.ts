@@ -773,16 +773,12 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
 
-    const prevEnv = {
-      VERCEL_ENV: process.env.VERCEL_ENV,
-      VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
-      VERCEL_GIT_COMMIT_REF: process.env.VERCEL_GIT_COMMIT_REF,
-    };
-    process.env.VERCEL_ENV = "preview";
-    process.env.VERCEL_GIT_COMMIT_SHA = sha;
-    process.env.VERCEL_GIT_COMMIT_REF = branch;
+    const baseEnv = envConfig.getEnv();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", sha);
+    vi.stubEnv("VERCEL_GIT_COMMIT_REF", branch);
     const envSpy = vi.spyOn(envConfig, "getEnv").mockReturnValue({
-      ...envConfig.getEnv(),
+      ...baseEnv,
       NETWORK: "Preprod",
       SOKO_BOT_EVALUATION_ALLOWANCE: allowance,
       SOKO_BOT_PROACTIVE_PAUSED: true,
@@ -812,10 +808,11 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       expect(result.version).toBe(CMO_CLASSIFIER_VERSION);
     } finally {
       envSpy.mockRestore();
-      process.env.VERCEL_ENV = prevEnv.VERCEL_ENV;
-      process.env.VERCEL_GIT_COMMIT_SHA = prevEnv.VERCEL_GIT_COMMIT_SHA;
-      process.env.VERCEL_GIT_COMMIT_REF = prevEnv.VERCEL_GIT_COMMIT_REF;
+      vi.unstubAllEnvs();
     }
+    expect(process.env.VERCEL_ENV).not.toBe("undefined");
+    expect(process.env.VERCEL_GIT_COMMIT_SHA).not.toBe("undefined");
+    expect(process.env.VERCEL_GIT_COMMIT_REF).not.toBe("undefined");
   });
 
   it("forwards cmoRouting and stamps CMO_CLASSIFIER_VERSION across success, empty, and error paths", async () => {
