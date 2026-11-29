@@ -10,6 +10,7 @@ import {
   withOrganizationSlugHeaderParameter,
 } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import { hydrateChatResultSnapshots } from "@/services/chat-result-preview.service";
 import { requireChatRoomUserMembership } from "../../../../helpers";
@@ -52,6 +53,10 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       await hydrateChatResultSnapshots(
         readMessageResultSnapshots(message.metadata),
         auth.userId,
+        undefined,
+        undefined,
+        // A Preprod Job card reads live only on a Preprod request's own scope.
+        requestPreprodScope(c),
       ),
     );
   });
