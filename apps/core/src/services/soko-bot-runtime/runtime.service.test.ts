@@ -16,6 +16,7 @@ import {
   vi,
 } from "vitest";
 import { badRequest } from "@/helpers/error";
+import { DisallowedMovedQuoteStatusError } from "@/helpers/social-post-quote";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import * as exaAgent from "@/lib/exa-agent";
 import { buildPdfFixture } from "@/lib/files/pdf-fixture";
@@ -11137,9 +11138,97 @@ describe("Soko Bot project social tools", () => {
         postId,
         scheduledAt: new Date(nextSlot),
         timezone: "Europe/Berlin",
+        allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
       }),
       expect.anything(),
     );
+  });
+
+  it("refuses a draft scheduledAt edit when a dependent quote is outside DRAFT/NEEDS_APPROVAL and reports moved draft quotes in update_social_posts", async () => {
+    const blockedDraftId = "0190e0c9-0000-7000-8000-0000000000c1";
+    const movedQuoteId = "0190e0c9-0000-7000-8000-0000000000c2";
+    const scheduledQuoteId = "0190e0c9-0000-7000-8000-0000000000c3";
+    const nextSlot = "2026-12-03T09:00:00+00:00";
+    const movedQuoteSlot = new Date("2026-12-03T10:00:00.000Z");
+
+    social.get.mockImplementation(
+      async ({ postId: id }: { postId: string }) => ({
+        ...post,
+        id,
+        status: "DRAFT",
+        socialConnection: null,
+      }),
+    );
+    social.update.mockImplementation(
+      async ({ postId: id }: { postId: string }) => {
+        if (id === blockedDraftId) {
+          throw new DisallowedMovedQuoteStatusError({
+            id: scheduledQuoteId,
+            status: "SCHEDULED",
+          });
+        }
+        return {
+          ...post,
+          id,
+          status: "DRAFT",
+          socialConnection: null,
+          scheduledAt: new Date(nextSlot),
+          revision: 3,
+          movedQuotes: [{ id: movedQuoteId, scheduledAt: movedQuoteSlot }],
+        };
+      },
+    );
+
+    // Single update_social_post refuses with validation error naming schedule_social_post.
+    await expect(
+      new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "single-blocked-quote",
+        input: {
+          projectId,
+          postId: blockedDraftId,
+          revision: 2,
+          scheduledAt: nextSlot,
+        },
+      }),
+    ).rejects.toThrow(/schedule_social_post/);
+
+    // Bulk update_social_posts refuses the blocked draft and reports moved dependent draft quotes.
+    const bulkResult = await new SokoBotRuntimeService().executeTool({
+      ...SCOPE,
+      capability: "update_social_posts",
+      toolCallId: "batch-moved-quotes",
+      input: {
+        projectId,
+        posts: [
+          { postId, revision: 2, scheduledAt: nextSlot },
+          { postId: blockedDraftId, revision: 2, scheduledAt: nextSlot },
+        ],
+      },
+    });
+
+    expect(bulkResult).toEqual({
+      saved: [
+        {
+          postId,
+          revision: 3,
+          status: "DRAFT",
+          movedQuotes: [
+            {
+              postId: movedQuoteId,
+              scheduledAt: movedQuoteSlot.toISOString(),
+            },
+          ],
+        },
+      ],
+      refused: [
+        {
+          postId: blockedDraftId,
+          problem: expect.stringContaining(scheduledQuoteId),
+        },
+      ],
+    });
   });
 
   describe("a batch where one post takes another's words", () => {
@@ -13542,6 +13631,30 @@ describe("Soko Bot project social tools", () => {
       }),
     ).rejects.toThrow(SokoBotTaintedActionError);
     expect(social.update).not.toHaveBeenCalled();
+
+    // Moving a DRAFT whose dependent quote is SCHEDULED under web taint still
+    // throws SokoBotTaintedActionError instead of a generic validation error.
+    social.update.mockClear();
+    social.get.mockResolvedValue({ ...post, status: "DRAFT" });
+    social.update.mockRejectedValueOnce(
+      new DisallowedMovedQuoteStatusError({
+        id: "0190e0c9-0000-7000-8000-0000000000c9",
+        status: "SCHEDULED",
+      }),
+    );
+    await expect(
+      service.executeTool({
+        ...SCOPE,
+        capability: "update_social_post",
+        toolCallId: "tainted-draft-with-scheduled-quote",
+        input: {
+          projectId,
+          postId,
+          revision: 2,
+          scheduledAt: "2026-12-03T09:00:00+00:00",
+        },
+      }),
+    ).rejects.toThrow(SokoBotTaintedActionError);
   });
 
   it("rechecks post status inside the transaction when a draft is scheduled mid-flight on a tainted turn", async () => {
