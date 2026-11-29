@@ -12121,6 +12121,7 @@
         "filtered": "Nothing scheduled matches these filters.",
         "hint": "Tasks with a start time, schedule runs and dated posts show up here.",
         "createHint": "{view, select, agenda {Use Schedule a task to add one.} other {Use Schedule a task, or click a day to start on that date.}}",
+        "createHintMobile": "Tap <plus>+</plus> to schedule a task.",
         "socialOnly": "No social posts are scheduled in this period."
       },
       "schedules": {
