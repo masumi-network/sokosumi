@@ -1,5 +1,6 @@
 import { capabilitiesForClassification } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
+import * as envConfig from "@/config/env";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { databaseNow } from "@/lib/db/database-now";
 import {
@@ -12,6 +13,7 @@ import {
   SOKO_BOT_ROUTE_MODEL,
   unwrapTitleTags,
 } from "@/lib/soko-bot/classifier";
+import { evaluationClassifierContext } from "@/lib/soko-bot/evaluation-dispatch";
 import { expectCoreLogWhys } from "@/test/core-log";
 import { jevRoute } from "@/test/jev-routes";
 
@@ -716,11 +718,13 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
     expect(cmoQ.route.criteria.MANAGE_WORK).toMatch(/strategy/i);
     expect(cmoQ.route.criteria.CLARIFY).toMatch(/brainstorming/i);
     expect(cmoQ.route.criteria.CLARIFY).toMatch(/refuses or postpones/i);
+    expect(cmoQ.route.instructions).toMatch(/declining an audit/i);
+    expect(cmoQ.route.instructions).toMatch(/without publishing/i);
     expect(cmoQ.complexity.criteria.COMPLEX).toMatch(/content calendar/i);
     expect(cmoPendingQ).toHaveProperty("confirmsPending");
     expect(cmoPendingQ).toHaveProperty("withdrawsPending");
 
-    // General marketing concepts only — never benchmark journey or brand names.
+    // General marketing concepts only — never benchmark journey, brand, or dev utterance phrasing.
     const serialized = JSON.stringify(cmoPendingQ).toLowerCase();
     for (const forbidden of [
       "owner-cuso",
@@ -731,8 +735,74 @@ describe("R11-A opt-in CMO routing (cmoRouting)", () => {
       "youtube",
       "tiktok",
       "linkedin",
+      "use it",
+      "fit it in",
+      "do more on a channel",
+      "what is working",
+      "ok do that",
+      "fix that thing",
     ]) {
       expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("preserves cmoRouting through preview evaluation filtering while keeping record restrictions", async () => {
+    const allowedTaskId = "11111111-1111-4111-8111-111111111111";
+    const otherTaskId = "22222222-2222-4222-8222-222222222222";
+    const sha = "a".repeat(40);
+    const branch = "exp/neon4-r11a-cmo-routing";
+    const allowance = JSON.stringify({
+      reservationId: "33333333-3333-4333-8333-333333333333",
+      userId: "user_1",
+      botId: "44444444-4444-4444-8444-444444444444",
+      branch,
+      sourceSha: sha,
+      taskIds: [allowedTaskId],
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+
+    const prevEnv = {
+      VERCEL_ENV: process.env.VERCEL_ENV,
+      VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
+      VERCEL_GIT_COMMIT_REF: process.env.VERCEL_GIT_COMMIT_REF,
+    };
+    process.env.VERCEL_ENV = "preview";
+    process.env.VERCEL_GIT_COMMIT_SHA = sha;
+    process.env.VERCEL_GIT_COMMIT_REF = branch;
+    const envSpy = vi.spyOn(envConfig, "getEnv").mockReturnValue({
+      ...envConfig.getEnv(),
+      NETWORK: "Preprod",
+      SOKO_BOT_EVALUATION_ALLOWANCE: allowance,
+      SOKO_BOT_PROACTIVE_PAUSED: true,
+    });
+    try {
+      const filtered = evaluationClassifierContext({
+        ...EMPTY_CONTEXT,
+        cmoRouting: true,
+        projectIds: ["proj_1"],
+        taskIds: [allowedTaskId, otherTaskId],
+      });
+      expect(filtered.cmoRouting).toBe(true);
+      expect(filtered.projectIds).toEqual([]);
+      expect(filtered.taskIds).toEqual([allowedTaskId]);
+
+      const evaluate = answering(jevRoute("MANAGE_WORK"));
+      const result = await new JevTurnClassifier(evaluate).classify(
+        "Update our pricing facts across upcoming drafts",
+        {
+          ...EMPTY_CONTEXT,
+          cmoRouting: true,
+          projectIds: ["proj_1"],
+          taskIds: [allowedTaskId, otherTaskId],
+        },
+      );
+      expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe(true);
+      expect(result.version).toBe(CMO_CLASSIFIER_VERSION);
+    } finally {
+      envSpy.mockRestore();
+      process.env.VERCEL_ENV = prevEnv.VERCEL_ENV;
+      process.env.VERCEL_GIT_COMMIT_SHA = prevEnv.VERCEL_GIT_COMMIT_SHA;
+      process.env.VERCEL_GIT_COMMIT_REF = prevEnv.VERCEL_GIT_COMMIT_REF;
     }
   });
 
