@@ -113,17 +113,6 @@ const SETS: Record<CusoEnv, React.ReactNode> = {
         <path className="ce-ink" d="M-8 56h24M-8 66h16" />
         <circle className="ce-pin" cx="4" cy="44" r="3" />
       </g>
-      <g transform="rotate(5 16 128)">
-        <rect
-          className="ce-paper ce-ink"
-          x="16"
-          y="112"
-          width="40"
-          height="40"
-        />
-        <path className="ce-ink" d="M4 120h24M4 130h14" />
-        <circle className="ce-pin" cx="16" cy="108" r="3" />
-      </g>
       <g transform="rotate(4 232 162)">
         <rect className="ce-ok ce-ink" x="212" y="134" width="40" height="36" />
         <path className="ce-ink" d="M220 148h24M220 158h12" />
