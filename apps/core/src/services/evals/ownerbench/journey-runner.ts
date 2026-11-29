@@ -1663,16 +1663,6 @@ async function journeyOutcome(
     turnIds.length > 0,
     judge?.verdict ?? null,
   );
-  if (status === "ERROR")
-    return {
-      status,
-      checks,
-      output: { journey: journey.id, score, steps: state.steps },
-      error:
-        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
-      turnIds,
-    };
-  const passed = status === "PASSED";
   const totals = {
     turns: turnIds.length,
     toolCalls: state.steps.reduce(
@@ -1691,23 +1681,36 @@ async function journeyOutcome(
     ),
     ...(await journeyTokens(turnIds)),
   };
+  const baseOutput = {
+    journey: journey.id,
+    level: journey.level,
+    runtime: journeyRuntime(),
+    jev: journeyJev(state),
+    score,
+    totals,
+    answer: state.steps.at(-1)?.answer ?? null,
+    steps: state.steps,
+  };
+  if (status === "ERROR")
+    return {
+      status,
+      checks,
+      output: baseOutput,
+      error:
+        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
+      turnIds,
+    };
+  const passed = status === "PASSED";
   return {
     status: passed ? "PASSED" : "FAILED",
     checks,
     judge: judge?.verdict ?? null,
     judgeModel: judge?.model ?? null,
     output: {
-      journey: journey.id,
-      level: journey.level,
-      runtime: journeyRuntime(),
-      jev: journeyJev(state),
+      ...baseOutput,
       ...(judge?.judgeMode === "per-item"
         ? { judgeMode: "per-item", judgeItems: judge.judgeItems ?? [] }
         : {}),
-      score,
-      totals,
-      answer: state.steps.at(-1)?.answer ?? null,
-      steps: state.steps,
     },
     turnIds,
   };

@@ -259,6 +259,61 @@ describe("compactHistory", () => {
     expect(compacted.at(-2)).toEqual(messages.at(-2));
   });
 
+  it("shortens old find_tool schema payloads while keeping wrapped read_skill results whole", () => {
+    const schema = "s".repeat(5_000);
+    const skill = `# Skill\n${"rule ".repeat(2_000)}END`;
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Do work." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "f1",
+            toolName: "find_tool",
+            input: { names: ["save_brand_brain"] },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "s1",
+            toolName: "call_tool",
+            input: { name: "read_skill", input: { skill: "cmo-strategy-v22" } },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "f1",
+            toolName: "find_tool",
+            output: { type: "json", value: { matches: [{ schema }] } },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "s1",
+            toolName: "call_tool",
+            output: { type: "json", value: { content: skill } },
+          },
+        ],
+      },
+      ...Array.from({ length: 16 }, (_, i) =>
+        toolRound(`c${i}`, "x".repeat(5_000)),
+      ).flat(),
+    ];
+    const compacted = compactHistory(messages, 20_000);
+    const toolMsg = compacted?.[2];
+    expect(toolMsg?.role).toBe("tool");
+    if (toolMsg?.role === "tool") {
+      expect(
+        toolMsg.content[0]?.type === "tool-result" &&
+          toolMsg.content[0].output.type,
+      ).toBe("text");
+      expect(JSON.stringify(toolMsg.content[1])).toContain("END");
+    }
+  });
+
   it("keeps the shortened prefix identical while the next few steps add messages", () => {
     const big = "x".repeat(5_000);
     const history = (rounds: number): ModelMessage[] =>

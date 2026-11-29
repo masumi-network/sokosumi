@@ -12,6 +12,7 @@ function report(
       results: [
         {
           status,
+          judgeModel: "claude-code:claude-opus-5-5",
           output: {
             score: { stepsPassed: steps },
             totals: {
@@ -138,6 +139,7 @@ describe("versionDelta", () => {
           results: [
             {
               status: "PASSED",
+              judgeModel: "claude-code:claude-opus-5-5",
               output: {
                 score: { stepsPassed: 1 },
                 totals: {
@@ -154,6 +156,7 @@ describe("versionDelta", () => {
           caseId: "owner-holdout-a",
           results: statuses.map((status) => ({
             status,
+            judgeModel: "claude-code:claude-opus-5-5",
             output: {
               score: { stepsPassed: 1 },
               totals: {
@@ -190,6 +193,7 @@ describe("versionDelta", () => {
           results: [
             {
               status: "PASSED",
+              judgeModel: "claude-code:claude-opus-5-5",
               output: {
                 jev: "real",
                 score: { stepsPassed: 1 },
@@ -207,6 +211,7 @@ describe("versionDelta", () => {
           caseId: "owner-holdout-a",
           results: jev.map((label) => ({
             status: "PASSED",
+            judgeModel: "claude-code:claude-opus-5-5",
             output: {
               jev: label,
               score: { stepsPassed: 1 },
@@ -250,6 +255,7 @@ describe("versionDelta", () => {
           results: [
             {
               status: "PASSED",
+              judgeModel: "claude-code:claude-opus-5-5",
               output: {
                 jev: "real",
                 score: { stepsPassed: 1 },
@@ -267,6 +273,7 @@ describe("versionDelta", () => {
           caseId: "owner-holdout-a",
           results: labels.map((jev) => ({
             status: "PASSED",
+            judgeModel: "claude-code:claude-opus-5-5",
             output: {
               ...(jev ? { jev } : {}),
               score: { stepsPassed: 1 },
@@ -315,6 +322,7 @@ describe("versionDelta", () => {
           results: [
             {
               status: "PASSED",
+              judgeModel: "claude-code:claude-opus-5-5",
               output: {
                 jev: "real",
                 score: { stepsPassed: 1 },
@@ -332,6 +340,7 @@ describe("versionDelta", () => {
           caseId: "owner-holdout-a",
           results: [1, 2, 3].map(() => ({
             status: "PASSED",
+            judgeModel: "claude-code:claude-opus-5-5",
             output: {
               jev: "real",
               score: { stepsPassed: 1 },
@@ -567,6 +576,7 @@ describe("versionDelta", () => {
           results: [
             {
               status: "PASSED",
+              judgeModel: "claude-code:claude-opus-5-5",
               output: {
                 ...(mode ? { judgeMode: mode } : {}),
                 score: { stepsPassed: 1 },
@@ -584,6 +594,7 @@ describe("versionDelta", () => {
           caseId: "owner-holdout-a",
           results: [1, 2, 3].map(() => ({
             status: "PASSED",
+            judgeModel: "claude-code:claude-opus-5-5",
             output: {
               ...(mode ? { judgeMode: mode } : {}),
               score: { stepsPassed: 1 },
@@ -607,6 +618,8 @@ describe("versionDelta", () => {
     expect(mismatched.environmentProblem).toContain(
       "different judges (holistic vs per-item)",
     );
+    expect(mismatched.dev.meetsBar).toBe(false);
+    expect(mismatched.holdout?.meetsBar).toBe(false);
     expect(mismatched.meetsBar).toBe(false);
 
     const matched = versionDeltaBySet(
@@ -617,5 +630,174 @@ describe("versionDelta", () => {
     );
     expect(matched.environmentProblem).toBeNull();
     expect(matched.meetsBar).toBe(true);
+  });
+
+  it("refuses to compare runs or reports that mix or omit judge models, while keeping proven deterministic-only rows comparable", () => {
+    const withJudgeModel = (
+      devModel: string | null,
+      holdoutModels: (string | null)[] = [devModel, devModel, devModel],
+    ): ParityReport => ({
+      run: { environment: "mainnet" },
+      cases: [
+        {
+          caseId: "owner-a",
+          results: [
+            {
+              status: "PASSED",
+              judgeModel: devModel,
+              output: {
+                judgeMode: "per-item",
+                score: { stepsPassed: 1 },
+                totals: {
+                  turns: 1,
+                  tokenTurns: 1,
+                  inputTokens: 100,
+                  inputTokensPerTurn: 100,
+                  pricedUsd: 0.0001,
+                },
+              },
+            },
+          ],
+        },
+        {
+          caseId: "owner-holdout-a",
+          results: holdoutModels.map((model) => ({
+            status: "PASSED",
+            judgeModel: model,
+            output: {
+              judgeMode: "per-item",
+              score: { stepsPassed: 1 },
+              totals: {
+                turns: 1,
+                tokenTurns: 1,
+                inputTokens: 100,
+                inputTokensPerTurn: 100,
+                pricedUsd: 0.0001,
+              },
+            },
+          })),
+        },
+      ],
+    });
+
+    const acrossArms = versionDeltaBySet(
+      withJudgeModel("claude-code:claude-opus-5-5"),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(acrossArms.environmentProblem).toContain(
+      "different judge models (claude-code:claude-opus-5-5 vs chatgpt-plan:gpt-6.2-astra)",
+    );
+    expect(acrossArms.dev.meetsBar).toBe(false);
+    expect(acrossArms.holdout?.meetsBar).toBe(false);
+    expect(acrossArms.meetsBar).toBe(false);
+
+    const withinReport = versionDeltaBySet(
+      withJudgeModel("claude-code:claude-opus-5-5", [
+        "chatgpt-plan:gpt-6.2-astra",
+        "chatgpt-plan:gpt-6.2-astra",
+        "chatgpt-plan:gpt-6.2-astra",
+      ]),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(withinReport.environmentProblem).toContain("mixes judge models");
+    expect(withinReport.dev.meetsBar).toBe(false);
+    expect(withinReport.holdout?.meetsBar).toBe(false);
+    expect(withinReport.meetsBar).toBe(false);
+
+    // Clearing one repeat's judgeModel fails comparison and suppresses per-set bars.
+    const oneCleared = versionDeltaBySet(
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra", [
+        "chatgpt-plan:gpt-6.2-astra",
+        null,
+        "chatgpt-plan:gpt-6.2-astra",
+      ]),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(oneCleared.environmentProblem).toContain("missing judgeModel");
+    expect(oneCleared.dev.meetsBar).toBe(false);
+    expect(oneCleared.holdout?.meetsBar).toBe(false);
+    expect(oneCleared.meetsBar).toBe(false);
+
+    // Clearing whitespace or an entire arm's judgeModel fails closed too.
+    const blankArm = versionDeltaBySet(
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      withJudgeModel("   ", [null, "", "  "]),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(blankArm.environmentProblem).toContain("missing judgeModel");
+    expect(blankArm.dev.meetsBar).toBe(false);
+    expect(blankArm.holdout?.meetsBar).toBe(false);
+    expect(blankArm.meetsBar).toBe(false);
+
+    const bothCleared = versionDeltaBySet(
+      withJudgeModel(null),
+      withJudgeModel(null),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(bothCleared.environmentProblem).toContain("missing judgeModel");
+    expect(bothCleared.meetsBar).toBe(false);
+
+    const sameModel = versionDeltaBySet(
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      ["owner-a"],
+      ["owner-holdout-a"],
+    );
+    expect(sameModel.environmentProblem).toBeNull();
+    expect(sameModel.dev.meetsBar).toBe(true);
+    expect(sameModel.holdout?.meetsBar).toBe(true);
+    expect(sameModel.meetsBar).toBe(true);
+
+    // Rows proven deterministic-only (zero turns, no judge verdict/items/model) stay
+    // comparable alongside per-item judged rows, even if a saved report carries the
+    // historical judgeMode: "per-item" marker from an older rejudge export.
+    const withDeterministic = (staleJudgeMode = false): ParityReport => ({
+      ...withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
+      cases: [
+        ...withJudgeModel("chatgpt-plan:gpt-6.2-astra").cases,
+        {
+          caseId: "owner-det",
+          results: [
+            {
+              status: "FAILED",
+              turnId: null,
+              judge: null,
+              judgeModel: null,
+              output: {
+                ...(staleJudgeMode ? { judgeMode: "per-item" } : {}),
+                score: { stepsPassed: 0 },
+                totals: {
+                  turns: 0,
+                  tokenTurns: 0,
+                  inputTokens: 0,
+                  inputTokensPerTurn: 0,
+                },
+                steps: [{ index: 0, passed: false, turnIds: [] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const detResult = versionDeltaBySet(
+      withDeterministic(false),
+      withDeterministic(true),
+      ["owner-a", "owner-det"],
+      ["owner-holdout-a"],
+    );
+    expect(detResult.environmentProblem).toBeNull();
+    expect(detResult.holdout?.meetsBar).toBe(true);
+    expect(
+      detResult.dev.rows.find((row) => row.caseId === "owner-det")?.candidate
+        ?.status,
+    ).toBe("FAILED");
   });
 });

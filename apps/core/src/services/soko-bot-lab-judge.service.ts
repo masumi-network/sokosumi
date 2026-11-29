@@ -23,9 +23,15 @@ import {
   worldCheckMode,
 } from "@/lib/evals/world-check";
 import {
+  ChatGptPlanGatewayCallError,
+  ChatGptPlanLimitError,
   chatGptPlanEffectiveModel,
   localChatGptPlanEnabled,
 } from "@/lib/local-chatgpt-plan";
+import {
+  normalizeChatGptPlanJudgeModel,
+  runChatGptPlanJudge,
+} from "@/lib/soko-bot/chatgpt-plan-judge";
 import { runClaudeCodeJudge } from "@/lib/soko-bot/claude-code-judge";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
@@ -66,27 +72,56 @@ const TOOL_BUDGET = 60_000;
 
 export class SokoBotLabJudgeError extends Error {}
 
+export type SokoBotJudgeRunner = "gateway" | "claude-code" | "chatgpt-plan";
+
+/** Local subscription runners that spend nothing on the paid AI Gateway. */
+export function isLocalJudgeRunner(
+  runner: SokoBotJudgeRunner,
+): runner is "claude-code" | "chatgpt-plan" {
+  return runner === "claude-code" || runner === "chatgpt-plan";
+}
+
 /**
  * Where the judge runs. A ChatGPT plan run defaults to Claude Code, which
  * bills the subscription, not the Gateway; an explicit runner still wins.
  * Reads `process.env.SOKO_BOT_JUDGE_RUNNER` before cached `getEnv()` so local
  * CLI scripts that set the runner before judging never fall back to Gateway.
  */
-export function sokoBotJudgeRunner(): "gateway" | "claude-code" {
-  const explicit = process.env.SOKO_BOT_JUDGE_RUNNER;
-  if (explicit === "claude-code" || explicit === "gateway") return explicit;
+export function sokoBotJudgeRunner(): SokoBotJudgeRunner {
+  const explicit = process.env.SOKO_BOT_JUDGE_RUNNER?.trim();
+  if (
+    explicit === "claude-code" ||
+    explicit === "chatgpt-plan" ||
+    explicit === "gateway"
+  )
+    return explicit;
+  if (explicit) {
+    throw new SokoBotLabJudgeError(
+      `Invalid SOKO_BOT_JUDGE_RUNNER "${explicit}": expected "gateway", "claude-code", or "chatgpt-plan".`,
+    );
+  }
   if (localChatGptPlanEnabled()) return "claude-code";
   return getEnv().SOKO_BOT_JUDGE_RUNNER;
 }
 
+function chatGptPlanJudgeModel(): string {
+  const raw =
+    process.env.SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL?.trim() ||
+    getEnv().SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL;
+  return normalizeChatGptPlanJudgeModel(raw);
+}
+
 /**
  * The judge a verdict is recorded under: the model that actually ran, as a
- * Gateway id, `claude-code:<model>` or, on a plan run, `chatgpt-plan:<slug>`.
+ * Gateway id, `claude-code:<model>`, or `chatgpt-plan:<slug>`.
  */
 export function sokoBotJudgeModel(modelOverride?: string): string {
   const env = getEnv();
-  if (sokoBotJudgeRunner() === "claude-code")
+  const runner = sokoBotJudgeRunner();
+  if (runner === "claude-code")
     return `claude-code:${env.SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL}`;
+  if (runner === "chatgpt-plan")
+    return `chatgpt-plan:${chatGptPlanJudgeModel()}`;
   const model = modelOverride ?? env.SOKO_BOT_JUDGE_MODEL;
   return chatGptPlanEffectiveModel(model) ?? model;
 }
@@ -337,6 +372,17 @@ export function summarizePerItemVerdict(
   });
 }
 
+/**
+ * Run-wide fatal stop coordinator shared across concurrent journeys and vote
+ * pools. Once any vote hits a fatal quota/budget/guard error, every sibling
+ * journey and retry loop observes `fatalError` before starting new calls while
+ * already-in-flight calls settle.
+ */
+export interface JudgeRunStopSignal {
+  readonly fatalError: unknown;
+  stop(error: unknown): void;
+}
+
 async function askStructuredJudge<T>(options: {
   instructions: string;
   prompt: string;
@@ -345,7 +391,9 @@ async function askStructuredJudge<T>(options: {
   modelOverride?: string;
   recordUsage?: boolean;
   /** Fail closed instead of calling the paid AI Gateway (used by local `--rejudge`). */
-  requireClaudeCode?: boolean;
+  requireLocalJudge?: boolean;
+  /** Shared run-wide stop signal checked before every call and retry. */
+  stopSignal?: JudgeRunStopSignal;
 }): Promise<{ output: T; usage: JudgeCall["usage"] }> {
   // Structured output occasionally comes back empty; one retry is cheap.
   let lastError: unknown;
@@ -356,23 +404,27 @@ async function askStructuredJudge<T>(options: {
     inference: [],
   };
   const env = getEnv();
-  const onClaudeCode = sokoBotJudgeRunner() === "claude-code";
-  if (options.requireClaudeCode && !onClaudeCode) {
+  const runner = sokoBotJudgeRunner();
+  if (options.requireLocalJudge && !isLocalJudgeRunner(runner)) {
     throw new SokoBotJudgeFailure(
-      "Local re-judging requires SOKO_BOT_JUDGE_RUNNER=claude-code and refuses the paid AI Gateway.",
+      "Local re-judging requires a local judge runner (claude-code or chatgpt-plan) and refuses the paid AI Gateway.",
       usage,
     );
   }
-  if (onClaudeCode && env.VERCEL_ENV) {
+  if (isLocalJudgeRunner(runner) && (env.VERCEL_ENV || process.env.VERCEL)) {
     throw new SokoBotJudgeFailure(
-      "SOKO_BOT_JUDGE_RUNNER=claude-code needs the local claude CLI and does not run on Vercel. Use the gateway judge here.",
+      `SOKO_BOT_JUDGE_RUNNER=${runner} is local only and does not run on Vercel. Use the gateway judge here.`,
       usage,
     );
   }
   const gatewayModel = options.modelOverride ?? env.SOKO_BOT_JUDGE_MODEL;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (options.stopSignal?.fatalError != null) {
+      lastError = options.stopSignal.fatalError;
+      break;
+    }
     try {
-      if (onClaudeCode) {
+      if (runner === "claude-code") {
         // The subscription pays for it, so nothing is added to the usage.
         const raw = await runClaudeCodeJudge({
           model: env.SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL,
@@ -392,6 +444,27 @@ async function askStructuredJudge<T>(options: {
           });
         }
         return { output: options.schema.parse(raw), usage };
+      }
+      if (runner === "chatgpt-plan") {
+        // Paid by the local ChatGPT plan, so nothing is billed to the Gateway.
+        const result = await runChatGptPlanJudge({
+          model: chatGptPlanJudgeModel(),
+          instructions: options.instructions,
+          prompt: options.prompt,
+          schema: options.schema,
+          timeoutMs: JUDGE_TIMEOUT_MS,
+        });
+        if (options.recordUsage !== false) {
+          await recordModelCall({
+            role: "judge",
+            label: "not metered",
+            provider: "chatgpt-plan",
+            requestedModel: sokoBotJudgeModel(),
+            usage: result.usage,
+            costUsd: 0,
+          });
+        }
+        return { output: options.schema.parse(result.output), usage };
       }
       const result = await generateText({
         ...sokoBotModelRequest({
@@ -422,7 +495,14 @@ async function askStructuredJudge<T>(options: {
     } catch (error) {
       if (error instanceof SokoBotModelPolicyError) throw error;
       lastError = error;
-      if (error instanceof AiGatewayBudgetError) break;
+      if (isFatalJudgeError(error)) {
+        options.stopSignal?.stop(error);
+        break;
+      }
+      if (options.stopSignal?.fatalError != null) {
+        lastError = options.stopSignal.fatalError;
+        break;
+      }
     }
   }
   // Both attempts spent tokens. Throwing without reporting them would hide a
@@ -432,7 +512,24 @@ async function askStructuredJudge<T>(options: {
       ? lastError.message
       : "Judge produced no verdict",
     usage,
+    lastError,
   );
+}
+
+/** True for quota/budget/Gateway-guard stops where admitting more judge calls is futile or unsafe. */
+export function isFatalJudgeError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current != null; depth += 1) {
+    if (
+      current instanceof ChatGptPlanLimitError ||
+      current instanceof AiGatewayBudgetError ||
+      current instanceof ChatGptPlanGatewayCallError
+    )
+      return true;
+    current =
+      current instanceof Error && "cause" in current ? current.cause : null;
+  }
+  return false;
 }
 
 async function askJudge(
@@ -458,8 +555,9 @@ export class SokoBotJudgeFailure extends SokoBotLabJudgeError {
       costUsd: number;
       inference?: ReturnType<typeof sokoBotInferenceEvidence>[];
     },
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause !== undefined ? { cause } : undefined);
   }
 }
 
@@ -652,8 +750,10 @@ export async function judgeEvalChainPerItem(input: {
   concurrency?: number;
   /** Default true; set false when re-scoring a finished run read-only. */
   storeOnTurn?: boolean;
-  /** Refuse the paid AI Gateway and fail closed unless `claude-code` is active. */
-  requireClaudeCode?: boolean;
+  /** Refuse the paid AI Gateway and fail closed unless a local judge runner is active. */
+  requireLocalJudge?: boolean;
+  /** Shared run-wide fatal stop signal checked before every vote and retry. */
+  stopSignal?: JudgeRunStopSignal;
 }): Promise<{
   verdict: SokoBotJudgeVerdict;
   model: string;
@@ -661,9 +761,9 @@ export async function judgeEvalChainPerItem(input: {
 }> {
   if (input.items.length === 0)
     throw new SokoBotLabJudgeError("At least one rubric item is required");
-  if (input.requireClaudeCode && sokoBotJudgeRunner() !== "claude-code") {
+  if (input.requireLocalJudge && !isLocalJudgeRunner(sokoBotJudgeRunner())) {
     throw new SokoBotJudgeFailure(
-      "Local re-judging requires SOKO_BOT_JUDGE_RUNNER=claude-code and refuses the paid AI Gateway.",
+      "Local re-judging requires a local judge runner (claude-code or chatgpt-plan) and refuses the paid AI Gateway.",
       { inputTokens: 0, outputTokens: 0, costUsd: 0, inference: [] },
     );
   }
@@ -672,6 +772,7 @@ export async function judgeEvalChainPerItem(input: {
     throw new SokoBotLabJudgeError(
       `Per-item judge vote count must be an odd positive integer (got ${votes})`,
     );
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
   const concurrency = Math.max(
     1,
     input.concurrency ?? PER_ITEM_JUDGE_CONCURRENCY,
@@ -699,6 +800,7 @@ export async function judgeEvalChainPerItem(input: {
     }
   }
   const runOne = async (job: { itemIndex: number; voteIndex: number }) => {
+    if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
     const item = input.items[job.itemIndex]!;
     const prompt = `Grade ONLY this single atomic criterion against the trajectory:\n- Criterion ID: ${item.id} (${item.kind})\n- Criterion: ${item.criterion}\n\nReturn pass=true if satisfied, pass=false otherwise, with a concise 1-2 sentence reason citing the concrete evidence.`;
     const call = await askStructuredJudge({
@@ -708,7 +810,8 @@ export async function judgeEvalChainPerItem(input: {
       jsonSchema: PER_ITEM_VOTE_JSON_SCHEMA,
       modelOverride: input.model,
       recordUsage: input.storeOnTurn !== false,
-      requireClaudeCode: input.requireClaudeCode,
+      requireLocalJudge: input.requireLocalJudge,
+      stopSignal: input.stopSignal,
     });
     votesMatrix[job.itemIndex]![job.voteIndex] = call.output;
     totalUsage.inputTokens += call.usage.inputTokens;
@@ -718,9 +821,39 @@ export async function judgeEvalChainPerItem(input: {
       totalUsage.inference?.push(...call.usage.inference);
   };
   // Prime the static trajectory prompt cache before fanning out parallel votes.
-  await runOne(jobs[0]!);
+  try {
+    await runOne(jobs[0]!);
+  } catch (error) {
+    if (isFatalJudgeError(error)) input.stopSignal?.stop(error);
+    throw error;
+  }
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
   const limit = pLimit(concurrency);
-  await Promise.all(jobs.slice(1).map((job) => limit(() => runOne(job))));
+  let stopError: unknown = null;
+  const settled = await Promise.allSettled(
+    jobs.slice(1).map((job) =>
+      limit(async () => {
+        if (stopError || input.stopSignal?.fatalError != null) return;
+        try {
+          await runOne(job);
+        } catch (error) {
+          stopError ??= error;
+          if (isFatalJudgeError(error)) input.stopSignal?.stop(error);
+          throw error;
+        }
+      }),
+    ),
+  );
+  if (input.stopSignal?.fatalError != null) throw input.stopSignal.fatalError;
+  const fatal = settled.find(
+    (entry): entry is PromiseRejectedResult =>
+      entry.status === "rejected" && isFatalJudgeError(entry.reason),
+  );
+  if (fatal) throw fatal.reason;
+  const firstRejected = settled.find(
+    (entry): entry is PromiseRejectedResult => entry.status === "rejected",
+  );
+  if (firstRejected) throw firstRejected.reason;
   const majority = Math.ceil(votes / 2);
   const itemResults: PerItemJudgeItemResult[] = input.items.map(
     (item, index) => {
