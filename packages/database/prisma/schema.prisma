@@ -2849,6 +2849,10 @@ model SokoBotTurn {
   judgedAt        DateTime?
   labRun          SokoBotLabRun?
   userMessage     String
+  /// What the person typed, for a turn a chat message started: written once at
+  /// dispatch, never rebuilt from the (editable) message. `userMessage` is
+  /// the prompt built around it. Null for other turns and older rows.
+  question        String?
   finalAnswer     String?
 
   classification       Json?

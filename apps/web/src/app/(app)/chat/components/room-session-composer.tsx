@@ -58,9 +58,12 @@ import {
 import { RoomTypingLine } from "./room-typing-line";
 import { useRoomTypingContext } from "./room-typing-provider";
 
-/** The room composer's handle, plus adding text to the draft. */
+/** The room composer's handle, plus adding text or a mention to the draft. */
 export type RoomSessionComposerHandle = RoomComposerHandle &
-  Pick<RoomComposerEditHandle, "addText" | "focusAtEnd">;
+  Pick<RoomComposerEditHandle, "addText" | "focusAtEnd"> & {
+    /** Puts a mention (composer markdown) at the start of the draft. */
+    addMention: (mention: string) => void;
+  };
 
 export interface RoomSessionSendRequest {
   content: string;
@@ -289,6 +292,13 @@ export function RoomSessionComposer({
       focus: () => composerRef.current?.focus(),
       focusAtEnd: () => composerRef.current?.focusAtEnd(),
       addText: (text) => composerRef.current?.addText(text),
+      // Set as a value, not typed: the editor renders it as a mention chip.
+      addMention: (mention) => {
+        setComposerValue((value) =>
+          value.includes(mention) ? value : `${mention} ${value}`,
+        );
+        requestAnimationFrame(() => composerRef.current?.focusAtEnd());
+      },
     }),
     [],
   );

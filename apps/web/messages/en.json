@@ -10808,6 +10808,10 @@
         "empty": "Upload a sticker to start your collection.",
         "collection": "Saved stickers",
         "select": "Select {name}"
+      },
+      "SokoBotMentionHint": {
+        "answersWhenMentioned": "{name} answers when you mention it.",
+        "mention": "Mention {name}"
       }
     },
     "Drive": {

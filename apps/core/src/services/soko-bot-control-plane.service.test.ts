@@ -1586,6 +1586,8 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(turnCreateMock.mock.calls[0]?.[0]?.data?.capabilityNames).toContain(
       "create_social_post",
     );
+    // No chat message started it: no question kept.
+    expect(turnCreateMock.mock.calls[0]?.[0]?.data?.question).toBeNull();
   });
 
   it("routes a teammate's yes on their own words and the reply to them", async () => {
@@ -1640,6 +1642,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(build).toHaveBeenCalledWith(
       expect.objectContaining({ turnMessage: "yes, the Dec 7 one" }),
     );
+    // Kept as typed at dispatch: activity shows it, never the attributed prompt.
+    expect(turnCreateMock.mock.calls[0]?.[0]?.data).toMatchObject({
+      userMessage: "Patrick (a teammate, not your owner) asked:\nyes",
+      question: "yes, the Dec 7 one",
+    });
     const request = jevEvaluate.mock.calls[0][0];
     expect(request.state.message).toBe("yes");
     expect(request.state.previousReply).toBe(

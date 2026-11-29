@@ -49,6 +49,7 @@ vi.mock("../room-session-composer", () => ({
       focus: () => undefined,
       focusAtEnd: focusAtEndMock,
       addText: () => undefined,
+      addMention: () => undefined,
     }));
     return (
       <div data-testid="room-session-composer">

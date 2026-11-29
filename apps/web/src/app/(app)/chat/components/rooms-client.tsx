@@ -271,6 +271,10 @@ import {
 import { RoomStatusRow } from "./room-status-row";
 import { RoomTypingProvider } from "./room-typing-provider";
 import { SokoBotConnectPrompt } from "./soko-bot-connect-prompt.client";
+import {
+  SokoBotMentionHint,
+  unansweredSokoBotOfRoom,
+} from "./soko-bot-mention-hint";
 import { ThreadPanel } from "./thread-panel";
 import type { TranscriptPosition } from "./transcript-viewport";
 import { useRoomDisplayName } from "./use-room-display-name";
@@ -1555,6 +1559,15 @@ function RoomView({
     topLevelStreamOverlayMessages,
     unreadThreadReplyCounts,
   ]);
+  // A shared bot answers only mentions, even in its own room.
+  const unansweredSokoBot =
+    selectedRoom && !selectedRoom.isReadOnly
+      ? unansweredSokoBotOfRoom(
+          selectedRoom,
+          displayMessages.at(-1),
+          currentUserId,
+        )
+      : null;
   // The divider's message, or once that is deleted the next live one after
   // it. Edits leave it alone; a message never loaded draws none.
   const unreadDividerMessage = useMemo(() => {
@@ -3428,6 +3441,14 @@ function RoomView({
                     isDirectRoom && selectedRoom.sokoBotMembers.length === 1 ? (
                       <SokoBotConnectPrompt
                         sokoBotId={selectedRoom.sokoBotMembers[0]!.id}
+                      />
+                    ) : unansweredSokoBot ? (
+                      // Sits right under the last message, which is mine.
+                      <SokoBotMentionHint
+                        sokoBot={unansweredSokoBot}
+                        onMention={(mention) =>
+                          roomComposerRef.current?.addMention(mention)
+                        }
                       />
                     ) : (
                       <RoomCatchUpLine

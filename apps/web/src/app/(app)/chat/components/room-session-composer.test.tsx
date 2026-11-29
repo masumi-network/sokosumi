@@ -6,7 +6,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import {
+  type ComponentProps,
+  createRef,
+  type ReactNode,
+  useState,
+} from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   composeDraftKey,
@@ -14,7 +19,10 @@ import {
   setComposeDraft,
 } from "@/app/chat/utils/compose-draft-storage";
 import type { PendingRoomQuote } from "./room-helpers";
-import { RoomSessionComposer } from "./room-session-composer";
+import {
+  RoomSessionComposer,
+  type RoomSessionComposerHandle,
+} from "./room-session-composer";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -580,5 +588,42 @@ describe("RoomSessionComposer pasted Message link", () => {
     pasteText(editor, "https://example.com/chat/rooms/r?message=m");
 
     expect(onResolveMessageLink).not.toHaveBeenCalled();
+  });
+});
+
+describe("RoomSessionComposer addMention", () => {
+  it("puts the mention before the draft and sends it as a mention", async () => {
+    const BOT = "01a2262c-0000-7000-8000-000000000001";
+    const onSend = vi.fn().mockResolvedValue({ ok: true });
+    const ref = createRef<RoomSessionComposerHandle>();
+    render(
+      <RoomSessionComposer
+        ref={ref}
+        roomId="room-mention"
+        draftKey={composeDraftKey.room("room-mention")}
+        mentions={{
+          [BOT]: { value: "Studio Helper", slug: "studio-helper" },
+        }}
+        placeholder="Message"
+        pendingQuote={null}
+        isSending={false}
+        showMentionShortcut
+        onSend={onSend}
+      />,
+    );
+    const editor = await screen.findByRole("textbox");
+
+    act(() => ref.current?.addMention(`@${BOT}:studio-helper`));
+
+    await waitFor(() => {
+      expect(editor.textContent).toContain("Studio Helper");
+    });
+    expect(editor.textContent).not.toContain(BOT);
+    fireEvent.submit(editor.closest("form")!);
+    await waitFor(() => {
+      expect(onSend).toHaveBeenCalledWith(
+        expect.objectContaining({ mentionedIds: [BOT] }),
+      );
+    });
   });
 });

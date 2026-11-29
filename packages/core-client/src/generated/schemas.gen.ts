@@ -5452,6 +5452,12 @@ export const SokoBotTurnSchema = {
         userMessage: {
             type: 'string'
         },
+        question: {
+            type: [
+                'string',
+                'null'
+            ]
+        },
         resultPreviews: {
             type: 'array',
             items: {
