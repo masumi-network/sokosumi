@@ -449,28 +449,26 @@ export function RoomHeaderChrome({
         </span>
       ) : (
         <>
-          {/* On a phone the header is the room's only identity, so
-                      it shows who the Direct is with, as the sidebar row
-                      does; from md the sidebar sits beside it. Only the
-                      face: presence drawn inside a hidden mark would be
-                      seen and never heard. */}
+          {/* The header is the room's identity, so it shows who the
+              Direct is with, as the sidebar row does: on a phone and on a
+              tablet the sidebar is hidden. Only the face: presence drawn
+              inside a hidden mark would be seen and never heard. */}
           {directFace ? (
             <span
               aria-hidden
               data-testid="room-title-face"
-              className={cn(CHAT_TITLE_MARK_CLASS, "md:hidden")}
+              className={CHAT_TITLE_MARK_CLASS}
             >
-              <Avatar className="size-6">
+              <Avatar className="size-6 md:size-5">
                 <AvatarImage alt="" src={directFace.image ?? undefined} />
                 <AvatarFallback className="text-2xs font-medium">
                   {getInitials(directFace.name)}
                 </AvatarFallback>
               </Avatar>
             </span>
-          ) : null}
-          <span className={directFace ? "hidden md:contents" : "contents"}>
-            {DIRECT_ICON}
-          </span>
+          ) : (
+            DIRECT_ICON
+          )}
         </>
       )}
       <span className="min-w-0 truncate" data-testid="room-open-title">
