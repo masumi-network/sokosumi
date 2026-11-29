@@ -114,6 +114,20 @@ describe("CreateState", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("Atlas");
   });
 
+  it("says on the picture step that the bot, not the picture, spends credits", async () => {
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.type(screen.getByLabelText("Name"), "Atlas");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+
+    expect(
+      screen.getByText(
+        "Atlas uses your credits while it works. You can set a daily limit in Atlas's settings.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("keeps Back beside Create in the pinned bar on the picture step", async () => {
     const user = userEvent.setup();
     renderCreate();

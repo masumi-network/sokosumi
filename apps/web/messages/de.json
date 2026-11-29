@@ -6145,7 +6145,7 @@
           "workingNow": "Arbeitet gerade",
           "activeAgo": "Aktiv {time}",
           "ready": "Bereit",
-          "team": "Soko Bots deines Teams"
+          "team": "Alle Soko Bots"
         }
       },
       "show": "Seitenleiste einblenden",
@@ -11398,6 +11398,8 @@
         "avatarLabel": "Bild",
         "spendNotice": "Verbraucht deine Credits. Ein Tageslimit setzt du in den Einstellungen.",
         "spendNoticeOrganization": "Verbraucht die Credits deiner Organisation. Ein Tageslimit setzt du in den Einstellungen.",
+        "pictureSpendNotice": "{name} verbraucht bei der Arbeit deine Credits. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
+        "pictureSpendNoticeOrganization": "{name} verbraucht bei der Arbeit die Credits deiner Organisation. Ein Tageslimit kannst du in den Einstellungen von {name} setzen.",
         "stepName": "Name",
         "stepPicture": "Bild",
         "stepConnect": "Verbinden",

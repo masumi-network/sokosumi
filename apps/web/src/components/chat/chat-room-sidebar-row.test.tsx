@@ -421,7 +421,7 @@ describe("ChatRoomSidebarRow trailing link", () => {
         href="/chat/rooms/room-1"
         label="Juno"
         subtitle={<span aria-hidden>Working now</span>}
-        trailingLink={<a href="/agents">Your team's Soko Bots</a>}
+        trailingLink={<a href="/agents">All Soko Bots</a>}
         isActive={false}
         leading={<span>J</span>}
         onRoomUpdated={vi.fn()}

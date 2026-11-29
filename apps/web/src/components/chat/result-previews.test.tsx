@@ -98,6 +98,11 @@ describe("chat result cards", () => {
     expect(html).toContain('href="/tasks/task"');
     expect(html).toContain("recorded");
   });
+  it("keeps the card title out of the transcript's heading outline", () => {
+    render(<ResultPreviewCard result={task} onDecisionResolved={() => {}} />);
+    expect(screen.getByText("Launch campaign")).toBeInTheDocument();
+    expect(screen.queryAllByRole("heading")).toHaveLength(0);
+  });
   it("names a bot follow-up's recurrence and zone in words, not cron", () => {
     const followUp = {
       ...task,

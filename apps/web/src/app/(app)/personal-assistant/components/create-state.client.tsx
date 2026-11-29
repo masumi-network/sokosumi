@@ -257,7 +257,10 @@ export function CreateState({
           faceless
           title={t("pictureTitle", { name: name.trim() })}
           hint={t(
-            paidByOrganization ? "spendNoticeOrganization" : "spendNotice",
+            paidByOrganization
+              ? "pictureSpendNoticeOrganization"
+              : "pictureSpendNotice",
+            { name: name.trim() },
           )}
           headingRef={pictureHeadingRef}
         />

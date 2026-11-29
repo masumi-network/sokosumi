@@ -6145,7 +6145,7 @@
           "workingNow": "Trabajando ahora",
           "activeAgo": "Activo {time}",
           "ready": "Listo",
-          "team": "Los Soko Bots de tu equipo"
+          "team": "Todos los Soko Bots"
         }
       },
       "show": "Mostrar barra lateral",
@@ -11398,6 +11398,8 @@
         "avatarLabel": "Imagen",
         "spendNotice": "Usa tus créditos. Fija un límite diario en sus ajustes.",
         "spendNoticeOrganization": "Usa los créditos de tu organización. Fija un límite diario en sus ajustes.",
+        "pictureSpendNotice": "{name} usa tus créditos mientras trabaja. Puedes fijar un límite diario en los ajustes de {name}.",
+        "pictureSpendNoticeOrganization": "{name} usa los créditos de tu organización mientras trabaja. Puedes fijar un límite diario en los ajustes de {name}.",
         "stepName": "Nombre",
         "stepPicture": "Imagen",
         "stepConnect": "Conectar",

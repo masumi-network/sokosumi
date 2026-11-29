@@ -176,6 +176,11 @@ for (const { name, ...viewport } of PROJECTS) {
       await page
         .getByRole("heading", { name: `Choose a look for ${BOT}` })
         .waitFor();
+      // The credits line names the bot, so it does not read as a price for the
+      // picture.
+      await page
+        .getByText(`${BOT} uses your credits while it works.`, { exact: false })
+        .waitFor();
       // Create is pinned to the foot at every size, so it is on screen before
       // any scroll, with the options still to pick above it.
       const create = page.getByRole("button", { name: `Create ${BOT}` });
@@ -481,12 +486,12 @@ for (const { name, ...viewport } of PROJECTS) {
         .waitFor();
       await saved.keyboard.press("Escape");
       // The people icon at the end of the bot's row is its own target: it
-      // opens the team's Soko Bots, not the row's chat or its menu, and on a
+      // opens All Soko Bots, not the row's chat or its menu, and on a
       // phone it closes the sheet like any sidebar link.
       const team = saved
         .locator('[data-slot="room-row-main"]')
         .filter({ visible: true })
-        .getByRole("link", { name: "Your team's Soko Bots", exact: true });
+        .getByRole("link", { name: "All Soko Bots", exact: true });
       const sidebarUrl = saved.url();
       // Pressed 2px inside its right edge, next to the menu: still the team.
       const teamBox = await team.boundingBox();
