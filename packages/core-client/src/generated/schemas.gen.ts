@@ -834,6 +834,33 @@ export const AdminSeoImpactVerdictsSchema = {
             type: 'integer',
             minimum: 0
         },
+        counts: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: {
+                    state: {
+                        type: 'string',
+                        enum: [
+                            'waiting_crawl',
+                            'waiting_window',
+                            'ready',
+                            'waiting_retry',
+                            'measured',
+                            'not_measurable'
+                        ]
+                    },
+                    count: {
+                        type: 'integer',
+                        minimum: 0
+                    }
+                },
+                required: [
+                    'state',
+                    'count'
+                ]
+            }
+        },
         rows: {
             type: 'array',
             items: {
@@ -875,6 +902,41 @@ export const AdminSeoImpactVerdictsSchema = {
                     changedAt: {
                         type: 'string',
                         format: 'date-time'
+                    },
+                    closingEvidence: {
+                        type: [
+                            'array',
+                            'null'
+                        ],
+                        items: {
+                            type: 'object',
+                            properties: {
+                                rowId: {
+                                    type: 'string'
+                                },
+                                device: {
+                                    type: 'string',
+                                    enum: [
+                                        'mobile',
+                                        'desktop'
+                                    ]
+                                },
+                                baselineObservedAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                },
+                                checkedObservedAt: {
+                                    type: 'string',
+                                    format: 'date-time'
+                                }
+                            },
+                            required: [
+                                'rowId',
+                                'device',
+                                'baselineObservedAt',
+                                'checkedObservedAt'
+                            ]
+                        }
                     },
                     crawledAt: {
                         type: [
@@ -943,6 +1005,7 @@ export const AdminSeoImpactVerdictsSchema = {
                     'suggestionTitle',
                     'changeSource',
                     'changedAt',
+                    'closingEvidence',
                     'crawledAt',
                     'windowStart',
                     'windowEnd',
@@ -955,6 +1018,7 @@ export const AdminSeoImpactVerdictsSchema = {
     },
     required: [
         'total',
+        'counts',
         'rows'
     ]
 } as const;
@@ -50296,6 +50360,13 @@ export const ProjectSeoWorkspaceSchema = {
                 canCreateMonitor: {
                     type: 'boolean'
                 },
+                continueCrawlFrom: {
+                    type: [
+                        'string',
+                        'null'
+                    ],
+                    pattern: '^[0-9a-f]{64}$'
+                },
                 canSyncMetrics: {
                     type: 'boolean'
                 }
@@ -51291,6 +51362,9 @@ export const ProjectSeoObservationSchema = {
             type: 'string',
             format: 'uuid'
         },
+        siteCrawl: {
+            $ref: '#/components/schemas/ProjectSeoSiteCrawl'
+        },
         pageMarketEvidence: {
             type: 'object',
             properties: {
@@ -51526,6 +51600,710 @@ export const SeoAuditPlanSchema = {
     },
     required: [
         'steps'
+    ]
+} as const;
+
+export const ProjectSeoSiteCrawlSchema = {
+    oneOf: [
+        {
+            type: 'object',
+            properties: {
+                state: {
+                    type: 'string',
+                    enum: [
+                        'crawled'
+                    ]
+                },
+                snapshotId: {
+                    type: 'string',
+                    pattern: '^[0-9a-f]{64}$'
+                },
+                startUrl: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 4096
+                },
+                continues: {
+                    type: 'string',
+                    pattern: '^[0-9a-f]{64}$'
+                },
+                fetched: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                read: {
+                    type: 'integer',
+                    minimum: 0
+                },
+                stop: {
+                    type: 'string',
+                    enum: [
+                        'complete',
+                        'page cap',
+                        'depth cap',
+                        'template cap',
+                        'link cap',
+                        'time',
+                        'rate limited',
+                        'robots.txt',
+                        'fetch failed'
+                    ]
+                },
+                links: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                broken: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            target: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            status: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            linkedFrom: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            sources: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'string',
+                                                    minLength: 1,
+                                                    maxLength: 4096
+                                                },
+                                                maxItems: 10
+                                            },
+                                            javascript: {
+                                                type: 'string',
+                                                enum: [
+                                                    'needed',
+                                                    'not determined'
+                                                ]
+                                            }
+                                        },
+                                        required: [
+                                            'target',
+                                            'status',
+                                            'linkedFrom',
+                                            'sources'
+                                        ]
+                                    },
+                                    maxItems: 100
+                                },
+                                brokenTotal: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                chains: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            start: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            kind: {
+                                                type: 'string',
+                                                enum: [
+                                                    'chain',
+                                                    'loop',
+                                                    'too many hops'
+                                                ]
+                                            },
+                                            hops: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        url: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 4096
+                                                        },
+                                                        status: {
+                                                            type: 'integer',
+                                                            minimum: 0
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'url',
+                                                        'status'
+                                                    ]
+                                                },
+                                                maxItems: 11
+                                            },
+                                            final: {
+                                                anyOf: [
+                                                    {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    {
+                                                        type: 'null'
+                                                    }
+                                                ]
+                                            },
+                                            linkedFrom: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            }
+                                        },
+                                        required: [
+                                            'start',
+                                            'kind',
+                                            'hops',
+                                            'final',
+                                            'linkedFrom'
+                                        ]
+                                    },
+                                    maxItems: 100
+                                },
+                                chainsTotal: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                notJudged: {
+                                    type: 'integer',
+                                    minimum: 0
+                                }
+                            },
+                            required: [
+                                'broken',
+                                'brokenTotal',
+                                'chains',
+                                'chainsTotal',
+                                'notJudged'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                javascript: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                unseen: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                groups: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'object',
+                                        properties: {
+                                            group: {
+                                                type: 'string',
+                                                maxLength: 2000
+                                            },
+                                            state: {
+                                                type: 'string',
+                                                enum: [
+                                                    'needs javascript',
+                                                    'no difference',
+                                                    'sampled, one page',
+                                                    'not determined'
+                                                ]
+                                            },
+                                            shellPages: {
+                                                type: 'integer',
+                                                minimum: 0
+                                            },
+                                            reason: {
+                                                type: 'string',
+                                                maxLength: 2000
+                                            }
+                                        },
+                                        required: [
+                                            'group',
+                                            'state',
+                                            'shellPages'
+                                        ]
+                                    },
+                                    maxItems: 50
+                                }
+                            },
+                            required: [
+                                'unseen',
+                                'groups'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                orphans: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                state: {
+                                    type: 'string',
+                                    enum: [
+                                        'found'
+                                    ]
+                                },
+                                urls: {
+                                    type: 'array',
+                                    items: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    maxItems: 100
+                                },
+                                total: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                nofollowOnly: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 100
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                candidates: {
+                                    type: 'boolean'
+                                }
+                            },
+                            required: [
+                                'state',
+                                'urls',
+                                'total',
+                                'candidates'
+                            ]
+                        },
+                        {
+                            type: 'object',
+                            properties: {
+                                state: {
+                                    type: 'string',
+                                    enum: [
+                                        'not determined'
+                                    ]
+                                },
+                                reason: {
+                                    type: 'string',
+                                    maxLength: 2000
+                                }
+                            },
+                            required: [
+                                'state',
+                                'reason'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                pageChecks: {
+                    anyOf: [
+                        {
+                            type: 'object',
+                            properties: {
+                                pages: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                checked: {
+                                    type: 'integer',
+                                    minimum: 0
+                                },
+                                missingTitle: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                missingH1: {
+                                    type: 'object',
+                                    properties: {
+                                        urls: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'string',
+                                                minLength: 1,
+                                                maxLength: 4096
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'urls',
+                                        'total'
+                                    ]
+                                },
+                                duplicateTitles: {
+                                    type: 'object',
+                                    properties: {
+                                        groups: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    text: {
+                                                        type: 'string',
+                                                        maxLength: 2000
+                                                    },
+                                                    size: {
+                                                        type: 'integer',
+                                                        minimum: 0
+                                                    },
+                                                    urls: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'string',
+                                                            minLength: 1,
+                                                            maxLength: 4096
+                                                        },
+                                                        maxItems: 5
+                                                    }
+                                                },
+                                                required: [
+                                                    'text',
+                                                    'size',
+                                                    'urls'
+                                                ]
+                                            },
+                                            maxItems: 25
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        notDetermined: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'groups',
+                                        'total',
+                                        'notDetermined'
+                                    ]
+                                },
+                                noindexInSitemap: {
+                                    anyOf: [
+                                        {
+                                            type: 'object',
+                                            properties: {
+                                                urls: {
+                                                    type: 'array',
+                                                    items: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    maxItems: 25
+                                                },
+                                                total: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                sitemapUrls: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                },
+                                                checked: {
+                                                    type: 'integer',
+                                                    minimum: 0
+                                                }
+                                            },
+                                            required: [
+                                                'urls',
+                                                'total',
+                                                'sitemapUrls',
+                                                'checked'
+                                            ]
+                                        },
+                                        {
+                                            type: 'null'
+                                        }
+                                    ]
+                                },
+                                badCanonicals: {
+                                    type: 'object',
+                                    properties: {
+                                        pages: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    kind: {
+                                                        type: 'string',
+                                                        enum: [
+                                                            'target not 2xx',
+                                                            'other host',
+                                                            'conflicting',
+                                                            'changed in render',
+                                                            'removed in render',
+                                                            'unreadable'
+                                                        ]
+                                                    },
+                                                    url: {
+                                                        type: 'string',
+                                                        minLength: 1,
+                                                        maxLength: 4096
+                                                    },
+                                                    canonical: {
+                                                        anyOf: [
+                                                            {
+                                                                type: 'string',
+                                                                minLength: 1,
+                                                                maxLength: 4096
+                                                            },
+                                                            {
+                                                                type: 'null'
+                                                            }
+                                                        ]
+                                                    },
+                                                    status: {
+                                                        anyOf: [
+                                                            {
+                                                                type: 'integer',
+                                                                minimum: 0
+                                                            },
+                                                            {
+                                                                type: 'null'
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                required: [
+                                                    'kind',
+                                                    'url',
+                                                    'canonical',
+                                                    'status'
+                                                ]
+                                            },
+                                            maxItems: 150
+                                        },
+                                        total: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        },
+                                        notDetermined: {
+                                            type: 'integer',
+                                            minimum: 0
+                                        }
+                                    },
+                                    required: [
+                                        'pages',
+                                        'total',
+                                        'notDetermined'
+                                    ]
+                                }
+                            },
+                            required: [
+                                'pages',
+                                'checked',
+                                'missingTitle',
+                                'missingH1',
+                                'duplicateTitles',
+                                'noindexInSitemap',
+                                'badCanonicals'
+                            ]
+                        },
+                        {
+                            type: 'null'
+                        }
+                    ]
+                },
+                deepAudit: {
+                    type: 'object',
+                    properties: {
+                        pages: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    pickedFor: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'string',
+                                            maxLength: 2000
+                                        },
+                                        maxItems: 10
+                                    },
+                                    findings: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                title: {
+                                                    type: 'string',
+                                                    maxLength: 2000
+                                                },
+                                                severity: {
+                                                    type: 'string',
+                                                    enum: [
+                                                        'critical',
+                                                        'major',
+                                                        'minor',
+                                                        'note',
+                                                        'test',
+                                                        'measure'
+                                                    ]
+                                                }
+                                            },
+                                            required: [
+                                                'title',
+                                                'severity'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    findingsTotal: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'pickedFor',
+                                    'findings',
+                                    'findingsTotal'
+                                ]
+                            },
+                            maxItems: 15
+                        },
+                        skipped: {
+                            type: 'array',
+                            items: {
+                                type: 'object',
+                                properties: {
+                                    url: {
+                                        type: 'string',
+                                        minLength: 1,
+                                        maxLength: 4096
+                                    },
+                                    reason: {
+                                        type: 'string',
+                                        maxLength: 2000
+                                    }
+                                },
+                                required: [
+                                    'url',
+                                    'reason'
+                                ]
+                            },
+                            maxItems: 15
+                        }
+                    },
+                    required: [
+                        'pages',
+                        'skipped'
+                    ]
+                },
+                gaps: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            item: {
+                                type: 'string',
+                                maxLength: 2000
+                            },
+                            reason: {
+                                type: 'string',
+                                maxLength: 2000
+                            }
+                        },
+                        required: [
+                            'item',
+                            'reason'
+                        ]
+                    },
+                    maxItems: 50
+                }
+            },
+            required: [
+                'state',
+                'fetched',
+                'read',
+                'stop',
+                'links',
+                'javascript',
+                'orphans',
+                'pageChecks',
+                'gaps'
+            ]
+        },
+        {
+            type: 'object',
+            properties: {
+                state: {
+                    type: 'string',
+                    enum: [
+                        'not crawled'
+                    ]
+                },
+                reason: {
+                    type: 'string',
+                    maxLength: 2000
+                }
+            },
+            required: [
+                'state',
+                'reason'
+            ]
+        }
     ]
 } as const;
 
@@ -55504,7 +56282,8 @@ export const ProjectSeoAnalysisSchema = {
                 'rankings',
                 'links',
                 'audit_lite',
-                'audit_full'
+                'audit_full',
+                'crawl_next'
             ]
         },
         status: {
@@ -57768,6 +58547,63 @@ export const SeoBriefSuggestionSchema = {
     additionalProperties: false
 } as const;
 
+export const RequestSeoCrawlNextSchema = {
+    type: 'object',
+    properties: {
+        continues: {
+            type: 'string',
+            pattern: '^[0-9a-f]{64}$'
+        },
+        price: {
+            type: 'object',
+            properties: {
+                kind: {
+                    type: 'string',
+                    enum: [
+                        'cost_plus'
+                    ]
+                },
+                version: {
+                    type: 'number',
+                    enum: [
+                        1
+                    ]
+                },
+                minimumCredits: {
+                    type: 'number',
+                    enum: [
+                        100
+                    ]
+                },
+                markupPercent: {
+                    type: 'number',
+                    enum: [
+                        50
+                    ]
+                }
+            },
+            required: [
+                'kind',
+                'version',
+                'minimumCredits',
+                'markupPercent'
+            ],
+            additionalProperties: false
+        },
+        idempotencyKey: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 128
+        }
+    },
+    required: [
+        'continues',
+        'price',
+        'idempotencyKey'
+    ],
+    additionalProperties: false
+} as const;
+
 export const PatchProjectRequestSchema = {
     type: 'object',
     properties: {
@@ -57898,7 +58734,8 @@ export const SeoAuditLastCheckSchema = {
                 'rankings',
                 'links',
                 'audit_lite',
-                'audit_full'
+                'audit_full',
+                'crawl_next'
             ]
         },
         status: {
