@@ -610,9 +610,15 @@ describe.runIf(Boolean(privateDatabase))(
       }
     });
 
+    /** Settles once the parity case's body, cleanup included, has finished. */
+    let parityDone: Promise<void> | undefined;
+
     // Every case starts from the seeded Jobs' live names and outputs, so a
     // case that stopped early (a timeout) leaves no summary to the next one.
+    // A timed-out parity case's body keeps running (Codex, round 5: a write
+    // in flight landed after this reset), so the reset waits for it first.
     beforeEach(async () => {
+      await parityDone;
       for (const [scope, label] of [
         [mainnet, "Mainnet"],
         ...(onSplitLayout ? [[preprod, "Preprod"] as const] : []),
@@ -626,7 +632,7 @@ describe.runIf(Boolean(privateDatabase))(
           result: `${label} elsewhere`,
         });
       }
-    });
+    }, 60_000);
 
     // Measured alone, 20 runs at one-minute load 14 to 21: 1.2 to 3.3 s. In
     // CI's full command beside three other workers the 5 s default timed out
@@ -637,6 +643,8 @@ describe.runIf(Boolean(privateDatabase))(
     }, async ({ signal }) => {
       const routes = await app();
       const turnId = id(131);
+      const done = Promise.withResolvers<void>();
+      parityDone = done.promise;
       try {
         const { recordStatements } = await import("@/test/record-statements");
         const { prepareTurnActionResultPreviews } = await import(
@@ -854,10 +862,14 @@ describe.runIf(Boolean(privateDatabase))(
           }
         }
       } finally {
-        await prisma.sokoBotTurn.deleteMany({ where: { id: turnId } });
-        await prisma.chatRoomMessage.deleteMany({
-          where: { id: { in: [id(211), id(212)] } },
-        });
+        try {
+          await prisma.sokoBotTurn.deleteMany({ where: { id: turnId } });
+          await prisma.chatRoomMessage.deleteMany({
+            where: { id: { in: [id(211), id(212)] } },
+          });
+        } finally {
+          done.resolve();
+        }
       }
     });
 
