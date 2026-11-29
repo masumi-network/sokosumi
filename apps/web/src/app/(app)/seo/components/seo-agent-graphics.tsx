@@ -5,7 +5,11 @@ import { useState } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SEO_FIGURE_ICON } from "./seo-agent-figures";
 import { SeoDemandChart } from "./seo-demand-chart";
-import { latestSeoMeasurements, seoChartMarkers } from "./seo-statistics-model";
+import {
+  latestSeoMeasurements,
+  seoChartMarkers,
+  seoReportedPeriod,
+} from "./seo-statistics-model";
 import { seoKeywordDemand } from "./seo-summary-model";
 import { SeoTrendChart } from "./seo-trend-chart";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
@@ -26,10 +30,9 @@ const CHART_SWITCH_ITEM_CLASS =
  * One card holds both, with a switch when both have data.
  */
 
-export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
-  const t = useTranslations("App.Seo");
-  const format = useFormatter();
-  const clicks = latestSeoMeasurements(model.data.metrics).find(
+/** The clicks a picture can draw: more than one measured day, and not a sync that lost its data. */
+function seoAgentClicks(model: Pick<SeoWorkspaceModel, "data">) {
+  return latestSeoMeasurements(model.data.metrics).find(
     (metric) =>
       metric.source === "search_console" &&
       metric.key === "clicks" &&
@@ -37,7 +40,35 @@ export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
       // One measured day is no trend.
       metric.points.filter((point) => point.value !== null).length > 1,
   );
+}
+
+/** Whether the Agent tab has a picture to show, so a card can offer it before drawing it. */
+export function seoAgentGraphicAvailable(
+  model: Pick<SeoWorkspaceModel, "data">,
+) {
+  return Boolean(
+    seoAgentClicks(model) ||
+      seoKeywordDemand(model.data, DEMAND_ROWS).rows.length,
+  );
+}
+
+export function SeoAgentGraphics({
+  model,
+  plain = false,
+  showObservedPeriod = false,
+}: {
+  model: SeoWorkspaceModel;
+  /** Without the card of its own, inside a card that already has a frame. */
+  plain?: boolean;
+  /** Audit totals and synced clicks can refer to different days. */
+  showObservedPeriod?: boolean;
+}) {
+  const t = useTranslations("App.Seo");
+  const format = useFormatter();
+  const clicks = seoAgentClicks(model);
   const demand = seoKeywordDemand(model.data, DEMAND_ROWS);
+  const lastClickDay =
+    showObservedPeriod && clicks ? seoReportedPeriod([clicks])?.to : null;
   const hasClicks = Boolean(
     clicks?.points.some((point) => (point.value ?? 0) > 0),
   );
@@ -54,7 +85,11 @@ export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
   if (!clicks && !demand.rows.length) return null;
   return (
     <div
-      className="bg-background min-w-0 space-y-4 rounded-lg border p-4"
+      className={
+        plain
+          ? "min-w-0 space-y-4"
+          : "bg-background min-w-0 space-y-4 rounded-lg border p-4"
+      }
       data-testid="seo-agent-graphics"
     >
       {both ? (
@@ -83,6 +118,16 @@ export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
           {t("metrics.clicks")}
         </p>
       ) : null}
+      {shown === "clicks" && lastClickDay ? (
+        <p className="text-muted-foreground text-xs">
+          {t("agent.searchThrough", {
+            day: format.dateTime(new Date(`${lastClickDay}T12:00:00Z`), {
+              dateStyle: "medium",
+              timeZone: "UTC",
+            }),
+          })}
+        </p>
+      ) : null}
       {/* The new picture fades in where the old one was. */}
       <div key={shown} className="content-in min-w-0">
         {clicks && shown === "clicks" ? (
@@ -95,6 +140,7 @@ export function SeoAgentGraphics({ model }: { model: SeoWorkspaceModel }) {
             unavailable={t("none")}
             formatValue={(value) => format.number(value)}
             markers={seoChartMarkers(model.data, clicks.timeZone)}
+            compact
           />
         ) : (
           <SeoDemandChart

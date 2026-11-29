@@ -1,13 +1,15 @@
 "use client";
 
+import { GOOGLE_EVENTS_AS_OF } from "@sokosumi/utils";
 import { Play } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
+import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
 import { useSeoAgentLeadFocusRecovery } from "@/hooks/effects/use-seo-agent-lead-focus-recovery";
 import { useSeoAgentVerdictFocus } from "@/hooks/effects/use-seo-agent-verdict-focus";
 import {
@@ -16,7 +18,10 @@ import {
 } from "@/i18n/use-seo-result-translations";
 import { cn } from "@/lib/utils";
 import { SeoAgentFigures } from "./seo-agent-figures";
-import { SeoAgentGraphics } from "./seo-agent-graphics";
+import {
+  SeoAgentGraphics,
+  seoAgentGraphicAvailable,
+} from "./seo-agent-graphics";
 import {
   type SeoAgentBrief,
   type SeoAgentStep,
@@ -50,8 +55,12 @@ import {
   seoRunAction,
   seoRunningCheck,
 } from "./seo-setup-model";
-import { SEO_ROW_LIST_CLASS, SeoDate } from "./seo-shared";
-import { seoSearchTraffic } from "./seo-statistics-model";
+import { SEO_ROW_LIST_CLASS, SeoDate, SeoFoldSummary } from "./seo-shared";
+import {
+  latestSeoMeasurements,
+  seoReportedPeriod,
+  seoSearchTraffic,
+} from "./seo-statistics-model";
 import { SeoStrategyLine } from "./seo-strategy";
 import { lastRuleCheck, seoSummary } from "./seo-summary-model";
 import { seoWorklistEvidence } from "./seo-worklist-evidence";
@@ -335,6 +344,35 @@ function SeoAgentPanel({
   const hasPlanFigures = Boolean(
     planDiff || auditReport || numbers.keywords || numbers.searches || traffic,
   );
+  const graphic = seoAgentGraphicAvailable(model);
+  // A phone starts with the picture folded; the first screen belongs to the plan's first step.
+  const phone = useIsMobileMedia();
+  // The line above the figures names the period of the data they show. The audit's own Search Console read
+  // asked for a window whose end is not necessarily a day Google reported, so it is named as a window. Synced
+  // statistics end on the last day Google actually reported, which lies before the audit: Google reports late.
+  const format = useFormatter();
+  const isoDay = (value: Date | string) =>
+    new Date(value).toISOString().slice(0, 10);
+  const auditWindow = auditReport
+    ? { from: isoDay(auditReport.from), to: isoDay(auditReport.to) }
+    : null;
+  const searchThrough = auditWindow
+    ? null
+    : (seoReportedPeriod(
+        latestSeoMeasurements(model.data.metrics).filter(
+          (metric) => metric.source === "search_console",
+        ),
+      )?.to ?? null);
+  const dataEnd = auditWindow?.to ?? searchThrough;
+  const day = (value: string) =>
+    format.dateTime(new Date(`${value}T12:00:00Z`), {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    });
+  // Past the last day of the update table, a chart can miss an update: the day shows.
+  const updatesAsOf =
+    dataEnd && dataEnd > GOOGLE_EVENTS_AS_OF ? GOOGLE_EVENTS_AS_OF : null;
+  const searchId = useId();
   return (
     <section
       aria-labelledby="seo-agent-title"
@@ -356,14 +394,73 @@ function SeoAgentPanel({
       </p>
       {/* First on the tab, in one place on every width: a move would remount the control and drop an approval in flight. */}
       {banner}
-      {/* Keep the pending approval above the plan, and its supporting charts below the next action. */}
+      {/* Keep the pending approval above the plan. How the pages do in search comes before the plan, in its own card. */}
+      {setup || !message ? null : hasPlanFigures ? (
+        <section
+          aria-labelledby={searchId}
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "content-rise min-w-0 space-y-2 p-3 sm:space-y-3 sm:p-4",
+          )}
+        >
+          <div className="space-y-1">
+            <h3 id={searchId} className="text-sm font-semibold">
+              {t("agent.searchPerformance")}
+            </h3>
+            {dataEnd ? (
+              <p className="text-muted-foreground text-xs">
+                {auditWindow
+                  ? t("agent.searchWindow", {
+                      from: day(auditWindow.from),
+                      to: day(auditWindow.to),
+                    })
+                  : t("agent.searchThrough", { day: day(searchThrough ?? "") })}
+                {updatesAsOf
+                  ? ` · ${t("overview.googleUpdatesAsOf", { day: day(updatesAsOf) })}`
+                  : ""}
+              </p>
+            ) : null}
+          </div>
+          {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
+          {planDiff}
+          {auditReport && (
+            <SeoPropertyPerformance evidence={auditReport} compact />
+          )}
+          <SeoAgentFigures
+            model={model}
+            traffic={traffic}
+            periodId={periodId}
+            trafficLead={false}
+          />
+          {graphic ? (
+            // The full picture takes a phone's first screen from the plan's first step, so it opens on request
+            // there. The dates above stay outside it: they describe the figures, which are always on show.
+            <details
+              className="border-border group min-w-0 border-t"
+              open={phone !== true}
+            >
+              <SeoFoldSummary className="hover:text-foreground text-muted-foreground min-h-11 justify-between gap-4 py-2 text-xs font-medium">
+                {t("agent.viewSearchTrend")}
+              </SeoFoldSummary>
+              <div className="pt-3">
+                <SeoAgentGraphics
+                  model={model}
+                  plain
+                  showObservedPeriod={Boolean(auditWindow)}
+                />
+              </div>
+            </details>
+          ) : null}
+        </section>
+      ) : graphic ? (
+        <SeoAgentGraphics model={model} />
+      ) : null}
       {setup ? null : message ? (
         <SeoPlanMessage
           selected={selectedPlan}
           model={model}
           message={message}
           titleRef={verdict}
-          onOpen={openAction}
           pdf={
             selectedPlan.report?.sourceTaskId ? (
               <SeoPlanPdfLink
@@ -379,23 +476,6 @@ function SeoAgentPanel({
               <SeoCheckRunning workspace={model.data} />
               {upkeep}
             </>
-          }
-          figures={
-            hasPlanFigures ? (
-              <>
-                {/* The plan stays on its audit after a newer focused check: it compares its own check. */}
-                {planDiff}
-                {auditReport && (
-                  <SeoPropertyPerformance evidence={auditReport} />
-                )}
-                <SeoAgentFigures
-                  model={model}
-                  traffic={traffic}
-                  periodId={periodId}
-                  trafficLead={false}
-                />
-              </>
-            ) : undefined
           }
         />
       ) : (
@@ -517,7 +597,8 @@ function SeoAgentPanel({
       {analyticsStep && !setup ? (
         <SeoAgentStatistics model={model} line={analyticsLine} />
       ) : null}
-      {!setup && <SeoAgentGraphics model={model} />}
+      {/* With a written plan the picture sits above it; the verdict card keeps its own below. */}
+      {!setup && !message ? <SeoAgentGraphics model={model} /> : null}
       {/* The setup card has no line for upkeep, so it sits under the card. */}
       {setup && upkeep ? <div className="px-2">{upkeep}</div> : null}
       {!setup && !model.data.observations.length ? (

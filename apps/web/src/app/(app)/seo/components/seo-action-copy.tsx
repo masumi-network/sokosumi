@@ -5,17 +5,24 @@ import { Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useClipboard } from "@/hooks/effects/use-clipboard";
-import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import {
+  useSeoResultFormatter,
+  useSeoResultTranslations,
+} from "@/i18n/use-seo-result-translations";
+import type { SeoPlanMessageModel } from "./seo-plan-message-model";
 
 /** A button that copies one text, and says so for a moment. */
 export function SeoCopyButton({
   text,
   label,
+  ariaLabel,
   className,
   variant = "outline",
 }: {
   text: string;
   label: string;
+  /** Names the action the instructions are for where one plan holds a copy button per step. */
+  ariaLabel?: string;
   className?: string;
   variant?: "outline" | "primary";
 }) {
@@ -29,11 +36,12 @@ export function SeoCopyButton({
       size="sm"
       variant={variant}
       className={className}
+      aria-label={ariaLabel}
       onClick={() => {
         void copy(text);
       }}
     >
-      {copied ? <Check /> : <Copy />}
+      {copied ? <Check className="check-pop" /> : <Copy />}
       {label}
     </Button>
   );
@@ -48,10 +56,55 @@ export function useSeoActionInstructions(
   finding: string,
 ): string {
   const t = useSeoResultTranslations("App.Seo");
+  return [t("actions.copyAgentLead"), seoActionDetails(t, action, finding)]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * The ranked step as plain text, with its target, reason and verification. Linked findings may describe an older fix.
+ */
+export function useSeoPlanStepInstructions(
+  step: Pick<
+    SeoPlanMessageModel["steps"][number],
+    | "action"
+    | "pageUrl"
+    | "why"
+    | "order"
+    | "window"
+    | "queries"
+    | "ideas"
+    | "wording"
+    | "nextCheck"
+  >,
+): string {
+  const t = useSeoResultTranslations("App.Seo");
+  const format = useSeoResultFormatter();
   return [
-    t("actions.copyAgentLead"),
-    seoActionDetails(t, action, finding),
-  ].join("\n\n");
+    step.action,
+    step.pageUrl ? `${t("actions.copyPage")}: ${step.pageUrl}` : null,
+    step.why,
+    step.order ? `${t("planMessage.order")} ${step.order}` : null,
+    step.window
+      ? t("planMessage.window", {
+          month: format.dateTime(new Date(`${step.window}-01T00:00:00Z`), {
+            month: "long",
+            year: "numeric",
+            timeZone: "UTC",
+          }),
+        })
+      : null,
+    step.queries?.length
+      ? t("reportPlan.queries", { queries: step.queries.join(", ") })
+      : null,
+    step.ideas?.length
+      ? `${t("planMessage.ideas")}:\n${step.ideas.join("\n")}`
+      : null,
+    step.wording ? `${t("planMessage.wording")}: ${step.wording}` : null,
+    step.nextCheck ? `${t("planMessage.check")}: ${step.nextCheck}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 type ReportTranslator = ReturnType<typeof useSeoResultTranslations<"App.Seo">>;
