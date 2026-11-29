@@ -7,6 +7,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { cmoMonthAtLevel } from "@sokosumi/utils";
 import { isProjectSocialProvider } from "@/config/social-providers";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import {
   CMO_REPORT_KEY,
   CMO_REPORT_MESSAGE_PREFIX,
@@ -1217,10 +1218,9 @@ async function pollMonth(
         : null;
     }),
   );
-  const written = posts.filter((post) => {
-    const planning = post.planning as { brief?: unknown; title?: unknown };
-    return post.text !== planning?.brief && post.text !== planning?.title;
-  });
+  const written = posts.filter((post) =>
+    postWritten(post, planningMetaOf(post.planning)),
+  );
   const productionTurns = approval.approvedAt
     ? await monthProductionTurns(
         lane.cusoBotId,

@@ -304,6 +304,7 @@ export function SocialPostComposerDialog({
     byConnectionId: {},
     lastSharedEditId: null,
   });
+  const [textEdited, setTextEdited] = useState(false);
   const [firstComment, setFirstComment] = useState(post?.firstComment ?? "");
   const [quotedPostId, setQuotedPostId] = useState(post?.quotedPostId ?? null);
   const [quotedPost, setQuotedPost] = useState(post?.quotedPost ?? null);
@@ -592,6 +593,7 @@ export function SocialPostComposerDialog({
     return socialPostTextFor(connectionId, copy);
   }
   function setDisplayedText(next: string): void {
+    setTextEdited(true);
     setCopy((current) =>
       socialPostTextWrite(
         previewConnection?.id,
@@ -666,6 +668,9 @@ export function SocialPostComposerDialog({
     : null;
   const requirementHints = socialPostComposerRequirements(accountTexts, media);
   const trimmedText = displayedText.trim();
+  const editTextChanged =
+    mode.kind === "edit" &&
+    (textEdited || trimmedText !== mode.post.text.trim());
   const overLimit = accountTexts.some(
     (account) =>
       socialPostTextLength(account.provider, account.text) > account.limit,
@@ -1178,10 +1183,21 @@ export function SocialPostComposerDialog({
     setPending("save");
     try {
       if (mode.kind === "edit") {
+        // Send caption text only when the owner edited it (or saved without
+        // changing any other field) so comment-only / media-only / account-only
+        // edits preserve Core's placeholder authorship state.
+        const editOtherFieldsChanged =
+          trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
+          !sameSocialPostMedia(media, initial.media) ||
+          threadChanged ||
+          quoteChanged ||
+          (connectionIds[0] ?? "") !== (mode.post.socialConnection?.id ?? "") ||
+          (keptTime !== null && scheduledAt !== initial.scheduledAt);
+        const includeText = editTextChanged || !editOtherFieldsChanged;
         const result = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(includeText ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
@@ -1297,8 +1313,8 @@ export function SocialPostComposerDialog({
       const connectionChanged =
         connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
-        trimmedText !== mode.post.text ||
-        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
         !sameSocialPostMedia(media, mode.post.media) ||
         threadChanged ||
         quoteChanged ||
@@ -1307,7 +1323,7 @@ export function SocialPostComposerDialog({
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,
@@ -1375,8 +1391,8 @@ export function SocialPostComposerDialog({
       const connectionChanged =
         connectionId !== (mode.post.socialConnection?.id ?? "");
       const contentChanged =
-        trimmedText !== mode.post.text ||
-        trimmedFirstComment !== (mode.post.firstComment ?? "") ||
+        editTextChanged ||
+        trimmedFirstComment !== (mode.post.firstComment ?? "").trim() ||
         !sameSocialPostMedia(media, mode.post.media) ||
         threadChanged ||
         quoteChanged ||
@@ -1385,7 +1401,7 @@ export function SocialPostComposerDialog({
         const updated = await updateProjectSocialPost({
           projectId,
           postId: mode.post.id,
-          text: trimmedText,
+          ...(editTextChanged ? { text: trimmedText } : {}),
           firstComment: trimmedFirstComment,
           media,
           ...threadPayload,

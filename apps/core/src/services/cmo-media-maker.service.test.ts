@@ -1205,6 +1205,45 @@ describe("advanceCmoMedia", () => {
     });
   });
 
+  it("does not schedule an unwritten draft whose placeholder matches its updated brief or has textAuthored: false", async () => {
+    const words = piece({
+      channel: "x",
+      format: "text",
+      media: [],
+      visual: undefined,
+    });
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-1",
+      provider: "x",
+      text: "Updated brief added later",
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      planning: {
+        title: "Old title placeholder",
+        brief: "Updated brief added later",
+      },
+    });
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+
+    postFindUnique.mockResolvedValueOnce({
+      id: "post-1",
+      provider: "x",
+      text: "Old title placeholder",
+      revision: 4,
+      status: "DRAFT",
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      planning: {
+        title: "Old title placeholder",
+        brief: "Updated brief added later",
+        textAuthored: false,
+      },
+    });
+    await advanceCmoMedia({ ...context, schedulesEveryPost: true }, [words]);
+    expect(scheduleSocialPost).not.toHaveBeenCalled();
+  });
+
   it("puts slides on in order and hands back a carousel whose cover failed twice", async () => {
     const carousel = piece({
       channel: "instagram",

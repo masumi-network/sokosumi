@@ -251,6 +251,7 @@ describe("a talking video's post planned again", () => {
             id: "post-1",
             status: "SCHEDULED",
             provider: "linkedin",
+            text: "A free homepage",
             media,
             planning: {
               id: "w2",
@@ -421,6 +422,7 @@ describe("a video in other shapes", () => {
       id: "post-reel",
       status: "DRAFT",
       provider: "youtube",
+      text: "Roasted",
       media: [],
       planning: { id: "v2", title: "Roasted", format: "short" },
     };
@@ -466,6 +468,7 @@ describe("a video in other shapes", () => {
       id: "post-feed",
       status: "DRAFT",
       provider: "instagram",
+      text: "Roasted this morning",
       media: [],
       planning: {
         id: "v1@instagram_feed",
@@ -530,6 +533,7 @@ describe("a video in other shapes", () => {
       id,
       status: "DRAFT",
       provider,
+      text: "Roasted this morning",
       media: [],
       planning: {
         id: planningId,

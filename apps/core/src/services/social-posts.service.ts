@@ -1939,17 +1939,15 @@ export async function updateSocialPost(
         post.planning,
       ).data;
       if (storedPlanning) {
-        if (text.trim() !== "" && !storedPlanning.textAuthored) {
+        if (text.trim() !== "" && storedPlanning.textAuthored !== true) {
           data.planning = jsonInput({
             ...(post.planning as Record<string, unknown>),
             textAuthored: true,
           });
-        } else if (text.trim() === "" && storedPlanning.textAuthored) {
-          const { textAuthored: _ignored, ...rest } = post.planning as Record<
-            string,
-            unknown
-          >;
-          data.planning = jsonInput(rest);
+        } else if (text.trim() === "" && storedPlanning.textAuthored === true) {
+          const { textAuthored: _cleared, ...restPlanning } =
+            post.planning as Record<string, unknown>;
+          data.planning = jsonInput(restPlanning);
         }
       }
     }
@@ -2074,7 +2072,10 @@ export async function updateSocialPost(
   const updated = await writeWithRevision(
     input,
     input.revision,
-    { ...data, ...planningWithApplyOpId(post.planning, input.applyOpId) },
+    {
+      ...data,
+      ...planningWithApplyOpId(data.planning ?? post.planning, input.applyOpId),
+    },
     tx,
   );
   if (threadParts !== undefined) {
@@ -2653,9 +2654,7 @@ export async function planSocialPost(
       {
         planning: jsonInput({
           ...nextPlanning,
-          ...(written && !rewrite && stored?.textAuthored
-            ? { textAuthored: true }
-            : {}),
+          ...(written && !rewrite ? { textAuthored: true } : {}),
           applyOpId: input.applyOpId,
           applyCreateOpId: stored?.applyCreateOpId,
         }),

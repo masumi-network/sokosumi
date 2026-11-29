@@ -839,5 +839,16 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(postWritten({ text: "Standalone copy", provider: "x" }, null)).toBe(
       true,
     );
+    // Explicit textAuthored: false stays unwritten even if planning brief/title later changes.
+    expect(
+      postWritten(
+        { text: "Old title placeholder", provider: "linkedin" },
+        planningMetaOf({
+          title: "Old title placeholder",
+          brief: "Newly added planning brief",
+          textAuthored: false,
+        }),
+      ),
+    ).toBe(false);
   });
 });
