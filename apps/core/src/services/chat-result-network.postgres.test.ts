@@ -769,6 +769,285 @@ describe.runIf(Boolean(privateDatabase))(
       });
     });
 
+    // Carbon and Codex, round 2: every credential, every header, the four
+    // result mounts. A Mainnet card answers as on origin/main
+    // (`chat-result-credentials.base.json`, written by this case on
+    // origin/main's sources with RECORD_RESULT_CREDENTIALS_BASE=true); a
+    // Preprod card reads live only where the Network middleware grants the
+    // request a Preprod scope.
+    it("answers each credential and header on the four result mounts as origin/main does", async () => {
+      const routes = await app();
+      const user = (fields: object) => ({
+        actor: "user",
+        userId: OWNER,
+        role: "user",
+        ...fields,
+      });
+      const credentials = {
+        session: user({ authenticationMethod: "session", organizationId: ORG }),
+        "api key (Mainnet)": user({
+          authenticationMethod: "api_key",
+          apiKeyNetwork: "mainnet",
+          organizationId: null,
+        }),
+        "api key (Preprod)": user({
+          authenticationMethod: "api_key",
+          apiKeyNetwork: "preprod",
+          organizationId: null,
+        }),
+        "MCP OAuth token": user({
+          authenticationMethod: "oauth",
+          organizationId: null,
+        }),
+        "coworker key": {
+          actor: "coworker",
+          coworkerId: "fixture-result-coworker",
+          vendorId: "fixture-result-vendor",
+        },
+        "bot key": {
+          actor: "sokoBot",
+          scope: "personal",
+          sokoBotId: BOT,
+          workspaceId,
+          userId: OWNER,
+          organizationId: ORG,
+        },
+      };
+      const headers = [undefined, "mainnet", "preprod"] as const;
+      // Mainnet's card, and a message whose source turn id is no UUID.
+      const turnId = id(281);
+      await turn(turnId, "mainnet");
+      await recordPreview(turnId, snapshot(SAME, id(481)), 1);
+      await prisma.sokoBotTurn.update({
+        where: { id: turnId },
+        data: { status: "COMPLETED", completedAt: CLOCK },
+      });
+      await postMessages([
+        { id: id(282), snapshots: [snapshot(SAME, id(482))] },
+        {
+          id: id(283),
+          snapshots: [snapshot(ELSEWHERE, id(483))],
+          turnId: "not-a-uuid",
+        },
+      ]);
+      const mounts = {
+        batch: `/${ROOM}/message-results?messageIds=${id(282)},${id(283)}`,
+        message: `/${ROOM}/messages/${id(282)}/results`,
+        "turn-results": `/me/turns/${turnId}/results`,
+        "turn-results-by-id": `/${BOT}/turns/${turnId}/results`,
+      };
+      // Access wherever a credential could be granted it.
+      await prisma.user.update({
+        where: { id: OWNER },
+        data: { preprodEnabled: true },
+      });
+      await prisma.organization.update({
+        where: { id: ORG },
+        data: { preprodEnabled: true },
+      });
+      const uuid =
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+      const cells: Record<string, { status: number; body: unknown }> = {};
+      try {
+        for (const [name, credential] of Object.entries(credentials))
+          for (const header of headers)
+            for (const [mount, path] of Object.entries(mounts)) {
+              fixture.caller = credential;
+              const { status, body } = await get(routes, path, header);
+              cells[`${name} / ${header ?? "no header"} / ${mount}`] = {
+                status,
+                // Request ids and other generated ids are not the fixture's.
+                body: JSON.parse(
+                  body.replace(uuid, (found) =>
+                    found.startsWith(PREFIX) ? found : "<id>",
+                  ),
+                ),
+              };
+            }
+      } finally {
+        fixture.caller = credentials.session;
+        await prisma.user.update({
+          where: { id: OWNER },
+          data: { preprodEnabled: false },
+        });
+        await prisma.organization.update({
+          where: { id: ORG },
+          data: { preprodEnabled: false },
+        });
+      }
+      const credentialsPath = new URL(
+        "./chat-result-credentials.base.json",
+        import.meta.url,
+      );
+      const layout = onSplitLayout ? "split" : "today";
+      if (process.env.RECORD_RESULT_CREDENTIALS_BASE === "true") {
+        const bases = existsSync(credentialsPath)
+          ? JSON.parse(readFileSync(credentialsPath, "utf8"))
+          : {};
+        bases[layout] = cells;
+        writeFileSync(credentialsPath, `${JSON.stringify(bases, null, 2)}\n`);
+      }
+      const base: typeof cells = JSON.parse(
+        readFileSync(credentialsPath, "utf8"),
+      )[layout];
+      // A Preprod request the middleware grants a Preprod scope is on the
+      // other Network than this Mainnet turn: origin/main's answer for a
+      // turn the caller cannot see (round 1). Every other cell is main's.
+      const granted = (name: string, header: string | undefined) =>
+        onSplitLayout &&
+        ((name === "session" && header === "preprod") ||
+          (name === "api key (Preprod)" && header !== "mainnet"));
+      fixture.caller = credentials.session;
+      const unseen = (await get(routes, `/me/turns/${id(289)}/results`)).body;
+      for (const [cell, expected] of Object.entries(base)) {
+        const [name, header, mount] = cell.split(" / ");
+        if (
+          mount?.startsWith("turn-results") &&
+          granted(name ?? "", header === "no header" ? undefined : header)
+        ) {
+          // The same answer as for a turn id that does not exist.
+          expect(cells[cell]?.status, cell).toBe(404);
+          expect(
+            JSON.parse(
+              JSON.stringify(cells[cell]?.body)
+                .replace(`/${BOT}/turns/`, "/me/turns/")
+                .replace(turnId, id(289)),
+            ),
+            cell,
+          ).toEqual(JSON.parse(unseen));
+        } else expect(cells[cell], cell).toEqual(expected);
+      }
+      expect(Object.keys(cells)).toEqual(Object.keys(base));
+      // The message whose turn id is no UUID is answered, as on main.
+      expect(cells["session / no header / batch"]?.status).toBe(200);
+      await prisma.chatRoomMessage.deleteMany({
+        where: { id: { in: [id(282), id(283)] } },
+      });
+      await prisma.sokoBotTurn.delete({ where: { id: turnId } });
+    });
+
+    it.runIf(onSplitLayout)(
+      "reads a Preprod card live on the four result mounts only where the middleware grants a Preprod scope",
+      async () => {
+        const routes = await app();
+        const user = (fields: object) => ({
+          actor: "user",
+          userId: OWNER,
+          role: "user",
+          ...fields,
+        });
+        const credentials = {
+          session: user({
+            authenticationMethod: "session",
+            organizationId: ORG,
+          }),
+          "api key (Mainnet)": user({
+            authenticationMethod: "api_key",
+            apiKeyNetwork: "mainnet",
+            organizationId: null,
+          }),
+          "api key (Preprod)": user({
+            authenticationMethod: "api_key",
+            apiKeyNetwork: "preprod",
+            organizationId: null,
+          }),
+          "MCP OAuth token": user({
+            authenticationMethod: "oauth",
+            organizationId: null,
+          }),
+        };
+        const turnId = id(291);
+        await turn(turnId, "preprod");
+        await previewTool(turnId, SAME);
+        await prisma.sokoBotTurn.update({
+          where: { id: turnId },
+          data: { status: "COMPLETED", completedAt: CLOCK },
+        });
+        await postMessages([
+          {
+            id: id(292),
+            // As the writers record it, with a non-UUID turn id beside it.
+            snapshots: [snapshot(SAME, id(492), "preprod")],
+            turnId: "not-a-uuid",
+          },
+        ]);
+        await prisma.user.update({
+          where: { id: OWNER },
+          data: { preprodEnabled: true },
+        });
+        await prisma.organization.update({
+          where: { id: ORG },
+          data: { preprodEnabled: true },
+        });
+        try {
+          for (const [name, credential] of Object.entries(credentials))
+            for (const header of [undefined, "mainnet", "preprod"] as const) {
+              fixture.caller = credential;
+              const granted =
+                (name === "session" && header === "preprod") ||
+                (name === "api key (Preprod)" && header !== "mainnet");
+              const cell = `${name} / ${header ?? "no header"}`;
+              for (const path of [
+                `/${ROOM}/messages/${id(292)}/results`,
+                `/${ROOM}/message-results?messageIds=${id(292)}`,
+              ]) {
+                const run = await recordedRun(() => get(routes, path, header));
+                expect(run.outcome.status, `${cell} ${path}`).toBe(200);
+                const data = JSON.parse(run.outcome.body).data;
+                const cards = path.includes("message-results")
+                  ? data[0].results
+                  : data;
+                // Live: the Preprod Job's result; saved: what was recorded.
+                expect(
+                  cards.map((card: { summary: string | null }) => card.summary),
+                  `${cell} ${path}`,
+                ).toEqual([granted ? "Preprod Job" : null]);
+                expect(
+                  [...run.tables].some((table) => table.startsWith("preprod.")),
+                  `${cell} ${path}`,
+                ).toBe(granted);
+              }
+              for (const mount of ["/me", `/${BOT}`]) {
+                const run = await recordedRun(() =>
+                  get(routes, `${mount}/turns/${turnId}/results`, header),
+                );
+                // Refused: a contradicted key (403) or no Preprod scope for
+                // this credential on a Preprod request; else main's 404.
+                const refused =
+                  !granted &&
+                  (header === "preprod" ||
+                    (name === "api key (Preprod)" && header === "mainnet"));
+                expect(run.outcome.status, `${cell} ${mount}`).toBe(
+                  granted ? 200 : refused ? 403 : 404,
+                );
+                if (granted)
+                  expect(
+                    JSON.parse(run.outcome.body).data.map(
+                      (card: { summary: string }) => card.summary,
+                    ),
+                  ).toEqual(["Preprod Job"]);
+                expect(
+                  [...run.tables].some((table) => table.startsWith("preprod.")),
+                  `${cell} ${mount}`,
+                ).toBe(granted);
+              }
+            }
+        } finally {
+          fixture.caller = credentials.session;
+          await prisma.user.update({
+            where: { id: OWNER },
+            data: { preprodEnabled: false },
+          });
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: false },
+          });
+          await prisma.chatRoomMessage.deleteMany({ where: { id: id(292) } });
+          await prisma.sokoBotTurn.delete({ where: { id: turnId } });
+        }
+      },
+    );
+
     it("reads a card whose Network field is anything but the Preprod marker as origin/main does", async () => {
       const routes = await app();
       const { collectTurnResultSnapshots } = await import(
@@ -1078,6 +1357,21 @@ describe.runIf(Boolean(privateDatabase))(
             id: id(264),
             snapshots: [snapshot(SAME, id(364), "preprod", "omit")],
           },
+          // A removed record saved as such, its parent saved at capture.
+          {
+            id: id(265),
+            snapshots: [
+              {
+                ...snapshot(SAME, id(365), "preprod", parent.id),
+                data: {
+                  id: id(365),
+                  state: "unavailable",
+                  capturedAt: CLOCK.toISOString(),
+                  kind: "job",
+                },
+              },
+            ],
+          },
         ];
         await postMessages(messages);
         const read = async (messageId: string) => {
@@ -1098,6 +1392,8 @@ describe.runIf(Boolean(privateDatabase))(
           expect(await read(id(262))).toEqual(["Recorded title"]);
           expect(await read(id(263))).toEqual(["unavailable"]);
           expect(await read(id(264))).toEqual(["unavailable"]);
+          // The documented unavailable card, never the saved record.
+          expect(await read(id(265))).toEqual(["unavailable"]);
           // A saved card does not depend on Preprod's state or its Job row.
           await prisma.syncMetadata.update({
             where: { key: PREPROD_PAUSE_KEY },

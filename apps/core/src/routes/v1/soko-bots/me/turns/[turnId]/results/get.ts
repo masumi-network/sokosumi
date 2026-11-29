@@ -8,6 +8,7 @@ import prisma from "@/lib/db/prisma";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { isPreprodOn } from "@/lib/network";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
@@ -79,14 +80,18 @@ async function handle(
   if (!turn) throw notFound("Result unavailable");
   let turnScope: NetworkScope | undefined;
   if ("network" in turn) {
-    // The request's own scope: one that refuses answers its refusal.
-    const requestScope = c.var.networkScope;
-    const network = requestScope.network;
-    // On the other Network the turn is one this caller cannot see (null is
-    // a Mainnet turn): origin/main's answer for that.
-    if ((turn.network === "preprod" ? "preprod" : "mainnet") !== network)
-      throw notFound("Result unavailable");
-    if (network === "preprod") turnScope = requestScope;
+    // A Preprod request the Network middleware let through sees Preprod's
+    // turns, on its own scope; every other request Mainnet's (null too), as
+    // origin/main shows every turn. The other Network's turn is one the
+    // caller cannot see: origin/main's answer for that.
+    const preprodScope = requestPreprodScope(c);
+    if (turn.network === "preprod") {
+      // A refusing Preprod scope answers its refusal (a key the header
+      // contradicts, no Preprod access) when it is read here.
+      if (!preprodScope && c.var.networkScope.network !== "preprod")
+        throw notFound("Result unavailable");
+      turnScope = preprodScope;
+    } else if (preprodScope) throw notFound("Result unavailable");
   }
   return ok(
     c,
