@@ -959,6 +959,12 @@ export async function planMarketingStrategyPosts(
     if (!provider) continue;
     const byId = byPostId.get(entry.id);
     if (byId) {
+      const byIdPlanning = parseSocialPostPlanning(byId.planning);
+      // Never stage a new draft for a retired CANCELED linked-copy UUID: only
+      // an explicit parent restore recreates a removed copy destination.
+      if (byId.status === "CANCELED" && byIdPlanning?.videoOf) {
+        continue;
+      }
       stageExplicit(`post:${byId.id}`, byId, entry, provider);
       continue;
     }
@@ -1009,6 +1015,7 @@ export async function planMarketingStrategyPosts(
   }
   const copySlots: CopySlot[] = [];
   const handledCopyPostIds = new Set<string>();
+  const suppressedPostKeys = new Set<string>();
   const coveredDestKeys = new Set<string>();
   const coveredParentCanonicalKeys = new Set<string>();
   const copyDestKey = (
@@ -1127,6 +1134,9 @@ export async function planMarketingStrategyPosts(
       if (unpublished(copy.status)) {
         canceledCopies.set(copy.id, copy);
       }
+      if (canceledCopies.has(copy.id) || copy.status === "CANCELED") {
+        suppressedPostKeys.add(`post:${copy.id}`);
+      }
       const copyPlanning = parseSocialPostPlanning(copy.planning);
       if (!copyPlanning) continue;
       const networkName = storedCopyNetworkName(copy, copyPlanning);
@@ -1205,6 +1215,7 @@ export async function planMarketingStrategyPosts(
       legacyId: legacyVideoCopyId(copyPlanning.videoOf, networkName),
       storedId: copyPlanning.id,
       copyPost: copy,
+      dropped: copy.status === "CANCELED",
     });
   }
 
@@ -1265,7 +1276,10 @@ export async function planMarketingStrategyPosts(
   }
 
   // Pass 4: attach all batch-derived copies onto their resolved slots and drop
-  // any explicit entry bound to a destination removed in this batch.
+  // any explicit entry bound to a removed or canceled destination row.
+  for (const postKey of suppressedPostKeys) {
+    plannedByKey.delete(postKey);
+  }
   for (const slot of copySlots) {
     if (slot.dropped) {
       plannedByKey.delete(slot.slotKey);

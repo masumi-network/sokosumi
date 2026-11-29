@@ -2150,4 +2150,211 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     await run(false, false);
     await run(false, true);
   });
+
+  it("ignores retired CANCELED linked-copy UUIDs across restore and removal and never resurrects a canceled copy on a caption-only save", async () => {
+    const runRetiredUuid = async (
+      mode: "with-parent" | "without-parent" | "second-remove",
+    ) => {
+      const updatedWrites: {
+        id: string;
+        status?: string;
+        text?: string;
+      }[] = [];
+      const created: unknown[] = [];
+
+      const tx = {
+        socialPost: {
+          findMany: async () => [
+            {
+              id: "post-reel",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "instagram",
+              text: "Launch reel brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "launch",
+                title: "Launch reel",
+                format: "reel",
+                brief: "Launch reel brief",
+                alsoOn: ["tiktok"],
+              },
+            },
+            {
+              id: "post-tt-old",
+              marketingStrategyId: "version-1",
+              status: "CANCELED",
+              provider: "tiktok",
+              text: "Old brief",
+              revision: 1,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "launch@tiktok",
+                title: "Launch reel",
+                format: "video",
+                brief: "Old brief",
+                videoOf: "launch",
+              },
+            },
+            {
+              id: "post-tt-live",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "tiktok",
+              text: "Launch reel brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "launch@tiktok",
+                title: "Launch reel",
+                format: "video",
+                brief: "Launch reel brief",
+                videoOf: "launch",
+              },
+            },
+          ],
+          updateMany: async (input: {
+            where: { id: string };
+            data: { status?: string; text?: string };
+          }) => {
+            updatedWrites.push({ id: input.where.id, ...input.data });
+            return { count: 1 };
+          },
+          createMany: async ({ data }: { data: unknown[] }) => {
+            created.push(...data);
+          },
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: [
+          ...(mode === "without-parent"
+            ? []
+            : [
+                {
+                  id: "launch",
+                  date: "2026-11-30",
+                  time: "11:00",
+                  channel: "instagram",
+                  format: "reel",
+                  title: "Launch reel",
+                  brief: "Launch reel brief",
+                  alsoOn: mode === "second-remove" ? [] : ["tiktok"],
+                  status: "idea",
+                },
+              ]),
+          {
+            id: "post-tt-old",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "tiktok",
+            format: "video",
+            title: "Launch reel",
+            draft: "Caption addressed to retired canceled UUID",
+            status: "draft",
+          },
+        ] as never[],
+      });
+
+      expect(created).toHaveLength(0);
+      expect(
+        updatedWrites.find((row) => row.id === "post-tt-old"),
+      ).toBeUndefined();
+      if (mode === "second-remove") {
+        expect(
+          updatedWrites.find(
+            (row) => row.id === "post-tt-live" && row.status === "CANCELED",
+          ),
+        ).toBeDefined();
+      }
+    };
+
+    await runRetiredUuid("with-parent");
+    await runRetiredUuid("without-parent");
+    await runRetiredUuid("second-remove");
+
+    // Caption-only save by planning ID when the only copy is CANCELED creates zero drafts.
+    const captionOnlyCreated: unknown[] = [];
+    const captionOnlyTx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-reel",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "instagram",
+            text: "Launch reel brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "launch",
+              title: "Launch reel",
+              format: "reel",
+              brief: "Launch reel brief",
+              alsoOn: [],
+            },
+          },
+          {
+            id: "post-tt-removed",
+            marketingStrategyId: "version-1",
+            status: "CANCELED",
+            provider: "tiktok",
+            text: "Launch reel brief",
+            revision: 1,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "launch@tiktok",
+              title: "Launch reel",
+              format: "video",
+              brief: "Launch reel brief",
+              videoOf: "launch",
+            },
+          },
+        ],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async ({ data }: { data: unknown[] }) => {
+          captionOnlyCreated.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(captionOnlyTx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "launch@tiktok",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Launch reel",
+          draft: "Caption-only save must not resurrect removed TikTok copy",
+          status: "draft",
+        },
+      ] as never[],
+    });
+    expect(captionOnlyCreated).toHaveLength(0);
+  });
 });

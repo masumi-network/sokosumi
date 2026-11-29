@@ -5168,4 +5168,169 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       true,
     );
   });
+
+  it("rejects retired CANCELED linked-copy UUIDs and never resurrects removed copies on caption-only saves through saveCmoStrategy(pieces) (C19)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+
+    const reelBase: CmoCalendarEntry = {
+      ...entry("launch", 5, "instagram", "Launch reel planning brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Hook the viewer in two seconds and show the result clearly.",
+      alsoOn: ["tiktok"],
+    };
+
+    const listTikToks = () =>
+      prisma.socialPost.findMany({
+        where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, status: true, text: true, planning: true },
+      });
+
+    // Seed Reel + first TikTok copy (tt1), then remove TikTok.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const [tt1] = await listTikToks();
+    expect(tt1?.status).toBe("DRAFT");
+
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [{ ...reelBase, alsoOn: [] }] },
+      { part: "pieces" },
+    );
+    expect((await listTikToks())[0]).toMatchObject({
+      id: tt1!.id,
+      status: "CANCELED",
+    });
+
+    // Probe (d): later caption-only save by planning ID without parent must NOT resurrect TikTok.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption-only save must not resurrect removed TikTok copy.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterCaptionOnly = await listTikToks();
+    expect(afterCaptionOnly).toHaveLength(1);
+    expect(afterCaptionOnly[0]).toMatchObject({
+      id: tt1!.id,
+      status: "CANCELED",
+    });
+
+    // Control: explicit parent restore creates exactly 1 live TikTok draft (tt2).
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const afterRestore = await listTikToks();
+    expect(afterRestore).toHaveLength(2);
+    const tt2 = afterRestore.find((row) => row.status === "DRAFT");
+    expect(tt2).toBeDefined();
+    expect(tt2!.id).not.toBe(tt1!.id);
+
+    // Probe (a): caption addressed to retired tt1.id WITH parent -> still 1 live draft (tt2), 0 extra drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          reelBase,
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Stale write to retired UUID with parent.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRetiredWithParent = await listTikToks();
+    expect(afterRetiredWithParent).toHaveLength(2);
+    expect(
+      afterRetiredWithParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterRetiredWithParent.find((row) => row.id === tt2!.id),
+    ).toMatchObject({
+      id: tt2!.id,
+      status: "DRAFT",
+    });
+
+    // Probe (b): caption addressed to retired tt1.id WITHOUT parent -> still 1 live draft (tt2), 0 extra drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Stale write to retired UUID without parent.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRetiredWithoutParent = await listTikToks();
+    expect(afterRetiredWithoutParent).toHaveLength(2);
+    expect(
+      afterRetiredWithoutParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterRetiredWithoutParent.find((row) => row.id === tt2!.id),
+    ).toMatchObject({
+      id: tt2!.id,
+      status: "DRAFT",
+    });
+
+    // Probe (c): second removal + caption addressed to retired tt1.id -> 0 active TikTok drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(tt1!.id, 5, "tiktok", "Launch reel planning brief"),
+            format: "video",
+            draft: "Retired UUID must not defeat second removal.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterSecondRemoveWithRetiredUuid = await listTikToks();
+    expect(afterSecondRemoveWithRetiredUuid).toHaveLength(2);
+    expect(
+      afterSecondRemoveWithRetiredUuid.every(
+        (row) => row.status === "CANCELED",
+      ),
+    ).toBe(true);
+  });
 });
