@@ -17,9 +17,9 @@ function versionKey(run: EvalRunListItem, suite: string): string {
 }
 
 function versionLabel(run: EvalRunListItem, suite: string): string | null {
-  return suite === "cmo"
-    ? (run.models.cusoVersionId ?? null)
-    : (run.models.sokoBotVersionId ?? null);
+  const value =
+    suite === "cmo" ? run.models.cusoVersionId : run.models.sokoBotVersionId;
+  return typeof value === "string" ? value : null;
 }
 
 /**

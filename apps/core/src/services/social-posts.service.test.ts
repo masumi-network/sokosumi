@@ -733,6 +733,98 @@ describe("social posts service", () => {
       expect(result.needsAttentionReason).toBeNull();
     });
 
+    it("moves scheduledAt and timezone on a DRAFT post with no socialConnectionId without promoting to SCHEDULED", async () => {
+      const movedAt = new Date(NOW.getTime() + 4 * 86_400_000);
+      const unlinkedDraft = {
+        ...draftPost,
+        status: "DRAFT",
+        quotedPostId: null,
+        socialConnectionId: null,
+        socialConnection: null,
+        scheduledAt: FUTURE,
+        timezone: "UTC",
+      };
+      const movedDraft = {
+        ...unlinkedDraft,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+        revision: 1,
+      };
+      socialPostFindFirstMock
+        .mockResolvedValueOnce(unlinkedDraft)
+        .mockResolvedValueOnce(movedDraft);
+      socialPostFindManyMock.mockResolvedValueOnce([]);
+      const { updateSocialPost } = await loadService();
+
+      const result = await updateSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        userId: USER_ID,
+        organizationId: null,
+        postId: POST_ID,
+        revision: 0,
+        scheduledAt: movedAt,
+        timezone: "Europe/Berlin",
+      });
+
+      expect(socialPostUpdateManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledAt: movedAt,
+            timezone: "Europe/Berlin",
+            revision: { increment: 1 },
+          }),
+        }),
+      );
+      const updateData = socialPostUpdateManyMock.mock.calls.at(-1)?.[0]
+        ?.data as Record<string, unknown>;
+      expect(updateData.status).toBeUndefined();
+      expect(result.status).toBe("DRAFT");
+      expect(result.socialConnection).toBeNull();
+      expect(result.scheduledAt).toEqual(movedAt);
+      expect(result.timezone).toBe("Europe/Berlin");
+      expect(socialConnectionFindFirstMock).not.toHaveBeenCalled();
+      expect(recordAdEventsMock).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: "scheduled" }),
+      );
+    });
+
+    it("refuses moving a DRAFT post when allowedQuoteStatuses excludes a dependent SCHEDULED quote", async () => {
+      const movedAt = new Date(NOW.getTime() + 4 * 86_400_000);
+      const unlinkedDraft = {
+        ...draftPost,
+        status: "DRAFT",
+        quotedPostId: null,
+        socialConnectionId: null,
+        socialConnection: null,
+        scheduledAt: FUTURE,
+        timezone: "UTC",
+      };
+      socialPostFindFirstMock.mockResolvedValueOnce(unlinkedDraft);
+      socialPostFindManyMock.mockResolvedValueOnce([
+        {
+          id: "00000000-0000-4000-8000-000000000099",
+          status: "SCHEDULED",
+          scheduledAt: new Date(FUTURE.getTime() + 3_600_000),
+        },
+      ]);
+      const { updateSocialPost } = await loadService();
+
+      await expect(
+        updateSocialPost({
+          projectId: PROJECT_ID,
+          workspaceId: WORKSPACE_ID,
+          userId: USER_ID,
+          organizationId: null,
+          postId: POST_ID,
+          revision: 0,
+          scheduledAt: movedAt,
+          allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
+        }),
+      ).rejects.toThrow(/schedule_social_post/);
+      expect(socialPostUpdateManyMock).not.toHaveBeenCalled();
+    });
+
     it.each(["cancel", "reject", "draft"])(
       "flags quoting posts when the target is moved to %s",
       async (action) => {

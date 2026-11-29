@@ -14,7 +14,7 @@ export function toEvalRunDto(run: EvalRun) {
     models: Object.fromEntries(
       Object.entries(models).map(([key, value]) => [
         key,
-        typeof value === "string" ? value : null,
+        typeof value === "string" || typeof value === "boolean" ? value : null,
       ]),
     ),
   };

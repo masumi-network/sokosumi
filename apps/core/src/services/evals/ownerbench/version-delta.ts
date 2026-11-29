@@ -7,7 +7,11 @@
  * (pass^k); its pass^1 share and mean steps count too.
  */
 import { HOLDOUT_PREFIX, HOLDOUT_REPEATS } from "./holdout";
-import { judgeIdentityMismatch, type ParityReport } from "./parity";
+import {
+  judgeIdentityMismatch,
+  type ParityReport,
+  wordingMode,
+} from "./parity";
 
 interface Side {
   /** PASSED when every repeat scored and passed (pass^k); INCOMPLETE when repeats are missing. */
@@ -281,7 +285,16 @@ export function environmentMismatch(
     return `the runs come from different environments (${before ?? "unknown"} vs ${after ?? "unknown"})`;
   if (before === "local-chatgpt-plan")
     return "both runs used the plan's Jev stand-in, which routes unlike production; rerun with real Jev (SOKO_BOT_PLAN_REAL_JEV=1)";
-  return judgeIdentityMismatch(baseline, candidate);
+  const judgeProblem = judgeIdentityMismatch(baseline, candidate);
+  if (judgeProblem) return judgeProblem;
+  // B8: variants lower every score, so a variants run never meets a
+  // same-words run, and an export whose flag was coerced to null is unknown.
+  const [wordingBefore, wordingAfter] = [baseline, candidate].map(wordingMode);
+  if (wordingBefore === "unknown" || wordingAfter === "unknown")
+    return `wording mode is unknown (${wordingBefore} vs ${wordingAfter}); re-export the run before comparing`;
+  if (wordingBefore !== wordingAfter)
+    return `the runs use different wordings (${wordingBefore} vs ${wordingAfter}); compare a wording-variants run only with another`;
+  return null;
 }
 
 /** How many journeys measured their tokens on both sides, of how many. */

@@ -3,7 +3,10 @@ import { CreditBucketReferenceType } from "@sokosumi/database";
 import { getNextMonthlyPeriodEnd } from "@sokosumi/database/helpers";
 import { convertCreditsToCents } from "@sokosumi/utils";
 
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  sharedTxAsNetworkDb,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { emitCoreError } from "@/lib/evlog";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
@@ -144,9 +147,12 @@ export async function syncPolarYearlyGrants(
   if (due.length === 0) return result;
 
   const referenceType = CreditBucketReferenceType.POLAR_SUBSCRIPTION_MONTH;
+  const scope = createNetworkScope("mainnet");
+  const creditBucketDb =
+    sharedTxAsNetworkDb(scope, scope.sharedDb) ?? scope.networkDb;
   const granted = new Set(
     (
-      await prisma.creditBucket.findMany({
+      await creditBucketDb.creditBucket.findMany({
         where: {
           referenceType,
           referenceId: { in: due.map((grant) => grant.referenceId) },
@@ -159,7 +165,6 @@ export async function syncPolarYearlyGrants(
   if (missing.length === 0) return result;
 
   const { plans } = await getCmoCatalog();
-  const scope = createNetworkScope("mainnet");
   for (const grant of missing) {
     if (!shouldContinue()) {
       result.stoppedEarly = true;

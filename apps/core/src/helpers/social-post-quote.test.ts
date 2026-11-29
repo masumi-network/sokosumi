@@ -3,6 +3,7 @@ import prisma from "@/lib/db/prisma";
 import { socialPostQuotedPostSchema } from "@/schemas/social-post.schema";
 import {
   cancelUnpublishedSocialPosts,
+  DisallowedMovedQuoteStatusError,
   flagSocialPostQuotes,
   isSocialPostWaitingForQuote,
   mapSocialPostQuote,
@@ -343,14 +344,21 @@ describe("quote publishing decisions", () => {
 
 describe("quote dependents", () => {
   function prepareQuotes(
-    records: { id: string; quotedPostId: string; scheduledAt: Date }[],
+    records: {
+      id: string;
+      quotedPostId: string;
+      scheduledAt: Date;
+      status?: string;
+    }[],
   ) {
     findMany.mockImplementation(async ({ where }) =>
-      records.filter(
-        (quote) =>
-          quote.quotedPostId === where.quotedPostId &&
-          quote.scheduledAt <= where.scheduledAt.lte,
-      ),
+      records
+        .filter(
+          (quote) =>
+            quote.quotedPostId === where.quotedPostId &&
+            quote.scheduledAt <= where.scheduledAt.lte,
+        )
+        .map((quote) => ({ status: "SCHEDULED", ...quote })),
     );
   }
 
@@ -426,6 +434,92 @@ describe("quote dependents", () => {
     ).toEqual([
       { id: "quote", scheduledAt: new Date(next.getTime() + 60_000) },
       { id: "chain", scheduledAt: new Date(next.getTime() + 180_000) },
+    ]);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses before any write when a direct or chained quote is outside allowedStatuses", async () => {
+    const draftOnly = new Set<"DRAFT" | "NEEDS_APPROVAL">([
+      "DRAFT",
+      "NEEDS_APPROVAL",
+    ]);
+    const next = new Date(NOW.getTime() + 600_000);
+
+    // Direct SCHEDULED quote is refused with zero writes.
+    prepareQuotes([
+      {
+        id: "sched-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    await expect(
+      moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).rejects.toThrow(DisallowedMovedQuoteStatusError);
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Chained DRAFT -> SCHEDULED quote refuses before mutating the intermediate DRAFT.
+    prepareQuotes([
+      {
+        id: "draft-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "DRAFT",
+      },
+      {
+        id: "sched-chain",
+        quotedPostId: "draft-quote",
+        scheduledAt: new Date(NOW.getTime() + 180_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    await expect(
+      moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).rejects.toThrow(DisallowedMovedQuoteStatusError);
+    expect(updateMany).not.toHaveBeenCalled();
+
+    // Direct DRAFT + chained NEEDS_APPROVAL move cleanly while a later SCHEDULED quote stays untouched.
+    prepareQuotes([
+      {
+        id: "draft-quote",
+        quotedPostId: "target",
+        scheduledAt: new Date(NOW.getTime() + 60_000),
+        status: "DRAFT",
+      },
+      {
+        id: "approval-chain",
+        quotedPostId: "draft-quote",
+        scheduledAt: new Date(NOW.getTime() + 180_000),
+        status: "NEEDS_APPROVAL",
+      },
+      {
+        id: "later-sched",
+        quotedPostId: "target",
+        scheduledAt: new Date(next.getTime() + 300_000),
+        status: "SCHEDULED",
+      },
+    ]);
+    expect(
+      await moveSocialPostQuotes(
+        quoted,
+        { provider: "x", scheduledAt: next },
+        prisma,
+        { allowedStatuses: draftOnly },
+      ),
+    ).toEqual([
+      { id: "draft-quote", scheduledAt: new Date(next.getTime() + 60_000) },
+      { id: "approval-chain", scheduledAt: new Date(next.getTime() + 180_000) },
     ]);
     expect(updateMany).toHaveBeenCalledTimes(2);
   });

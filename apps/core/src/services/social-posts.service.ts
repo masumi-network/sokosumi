@@ -334,6 +334,8 @@ export interface UpdateSocialPostInput
   linkInPost?: boolean;
   /** Refuse editing a SCHEDULED post if its slot is already due/missing or retry-delayed (prevents resetting scheduledAt to now or moving quotes). */
   forbidOverdueScheduledReset?: boolean;
+  /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
+  allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -2020,6 +2022,9 @@ export async function updateSocialPost(
             : post.scheduledAt,
       },
       tx,
+      ...(input.allowedQuoteStatuses
+        ? [{ allowedStatuses: input.allowedQuoteStatuses }]
+        : []),
     );
   }
 

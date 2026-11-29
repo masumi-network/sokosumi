@@ -121,11 +121,13 @@ vi.mock("./social-destination", () => ({
 }));
 
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
+import { DisallowedMovedQuoteStatusError } from "@/helpers/social-post-quote";
 import {
   evaluateSocialWriteAuthority,
   evaluateTurnWebTaint,
   mintTurnOwnerAuthority,
   TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
+  TAINTED_SOCIAL_UNSENT_DETAIL,
 } from "@/lib/soko-bot/owner-authority";
 import {
   isTaintBlocked,
@@ -135,6 +137,7 @@ import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
   pinToBotProject,
+  SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
 import type { RuntimeOperations } from "./operations";
 import { executeSocialTool } from "./social";
@@ -1629,5 +1632,121 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       }),
       expect.anything(),
     );
+  });
+
+  it("composes R11-B taint checks with draft-only scheduledAt updates (#8630 + #8643)", async () => {
+    const authorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const runtime = makeRuntime(authorized);
+    const nextSlot = futureIso(5 * DAY_MS);
+
+    // 1) PUBLISHED / FAILED target post still throws SokoBotTaintedActionError (never downgraded).
+    for (const status of ["PUBLISHED", "FAILED"] as const) {
+      socialGetMock.mockResolvedValueOnce(
+        makePost({
+          status,
+          publishedAt: status === "PUBLISHED" ? pastIso(HOUR_MS) : null,
+        }),
+      );
+      await expect(
+        executeSocialTool(
+          runtime,
+          toolInput("update_social_post", {
+            projectId: PROJECT_ID,
+            postId: POST_ID,
+            revision: 2,
+            scheduledAt: nextSlot,
+          }),
+          authorized,
+        ),
+        status,
+      ).rejects.toThrow(
+        new SokoBotTaintedActionError(
+          "update_social_post",
+          TAINTED_SOCIAL_UNSENT_DETAIL,
+        ),
+      );
+    }
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+
+    // 2) Future SCHEDULED target post refuses update_social_post({ scheduledAt }) with validation error directing to schedule_social_post.
+    socialGetMock.mockResolvedValue(
+      makePost({
+        status: "SCHEDULED",
+        scheduledAt: futureIso(2 * DAY_MS),
+      }),
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: nextSlot,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotRuntimeValidationError);
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+
+    // 3) DRAFT target post with scheduledAt forwards both allowedQuoteStatuses (draft-only) and forbidOverdueScheduledReset,
+    //    translating FAILED moved quotes to SokoBotTaintedActionError and SCHEDULED moved quotes to validation error.
+    socialGetMock.mockResolvedValue(
+      makePost({
+        status: "DRAFT",
+        scheduledAt: futureIso(2 * DAY_MS),
+      }),
+    );
+    socialUpdateMock.mockRejectedValueOnce(
+      new DisallowedMovedQuoteStatusError({
+        id: QUOTE_POST_ID,
+        status: "FAILED",
+      }),
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: nextSlot,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_UNSENT_DETAIL,
+      ),
+    );
+    expect(socialUpdateMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        postId: POST_ID,
+        scheduledAt: new Date(nextSlot),
+        forbidOverdueScheduledReset: true,
+        allowedQuoteStatuses: new Set(["DRAFT", "NEEDS_APPROVAL"]),
+      }),
+      expect.anything(),
+    );
+
+    socialUpdateMock.mockRejectedValueOnce(
+      new DisallowedMovedQuoteStatusError({
+        id: QUOTE_POST_ID,
+        status: "SCHEDULED",
+      }),
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: nextSlot,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotRuntimeValidationError);
   });
 });

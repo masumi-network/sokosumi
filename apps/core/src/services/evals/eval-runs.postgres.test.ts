@@ -220,6 +220,50 @@ describe.skipIf(!enabled)("eval runs", () => {
     ).rejects.toThrow("Unknown or unapproved version: nope");
   });
 
+  it("keeps B8's wording variants through the start and gives lane r wording r - 1", async () => {
+    const { startEvalCase } = await import("./eval-case-runner");
+    const started = vi.mocked(startEvalCase);
+    const wordings = async (wordingVariants: boolean) => {
+      started.mockClear();
+      const run = await createEvalRun({
+        trigger: "MANUAL",
+        caseIds: ["ambiguous-request"],
+        repeats: 3,
+        wordingVariants,
+      });
+      await tickEvalRuns();
+      const models = (
+        await prisma.evalRun.findUniqueOrThrow({ where: { id: run.id } })
+      ).models as Record<string, unknown>;
+      await cancelEvalRun(run.id);
+      return {
+        flag: models.wordingVariants ?? null,
+        byLane: started.mock.calls
+          .map(([, evalLane, context]) => [
+            (evalLane as { lane: number }).lane,
+            (context as { wording?: number }).wording,
+          ])
+          .sort(),
+      };
+    };
+    expect(await wordings(true)).toEqual({
+      flag: true,
+      byLane: [
+        [1, 0],
+        [2, 1],
+        [3, 2],
+      ],
+    });
+    expect(await wordings(false)).toEqual({
+      flag: null,
+      byLane: [
+        [1, 0],
+        [2, 0],
+        [3, 0],
+      ],
+    });
+  });
+
   it("runs lanes side by side, settles skips at once and completes", async () => {
     const run = await createEvalRun({
       trigger: "MANUAL",

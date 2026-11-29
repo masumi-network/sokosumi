@@ -364,6 +364,8 @@ export interface PreparedTurn {
   parts: readonly TurnPart[];
   /** Provider options for how hard the model thinks on this turn. */
   reasoningEffort: ReturnType<typeof turnReasoningEffortOptions>;
+  /** Version explicitly enables parallel read batching (`E16`). */
+  parallelReads: boolean;
   /**
    * What the first message opens with, before the turn's own message: the
    * packet, the persona and this kind of turn's skills, kept out of `system`
@@ -739,6 +741,7 @@ export async function prepareTurn(
       model: turnRunModel(version, authorized.turn.modelId),
       complexity: authorized.complexity,
     }),
+    parallelReads: version.parallelReads === true,
     shortForms,
     deferredTools,
   };
