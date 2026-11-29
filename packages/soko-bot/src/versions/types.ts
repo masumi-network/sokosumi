@@ -65,6 +65,14 @@ export interface SokoBotVersion {
    */
   deferredTools?: true;
   /**
+   * Core attaches result cards automatically from committed write receipts at
+   * turn end, so skills and tool descriptions drop the write-time
+   * `preview_result` requirement (`preview_result` stays for showing an
+   * existing item on request or a `project_selection` picker).
+   * Omitted: model-driven `preview_result` calls and legacy fallback, as before.
+   */
+  autoResultCards?: true;
+  /**
    * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
    * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
    * context on person-asked Cuso chat turns while keeping full classification
