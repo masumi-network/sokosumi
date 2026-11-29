@@ -376,6 +376,21 @@ export {
   cmoPostsVideoShapes,
 } from "./versions/cmo-video-shapes-skill.js";
 export {
+  CALL_TOOL_DESCRIPTION,
+  CALL_TOOL_NAME,
+  CMO_CORE_CAPABILITIES,
+  coreCapabilitiesForVersion,
+  deferredToolOneLiner,
+  deferredToolsPromptSection,
+  FIND_TOOL_DESCRIPTION,
+  FIND_TOOL_MAX_MATCHES,
+  FIND_TOOL_NAME,
+  SOKO_BOT_CORE_CAPABILITIES,
+  sokoBotCallToolInputSchema,
+  sokoBotFindToolInputSchema,
+  splitDeferredCapabilities,
+} from "./versions/deferred-tools.js";
+export {
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,

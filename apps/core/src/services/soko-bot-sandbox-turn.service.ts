@@ -24,6 +24,7 @@ import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
+import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import {
   gatewayAgentToolCallCount,
@@ -185,7 +186,13 @@ async function authorizeTurn(claims: TurnTokenClaims) {
 export interface SandboxTurnStart
   extends Omit<
     PreparedTurn,
-    "inferenceRegion" | "meetingPrep" | "granted" | "requestPlan" | "scope"
+    | "inferenceRegion"
+    | "meetingPrep"
+    | "granted"
+    | "requestPlan"
+    | "scope"
+    | "partSystem"
+    | "deferredTools"
   > {
   message: string;
   deadlineAt: string;
@@ -197,6 +204,10 @@ export interface SandboxTurnStart
   shell?: SokoBotSandboxShell;
   /** Tools whose completed call Core records as a change (planLoop). */
   changeTools?: string[];
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
+  /** Core vs deferred tool split when `version.deferredTools` is active. */
+  deferredTools?: PreparedDeferredTools | null;
 }
 
 /** What the runner needs to run the loop; records the turn as started once. */
@@ -237,6 +248,8 @@ export async function startSandboxTurn(
     meetingPrep: _meetingPrep,
     // Already in the message below; the runner needs only planInherited.
     requestPlan: _requestPlan,
+    partSystem,
+    deferredTools,
     granted,
     ...turn
   } = prepared;
@@ -254,6 +267,7 @@ export async function startSandboxTurn(
     ...(turn.planLoop || turn.completionDecider
       ? { changeTools: [...changeTools()] }
       : {}),
+    ...(deferredTools ? { partSystem, deferredTools } : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
     budgetMs: Math.max(
       30_000,

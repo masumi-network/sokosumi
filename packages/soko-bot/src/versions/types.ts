@@ -51,6 +51,13 @@ export interface SokoBotVersion {
    */
   completionDecider?: true;
   /**
+   * Keeps a small core set of tools loaded directly and defers the long tail
+   * behind a compact system-prompt index plus stable `find_tool` and
+   * `call_tool` meta-tools (permissions and receipts unchanged).
+   * Omitted: every offered capability is sent with its full schema, as before.
+   */
+  deferredTools?: true;
+  /**
    * Tells the model to batch independent read/lookup calls in the same step
    * while keeping writes and external actions sequential, and explicitly sets
    * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
