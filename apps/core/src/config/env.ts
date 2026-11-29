@@ -317,17 +317,23 @@ const baseEnvSchema = z.object({
   /**
    * Who runs the judge. `gateway` calls `SOKO_BOT_JUDGE_MODEL` through the AI
    * Gateway. `claude-code` runs the same prompt through the local `claude`
-   * CLI on the developer's Claude Code subscription, for evals run on a
-   * developer machine. It is refused on Vercel, and it is not pinned to the
-   * EU as the Gateway judge is. The bots under test keep their own models
-   * either way.
+   * CLI on the developer's Claude Code subscription. `chatgpt-plan` runs the
+   * same prompt directly on the developer's local ChatGPT plan session
+   * (`~/.sokosumi/chatgpt-plan.json`), spending neither AI Gateway budget nor
+   * Claude quota. Both local runners are refused on Vercel and are not pinned
+   * to the EU as the Gateway judge is. The bots under test keep their own
+   * models either way.
    */
-  SOKO_BOT_JUDGE_RUNNER: z.enum(["gateway", "claude-code"]).default("gateway"),
+  SOKO_BOT_JUDGE_RUNNER: z
+    .enum(["gateway", "claude-code", "chatgpt-plan"])
+    .default("gateway"),
   /** The `claude --model` value the `claude-code` judge runs on. */
   SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL: z
     .string()
     .min(1)
     .default("claude-opus-5-5"),
+  /** The ChatGPT plan model slug the `chatgpt-plan` judge runs on. */
+  SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL: z.string().min(1).default("gpt-6.2-astra"),
   /** Immutable operator-issued preview partition; never accepted from API input. */
   SOKO_BOT_EVALUATION_ALLOWANCE: z.string().min(1).optional(),
   /**

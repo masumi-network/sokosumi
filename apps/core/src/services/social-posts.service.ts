@@ -332,6 +332,8 @@ export interface UpdateSocialPostInput
   revision: number;
   /** A Soko Bot keeps a link in the post body because the owner asked. */
   linkInPost?: boolean;
+  /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
+  allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -1995,6 +1997,9 @@ export async function updateSocialPost(
             : post.scheduledAt,
       },
       tx,
+      ...(input.allowedQuoteStatuses
+        ? [{ allowedStatuses: input.allowedQuoteStatuses }]
+        : []),
     );
   }
 

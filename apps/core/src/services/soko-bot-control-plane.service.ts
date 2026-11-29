@@ -2694,6 +2694,9 @@ export class SokoBotControlPlane {
           () =>
             this.classifier.classify(input.chat?.classifyMessage ?? message, {
               ...classifierContext,
+              ...(version.profile === "cmo" && version.cmoRouting
+                ? { cmoRouting: true }
+                : {}),
               previousReply:
                 previousTurn?.status === "COMPLETED"
                   ? previousTurn.finalAnswer
@@ -3081,6 +3084,11 @@ export class SokoBotControlPlane {
           clientTurnId,
           preset: input.presetRoute !== undefined,
           background: input.background !== undefined,
+          ownerChat:
+            personAsked &&
+            !askedByTeammate &&
+            input.userId !== null &&
+            input.background === undefined,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,

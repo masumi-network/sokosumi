@@ -28,6 +28,13 @@ export interface SokoBotVersion {
    * Omit to run every turn on `model`.
    */
   strongModel?: string;
+  /**
+   * CMO only (R11-C): run direct owner/member CHAT turns on `strongModel`
+   * instead of waiting for Jev to classify them as complex. Routines, presets,
+   * background runs, assistant hops, and non-CMO versions stay unchanged.
+   * Omitted on all live versions until measured.
+   */
+  strongOwnerChat?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**
@@ -57,6 +64,35 @@ export interface SokoBotVersion {
    * Omitted: every offered capability is sent with its full schema, as before.
    */
   deferredTools?: true;
+  /**
+   * Core attaches result cards automatically from committed write receipts at
+   * turn end, so skills and tool descriptions drop the write-time
+   * `preview_result` requirement (`preview_result` stays for showing an
+   * existing item on request or a `project_selection` picker).
+   * Omitted: model-driven `preview_result` calls and legacy fallback, as before.
+   */
+  autoResultCards?: true;
+  /**
+   * Tells the model to batch independent read/lookup calls in the same step
+   * while keeping writes and external actions sequential, and explicitly sets
+   * OpenAI `parallelToolCalls: true` (`R7-A` / `E16`). Omitted: unchanged.
+   */
+  parallelReads?: true;
+  /**
+   * CMO only: appends concise chat guidance covering post-level statistics
+   * checks + confirmation on review asks, and plain disclosure + clarification
+   * on exploratory questions about unconnected channels (while keeping explicit
+   * preview planning unblocked). Omitted: existing Cuso prompt unchanged.
+   */
+  cmoChatGuidance?: true;
+  /**
+   * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
+   * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
+   * context on person-asked Cuso chat turns while keeping full classification
+   * stored on `SokoBotTurn` for telemetry. Omitted: personal-assistant
+   * classifier and full trigger fields, as before.
+   */
+  cmoRouting?: true;
   /**
    * `send_message`: the bot reaches anyone through send_message and
    * list_recipients, and has no post_chat, open_direct_chat or ask_coworker.

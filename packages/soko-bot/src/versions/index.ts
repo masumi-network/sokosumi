@@ -1,4 +1,5 @@
 import {
+  CMO_CHAT_GUIDANCE,
   CUSO_IDENTITY,
   composeCusoPersona,
   cusoToolDescription,
@@ -13,6 +14,11 @@ import {
   type SokoBotCapability,
 } from "../policy.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import {
+  AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES,
+  applyAutoResultCardsSkill,
+  applyAutoResultCardsToolDescription,
+} from "./auto-result-cards.js";
 import { CMO_MODEL_TRIALS } from "./cmo-model-trials.js";
 import { cmoWritesMonthAtOnce } from "./cmo-skills.js";
 import { cmoV1 } from "./cmo-v1.js";
@@ -198,7 +204,15 @@ export function cmoWhatsNew(
 }
 
 export type { SokoBotSkill, SokoBotVersion };
-export { getSokoBotSkill, SOKO_BOT_SKILLS };
+export { applyAutoResultCardsSkill, getSokoBotSkill, SOKO_BOT_SKILLS };
+
+/** One version skill as this version's bot reads it. */
+export function getSokoBotSkillForVersion(
+  id: string,
+  version: Pick<SokoBotVersion, "autoResultCards" | "messaging">,
+): SokoBotSkill {
+  return applyAutoResultCardsSkill(getSokoBotSkill(id), version);
+}
 
 export function getSokoBotVersion(
   id: string | null | undefined,
@@ -221,6 +235,16 @@ export function getSokoBotVersion(
 export const SHARED_SOKO_BOT_GUIDANCE = [
   "# You are a shared assistant",
   'You have no owner: every member of the team can ask you for help. Wherever these instructions, tool results or packets say "the owner" or "your owner", that means the member who asked you in a turn a member started, and the team in a turn you started yourself (a schedule, a Task event or mail). There is no owner\'s chat: you speak in your shared room, where every member can read what you write.',
+].join("\n");
+
+/**
+ * Added to the static system prompt only when `version.parallelReads` is set
+ * (`R7-A` / `E16`). Same wording for Soko Bot and Cuso; zero tool names so
+ * every version's tool allowlist stays clean and the prompt prefix stays cached.
+ */
+export const PARALLEL_READS_GUIDANCE = [
+  "# Parallel reads",
+  "When several reads or lookups do not depend on each other, call them together in the same step instead of one by one. Keep writes and external actions one at a time unless the owner asked for several of the same kind, and never call a read in the same step as a call whose result it needs.",
 ].join("\n");
 
 /** Description rewrites for `messaging: "send_message"` versions that drop `post_chat` and `ask_coworker`. */
@@ -251,22 +275,26 @@ const SEND_MESSAGE_DESCRIPTION_REWRITES: Readonly<
 /** A tool's description as this version's bot reads it. */
 export function sokoBotToolDescription(
   capability: SokoBotCapability,
-  version: Pick<SokoBotVersion, "texts" | "messaging">,
+  version: Pick<SokoBotVersion, "texts" | "autoResultCards" | "messaging">,
 ): string {
   const base =
     version.texts === "cmo"
       ? cusoToolDescription(capability)
       : SOKO_BOT_TOOL_DESCRIPTIONS[capability];
-  if (version.messaging !== "send_message") return base;
-  const swaps = SEND_MESSAGE_DESCRIPTION_REWRITES[capability];
-  if (!swaps) return base;
-  return swaps.reduce((text, [from, to]) => {
-    if (!text.includes(from))
-      throw new Error(
-        `send_message description rewrite for ${capability} no longer finds: ${from}`,
-      );
-    return text.replaceAll(from, to);
-  }, base);
+  const swaps =
+    version.messaging === "send_message"
+      ? SEND_MESSAGE_DESCRIPTION_REWRITES[capability]
+      : undefined;
+  const rewritten = swaps
+    ? swaps.reduce((text, [from, to]) => {
+        if (!text.includes(from))
+          throw new Error(
+            `send_message description rewrite for ${capability} no longer finds: ${from}`,
+          );
+        return text.replaceAll(from, to);
+      }, base)
+    : base;
+  return applyAutoResultCardsToolDescription(capability, rewritten, version);
 }
 
 /** Who the bot is told it is, ahead of its operating instructions. */
@@ -289,15 +317,20 @@ function systemSkillsPrompt(
 ): string[] {
   if (!version.skillsOnDemand)
     return cmoTurnSkills(version.skills, turn?.clientTurnId).map((id) =>
-      getSokoBotSkill(id).content.trim(),
+      getSokoBotSkillForVersion(id, version).content.trim(),
     );
   const { always, indexed } = splitSkillsForTurn(version, []);
   const index = skillIndexSection(
-    indexed.map(getSokoBotSkill),
+    indexed.map((id) => getSokoBotSkillForVersion(id, version)),
     version.profile === "cmo",
+    version.autoResultCards
+      ? AUTO_RESULT_CARDS_SKILL_USE_WHEN_OVERRIDES
+      : undefined,
   );
   return [
-    ...always.map((id) => getSokoBotSkill(id).content.trim()),
+    ...always.map((id) =>
+      getSokoBotSkillForVersion(id, version).content.trim(),
+    ),
     ...(index ? [index] : []),
   ];
 }
@@ -323,6 +356,10 @@ export function composeSystemPrompt(
   return [
     ...perBot.slice(0, 1),
     version.systemPrompt.trim(),
+    ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
+    ...(version.profile === "cmo" && version.cmoChatGuidance
+      ? [CMO_CHAT_GUIDANCE]
+      : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");
@@ -355,7 +392,9 @@ export function composeTurnPreamble(
   if (!version.skillsOnDemand) return "";
   const { forTurn } = splitSkillsForTurn(version, turn?.occasions ?? []);
   return [
-    turnSkillsSection(forTurn.map(getSokoBotSkill)),
+    turnSkillsSection(
+      forTurn.map((id) => getSokoBotSkillForVersion(id, version)),
+    ),
     ...personaPrompt(version, persona),
   ]
     .filter(Boolean)

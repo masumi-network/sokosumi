@@ -23,6 +23,7 @@ export {
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,
@@ -391,6 +392,7 @@ export {
   splitDeferredCapabilities,
 } from "./versions/deferred-tools.js";
 export {
+  applyAutoResultCardsSkill,
   applyVersionCapabilities,
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
@@ -398,7 +400,9 @@ export {
   composeSystemPrompt,
   composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
+  getSokoBotSkillForVersion,
   getSokoBotVersion,
+  PARALLEL_READS_GUIDANCE,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_SKILLS,
   SOKO_BOT_VERSIONS,

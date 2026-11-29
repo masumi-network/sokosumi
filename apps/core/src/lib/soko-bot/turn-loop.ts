@@ -344,6 +344,8 @@ export interface PreparedTurn {
   parts: readonly TurnPart[];
   /** Provider options for how hard the model thinks on this turn. */
   reasoningEffort: ReturnType<typeof turnReasoningEffortOptions>;
+  /** Version explicitly enables parallel read batching (`E16`). */
+  parallelReads: boolean;
   /**
    * What the first message opens with, before the turn's own message: the
    * packet, the persona and this kind of turn's skills, kept out of `system`
@@ -526,6 +528,31 @@ export function promptCacheKey(
   return `${versionId}:${hash}`;
 }
 
+/** Per-turn tool description overrides for versions with custom texts or flags. */
+export function turnToolDescriptions(
+  version: Pick<
+    SokoBotVersion,
+    "texts" | "autoResultCards" | "messaging" | "planLoop"
+  >,
+  capabilities: readonly SokoBotCapability[],
+): Partial<Record<SokoBotCapability, string>> {
+  return {
+    ...Object.fromEntries(
+      capabilities.flatMap((capability) => {
+        const description = sokoBotToolDescription(capability, version);
+        return version.texts ||
+          version.autoResultCards ||
+          description !== SOKO_BOT_TOOL_DESCRIPTIONS[capability]
+          ? [[capability, description] as const]
+          : [];
+      }),
+    ),
+    ...(version.planLoop && capabilities.includes("update_plan")
+      ? { update_plan: SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION }
+      : {}),
+  };
+}
+
 export async function prepareTurn(
   sessionId: string,
   turnId: string,
@@ -566,20 +593,7 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
-  const toolDescriptions: Partial<Record<SokoBotCapability, string>> = {
-    ...Object.fromEntries(
-      capabilities.flatMap((capability) => {
-        const description = sokoBotToolDescription(capability, version);
-        return version.texts ||
-          description !== SOKO_BOT_TOOL_DESCRIPTIONS[capability]
-          ? [[capability, description] as const]
-          : [];
-      }),
-    ),
-    ...(version.planLoop && capabilities.includes("update_plan")
-      ? { update_plan: SOKO_BOT_PLAN_LOOP_UPDATE_PLAN_DESCRIPTION }
-      : {}),
-  };
+  const toolDescriptions = turnToolDescriptions(version, capabilities);
   const deferredTools = evaluationBinding()
     ? null
     : prepareDeferredTools(
@@ -700,6 +714,7 @@ export async function prepareTurn(
       model: turnRunModel(version, authorized.turn.modelId),
       complexity: authorized.complexity,
     }),
+    parallelReads: version.parallelReads === true,
     shortForms,
     deferredTools,
   };
