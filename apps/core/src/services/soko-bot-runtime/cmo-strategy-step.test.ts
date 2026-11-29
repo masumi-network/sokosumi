@@ -2,6 +2,7 @@ import {
   applyVersionCapabilities,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -588,5 +589,199 @@ describe("fitting an answer to the save's schema", () => {
     const { issues } = cmoFitStrategy({ calendar: [{ id: "a" }] });
     expect(issues.length).toBeGreaterThan(0);
     expect(issues[0]).toMatch(/^calendar\.0\./);
+  });
+
+  it("repairs unconnected social networks into proposals in the strategy step loop", async () => {
+    const saved: StrategyAnswer[] = [];
+    const seenProblems: string[][] = [];
+    const end = await cmoRepairLoop({
+      part: "all",
+      first: {
+        strategy: {
+          summary: "Daily posts on connected channels.",
+          channels: [
+            { channel: "linkedin", cadence: "1 a day" },
+            { channel: "instagram", cadence: "2 a day" },
+          ],
+          calendar: [
+            entry("li-1", "LinkedIn kickoff"),
+            {
+              ...entry("ig-1", "Instagram reel"),
+              channel: "instagram",
+              format: "reel",
+            },
+          ],
+          proposals: [],
+        },
+        toOwner: "Your plan is ready.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        saved.push(strategy);
+        if (round === 1) {
+          return {
+            versionId: "v-1",
+            problems: [
+              'instagram has no active connection (connected: linkedin), but it is planned in channels and calendar entries (ig-1); posts on an unconnected network cannot go out. Remove instagram from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Instagram to add it" suggestion.',
+            ],
+          };
+        }
+        return { versionId: "v-2", problems: [] };
+      },
+      repair: async (_round, problems) => {
+        seenProblems.push([...problems]);
+        return {
+          strategy: {
+            channels: [{ channel: "linkedin", cadence: "1 a day" }],
+            calendar: [
+              {
+                ...entry("ig-1", "Instagram reel"),
+                channel: "instagram",
+                format: "reel",
+                status: "skipped",
+              },
+            ],
+            proposals: [
+              {
+                channel: "instagram",
+                what: "Product Reels",
+                why: "Connect Instagram to add it.",
+                perMonth: 28,
+              },
+            ],
+          },
+          toOwner:
+            "Your LinkedIn plan is ready; connect Instagram anytime to add it.",
+          issues: [],
+        };
+      },
+      mayRepair: () => true,
+    });
+    expect(seenProblems[0]?.[0]).toContain(
+      "instagram has no active connection",
+    );
+    expect(end).toEqual({
+      state: "saved",
+      versionId: "v-2",
+      toOwner:
+        "Your LinkedIn plan is ready; connect Instagram anytime to add it.",
+      fixed: 1,
+      left: [],
+    });
+    expect(saved[1]?.channels).toEqual([
+      { channel: "linkedin", cadence: "1 a day" },
+    ]);
+    expect(saved[1]?.calendar?.map((item) => item.id)).toEqual(["li-1"]);
+    expect(saved[1]?.proposals).toEqual([
+      {
+        channel: "instagram",
+        what: "Product Reels",
+        why: "Connect Instagram to add it.",
+        perMonth: 28,
+      },
+    ]);
+  });
+
+  it("preserves all five unconnected social proposals alongside existing non-social proposals without truncation", () => {
+    const proposals = [
+      {
+        channel: "newsletter",
+        what: "Weekly founder digest",
+        why: "Add a mailing list to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "google_ads",
+        what: "Search ads",
+        why: "Set an ad budget to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "meta_ads",
+        what: "Retargeting ads",
+        why: "Set an ad budget to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "x",
+        what: "Daily posts",
+        why: "Connect X to add it.",
+        perMonth: 20,
+      },
+      {
+        channel: "facebook",
+        what: "Page posts",
+        why: "Connect Facebook to add it.",
+        perMonth: 12,
+      },
+      {
+        channel: "instagram",
+        what: "Reels and carousels",
+        why: "Connect Instagram to add it.",
+        perMonth: 20,
+      },
+      {
+        channel: "youtube",
+        what: "Weekly Shorts",
+        why: "Connect YouTube to add it.",
+        perMonth: 8,
+      },
+      {
+        channel: "tiktok",
+        what: "Daily clips",
+        why: "Connect TikTok to add it.",
+        perMonth: 16,
+      },
+    ];
+    const fitted = cmoFitStrategy({
+      summary: "Daily posts on LinkedIn.",
+      channels: [{ channel: "linkedin", cadence: "1 a day" }],
+      calendar: [entry("li-1", "LinkedIn kickoff")],
+      proposals,
+    });
+    expect(fitted.issues).toEqual([]);
+    expect(fitted.strategy.proposals).toHaveLength(8);
+    expect(fitted.strategy.proposals?.map((item) => item.channel)).toEqual(
+      proposals.map((item) => item.channel),
+    );
+    const readBack = marketingStrategyPlanSchema.parse({
+      month: "2026-11",
+      goals: ["More demo requests"],
+      pillars: [{ name: "Ops", share: 100 }],
+      ...fitted.strategy,
+    });
+    expect(readBack.proposals).toHaveLength(8);
+    expect(readBack.proposals.map((item) => item.channel)).toEqual(
+      proposals.map((item) => item.channel),
+    );
+  });
+
+  it("makes the connected-network brief rule authoritative over onboarding skill defaults in the step system prompt and change brief", () => {
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"));
+    expect(system).toContain(
+      "that connected-network rule is authoritative and overrides any onboarding default in the strategy skill below",
+    );
+    expect(cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"))).toBe(system);
+
+    const connectedBrief = cmoStrategyChangeBrief(
+      "Acme",
+      "Pause Fridays",
+      [],
+      ["linkedin"],
+    );
+    expect(connectedBrief).toContain(
+      "Connected social networks on this Project: LinkedIn.",
+    );
+    expect(connectedBrief).toContain("connection rule is authoritative");
+
+    const onboardingBrief = cmoStrategyChangeBrief(
+      "Acme",
+      "Pause Fridays",
+      [],
+      [],
+    );
+    expect(onboardingBrief).not.toContain(
+      "Connected social networks on this Project:",
+    );
   });
 });

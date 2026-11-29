@@ -191,16 +191,22 @@ async function pointCusoAt(
   lane: EvalLaneRecord,
   brand: { url: string; websiteOnly?: boolean },
   brandBrain: unknown,
+  keepSocialConnections = true,
 ) {
   const projectId = lane.cusoProjectId;
   // Month cases leave stand-in accounts connected; a business with only a
   // website has none, or Cuso rightly reads them as accounts it has.
+  // Onboarding strategy cases start before Launch with no social accounts
+  // connected, so leftover month stand-ins must not restrict their networks.
   await prisma.projectSocialConnection.updateMany({
     where: {
       projectId,
       externalAccountId: { startsWith: `eval-${lane.lane}-cuso-` },
     },
-    data: { status: brand.websiteOnly ? "disconnected" : "active" },
+    data: {
+      status:
+        brand.websiteOnly || !keepSocialConnections ? "disconnected" : "active",
+    },
   });
   await prisma.project.update({
     where: { id: projectId },
@@ -800,7 +806,7 @@ export async function startCmoCase(
     const { turnId } = await startCmoResearch(cuso, lane.userId);
     return { kind: "started", turnId, state: {} };
   }
-  await pointCusoAt(lane, evalCase.brand, evalCase.brandBrain);
+  await pointCusoAt(lane, evalCase.brand, evalCase.brandBrain, false);
   if (evalCase.brand.testerCredits)
     await grantCmoTesterCredits({
       projectId: lane.cusoProjectId,

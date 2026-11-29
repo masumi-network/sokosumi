@@ -35945,7 +35945,7 @@ export const MarketingStrategySchema = {
                                     'perMonth'
                                 ]
                             },
-                            maxItems: 3,
+                            maxItems: 9,
                             default: []
                         },
                         journey: {
@@ -38158,7 +38158,7 @@ export const MarketingStrategyRequestSchema = {
                             'perMonth'
                         ]
                     },
-                    maxItems: 3,
+                    maxItems: 9,
                     default: []
                 },
                 journey: {
@@ -66378,7 +66378,7 @@ export const CmoPlanSchema = {
                     'perMonth'
                 ]
             },
-            maxItems: 3,
+            maxItems: 9,
             default: []
         },
         journey: {

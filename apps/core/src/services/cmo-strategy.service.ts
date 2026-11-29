@@ -17,6 +17,8 @@ import {
   networkAudiences,
 } from "@sokosumi/soko-bot";
 import {
+  CMO_CHANNELS,
+  cmoShortVideoFormat,
   isCmoChannelFormat,
   isCmoShortVideoFormat,
   isCmoTalkingFormat,
@@ -62,8 +64,10 @@ import {
   cmoSceneVisualProblem,
 } from "@/services/cmo-media-maker.service";
 import {
+  CMO_LIVE_NETWORKS,
   CMO_MAX_VIDEOS_PER_MONTH,
   cmoCalendarWeeks,
+  cmoConnectedNetworkBriefRule,
   cmoFitMonthToCalendar,
   cmoFollowCadenceChange,
   cmoMonthShortfall,
@@ -73,6 +77,7 @@ import {
   cmoPromiseGaps,
   cmoShowsExamples,
   cmoStrategyRules,
+  cmoUnconnectedApprovalMessage,
   cmoWeekGaps,
   cmoWithOwnerPace,
   type PlanReviewOptions,
@@ -723,6 +728,64 @@ async function cmoThinPillars(
   return cmoPillarFactProblems(counted.pillars);
 }
 
+const SHORT_VIDEO_NETWORKS = ["tiktok", "instagram", "youtube"] as const;
+
+export async function projectConnectedLiveNetworks(
+  projectId: string,
+  db: Prisma.TransactionClient = prisma,
+): Promise<string[]> {
+  const connections = await db.projectSocialConnection.findMany({
+    where: { projectId, status: "active" },
+    select: { provider: true },
+  });
+  const active = new Set(
+    connections.map((connection) => connection.provider.toLowerCase()),
+  );
+  return CMO_LIVE_NETWORKS.filter((network) => active.has(network));
+}
+
+/**
+ * Short-video `alsoOn` guidance for weekly finish turns, scoped to what the
+ * Project can actually publish. Before any social account is connected
+ * (onboarding), all three short-video networks are in scope.
+ */
+function shortVideoFinishNote(
+  connectedNetworks: readonly string[],
+  mode: "weeks" | "gaps" | "promises",
+): string | null {
+  const targets =
+    connectedNetworks.length === 0
+      ? [...SHORT_VIDEO_NETWORKS]
+      : SHORT_VIDEO_NETWORKS.filter((key) => connectedNetworks.includes(key));
+  if (targets.length === 0) {
+    return mode === "promises"
+      ? "The month keeps at most four talking videos."
+      : null;
+  }
+  const names = CMO_CHANNELS as Record<string, { name: string }>;
+  const formatList = targets.map(
+    (key) => `${names[key]?.name ?? key} (format ${cmoShortVideoFormat(key)})`,
+  );
+  if (targets.length === 1) {
+    const line = `A short video is an entry on ${formatList[0]}; do not list unconnected networks in alsoOn.`;
+    return mode === "promises"
+      ? `${line} The month keeps at most four talking videos.`
+      : line;
+  }
+  if (targets.length === 3) {
+    if (mode === "gaps")
+      return "A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks.";
+    if (mode === "weeks")
+      return "A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks, so seven such entries a day give TikTok, Reels and Shorts seven each.";
+    return "A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks, so seven such entries a day give TikTok, Reels and Shorts seven each. To make room, you may turn a short video entry already saved into a shared one (part patch, same id, add alsoOn) and skip its duplicates on the other two networks (status skipped). The month keeps at most four talking videos.";
+  }
+  const shared = `A short video is one entry on ${formatList[0]} or ${formatList[1]} that lists the other connected short-video network in alsoOn: it counts on both connected networks.`;
+  if (mode === "promises") {
+    return `${shared} To make room, you may turn a short video entry already saved into a shared one (part patch, same id, add alsoOn) and skip its duplicate on the other connected network (status skipped). The month keeps at most four talking videos.`;
+  }
+  return shared;
+}
+
 /**
  * A weekly Cuso saves his month a week a call, and once ended his turn with
  * week one saved although the review asked for the rest: NMKR's month came
@@ -738,15 +801,19 @@ async function startCmoMonthFinish(
   const round = finishRound(input.clientTurnId);
   // The last finish turn still reaches the fit below.
   if (round < 0) return null;
-  const [bot, version] = await Promise.all([
+  const [bot, version, connectedNetworks] = await Promise.all([
     prisma.sokoBot.findUnique({
       where: { id: cuso.sokoBotId },
       select: { versionId: true },
     }),
     newestMarketingStrategy(cuso.projectId),
+    projectConnectedLiveNetworks(cuso.projectId),
   ]);
   if (!bot?.versionId) return null;
-  const rules = cmoStrategyRules(getSokoBotVersion(bot.versionId).skills);
+  const rules: PlanReviewOptions = {
+    ...cmoStrategyRules(getSokoBotVersion(bot.versionId).skills),
+    connectedNetworks,
+  };
   if (!rules.weekly) return null;
   const most = rules.channelFit
     ? CMO_CHANNEL_FIT_FINISH_TURNS
@@ -775,12 +842,27 @@ async function startCmoMonthFinish(
   if (!userId) return null;
   const weeks = cmoCalendarWeeks(plan.calendar);
   // Two weeks a turn keeps the titles short enough to read.
-  const weekGaps = weeks >= 4 ? cmoWeekGaps(plan).slice(0, 2) : [];
+  const weekGaps = weeks >= 4 ? cmoWeekGaps(plan, rules).slice(0, 2) : [];
   const last = plan.calendar
     .filter((entry) => entry.status !== "skipped")
     .map((entry) => entry.date)
     .sort()
     .at(-1);
+  const weeksShortVideoNote = rules.channelFit
+    ? shortVideoFinishNote(connectedNetworks, "weeks")
+    : null;
+  const gapsShortVideoNote = rules.channelFit
+    ? shortVideoFinishNote(connectedNetworks, "gaps")
+    : null;
+  const promisesShortVideoNote = rules.channelFit
+    ? shortVideoFinishNote(connectedNetworks, "promises")
+    : null;
+  const connectedVideoOnly =
+    connectedNetworks.length === 0
+      ? ["YouTube", "TikTok"]
+      : (["youtube", "tiktok"] as const)
+          .filter((key) => connectedNetworks.includes(key))
+          .map((key) => CMO_CHANNELS[key].name);
   return startCmoTurn(cuso, userId, {
     clientTurnId: `${STRATEGY_TURN_PREFIX}${cuso.sokoBotId}:${FINISH_KIND}:${Date.now()}:${round + 1}`,
     message: (pillars.length > 0
@@ -796,11 +878,7 @@ async function startCmoMonthFinish(
               ? "Save week one with save_strategy part calendar, then each later week with part patch (only that week's entries, new ids)."
               : "Save each missing week with save_strategy part patch, one week a call (only that week's entries, new ids), until the calendar covers four weeks from its first day.",
             "Every week holds the pace's perWeek pieces at each channel's cadence and role, in the mix and pillar shares. Change nothing already saved.",
-            ...(rules.channelFit
-              ? [
-                  "A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks, so seven such entries a day give TikTok, Reels and Shorts seven each.",
-                ]
-              : []),
+            ...(weeksShortVideoNote ? [weeksShortVideoNote] : []),
           ]
         : weekGaps.length > 0
           ? [
@@ -810,9 +888,7 @@ async function startCmoMonthFinish(
                   `- ${week.from} to ${week.to}: add ${week.missing.map((gap) => `${gap.count} on ${gap.channel}`).join(", ")}. Saved that week, so make each new piece say something else: ${week.titles.join(" · ") || "nothing yet"}.`,
               ),
               `These counts and titles are the whole of each week: you need nothing more from the calendar, and a new id never replaces a saved piece. Save each week with save_strategy part patch (only its new entries, new ids, dated inside the week), in the mix and pillar shares. Never lower the pace or a cadence, and do not ask the owner: the plan the owner buys decides how much of the month is made.${
-                rules.channelFit
-                  ? " A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks."
-                  : ""
+                gapsShortVideoNote ? ` ${gapsShortVideoNote}` : ""
               } Change nothing already saved.`,
             ]
           : [
@@ -820,8 +896,8 @@ async function startCmoMonthFinish(
               ...gaps.map((gap) => `- ${gap}`),
               `Add the missing pieces with save_strategy part patch, one week a call (only that week's new entries, new ids), until every week holds the pace's perWeek pieces and each channel its cadence, in the mix and pillar shares, and each video the funnel promises goes out where it says. Never lower the pace or a posting network's cadence to match: the plan the owner buys decides how much of the month is made. ${
                 rules.channelFit
-                  ? "A short video is one entry on TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn: it counts on all three networks, so seven such entries a day give TikTok, Reels and Shorts seven each. To make room, you may turn a short video entry already saved into a shared one (part patch, same id, add alsoOn) and skip its duplicates on the other two networks (status skipped). The month keeps at most four talking videos."
-                  : `The month keeps at most ${CMO_MAX_VIDEOS_PER_MONTH} videos: for a video network or a play that promises video, first add the network to the alsoOn of talking videos already planned (part patch, same id); YouTube or TikTok may take a cadence that matches those videos, and a play may drop the video in its words (part plan).`
+                  ? (promisesShortVideoNote ?? "")
+                  : `The month keeps at most ${CMO_MAX_VIDEOS_PER_MONTH} videos: for a video network or a play that promises video, first add the network to the alsoOn of talking videos already planned (part patch, same id);${connectedVideoOnly.length > 0 ? ` ${connectedVideoOnly.join(" or ")} may take a cadence that matches those videos, and` : ""} a play may drop the video in its words (part plan).`
               } Change nothing else already saved.`,
             ]
     )
@@ -1056,7 +1132,10 @@ function changeMessage(
   everywhere: boolean,
   /** cmo-v22: the calendar holds examples, and Core writes the month. */
   examples = false,
+  connectedNetworks: readonly string[] = [],
 ): string {
+  const connectedRule = cmoConnectedNetworkBriefRule(connectedNetworks);
+  const connectedLines = connectedRule ? [connectedRule] : [];
   const patch = (everywhere ? CORRECTION_PATCH_LINES : PATCH_LINES).map(
     (line) => line.replace(keptCalendarLine(false), keptCalendarLine(examples)),
   );
@@ -1064,6 +1143,7 @@ function changeMessage(
     input.kind === "patch"
       ? [
           `Patch ${cuso.businessName}'s marketing strategy. The owner asked: ${input.note}`,
+          ...connectedLines,
           ...patch,
           "Then tell the owner in one sentence what changed.",
         ]
@@ -1074,6 +1154,7 @@ function changeMessage(
             ? [
                 "",
                 "Then patch the strategy for this correction, as a change note, not a new strategy.",
+                ...connectedLines,
                 ...patch,
               ]
             : ["Do not write a strategy."]),
@@ -1088,8 +1169,39 @@ const PLAN_SAVE_TWO_CALLS =
 const PLAN_SAVE_WEEKLY =
   "This is the strategy, not the posts. Save it in short calls of save_strategy, so the owner reads the strategy while you write the calendar: first part plan (idea, alternatives, ladder, summary, why, goals, objective, barrier, mix, pillars with their shares, focus, offer, channels, pace, ads, funnel with plays and measure, beforeAfter, improvements, proposals, campaigns, weeks, measurement, questions); then the day-by-day calendar, one week a call: part calendar with week one in full (date, time, channel, format, approach, pillar, title, brief, why, campaignId, and story for each LinkedIn piece), then part patch with week two, then week three, then week four, each as titles (date, time, channel, format, approach, pillar, title, campaignId, and story for each LinkedIn piece; no brief or why) under new ids. Every week holds about the pace's perWeek pieces in the mix and pillar shares. Each part leaves the rest as saved. save_strategy refuses a save that breaks a hard rule and says which: a summary of at most 20 words, at least 16 pieces, and approach and pillar shares within 7 points. Write no drafts, hooks or previews: after the owner approves and pays, you make the whole month at once.";
 
-/** cmo-v22: the plan and a few example posts; Core writes the month after payment. */
-const PLAN_SAVE_EXAMPLES = `This is the strategy, not the posts. Save it in two calls of save_strategy, so the owner reads the strategy while you write the examples: first part plan (idea, alternatives, ladder, summary, why, goals, objective, barrier, mix, pillars with their shares, focus, offer, channels, pace, ads, funnel with plays and measure, beforeAfter, improvements, proposals, campaigns, weeks, measurement, questions); then part calendar with ${CMO_STRATEGY_EXAMPLES.min} to ${CMO_STRATEGY_EXAMPLES.max} example posts in full (date, time, channel, format, approach, pillar, stage, title, brief, why, campaignId, claim, and story for each social-proof piece), dated in week one, each on another pillar and together on at least three networks, one of them a short video. Never write the month's calendar: once the owner approves and pays, Core writes the whole month at the plan's rates, in the mix and pillar shares and across every funnel step, and keeps your examples in it. save_strategy refuses a save that breaks a hard rule and says which: a summary of at most 20 words, and at most ${CMO_STRATEGY_EXAMPLES.max} example posts. Write no drafts, hooks or previews: after the owner approves and pays, Core makes every post.`;
+/**
+ * cmo-v22: the plan and a few example posts; Core writes the month after
+ * payment. Before any social account is connected (onboarding), every live
+ * network is in scope; once the Project has active connections, the brief asks
+ * only for what those connected networks (plus any approved non-social
+ * channels) can actually publish.
+ */
+function planSaveExamplesPrompt(
+  connectedNetworks: readonly string[] = [],
+): string {
+  const names = CMO_CHANNELS as Record<string, { name: string }>;
+  const shortTargets = SHORT_VIDEO_NETWORKS.filter((key) =>
+    connectedNetworks.includes(key),
+  );
+  let scope = "together on at least three networks, one of them a short video";
+  if (connectedNetworks.length > 0) {
+    const labels = connectedNetworks.map((key) => names[key]?.name ?? key);
+    const networkClause =
+      connectedNetworks.length >= 3
+        ? "together on at least three connected networks"
+        : connectedNetworks.length === 2
+          ? `across both connected networks (${labels.join(" and ")})`
+          : `on ${labels[0]} (and any approved non-social channels in the strategy)`;
+    const shortClause =
+      shortTargets.length > 1
+        ? `, one of them a short video (${shortTargets.map((key) => `${key} ${cmoShortVideoFormat(key)}`).join(" or ")}, with the other connected short-video ${shortTargets.length === 2 ? "network" : "networks"} in alsoOn)`
+        : shortTargets.length === 1
+          ? `, one of them a ${shortTargets[0]} ${cmoShortVideoFormat(shortTargets[0])}`
+          : "";
+    scope = `${networkClause}${shortClause}`;
+  }
+  return `This is the strategy, not the posts. Save it in two calls of save_strategy, so the owner reads the strategy while you write the examples: first part plan (idea, alternatives, ladder, summary, why, goals, objective, barrier, mix, pillars with their shares, focus, offer, channels, pace, ads, funnel with plays and measure, beforeAfter, improvements, proposals, campaigns, weeks, measurement, questions); then part calendar with ${CMO_STRATEGY_EXAMPLES.min} to ${CMO_STRATEGY_EXAMPLES.max} example posts in full (date, time, channel, format, approach, pillar, stage, title, brief, why, campaignId, claim, and story for each social-proof piece), dated in week one, each on another pillar and ${scope}. Never write the month's calendar: once the owner approves and pays, Core writes the whole month at the plan's rates, in the mix and pillar shares and across every funnel step, and keeps your examples in it. save_strategy refuses a save that breaks a hard rule and says which: a summary of at most 20 words, and at most ${CMO_STRATEGY_EXAMPLES.max} example posts. Write no drafts, hooks or previews: after the owner approves and pays, Core makes every post.`;
+}
 
 /** What a short turn's patch keeps of the calendar, by the strategy's shape. */
 function keptCalendarLine(examples: boolean): string {
@@ -1116,7 +1228,10 @@ async function startStrategyTurn(
       ? cmoStrategyRules(getSokoBotVersion(bot.versionId).skills)
       : {};
   if (input.kind !== "plan") {
-    const newest = await newestMarketingStrategy(cuso.projectId);
+    const [newest, connectedNetworks] = await Promise.all([
+      newestMarketingStrategy(cuso.projectId),
+      projectConnectedLiveNetworks(cuso.projectId),
+    ]);
     const planned = newest !== null;
     const newestPlan = parseMarketingPlan(newest?.plan);
     if (input.kind === "patch" && !planned) {
@@ -1129,6 +1244,7 @@ async function startStrategyTurn(
       planned,
       rules.claims === true,
       newestPlan !== null && cmoShowsExamples(newestPlan),
+      connectedNetworks,
     );
     if (input.kind === "patch" && rules.strategyStep)
       return startCmoTurn(cuso, input.userId, {
@@ -1156,9 +1272,16 @@ async function startStrategyTurn(
   const sells = `${brain.reveal?.positioning ?? brain.summary}${main ? ` Main offer: ${main.name} (${main.price}).` : ""}`;
   // A plan for a Zurich restaurant's German site once posted in English.
   const { detectSiteLanguage } = await import("@/lib/site-platform");
-  const siteLanguage = input.note
-    ? null
-    : (input.siteLanguage ?? (await detectSiteLanguage(cuso.websiteUrl)));
+  const [siteLanguage, connectedNetworks] = await Promise.all([
+    input.note
+      ? Promise.resolve(null)
+      : input.siteLanguage !== undefined
+        ? Promise.resolve(input.siteLanguage)
+        : detectSiteLanguage(cuso.websiteUrl),
+    projectConnectedLiveNetworks(cuso.projectId),
+  ]);
+  const connectedRule = cmoConnectedNetworkBriefRule(connectedNetworks);
+  const connectedScopeLines = connectedRule ? [connectedRule] : [];
   const span = planWindow();
   const message = brandCorrections(brain, rules.claims === true)
     .concat(
@@ -1166,6 +1289,7 @@ async function startStrategyTurn(
         ? [
             `Change ${cuso.businessName}'s marketing strategy. The owner asked: ${input.note}`,
             "",
+            ...connectedScopeLines,
             "Start from the strategy in your packet and change only what the request needs. Every entry you do not change stays exactly as it is: same id, date, time and title. To move a piece, change the date on the same id; never add a copy. List each difference in changes, in plain words.",
             rules.partPatch
               ? PART_CHANGE_SAVE
@@ -1182,9 +1306,12 @@ async function startStrategyTurn(
                 ]
               : []),
             ...ownerAnswers(brain),
+            ...connectedScopeLines,
             "Before you save, read your summary, focus, offer and pillars against the main offer above: if they drift to a narrower product or feature the owner did not name, or away from the one the owner did name, rewrite them.",
             "",
-            "Follow your strategy skill exactly. Use the Brand Brain and the channels in your packet.",
+            connectedNetworks.length > 0
+              ? "Follow your strategy skill for everything else, keeping the connected-network rule above authoritative over any onboarding rule in the skill that asks for every live network, cross-posting to unconnected networks, or keeping social networks out of proposals. Use the Brand Brain and the channels in your packet."
+              : "Follow your strategy skill exactly. Use the Brand Brain and the channels in your packet.",
             // A restaurant's LinkedIn once got two diner posts a day: who
             // is on each network decides its role before its cadence.
             ...(savesWeekly || examplesOnly
@@ -1196,7 +1323,7 @@ async function startStrategyTurn(
                 ]
               : []),
             (examplesOnly
-              ? PLAN_SAVE_EXAMPLES
+              ? planSaveExamplesPrompt(connectedNetworks)
               : savesWeekly
                 ? PLAN_SAVE_WEEKLY
                 : PLAN_SAVE_TWO_CALLS
@@ -2088,22 +2215,28 @@ export function cmoStrategyUnfitted(plan: unknown): boolean {
 export function cmoStrategyShortfall(
   versionId: string | null,
   plan: unknown,
+  connectedNetworks: readonly string[] = [],
 ): { planned: number; promised: number } | null {
   if (!versionId) return null;
-  const rules = cmoStrategyRules(getSokoBotVersion(versionId).skills);
+  const rules: PlanReviewOptions = {
+    ...cmoStrategyRules(getSokoBotVersion(versionId).skills),
+    connectedNetworks,
+  };
   const parsed = rules.weekly ? parseMarketingPlan(plan) : null;
   return parsed ? cmoMonthShortfall(parsed, rules) : null;
 }
 
 /**
  * The owner approves what they read: never a strategy that still shows an
- * answer they said no to, nor a month that does not hold what it promises.
+ * answer they said no to, nor a month that does not hold what it promises, nor
+ * unresolved targets on unconnected social networks when the Project already
+ * has active social connections.
  */
 export async function requireCmoStrategyFitted(
   cuso: Pick<Cuso, "projectId" | "sokoBotId">,
   strategyId: string,
 ): Promise<void> {
-  const [version, bot] = await Promise.all([
+  const [version, bot, connectedNetworks] = await Promise.all([
     prisma.marketingStrategy.findFirst({
       where: { id: strategyId, projectId: cuso.projectId },
       select: { plan: true, approvedAt: true },
@@ -2112,6 +2245,7 @@ export async function requireCmoStrategyFitted(
       where: { id: cuso.sokoBotId },
       select: { versionId: true },
     }),
+    projectConnectedLiveNetworks(cuso.projectId),
   ]);
   if (!version || version.approvedAt) return;
   if (cmoStrategyUnfitted(version.plan)) {
@@ -2119,7 +2253,28 @@ export async function requireCmoStrategyFitted(
       "You answered no to one of the checks. Update the strategy first, then approve it.",
     );
   }
-  if (cmoStrategyShortfall(bot?.versionId ?? null, version.plan)) {
+  const parsedPlan = parseMarketingPlan(version.plan);
+  if (connectedNetworks.length > 0 && parsedPlan) {
+    const replaced = await prisma.marketingStrategy.findFirst({
+      where: { projectId: cuso.projectId, approvedAt: { not: null } },
+      select: { plan: true },
+    });
+    const unconnectedError = cmoUnconnectedApprovalMessage(
+      parsedPlan,
+      parseMarketingPlan(replaced?.plan),
+      connectedNetworks,
+    );
+    if (unconnectedError) {
+      throw new CmoConflictError(unconnectedError);
+    }
+  }
+  if (
+    cmoStrategyShortfall(
+      bot?.versionId ?? null,
+      version.plan,
+      connectedNetworks,
+    )
+  ) {
     throw new CmoConflictError(
       "Cuso is still filling this month. Approve it once he is done.",
     );

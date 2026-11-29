@@ -469,6 +469,21 @@ describe.runIf(enabled)("an owner's change on Social posts", () => {
 
   it("returns the Instagram post an op made on a retry, never its TikTok copy (Codex)", async () => {
     const world = await seed();
+    await withFixtureSchemas(async (tx) => {
+      await tx.projectSocialConnection.createMany({
+        data: (["instagram", "tiktok"] as const).map((provider) => ({
+          projectId: world.scope.projectId,
+          provider,
+          externalAccountId: `${provider}-${randomUUID().slice(0, 8)}`,
+          externalHandle: "acme",
+          composioConnectedAccountId: `ca-${provider}-${randomUUID().slice(0, 8)}`,
+          status: "active",
+          activeExternalAccountKey: `${provider}:${randomUUID().slice(0, 8)}`,
+          connectorUserId: "sokosumi:user:owner",
+          connectedAt: new Date(),
+        })),
+      });
+    });
     const reel = {
       id: "entry-reel",
       title: "Launch reel",

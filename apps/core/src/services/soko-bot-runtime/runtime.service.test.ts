@@ -82,6 +82,7 @@ const {
   coworkerFindManyMock,
   userFindManyMock,
   evalLaneFindUniqueMock,
+  projectSocialConnectionFindManyMock,
   sokoBotFindManyMock,
   integrationListMock,
   mcpServerListMock,
@@ -235,6 +236,7 @@ const {
   evalLaneFindUniqueMock: vi.fn(),
   sokoBotFindManyMock: vi.fn(),
   integrationListMock: vi.fn(),
+  projectSocialConnectionFindManyMock: vi.fn().mockResolvedValue([]),
   mcpServerListMock: vi.fn(async () => [] as unknown[]),
   transactionBotFindUniqueOrThrowMock: vi.fn(),
   transactionBotFindUniqueMock: vi.fn(),
@@ -586,7 +588,7 @@ vi.mock("@/lib/db/prisma", () => ({
     // (its own cases are in social-destination.test.ts).
     projectSocialConnection: {
       findFirst: vi.fn().mockResolvedValue(null),
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: projectSocialConnectionFindManyMock,
     },
     sokoBotMemoryRevision: { findFirst: memoryRevisionFindFirstMock },
     taskEvent: { findMany: taskChargeEventsMock },
@@ -16695,6 +16697,150 @@ describe("CMO record saves", () => {
     );
     expect(review?.problems).toContain(
       'the Brand Brain shows no profile on linkedin; start its why with "New:" and say the owner opens the account.',
+    );
+  });
+
+  it("flags unconnected social networks using only this Project's active connections", async () => {
+    const service = new SokoBotRuntimeService();
+    toolCallCountMock.mockResolvedValueOnce(1);
+    projectSocialConnectionFindManyMock.mockResolvedValueOnce([
+      {
+        id: "conn-li",
+        provider: "linkedin",
+        externalAccountId: "urn:li:organization:1",
+        externalHandle: "acme",
+        displayName: "Acme",
+        status: "active",
+      },
+      {
+        id: "conn-ig",
+        provider: "instagram",
+        externalAccountId: "ig-1",
+        externalHandle: "acme",
+        displayName: "Acme",
+        status: "disconnected",
+      },
+    ]);
+    botFindUniqueMock.mockResolvedValueOnce({ projectId: "project-1" });
+    brandBrainFindUniqueMock.mockResolvedValueOnce(null);
+    const review = await service["reviewCmoPlan"](
+      {
+        ...owner,
+        turn: { ...owner.turn, versionId: "cmo-v23" },
+      } as never,
+      {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "save-connected-1",
+      } as never,
+      {
+        approved: false,
+        projectId: "project-1",
+        executing: false,
+        strategy: {
+          month: "2026-11",
+          summary: "Grow.",
+          goals: ["More demo requests"],
+          mix: [],
+          funnel: [],
+          pillars: [],
+          channels: [
+            { channel: "linkedin", cadence: "1 a day", role: "main" },
+            { channel: "instagram", cadence: "2 a day", role: "side" },
+          ],
+          calendar: [
+            {
+              id: "ig-1",
+              date: "2026-11-30",
+              channel: "instagram",
+              format: "reel",
+              title: "Behind the scenes",
+              status: "idea",
+            },
+          ],
+          questions: [],
+          proposals: [],
+          leftOut: [],
+        } as never,
+        planSent: true,
+        calendarSent: false,
+      },
+    );
+    expect(projectSocialConnectionFindManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { projectId: "project-1" } }),
+    );
+    expect(review?.problems).toContainEqual(
+      expect.stringContaining(
+        'instagram has no active connection (connected: linkedin), but it is planned in channels and calendar entries (ig-1); posts on an unconnected network cannot go out. Remove instagram from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Instagram to add it" suggestion.',
+      ),
+    );
+    expect(review?.problems.join("\n")).not.toContain(
+      'start its why with "New:"',
+    );
+  });
+
+  it("also flags unconnected social networks on pre-channelFit versions", async () => {
+    const service = new SokoBotRuntimeService();
+    toolCallCountMock.mockResolvedValueOnce(1);
+    projectSocialConnectionFindManyMock.mockResolvedValueOnce([
+      {
+        id: "conn-x",
+        provider: "x",
+        externalAccountId: "x-1",
+        externalHandle: "acme",
+        displayName: "Acme",
+        status: "active",
+      },
+    ]);
+    botFindUniqueMock.mockResolvedValueOnce({ projectId: "project-1" });
+    brandBrainFindUniqueMock.mockResolvedValueOnce(null);
+    const review = await service["reviewCmoPlan"](
+      {
+        ...owner,
+        turn: { ...owner.turn, versionId: "cmo-v1" },
+      } as never,
+      {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "save-connected-v1",
+      } as never,
+      {
+        approved: false,
+        projectId: "project-1",
+        executing: false,
+        strategy: {
+          month: "2026-11",
+          summary: "Grow.",
+          goals: ["More demo requests"],
+          mix: [],
+          funnel: [],
+          pillars: [],
+          channels: [
+            { channel: "x", cadence: "3 a day" },
+            { channel: "youtube", cadence: "1 a week" },
+          ],
+          calendar: [
+            {
+              id: "yt-1",
+              date: "2026-11-30",
+              channel: "youtube",
+              format: "short",
+              title: "Quick walkthrough",
+              status: "idea",
+            },
+          ],
+          questions: [],
+          proposals: [],
+          leftOut: [],
+        } as never,
+        planSent: true,
+        calendarSent: false,
+      },
+    );
+    expect(review?.problems).toContainEqual(
+      expect.stringContaining(
+        "youtube has no active connection (connected: x), but it is planned in channels and calendar entries (yt-1);",
+      ),
     );
   });
 

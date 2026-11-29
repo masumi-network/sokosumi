@@ -49,6 +49,7 @@ import {
 } from "@/services/cmo-media-maker.service";
 import {
   CMO_CALENDAR_REVIEWS_PER_TURN,
+  CMO_LIVE_NETWORKS,
   CMO_PLAN_REVIEWS_PER_TURN,
   CMO_WEEKLY_EXTRA_REVIEWS,
   type CmoPlanOfferVerdict,
@@ -71,6 +72,7 @@ import {
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
 import {
+  cmoConnectedChannels,
   cmoPraiseOnly,
   cmoProofPoints,
 } from "@/services/cmo-production.service";
@@ -344,16 +346,24 @@ export async function reviewCmoPlan(
     turn?.clientTurnId?.startsWith(STRATEGY_TURN_PREFIX) === true &&
     cmoChangeKind(turn.clientTurnId) === null &&
     !turn.userMessage.includes("The owner asked: ");
-  // cmo-v14: a network the business connected is never left out.
-  // Its other Cuso's accounts for the same website count too.
-  const cuso = rules.channelFit
-    ? await findCusoForBot(authorized.turn.sokoBotId)
-    : null;
-  const connectedNetworks = cuso ? await cmoSiteAccountNetworks(cuso) : [];
+  // This Project's active social connections: posts can only publish there, so
+  // once at least one is connected, planning an unconnected network is flagged.
+  const activeConnectedNetworks = [
+    ...(await cmoConnectedChannels(plan.projectId)),
+  ]
+    .filter((network) => CMO_LIVE_NETWORKS.includes(network))
+    .sort();
+  // cmo-v14: before this Project connects its own accounts, another Cuso's
+  // accounts for the same website still count as existing (not "New:").
+  const cuso =
+    rules.channelFit && activeConnectedNetworks.length === 0
+      ? await findCusoForBot(authorized.turn.sokoBotId)
+      : null;
+  const siteAccountNetworks = cuso ? await cmoSiteAccountNetworks(cuso) : [];
   const problems = cmoPlanProblemsSince(strategy, earlier, {
     ...rules,
     fresh,
-    connectedNetworks,
+    connectedNetworks: activeConnectedNetworks,
   });
   // cmo-v8: what the owner's correction rejected is gone from every field.
   if (
@@ -423,8 +433,10 @@ export async function reviewCmoPlan(
   const brain = bot?.projectId
     ? parseBrandBrain((await getBrandBrain(bot.projectId))?.body)
     : null;
-  if (rules.everyNetwork && brain)
-    problems.push(...cmoNewNetworkProblems(strategy, brain, connectedNetworks));
+  if (rules.everyNetwork && brain && activeConnectedNetworks.length === 0)
+    problems.push(
+      ...cmoNewNetworkProblems(strategy, brain, siteAccountNetworks),
+    );
   // cmo-v21: every pillar is an industry topic resting on the research.
   const topics =
     rules.industryTopics && plan.planSent && bot?.projectId
