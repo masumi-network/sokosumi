@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES } from "../policy.js";
 import {
   applyVersionCapabilities,
@@ -117,4 +118,70 @@ describe("version integrity", () => {
       expect(a).toBe(b);
     },
   );
+
+  describe("cmoChatGuidance opt-in flag", () => {
+    it("stays disabled on every registered live and test version", () => {
+      for (const version of VERSIONS) {
+        expect(version.cmoChatGuidance, version.id).toBeUndefined();
+      }
+    });
+
+    it("appends general review and unconnected-channel guidance only on opted-in CMO versions", () => {
+      for (const id of ["cmo-v24", "cmo-v25"] as const) {
+        const base = getSokoBotVersion(id);
+        const flagged = { ...base, cmoChatGuidance: true as const };
+
+        expect(composeSystemPrompt(base)).not.toContain(CMO_CHAT_GUIDANCE);
+        const prompt = composeSystemPrompt(flagged);
+        expect(prompt).toContain(CMO_CHAT_GUIDANCE);
+        expect(prompt).toContain("list_social_post_statistics");
+        expect(prompt).toContain("list_project_social_accounts");
+        expect(prompt).toContain("preview drafts for it anyway");
+        expect(versionIntegrityProblems(flagged, everyTurn(flagged))).toEqual(
+          [],
+        );
+      }
+
+      // Cache invariance: stays identical across personas and turns on skillsOnDemand.
+      const flaggedOnDemand = {
+        ...getSokoBotVersion("cmo-v24"),
+        cmoChatGuidance: true as const,
+      };
+      expect(
+        composeSystemPrompt(flaggedOnDemand, { name: "Cuso" } as never, {
+          clientTurnId: null,
+          occasions: ["chat"],
+        }),
+      ).toBe(
+        composeSystemPrompt(
+          flaggedOnDemand,
+          { name: "Ada", shared: true } as never,
+          {
+            clientTurnId: "cmo:production:x",
+            occasions: ["strategy"],
+          },
+        ),
+      );
+    });
+
+    it("rejects cmoChatGuidance on non-CMO versions and when required tools are missing", () => {
+      const v36 = getSokoBotVersion("v36");
+      const badPersonal = { ...v36, cmoChatGuidance: true as const };
+      expect(composeSystemPrompt(badPersonal)).not.toContain(CMO_CHAT_GUIDANCE);
+      expect(
+        versionIntegrityProblems(badPersonal, everyTurn(badPersonal)),
+      ).toContain('cmoChatGuidance requires profile: "cmo"');
+
+      const cmo = {
+        ...getSokoBotVersion("cmo-v25"),
+        cmoChatGuidance: true as const,
+      };
+      const missingStats = everyTurn(cmo).filter(
+        (tool) => tool !== "list_social_post_statistics",
+      );
+      expect(versionIntegrityProblems(cmo, missingStats)).toContain(
+        "every turn: cmoChatGuidance names list_social_post_statistics, not offered",
+      );
+    });
+  });
 });

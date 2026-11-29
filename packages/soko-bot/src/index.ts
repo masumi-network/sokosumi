@@ -23,6 +23,7 @@ export {
   parseCmoStrategySave,
   SOKO_BOT_CMO_RHYTHMS,
 } from "./cmo.js";
+export { CMO_CHAT_GUIDANCE } from "./cmo-texts.js";
 export {
   type CompetitorFeedItem,
   cmoCompetitorWatchBrief,

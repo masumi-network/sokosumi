@@ -1,3 +1,4 @@
+import { CMO_CHAT_GUIDANCE } from "../cmo-texts.js";
 import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
 import { WRITING_SKILLS } from "../writing-skills/index.js";
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
@@ -139,15 +140,21 @@ export function versionIntegrityProblems(
     if (!SOKO_BOT_SKILLS.some((skill) => skill.id === id))
       problems.push(`${id} is not a skill`);
   }
+  const everyTurnSet = new Set<string>(everyTurnTools);
+  if (version.cmoChatGuidance) {
+    if (version.profile !== "cmo") {
+      problems.push('cmoChatGuidance requires profile: "cmo"');
+    }
+    for (const tool of namedTools(CMO_CHAT_GUIDANCE)) {
+      if (!everyTurnSet.has(tool)) {
+        problems.push(`every turn: cmoChatGuidance names ${tool}, not offered`);
+      }
+    }
+  }
   problems.push(...unreadableSkillNames(version));
   const onDemand = version.skillsOnDemand === true;
   problems.push(
-    ...missingTools(
-      "every turn",
-      version.skills,
-      new Set(everyTurnTools),
-      onDemand,
-    ),
+    ...missingTools("every turn", version.skills, everyTurnSet, onDemand),
   );
   const applied = profiles.filter((each) => each.appliesTo(version));
   if (!onDemand) {

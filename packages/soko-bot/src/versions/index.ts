@@ -1,4 +1,5 @@
 import {
+  CMO_CHAT_GUIDANCE,
   CUSO_IDENTITY,
   composeCusoPersona,
   cusoToolDescription,
@@ -323,6 +324,9 @@ export function composeSystemPrompt(
   return [
     ...perBot.slice(0, 1),
     version.systemPrompt.trim(),
+    ...(version.profile === "cmo" && version.cmoChatGuidance
+      ? [CMO_CHAT_GUIDANCE]
+      : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");
