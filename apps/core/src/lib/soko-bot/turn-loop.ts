@@ -27,6 +27,7 @@ import {
   splitDeferredCapabilities,
 } from "@sokosumi/soko-bot";
 import { z } from "zod";
+import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -42,7 +43,10 @@ import {
   type OwnerAuthorityTurnClient,
   resolveTurnOwnerAuthority,
 } from "@/lib/soko-bot/owner-authority";
-import { sanitizePersistedValue } from "@/lib/soko-bot/persisted-value";
+import {
+  sanitizePersistedValue,
+  storableJsonValue,
+} from "@/lib/soko-bot/persisted-value";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   turnReasoningEffortOptions,
@@ -239,7 +243,7 @@ export class RuntimeEventLog {
           startIndex: latest ? latest.startIndex + 1 : 0,
           eventId: event.meta.id,
           type: event.type,
-          data: { ...event.data },
+          data: jsonInput(storableJsonValue({ ...event.data })),
           createdAt: await databaseNow(tx),
           occurredAt: new Date(event.meta.at),
         },
@@ -970,17 +974,29 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     select: { capability: true, result: true },
   });
   const pending = await pendingStrategyVersions(calls);
+  const fullWriteReceipts = calls.some(
+    (call) =>
+      call.capability === "write_strategy" &&
+      isTruncatedStrategyResult(call.result),
+  )
+    ? await loadWriteStrategyEventReceipts(turnId)
+    : new Map<string, string[]>();
   return [
     ...new Set(
       calls.flatMap((call) => {
         const save = RECORDED_SAVES[call.capability];
         if (save) {
           if (save.confirmed && !save.confirmed(call.result)) return [];
+          const versionId = savedVersionId(call.result);
+          const changed =
+            call.capability === "write_strategy" &&
+            versionId &&
+            fullWriteReceipts.has(versionId)
+              ? (fullWriteReceipts.get(versionId) ?? [])
+              : postsChanged(call.result);
           return [
-            pending.has(savedVersionId(call.result) ?? "")
-              ? PENDING_STRATEGY_LABEL
-              : save.label,
-            ...postsChanged(call.result),
+            pending.has(versionId ?? "") ? PENDING_STRATEGY_LABEL : save.label,
+            ...changed,
           ];
         }
         if (call.capability === "create_social_post") {
@@ -990,6 +1006,59 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
       }),
     ),
   ];
+}
+
+function isTruncatedStrategyResult(result: unknown): boolean {
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return false;
+  }
+  const record = result as { truncated?: unknown; postsChangedMore?: unknown };
+  return (
+    record.truncated === true ||
+    (typeof record.postsChangedMore === "number" && record.postsChangedMore > 0)
+  );
+}
+
+/**
+ * When a large `write_strategy` audit row had to omit receipts past the 16 KB
+ * cap, recover the complete `apply.receipts` list from the turn's un-truncated
+ * `cmo.strategy_step.ended` runtime event so reply verification never misses
+ * confirmed post changes.
+ */
+async function loadWriteStrategyEventReceipts(
+  turnId: string,
+): Promise<Map<string, string[]>> {
+  const byVersion = new Map<string, string[]>();
+  if (typeof prisma.sokoBotRuntimeEvent?.findMany !== "function") {
+    return byVersion;
+  }
+  const events = await prisma.sokoBotRuntimeEvent.findMany({
+    where: { turnId, type: "cmo.strategy_step.ended" },
+    orderBy: { startIndex: "desc" },
+    select: { data: true },
+  });
+  for (const event of events) {
+    const data = event.data as {
+      state?: unknown;
+      versionId?: unknown;
+      apply?: { applied?: unknown; receipts?: unknown };
+    } | null;
+    if (
+      data?.state === "saved" &&
+      typeof data.versionId === "string" &&
+      !byVersion.has(data.versionId) &&
+      data.apply?.applied === true &&
+      Array.isArray(data.apply.receipts)
+    ) {
+      byVersion.set(
+        data.versionId,
+        data.apply.receipts.filter(
+          (line): line is string => typeof line === "string",
+        ),
+      );
+    }
+  }
+  return byVersion;
 }
 
 /** Core's receipts for the posts an applied owner's change moved, canceled, rewrote or added. */

@@ -867,7 +867,7 @@ export async function saveCmoRecord(
       toolCallId: input.toolCallId,
       actorBotId: authorized.turn.sokoBotId,
       targetId,
-      result: persistedToolResult(result),
+      result: persistedToolResult(result, input.capability),
     });
   }, "CMO record changed concurrently");
   return result;
