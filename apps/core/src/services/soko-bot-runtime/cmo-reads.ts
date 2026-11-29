@@ -45,16 +45,12 @@ const MAX_CALENDAR_DAYS = 31;
 const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
 const CALENDAR_CURSOR_PREFIX = "v1.";
-const MAX_CALENDAR_CURSOR_INDEX = 100_000;
 
 const calendarCursorPayloadSchema = z
   .object({
     v: z.literal(1),
     versionId: z.string().uuid(),
     afterId: z.string().min(1).max(64),
-    afterPlanIndex: z.number().int().min(0).max(MAX_CALENDAR_CURSOR_INDEX),
-    afterDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    afterTime: z.string().max(16),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     network: z.string().trim().min(1).max(40).optional(),
@@ -65,6 +61,10 @@ const calendarCursorPayloadSchema = z
   .strict();
 
 type CalendarCursorPayload = z.infer<typeof calendarCursorPayloadSchema>;
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 function normalizeCalendarFields(
   fields: readonly string[] | undefined,
@@ -401,61 +401,40 @@ export async function executeCmoRead(
       } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
-      const indexedCalendar = plan.calendar.map((entry, planIndex) => ({
-        entry,
-        planIndex,
-      }));
-      const matchesFilter = (
-        entry: MarketingStrategyPlan["calendar"][number],
-      ) =>
-        (ids
-          ? ids.has(entry.id) ||
-            (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
-          : entry.date >= from && entry.date <= to) &&
-        (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
-        (!effectivePillar || same(entry.pillar, effectivePillar)) &&
-        (!effectiveStatus || same(entry.status, effectiveStatus));
-      const matching = indexedCalendar.filter(({ entry }) =>
-        matchesFilter(entry),
-      );
-      let pageMatching = matching;
-      if (parsedCursor) {
-        const hint = plan.calendar[parsedCursor.afterPlanIndex];
-        const anchorIdx =
-          hint?.id === parsedCursor.afterId
-            ? parsedCursor.afterPlanIndex
-            : plan.calendar.findIndex(
-                (entry) => entry.id === parsedCursor.afterId,
-              );
-        const anchor = anchorIdx >= 0 ? plan.calendar[anchorIdx] : undefined;
-        if (
-          !anchor ||
-          anchor.date !== parsedCursor.afterDate ||
-          (anchor.time ?? "") !== parsedCursor.afterTime
-        ) {
-          throw new SokoBotRuntimeValidationError(
-            "The calendar changed at this cursor boundary; call read_calendar again without cursor to restart.",
+      // Order range reads by immutable entry id so live reschedules (scheduledAt
+      // edits on SocialPost) never cause unread entries to skip behind a cursor
+      // or already-read entries to reappear on a later page.
+      const orderedCalendar = ids
+        ? plan.calendar
+        : [...plan.calendar].sort((left, right) =>
+            compareCodeUnits(left.id, right.id),
           );
-        }
-        pageMatching = indexedCalendar
-          .slice(anchorIdx + 1)
-          .filter(({ entry }) => matchesFilter(entry));
-      }
-      const pageProjected = pageMatching.map(({ entry }) =>
+      const matching = orderedCalendar.filter(
+        (entry) =>
+          (ids
+            ? ids.has(entry.id) ||
+              (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
+            : entry.date >= from && entry.date <= to) &&
+          (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
+          (!effectivePillar || same(entry.pillar, effectivePillar)) &&
+          (!effectiveStatus || same(entry.status, effectiveStatus)),
+      );
+      const pageMatching = parsedCursor
+        ? matching.filter(
+            (entry) => compareCodeUnits(entry.id, parsedCursor.afterId) > 0,
+          )
+        : matching;
+      const pageProjected = pageMatching.map((entry) =>
         projectCalendarEntry(entry, effectiveFields),
       );
-      const cursorForBoundary = (boundary: {
-        entry: MarketingStrategyPlan["calendar"][number];
-        planIndex: number;
-      }) => {
+      const cursorForBoundary = (
+        boundary: MarketingStrategyPlan["calendar"][number],
+      ) => {
         if (ids || !resolvedVersionId) return null;
         return formatCalendarCursor({
           v: 1,
           versionId: resolvedVersionId,
-          afterId: boundary.entry.id,
-          afterPlanIndex: boundary.planIndex,
-          afterDate: boundary.entry.date,
-          afterTime: boundary.entry.time ?? "",
+          afterId: boundary.id,
           from,
           to,
           ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
@@ -484,7 +463,7 @@ export async function executeCmoRead(
         const more = Math.max(0, pageProjected.length - keptItems.length);
         const remainingRaw =
           ids && more > 0
-            ? pageMatching.slice(keptItems.length).map(({ entry }) => entry.id)
+            ? pageMatching.slice(keptItems.length).map((entry) => entry.id)
             : [];
         const boundedRemaining = packWholeIdsWithinBytes(
           remainingRaw,
@@ -542,8 +521,7 @@ export async function executeCmoRead(
         if (bestResponse) return bestResponse;
       }
       const target = pageProjected[0]!;
-      const targetMatch = pageMatching[0]!;
-      const fullTarget = targetMatch.entry;
+      const fullTarget = pageMatching[0]!;
       const raw = JSON.stringify(target);
       const requestedOffset = query.offset ?? 0;
       const start =
@@ -556,14 +534,14 @@ export async function executeCmoRead(
       const remainingPieces = pageProjected.length - 1;
       const remainingRaw =
         ids && remainingPieces > 0
-          ? pageMatching.slice(1).map(({ entry }) => entry.id)
+          ? pageMatching.slice(1).map((entry) => entry.id)
           : [];
       const boundedRemaining = packWholeIdsWithinBytes(
         remainingRaw,
         CALENDAR_ID_LIST_MAX_BYTES,
       );
       const nextCursor =
-        remainingPieces > 0 ? cursorForBoundary(targetMatch) : null;
+        remainingPieces > 0 ? cursorForBoundary(fullTarget) : null;
       const versionArg = resolvedVersionId
         ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
         : "";

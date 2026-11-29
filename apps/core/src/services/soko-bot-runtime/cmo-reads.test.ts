@@ -738,24 +738,83 @@ describe("executeCmoRead", () => {
     expect(pages).toBeGreaterThan(2);
     expect(seenFullIds).toEqual(sameSlotEntries.map((e) => e.id));
 
-    // Boundary entry moving date/time is detected instead of silently returning an empty tail.
+    // Live reschedules reorder readMarketingPlan's (date, time) calendar, yet
+    // immutable entry-id keyset pagination neither skips unread entries moved
+    // earlier nor duplicates already-read entries moved later.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [
+        { ...sameSlotEntries[95]!, time: "08:59" },
+        ...sameSlotEntries.slice(0, 95),
+      ],
+    });
+    const afterUnreadEarlier = (await executeCmoRead(
+      call("read_calendar", { cursor: page1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(afterUnreadEarlier.matched).toBe(96);
+    expect(afterUnreadEarlier.pieces).toEqual([{ id: "same-slot-96" }]);
+    expect(afterUnreadEarlier.more).toBeUndefined();
+    expect(afterUnreadEarlier.nextCursor).toBeUndefined();
+
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [
+        ...sameSlotEntries.slice(1, 96),
+        { ...sameSlotEntries[0]!, time: "09:01" },
+      ],
+    });
+    const afterReadLater = (await executeCmoRead(
+      call("read_calendar", { cursor: page1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(afterReadLater.matched).toBe(96);
+    expect(afterReadLater.pieces).toEqual([{ id: "same-slot-96" }]);
+    expect(afterReadLater.more).toBeUndefined();
+
+    // Even if the boundary entry itself moves to another day, continuation still returns entry 96 cleanly.
     mocks.readPlan.mockResolvedValue({
       month: "2026-12",
       calendar: sameSlotEntries.map((entry) =>
         entry.id === "same-slot-95" ? { ...entry, date: "2026-12-09" } : entry,
       ),
     });
-    await expect(
-      executeCmoRead(
-        call("read_calendar", { cursor: page1.nextCursor }),
-        authorized(),
-        NOW,
-      ),
-    ).rejects.toThrow(/calendar changed at this cursor boundary/);
+    const afterBoundaryMoved = (await executeCmoRead(
+      call("read_calendar", { cursor: page1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(afterBoundaryMoved.matched).toBe(95);
+    expect(afterBoundaryMoved.pieces).toEqual([{ id: "same-slot-96" }]);
+
     mocks.readPlan.mockResolvedValue({
       month: "2026-12",
       calendar: sameSlotEntries,
     });
+    const pastEndCursor = `v1.${Buffer.from(
+      JSON.stringify({
+        v: 1,
+        versionId,
+        afterId: "same-slot-96",
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "x",
+        pillar: "Launches",
+        status: "idea",
+        fields: ["id"],
+      }),
+      "utf8",
+    ).toString("base64url")}`;
+    const pastEnd = (await executeCmoRead(
+      call("read_calendar", { cursor: pastEndCursor }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(pastEnd.matched).toBe(96);
+    expect(pastEnd.pieces).toEqual([]);
+    expect(pastEnd.note).toMatch(/No more pieces match after this cursor/);
 
     // Guard invalid, ids+cursor, mismatched scope filters, and cross-project cursors.
     for (const bad of ["bad", "v1.not-base64!!!", `v1:${versionId}:95`]) {
@@ -823,9 +882,6 @@ describe("executeCmoRead", () => {
         v: 1,
         versionId: otherVersionId,
         afterId: "same-slot-95",
-        afterPlanIndex: 94,
-        afterDate: "2026-12-08",
-        afterTime: "09:00",
         from: "2026-12-08",
         to: "2026-12-08",
       }),

@@ -4639,14 +4639,15 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(reconstructed.slides?.[9]).toContain("批准版本旧价$29");
   });
 
-  it("paginates 96 identical-slot range entries via cursor-only read_calendar({ cursor }) even after production edits entry 1 (idea -> draft) and a newer proposal arrives", async () => {
+  it("paginates 96 identical-slot range entries via cursor-only read_calendar({ cursor }) across live reschedules, caption edits, and newer proposals", async () => {
     const world = await seed();
     const otherWorld = await seed();
+    const sameSlotDay = day(10);
     const sameSlotEntries: CmoCalendarEntry[] = Array.from(
       { length: 96 },
       (_, i) => ({
         id: `same-slot-${String(i + 1).padStart(2, "0")}`,
-        date: "2026-06-15",
+        date: sameSlotDay,
         time: "09:00",
         channel: "x",
         format: "post",
@@ -4673,8 +4674,8 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       },
       select: { id: true, projectId: true },
     });
-    // Materialize all 96 entries as real SocialPost rows so live status edits
-    // (idea -> draft) flow through readMarketingPlan / withSocialPostCalendar.
+    // Materialize all 96 entries as real SocialPost rows so live reschedules
+    // and status edits flow through readMarketingPlan / withSocialPostCalendar.
     await planMarketingStrategyPosts(prisma, {
       version: approvedVersion,
       workspaceId: world.workspaceId,
@@ -4694,6 +4695,13 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       (entry) => postIdByEntryId.get(entry.id)!,
     );
     expect(expectedAllPostIds).toHaveLength(96);
+    const expectedSortedIds = [...expectedAllPostIds].sort((left, right) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    );
+    const readPostEditedId = expectedSortedIds[0]!;
+    const readPostMovedLaterId = expectedSortedIds[1]!;
+    const boundaryPostId = expectedSortedIds[94]!;
+    const unreadPostId = expectedSortedIds[95]!;
 
     const bot = await prisma.sokoBot.create({
       data: {
@@ -4711,7 +4719,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         source: "CHAT",
         status: "RUNNING",
         clientTurnId: randomUUID(),
-        userMessage: "Read all 96 launch posts for 2026-06-15.",
+        userMessage: `Read all 96 launch posts for ${sameSlotDay}.`,
         requestedByUserId: world.ownerId,
         capabilityNames: ["read_calendar"],
         deadlineAt: new Date(Date.now() + 60_000),
@@ -4753,8 +4761,8 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     };
     const sessionId = randomUUID();
     const baseFilter = {
-      from: "2026-06-15",
-      to: "2026-06-15",
+      from: sameSlotDay,
+      to: sameSlotDay,
       network: "x",
       pillar: "Launches",
       status: "idea",
@@ -4792,10 +4800,12 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       Buffer.byteLength(JSON.stringify(page1), "utf8"),
     ).toBeLessThanOrEqual(TOOL_RESULT_MAX_BYTES);
     expect(page1.strategy.versionId).toBe(approvedVersion.id);
-    expect(page1.from).toBe("2026-06-15");
-    expect(page1.to).toBe("2026-06-15");
+    expect(page1.from).toBe(sameSlotDay);
+    expect(page1.to).toBe(sameSlotDay);
     expect(page1.matched).toBe(96);
-    expect(page1.pieces).toHaveLength(95);
+    expect(page1.pieces.map((p) => p.id)).toEqual(
+      expectedSortedIds.slice(0, 95),
+    );
     expect(page1.more).toBe(1);
     expect(page1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
     expect(page1.note).toContain(`cursor: "${page1.nextCursor}"`);
@@ -4809,18 +4819,79 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(page1Replayed.preview).toBeUndefined();
     expect(page1Replayed).toEqual(page1);
 
-    // Between pages:
-    // (1) production writes a caption for entry 1 (live status flips idea -> draft);
-    // (2) a newer pending strategy arrives with a different 96th entry.
-    await prisma.socialPost.update({
-      where: { id: expectedAllPostIds[0]! },
-      data: {
-        text: "Production-authored launch caption for slot 1.",
-        planning: jsonInput({
-          ...sameSlotEntries[0]!,
-          textAuthored: true,
-        }),
-      },
+    // (1) Move the unread 96th post 1 minute earlier (09:00 -> 08:59) via real
+    // updateSocialPost: readMarketingPlan sorts it first by time, yet cursor
+    // continuation still returns it without skipping.
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: unreadPostId,
+      revision: 0,
+      scheduledAt: new Date(`${sameSlotDay}T08:59:00.000Z`),
+    });
+    const page2AfterEarlier = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-96-range-page-2-after-unread-earlier",
+        capability: "read_calendar" as const,
+        input: { cursor: page1Replayed.nextCursor },
+      } as never,
+    )) as RangeCalendarPage;
+    expect(page2AfterEarlier.matched).toBe(96);
+    expect(page2AfterEarlier.pieces).toEqual([{ id: unreadPostId }]);
+    expect(page2AfterEarlier.more).toBeUndefined();
+    expect(page2AfterEarlier.nextCursor).toBeUndefined();
+
+    // (2) Move an already-read post 1 minute later (09:00 -> 09:01) AND move
+    // the boundary 95th post 1 minute earlier (08:59): readMarketingPlan sorts
+    // the already-read post last by time, yet cursor continuation returns ONLY
+    // the unread 96th post (zero duplicates, zero boundary breakage).
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: readPostMovedLaterId,
+      revision: 0,
+      scheduledAt: new Date(`${sameSlotDay}T09:01:00.000Z`),
+    });
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: boundaryPostId,
+      revision: 0,
+      scheduledAt: new Date(`${sameSlotDay}T08:59:00.000Z`),
+    });
+    const page2AfterLater = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-96-range-page-2-after-read-later",
+        capability: "read_calendar" as const,
+        input: { cursor: page1Replayed.nextCursor },
+      } as never,
+    )) as RangeCalendarPage;
+    expect(page2AfterLater.matched).toBe(96);
+    expect(page2AfterLater.pieces).toEqual([{ id: unreadPostId }]);
+    expect(page2AfterLater.more).toBeUndefined();
+
+    // (3) Production writes a caption for an already-read post (idea -> draft)
+    // AND a newer pending strategy arrives with a different 96th entry.
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: readPostEditedId,
+      revision: 0,
+      text: "Production-authored launch caption for slot 1.",
     });
     await prisma.marketingStrategy.create({
       data: {
@@ -4840,8 +4911,8 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       select: { id: true },
     });
 
-    // Pass ONLY { cursor } (no filters repeated): restores June 15 + filters + fields + approvedVersion,
-    // and never skips entry 96 even though entry 1 changed from idea -> draft.
+    // Pass ONLY { cursor } (no filters repeated): restores date + filters +
+    // fields + approvedVersion, returning solely the unread 96th post.
     const page2Call = {
       turnId: turn.id,
       sessionId,
@@ -4858,10 +4929,10 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
     expect(page2.strategy.versionId).toBe(approvedVersion.id);
     expect(page2.strategy.approved).toBe(true);
-    expect(page2.from).toBe("2026-06-15");
-    expect(page2.to).toBe("2026-06-15");
+    expect(page2.from).toBe(sameSlotDay);
+    expect(page2.to).toBe(sameSlotDay);
     expect(page2.matched).toBe(95);
-    expect(page2.pieces).toEqual([{ id: expectedAllPostIds[95]! }]);
+    expect(page2.pieces).toEqual([{ id: unreadPostId }]);
     expect(page2.more).toBeUndefined();
     expect(page2.nextCursor).toBeUndefined();
 
@@ -4873,7 +4944,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(page2Replayed).toEqual(page2);
 
     expect([...page1.pieces, ...page2.pieces].map((p) => p.id)).toEqual(
-      expectedAllPostIds,
+      expectedSortedIds,
     );
 
     // Repeating matching filters also returns entry 96; mismatched filter or cross-project cursor fails cleanly.
@@ -4887,7 +4958,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       } as never,
       authorized as never,
     )) as RangeCalendarPage;
-    expect(page2WithFilters.pieces).toEqual([{ id: expectedAllPostIds[95]! }]);
+    expect(page2WithFilters.pieces).toEqual([{ id: unreadPostId }]);
 
     await expect(
       executeCmoRead(
@@ -4906,12 +4977,9 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       JSON.stringify({
         v: 1,
         versionId: otherWorld.baseId,
-        afterId: expectedAllPostIds[94]!,
-        afterPlanIndex: 94,
-        afterDate: "2026-06-15",
-        afterTime: "09:00",
-        from: "2026-06-15",
-        to: "2026-06-15",
+        afterId: boundaryPostId,
+        from: sameSlotDay,
+        to: sameSlotDay,
       }),
       "utf8",
     ).toString("base64url")}`;
