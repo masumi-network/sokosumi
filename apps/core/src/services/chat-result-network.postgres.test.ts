@@ -569,15 +569,39 @@ describe.runIf(Boolean(privateDatabase))(
           env.NETWORK_PREPROD_ENABLED = true;
         }
 
-        // Without Preprod access the viewer gets the card as it was stored,
-        // read from no Preprod Job; Mainnet's card is still live.
+        // The room member reads the Preprod message: with Preprod access the
+        // live card from the Preprod Job; without it only the saved snapshot,
+        // and no statement reads a Preprod Job. Mainnet's cards stay live.
+        const { recordStatements } = await import("@/test/record-statements");
+        const readsPreprodJob = async () => {
+          const recorded = recordStatements();
+          try {
+            const results = await getJson(
+              routes,
+              `/${ROOM}/messages/${id(202)}/results`,
+            );
+            return {
+              results,
+              preprodJobRead: recorded.texts.some((sql) =>
+                sql.includes('"preprod"."Job"'),
+              ),
+            };
+          } finally {
+            recorded.restore();
+          }
+        };
+        const withAccess = await readsPreprodJob();
+        expect(titles(withAccess.results)).toEqual(["Preprod Job"]);
+        expect(withAccess.preprodJobRead).toBe(true);
         await prisma.organization.update({
           where: { id: ORG },
           data: { preprodEnabled: false },
         });
-        expect(
-          await getJson(routes, `/${ROOM}/messages/${id(202)}/results`),
-        ).toMatchObject([snapshot(SAME, id(302)).data]);
+        const withoutAccess = await readsPreprodJob();
+        expect(withoutAccess.results).toMatchObject([
+          snapshot(SAME, id(302)).data,
+        ]);
+        expect(withoutAccess.preprodJobRead).toBe(false);
         expect(
           (
             await getJson(

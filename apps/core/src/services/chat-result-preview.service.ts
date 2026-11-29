@@ -1213,9 +1213,8 @@ export async function hydrateChatResultSnapshots(
             ? createNetworkScope("preprod")
             : null);
       if (!networkScope) return { id: snapshot.data.id, state: "unavailable" };
-      // shortcut: the owner has not decided what a viewer without Preprod
-      // access sees of a Preprod card (2026-11-29); until then the stored
-      // snapshot, with no live Preprod read.
+      // A viewer without Preprod access sees only the saved snapshot of a
+      // Preprod card, and Core reads no Preprod Job for it (owner, 2026-11-29).
       if (
         !turnScope &&
         snapshot.network === "preprod" &&
