@@ -1896,4 +1896,258 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     await run(true);
     await run(false);
   });
+
+  it("drops an explicit planning-ID copy entry when its parent removes that alsoOn destination in the same batch", async () => {
+    const updatedWrites: {
+      id: string;
+      status?: string;
+      text?: string;
+    }[] = [];
+    const created: unknown[] = [];
+
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-reel",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "instagram",
+            text: "Launch reel brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "launch",
+              title: "Launch reel",
+              format: "reel",
+              brief: "Launch reel brief",
+              alsoOn: ["tiktok"],
+            },
+          },
+          {
+            id: "post-tt",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "tiktok",
+            text: "Launch reel brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "launch@tiktok",
+              title: "Launch reel",
+              format: "video",
+              brief: "Launch reel brief",
+              videoOf: "launch",
+            },
+          },
+        ],
+        updateMany: async (input: {
+          where: { id: string };
+          data: { status?: string; text?: string };
+        }) => {
+          updatedWrites.push({ id: input.where.id, ...input.data });
+          return { count: 1 };
+        },
+        createMany: async ({ data }: { data: unknown[] }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "launch",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Launch reel",
+          brief: "Launch reel brief",
+          alsoOn: [],
+          status: "idea",
+        },
+        {
+          id: "launch@tiktok",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Launch reel",
+          draft: "Dropped caption that must not create an unlinked draft",
+          status: "draft",
+        },
+      ] as never[],
+    });
+
+    expect(created).toHaveLength(0);
+    expect(
+      updatedWrites.find(
+        (row) => row.id === "post-tt" && row.status === "CANCELED",
+      ),
+    ).toBeDefined();
+    expect(updatedWrites.filter((row) => row.id === "post-tt")).toHaveLength(1);
+  });
+
+  it("updates a restored active TikTok copy in place when a historical CANCELED copy shares its canonical ID, with or without the parent in the batch", async () => {
+    const run = async (includeParent: boolean, canceledLast: boolean) => {
+      const updatedWrites: {
+        id: string;
+        status?: string;
+        text?: string;
+        planning?: { id?: string; videoOf?: string; textAuthored?: boolean };
+      }[] = [];
+      const created: unknown[] = [];
+
+      const canceledCopy = {
+        id: "post-tt-old",
+        marketingStrategyId: "version-1",
+        status: "CANCELED",
+        provider: "tiktok",
+        text: "Old brief",
+        revision: 1,
+        socialConnectionId: null,
+        socialConnection: null,
+        media: [],
+        planning: {
+          id: "launch@tiktok",
+          title: "Launch reel",
+          format: "video",
+          brief: "Old brief",
+          videoOf: "launch",
+        },
+      };
+      const liveCopy = {
+        id: "post-tt-live",
+        marketingStrategyId: "version-1",
+        status: "DRAFT",
+        provider: "tiktok",
+        text: "Launch reel brief",
+        revision: 0,
+        socialConnectionId: null,
+        socialConnection: null,
+        media: [],
+        planning: {
+          id: "launch@tiktok",
+          title: "Launch reel",
+          format: "video",
+          brief: "Launch reel brief",
+          videoOf: "launch",
+        },
+      };
+
+      const tx = {
+        socialPost: {
+          findMany: async () => [
+            {
+              id: "post-reel",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "instagram",
+              text: "Launch reel brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "launch",
+                title: "Launch reel",
+                format: "reel",
+                brief: "Launch reel brief",
+                alsoOn: ["tiktok"],
+              },
+            },
+            ...(canceledLast
+              ? [liveCopy, canceledCopy]
+              : [canceledCopy, liveCopy]),
+          ],
+          updateMany: async (input: {
+            where: { id: string };
+            data: {
+              status?: string;
+              text?: string;
+              planning?: {
+                id?: string;
+                videoOf?: string;
+                textAuthored?: boolean;
+              };
+            };
+          }) => {
+            updatedWrites.push({ id: input.where.id, ...input.data });
+            return { count: 1 };
+          },
+          createMany: async ({ data }: { data: unknown[] }) => {
+            created.push(...data);
+          },
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: [
+          ...(includeParent
+            ? [
+                {
+                  id: "launch",
+                  date: "2026-11-30",
+                  time: "11:00",
+                  channel: "instagram",
+                  format: "reel",
+                  title: "Launch reel",
+                  brief: "Launch reel brief",
+                  alsoOn: ["tiktok"],
+                  status: "idea",
+                },
+              ]
+            : []),
+          {
+            id: "launch@tiktok",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "tiktok",
+            format: "video",
+            title: "Launch reel",
+            draft: "Fresh caption for restored TikTok copy",
+            status: "draft",
+          },
+        ] as never[],
+      });
+
+      expect(created).toHaveLength(0);
+      expect(
+        updatedWrites.find((row) => row.id === "post-tt-old"),
+      ).toBeUndefined();
+      expect(
+        updatedWrites.find((row) => row.id === "post-tt-live"),
+      ).toMatchObject({
+        id: "post-tt-live",
+        text: "Fresh caption for restored TikTok copy",
+        planning: expect.objectContaining({
+          id: "launch@tiktok",
+          videoOf: "launch",
+          textAuthored: true,
+        }),
+      });
+    };
+
+    await run(true, false);
+    await run(true, true);
+    await run(false, false);
+    await run(false, true);
+  });
 });

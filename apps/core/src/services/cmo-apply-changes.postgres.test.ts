@@ -242,11 +242,11 @@ afterEach(async () => {
     const ids = workspaces.map((workspace) => workspace.id);
     await withFixtureSchemas(async (tx) => {
       await tx.sokoBotTurn.deleteMany({ where: { workspaceId: { in: ids } } });
-      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.socialPost.deleteMany({
         where: { workspaceId: { in: ids }, quotedPostId: { not: null } },
       });
       await tx.socialPost.deleteMany({ where: { workspaceId: { in: ids } } });
+      await tx.sokoBot.deleteMany({ where: { workspaceId: { in: ids } } });
       await tx.projectSocialConnection.deleteMany({
         where: { project: { workspaceId: { in: ids } } },
       });
@@ -4965,5 +4965,207 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(
       postWritten(afterAccountless, planningMetaOf(afterAccountless.planning)),
     ).toBe(false);
+  });
+
+  it("drops removed alsoOn copy entries by planning ID and updates restored copies without historical CANCELED collisions through saveCmoStrategy(pieces) (C18)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+
+    const reelBase: CmoCalendarEntry = {
+      ...entry("launch", 5, "instagram", "Launch reel planning brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Hook the viewer in two seconds and show the result clearly.",
+      alsoOn: ["tiktok"],
+    };
+
+    // Step 1: create Reel + linked TikTok copy via saveCmoStrategy(part: "pieces").
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const initialTikToks = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(initialTikToks).toHaveLength(1);
+    const firstCopyId = initialTikToks[0]!.id;
+    expect(initialTikToks[0]!.status).toBe("DRAFT");
+
+    // Step 2 (Bug 1): remove TikTok from alsoOn while supplying the copy's planning ID
+    // and a caption in the same saveCmoStrategy(part: "pieces") call.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption that must be dropped when TikTok is removed.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterRemove = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterRemove).toHaveLength(1);
+    expect(afterRemove[0]).toMatchObject({
+      id: firstCopyId,
+      status: "CANCELED",
+    });
+
+    // Step 3 (Bug 2): restore TikTok so DB holds both CANCELED firstCopyId and live restoredCopyId.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [reelBase] },
+      { part: "pieces" },
+    );
+    const afterRestore = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterRestore).toHaveLength(2);
+    const restoredCopy = afterRestore.find((row) => row.status === "DRAFT");
+    expect(restoredCopy).toBeDefined();
+    expect(restoredCopy?.id).not.toBe(firstCopyId);
+
+    // Step 3a: save parent + planning-ID caption -> updates restoredCopy in place, 0 duplicates.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          reelBase,
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Authored caption with parent after restore.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterWithParent = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterWithParent).toHaveLength(2);
+    expect(
+      afterWithParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterWithParent.find((row) => row.id === restoredCopy!.id),
+    ).toMatchObject({
+      id: restoredCopy!.id,
+      status: "DRAFT",
+      text: "Authored caption with parent after restore.",
+      planning: expect.objectContaining({
+        id: "launch@tiktok",
+        videoOf: "launch",
+        textAuthored: true,
+      }),
+    });
+
+    // Step 3b: caption-only save by planning ID WITHOUT parent -> updates restoredCopy in place, 0 duplicates.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Authored caption without parent after restore.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterWithoutParent = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true, text: true, planning: true },
+    });
+    expect(afterWithoutParent).toHaveLength(2);
+    expect(
+      afterWithoutParent.filter((row) => row.status !== "CANCELED"),
+    ).toHaveLength(1);
+    expect(
+      afterWithoutParent.find((row) => row.id === restoredCopy!.id),
+    ).toMatchObject({
+      id: restoredCopy!.id,
+      status: "DRAFT",
+      text: "Authored caption without parent after restore.",
+      planning: expect.objectContaining({
+        id: "launch@tiktok",
+        videoOf: "launch",
+        textAuthored: true,
+      }),
+    });
+
+    // Step 4: remove TikTok a second time (with historical CANCELED + active DRAFT both in DB)
+    // alongside its planning-ID caption -> cancels restoredCopy cleanly with 0 unlinked drafts.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...reelBase, alsoOn: [] },
+          {
+            ...entry(
+              "launch@tiktok",
+              5,
+              "tiktok",
+              "Launch reel planning brief",
+            ),
+            format: "video",
+            draft: "Caption dropped on second removal.",
+            status: "draft",
+          },
+        ],
+      },
+      { part: "pieces" },
+    );
+    const afterSecondRemove = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, status: true },
+    });
+    expect(afterSecondRemove).toHaveLength(2);
+    expect(afterSecondRemove.every((row) => row.status === "CANCELED")).toBe(
+      true,
+    );
   });
 });

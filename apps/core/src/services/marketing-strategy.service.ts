@@ -900,34 +900,47 @@ export async function planMarketingStrategyPosts(
     legacyId: string,
     target: VideoCopy,
   ): PlannedPostRow | undefined {
-    // Walk newest-first to match newest-wins ordering.
-    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
-      const candidate = parentCopies[index];
-      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
-      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
-      if (candidatePlanning?.id === desiredId) return candidate;
-    }
-    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
-      const candidate = parentCopies[index];
-      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
-      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
-      if (
-        candidatePlanning?.id === legacyId &&
-        candidate.provider === target.channel &&
-        candidatePlanning.format === target.format
-      ) {
-        return candidate;
+    // Walk newest-first, preferring active (non-CANCELED) rows over historical
+    // canceled rows so a restored copy always wins over an earlier canceled one.
+    for (const activeOnly of [true, false]) {
+      const eligible = (
+        candidate: PlannedPostRow | undefined,
+      ): candidate is PlannedPostRow =>
+        Boolean(
+          candidate &&
+            !claimedCopyPostIds.has(candidate.id) &&
+            (activeOnly
+              ? candidate.status !== "CANCELED"
+              : candidate.status === "CANCELED"),
+        );
+      for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+        const candidate = parentCopies[index];
+        if (!eligible(candidate)) continue;
+        const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+        if (candidatePlanning?.id === desiredId) return candidate;
       }
-    }
-    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
-      const candidate = parentCopies[index];
-      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
-      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
-      if (
-        candidate.provider === target.channel &&
-        candidatePlanning?.format === target.format
-      ) {
-        return candidate;
+      for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+        const candidate = parentCopies[index];
+        if (!eligible(candidate)) continue;
+        const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+        if (
+          candidatePlanning?.id === legacyId &&
+          candidate.provider === target.channel &&
+          candidatePlanning.format === target.format
+        ) {
+          return candidate;
+        }
+      }
+      for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+        const candidate = parentCopies[index];
+        if (!eligible(candidate)) continue;
+        const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+        if (
+          candidate.provider === target.channel &&
+          candidatePlanning?.format === target.format
+        ) {
+          return candidate;
+        }
       }
     }
     return undefined;
@@ -980,8 +993,9 @@ export async function planMarketingStrategyPosts(
   }
 
   // Pass 2: build the unified table of copy slots across BOTH batch-derived
-  // parent copies AND all non-canceled stored DB copies, reserving every
-  // canonical copy ID before considering legacy truncated aliases.
+  // parent copies AND stored DB copies, indexing each (parent, destination)
+  // once (active over canceled, newest wins) and reserving every canonical
+  // copy ID before considering legacy truncated aliases.
   interface CopySlot {
     slotKey: string;
     parentId: string;
@@ -991,9 +1005,27 @@ export async function planMarketingStrategyPosts(
     storedId?: string;
     copyPost: PlannedPostRow | undefined;
     derivedCopy?: CmoCalendarEntry;
+    dropped?: boolean;
   }
   const copySlots: CopySlot[] = [];
   const handledCopyPostIds = new Set<string>();
+  const coveredDestKeys = new Set<string>();
+  const coveredParentCanonicalKeys = new Set<string>();
+  const copyDestKey = (
+    parentId: string,
+    channel: string,
+    format: string | undefined,
+  ) => `${parentId}\0${channel}\0${format ?? ""}`;
+  const pickPreferredStoredCopy = (
+    winners: Map<string, PlannedPostRow>,
+    key: string,
+    copy: PlannedPostRow,
+  ) => {
+    const prev = winners.get(key);
+    if (!prev || copy.status !== "CANCELED" || prev.status === "CANCELED") {
+      winners.set(key, copy);
+    }
+  };
   const explicitItems = [...plannedByKey.values()];
   for (const item of explicitItems) {
     const entry = item.explicit;
@@ -1043,8 +1075,13 @@ export async function planMarketingStrategyPosts(
       );
       if (copyPost) {
         matchedCopyPostIds.add(copyPost.id);
-        handledCopyPostIds.add(copyPost.id);
       }
+      coveredDestKeys.add(
+        copyDestKey(planning.id, target.channel, target.format),
+      );
+      coveredParentCanonicalKeys.add(
+        `${planning.id}\0${target.channel}\0${desiredId}`,
+      );
       const copyPostStored = parseSocialPostPlanning(copyPost?.planning);
       const copy: CmoCalendarEntry = {
         ...entry,
@@ -1078,29 +1115,82 @@ export async function planMarketingStrategyPosts(
     }
     // Cancel any unpublished copy of this parent that no wanted destination
     // matched: a network can carry two (a Reel and a feed video), and taking
-    // one off the list cancels only that one.
+    // one off the list cancels only that one. Mark all copies of this parent
+    // handled so historical canceled siblings never compete with active copies,
+    // and register removed/unmatched destinations once so explicit planning-ID
+    // entries targeting a canceled copy are dropped instead of creating
+    // unlinked drafts.
+    const unmatchedByKey = new Map<string, PlannedPostRow>();
     for (const copy of parentCopies) {
-      if (!matchedCopyPostIds.has(copy.id) && unpublished(copy.status)) {
+      handledCopyPostIds.add(copy.id);
+      if (matchedCopyPostIds.has(copy.id)) continue;
+      if (unpublished(copy.status)) {
         canceledCopies.set(copy.id, copy);
-        handledCopyPostIds.add(copy.id);
       }
+      const copyPlanning = parseSocialPostPlanning(copy.planning);
+      if (!copyPlanning) continue;
+      const networkName = storedCopyNetworkName(copy, copyPlanning);
+      const canonicalId = videoCopyId(planning.id, networkName);
+      const destKey = copyDestKey(
+        planning.id,
+        copy.provider,
+        copyPlanning.format,
+      );
+      const parentCanonicalKey = `${planning.id}\0${copy.provider}\0${canonicalId}`;
+      if (
+        coveredDestKeys.has(destKey) ||
+        coveredParentCanonicalKeys.has(parentCanonicalKey)
+      ) {
+        continue;
+      }
+      pickPreferredStoredCopy(unmatchedByKey, parentCanonicalKey, copy);
+    }
+    for (const copy of unmatchedByKey.values()) {
+      const copyPlanning = parseSocialPostPlanning(copy.planning);
+      if (!copyPlanning) continue;
+      const networkName = storedCopyNetworkName(copy, copyPlanning);
+      const canonicalId = videoCopyId(planning.id, networkName);
+      const destKey = copyDestKey(
+        planning.id,
+        copy.provider,
+        copyPlanning.format,
+      );
+      const parentCanonicalKey = `${planning.id}\0${copy.provider}\0${canonicalId}`;
+      coveredDestKeys.add(destKey);
+      coveredParentCanonicalKeys.add(parentCanonicalKey);
+      copySlots.push({
+        slotKey: `post:${copy.id}`,
+        parentId: planning.id,
+        channel: copy.provider,
+        canonicalId,
+        legacyId: legacyVideoCopyId(planning.id, networkName),
+        storedId: copyPlanning.id,
+        copyPost: copy,
+        dropped: canceledCopies.has(copy.id) || copy.status === "CANCELED",
+      });
     }
   }
 
   // Include remaining stored copies whose parent was not part of this batch
-  // (newest active row per parent + channel + format wins, falling back to
-  // newest canceled row only when no active row exists).
+  // (newest active row per parent + canonical destination wins, falling back
+  // to newest canceled row only when no active row exists).
   const storedCopyByDest = new Map<string, PlannedPostRow>();
   for (const [parentId, siblings] of existingCopiesByParent.entries()) {
     for (const copy of siblings) {
       if (handledCopyPostIds.has(copy.id)) continue;
       const copyPlanning = parseSocialPostPlanning(copy.planning);
       if (!copyPlanning) continue;
-      const destKey = `${parentId}\0${copy.provider}\0${copyPlanning.format}`;
-      const prev = storedCopyByDest.get(destKey);
-      if (!prev || copy.status !== "CANCELED" || prev.status === "CANCELED") {
-        storedCopyByDest.set(destKey, copy);
+      const networkName = storedCopyNetworkName(copy, copyPlanning);
+      const canonicalId = videoCopyId(parentId, networkName);
+      const destKey = copyDestKey(parentId, copy.provider, copyPlanning.format);
+      const parentCanonicalKey = `${parentId}\0${copy.provider}\0${canonicalId}`;
+      if (
+        coveredDestKeys.has(destKey) ||
+        coveredParentCanonicalKeys.has(parentCanonicalKey)
+      ) {
+        continue;
       }
+      pickPreferredStoredCopy(storedCopyByDest, parentCanonicalKey, copy);
     }
   }
   for (const copy of storedCopyByDest.values()) {
@@ -1153,7 +1243,9 @@ export async function planMarketingStrategyPosts(
     );
     if (canonicalMatches.length === 1) {
       const targetSlot = canonicalMatches[0]!;
-      stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      if (!targetSlot.dropped) {
+        stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      }
       continue;
     }
     const legacyMatches = (legacySlotsByKey.get(lookupKey) ?? []).filter(
@@ -1164,14 +1256,21 @@ export async function planMarketingStrategyPosts(
       (Boolean(entry.videoOf) || !reservedCanonicalKeys.has(lookupKey))
     ) {
       const targetSlot = legacyMatches[0]!;
-      stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      if (!targetSlot.dropped) {
+        stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      }
       continue;
     }
     stageExplicit(`new:${entry.id}`, undefined, entry, provider);
   }
 
-  // Pass 4: attach all batch-derived copies onto their resolved slots.
+  // Pass 4: attach all batch-derived copies onto their resolved slots and drop
+  // any explicit entry bound to a destination removed in this batch.
   for (const slot of copySlots) {
+    if (slot.dropped) {
+      plannedByKey.delete(slot.slotKey);
+      continue;
+    }
     if (!slot.derivedCopy) continue;
     const existingCopy = plannedByKey.get(slot.slotKey);
     if (existingCopy) {
