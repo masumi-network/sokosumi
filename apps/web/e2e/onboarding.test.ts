@@ -385,16 +385,26 @@ for (const { name, ...viewport } of PROJECTS) {
               .getByRole("button", { name: "More composer options" })
           : null;
       await moreOptions?.click();
-      const skillShown = await (moreOptions
-        ? saved.getByRole("dialog", { name: "More composer options" })
-        : saved.getByRole("main")
-      )
-        .getByRole("button", { name: "Add a skill" })
-        .evaluate((button) => {
-          const bar = button.parentElement?.getBoundingClientRect();
-          const box = button.getBoundingClientRect();
-          return !!bar && box.left >= bar.left && box.right <= bar.right + 1;
-        });
+      const skill = (
+        moreOptions
+          ? saved.getByRole("dialog", { name: "More composer options" })
+          : saved.getByRole("main")
+      ).getByRole("button", { name: "Add a skill" });
+      // Visible, with a real box: a zero-size button would sit "inside" a
+      // zero-size bar too.
+      await skill.waitFor({ state: "visible" });
+      const skillShown = await skill.evaluate((button) => {
+        const bar = button.parentElement?.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return (
+          !!bar &&
+          box.width > 0 &&
+          box.height > 0 &&
+          bar.width > 0 &&
+          box.left >= bar.left &&
+          box.right <= bar.right + 1
+        );
+      });
       assert.ok(skillShown, "Add a skill shows inside the composer's tools");
       if (moreOptions) await saved.keyboard.press("Escape");
       const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
