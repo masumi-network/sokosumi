@@ -69,7 +69,7 @@ async function ArchivedTaskContent({ params }: ArchivedTaskPageProps) {
                   frame holds for both. */}
               <TaskTitleHeading
                 focusKey={task.id}
-                className="leading-normal tracking-normal text-pretty wrap-anywhere"
+                className="w-fit leading-normal tracking-normal text-pretty wrap-anywhere"
                 title={
                   <>
                     {task.identifier ? (

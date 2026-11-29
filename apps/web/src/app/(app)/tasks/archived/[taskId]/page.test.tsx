@@ -1,3 +1,4 @@
+import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getArchivedTaskMock } = vi.hoisted(() => ({
@@ -13,7 +14,20 @@ vi.mock("@/lib/services/task.service", () => ({
   taskService: { getArchivedTask: getArchivedTaskMock },
 }));
 
-import { generateMetadata } from "./page";
+vi.mock("./archived-task-back-link", () => ({
+  ArchivedTaskBackLink: () => null,
+}));
+vi.mock("./archived-task-restore-button", () => ({
+  ArchivedTaskRestoreButton: () => null,
+}));
+vi.mock("@/app/tasks/components/task-description", () => ({
+  TaskDescription: () => null,
+}));
+vi.mock("@/app/tasks/components/task-status-badge", () => ({
+  TaskStatusBadge: () => null,
+}));
+
+import ArchivedTaskPage, { generateMetadata } from "./page";
 
 describe("ArchivedTaskPage metadata", () => {
   beforeEach(() => {
@@ -35,5 +49,30 @@ describe("ArchivedTaskPage metadata", () => {
     await expect(
       generateMetadata({ params: Promise.resolve({ taskId: "gone" }) }),
     ).resolves.toEqual({ title: "title" });
+  });
+});
+
+describe("ArchivedTaskPage heading", () => {
+  it("focuses the task's heading, with a ring that hugs its words", async () => {
+    getArchivedTaskMock.mockResolvedValue({
+      id: "task-1",
+      identifier: "SOK-1",
+      name: "Spring menu",
+      status: "DRAFT",
+      description: null,
+      project: null,
+      archivedAt: null,
+    });
+    const boundary = ArchivedTaskPage({
+      params: Promise.resolve({ taskId: "task-1" }),
+    });
+    const content = boundary.props.children;
+    render(await content.type(content.props));
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("SOK-1Spring menu");
+    expect(heading).toHaveFocus();
+    // A ring wider than the title reads as an editable field.
+    expect(heading).toHaveClass("w-fit");
   });
 });
