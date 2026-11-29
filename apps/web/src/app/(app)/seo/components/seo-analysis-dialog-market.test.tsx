@@ -154,7 +154,7 @@ describe("SEO check defaults", () => {
     for (const key of ["includePropertyTotals", "includeSitemaps"] as const)
       expect(
         within(dialog).getByLabelText(messages.App.Seo.analysis[key]),
-      ).toBeTruthy();
+      ).toHaveAccessibleDescription(messages.App.Seo.analysis.includeShared);
     // One line: the market of the saved keyword, by name, and the one keyword a full audit takes. Both
     // devices are the default and go unsaid.
     expect(summary).toHaveTextContent(

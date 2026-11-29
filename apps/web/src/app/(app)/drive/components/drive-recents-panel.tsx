@@ -26,6 +26,7 @@ import {
   forcedDownloadUrl,
 } from "@/app/drive/components/drive-item-card";
 import { DriveListSkeleton } from "@/app/drive/components/drive-list-skeleton";
+import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcript";
 import { buildDriveRecentsDayGroups } from "@/app/drive/components/drive-recents-list.utils";
 import type { DriveShareItem } from "@/app/drive/components/drive-share-dialog";
 import {
@@ -388,6 +389,15 @@ export function DriveRecentsPanel({
                         }
                         imageActions={
                           <CropForSocial
+                            pathname={item.pathname}
+                            name={item.name}
+                            mimeType={null}
+                            sizeBytes={item.size}
+                            store={driveStore}
+                          />
+                        }
+                        mediaFooter={
+                          <DriveMakeTranscript
                             pathname={item.pathname}
                             name={item.name}
                             mimeType={null}

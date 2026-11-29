@@ -467,7 +467,7 @@ describe("SEO Traffic search type", () => {
     if (!section) throw new Error("Missing search queries section");
     const queries = within(section);
     const loading = queries.getByRole("status");
-    expect(loading).toHaveAttribute("aria-busy", "true");
+    expect(loading).not.toHaveAttribute("aria-busy", "true");
     expect(loading).toHaveTextContent("Loading Search Console queries.");
     expect(loading.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     // No cause is named and no connection is offered: the connection is not read yet.

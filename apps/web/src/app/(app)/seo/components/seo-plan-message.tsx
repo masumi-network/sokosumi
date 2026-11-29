@@ -1,6 +1,5 @@
 "use client";
 
-import type { ProjectSeoAction } from "@sokosumi/core-client";
 import { ArrowRight, Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, type RefObject, useId } from "react";
@@ -8,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
 import { cn } from "@/lib/utils";
 import { SeoField, SeoSelect } from "./seo-form-fields";
-import { SeoPlanHandoff } from "./seo-plan-handoff";
 import {
   type SeoPlanMessageModel,
   seoPlanExcerpt,
@@ -24,32 +22,27 @@ const OVERVIEW_FOLD_CLASS =
 /** A label in front of the worker's text, in the reader's language. */
 const LABEL_CLASS = "text-foreground font-medium";
 /**
- * The SEO worker's plan as one text: the audit overview in the worker's own introduction, a central agent handoff,
- * numbered independent step disclosures, and the worker's reasoning and figures tucked under quiet folds. Every text
- * of the plan is the worker's own English text and shows as plain text, whole: nothing is cut, repeated or replaced.
+ * The SEO worker's plan as one text: a concise TLDR, numbered independent step disclosures that each hold their
+ * own details and agent instructions, and supporting context tucked under quiet folds. Every text of the plan is
+ * the worker's own English text and shows as plain text. The search figures sit above it, not in it.
  */
 export function SeoPlanMessage({
   model,
   selected,
   message,
-  onOpen,
   titleRef,
   pdf,
   status,
-  figures,
 }: {
   model: SeoWorkspaceModel;
   selected: ReturnType<typeof useSelectedSeoPlan>;
   message: SeoPlanMessageModel;
-  onOpen: (action: ProjectSeoAction, button: HTMLButtonElement) => void;
   /** Focus goes to the title when the control that had it leaves the page. */
   titleRef: RefObject<HTMLHeadingElement | null>;
   /** The link to the audit's PDF. */
   pdf?: ReactNode;
   /** A check that runs, or statistics that refresh. */
   status?: ReactNode;
-  /** The search numbers of the audit: each opens its tab. */
-  figures?: ReactNode;
 }) {
   const ui = useTranslations("App.Seo");
   const titleId = useId();
@@ -60,12 +53,12 @@ export function SeoPlanMessage({
   const first = message.steps[0];
   const summary = seoPlanExcerpt(message.summary);
   const direction = seoPlanExcerpt(message.strategy ?? "");
-  const useDirection = !summary.lead && Boolean(direction.lead);
-  const introduction = summary.lead || direction.lead || first.action;
-  const strategy = useDirection ? direction.rest : message.strategy;
-  const hasReasoning = Boolean(
-    summary.rest || strategy || message.alternative || message.revisit,
-  );
+  // A long narrative belongs in the overview. Lead with the recorded direction when it fits on its own.
+  const useDirection = Boolean(summary.rest && direction.lead);
+  const lead = useDirection ? direction.lead : summary.lead || first.action;
+  const rest = useDirection ? message.summary : summary.rest;
+  const remainingDirection = useDirection ? direction.rest : message.strategy;
+  const hasOverview = Boolean(rest || remainingDirection);
   const open = (tab: "actions" | "traffic" | "rankings") => () =>
     void model.setFilters({ tab });
 
@@ -88,42 +81,22 @@ export function SeoPlanMessage({
           lang="en"
           className="text-foreground max-w-prose break-words text-sm leading-relaxed sm:text-base"
         >
-          {introduction}
+          {lead}
         </p>
-        {hasReasoning ? (
+        {hasOverview ? (
           <details key={selected.report?.id} className="min-w-0">
             <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
               {ui("planMessage.reasoning")}
             </SeoFoldSummary>
             <div className="max-w-prose space-y-4 pt-2 pb-3 text-sm leading-relaxed">
-              {summary.rest ? <p lang="en">{summary.rest}</p> : null}
-              {strategy ? (
+              {rest ? <p lang="en">{rest}</p> : null}
+              {remainingDirection ? (
                 <p className="border-control-border text-muted-foreground border-s-2 ps-3">
                   <span className={LABEL_CLASS}>
                     {ui("planMessage.direction")}
                   </span>{" "}
-                  <span lang="en">{strategy}</span>
+                  <span lang="en">{remainingDirection}</span>
                 </p>
-              ) : null}
-              {message.alternative ? (
-                <div className="space-y-1.5">
-                  <p className={LABEL_CLASS}>{ui("planMessage.later")}</p>
-                  <p lang="en" className="text-muted-foreground">
-                    <span className={LABEL_CLASS}>
-                      {message.alternative.option}
-                    </span>
-                    <br />
-                    {message.alternative.whyNot}
-                  </p>
-                </div>
-              ) : null}
-              {message.revisit ? (
-                <div className="space-y-1.5">
-                  <p className={LABEL_CLASS}>{ui("planMessage.revisit")}</p>
-                  <p lang="en" className="text-muted-foreground">
-                    {message.revisit}
-                  </p>
-                </div>
               ) : null}
             </div>
           </details>
@@ -169,7 +142,6 @@ export function SeoPlanMessage({
               index={index}
               defaultOpen={index === 0}
               workspace={model.data}
-              onOpen={onOpen}
             />
           ))}
         </ol>
@@ -179,20 +151,6 @@ export function SeoPlanMessage({
           </div>
         ) : null}
         <div className="space-y-4 pt-5">
-          {figures ? (
-            <details className="min-w-0">
-              <SeoFoldSummary className={OVERVIEW_FOLD_CLASS}>
-                {ui("agent.figures.label")}
-              </SeoFoldSummary>
-              <div className="max-w-prose space-y-3 pt-2 pb-3">{figures}</div>
-            </details>
-          ) : null}
-          <SeoPlanHandoff
-            message={message}
-            reportLabel={reportLabel}
-            websiteUrl={model.data.websiteUrl}
-          />
-
           {/* Without an Audit there is no agent to write to. The question goes into the chat field: the reader sends it. */}
           {model.data.auditId && first ? (
             <div className="flex flex-wrap items-center gap-2">

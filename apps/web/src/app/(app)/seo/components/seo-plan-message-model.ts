@@ -16,7 +16,10 @@ const WAITING: ReadonlySet<Status> = new Set(["recommended", "needs_review"]);
 const DONE: ReadonlySet<Status> = new Set(["implemented", "verified"]);
 
 /**
- * The plan the SEO worker wrote for a report, with the actions of the same report each step stands for. Null for a
+ * The plan the SEO worker wrote for a report, with the actions of the same report each step stands for. A step
+ * holds the actions it names, and only those on its own page where it names a page: an older plan named the
+ * actions of every page a finding touched under one step, and a guide's fix must not read as part of the home
+ * page's. Such an action stays on the Actions tab unless the step for its own page names it too. Null for a
  * report without a written plan: a plan needs its summary to read as one text.
  */
 export function seoPlanMessage(
@@ -26,16 +29,24 @@ export function seoPlanMessage(
 ) {
   const plan = report?.auditPlan;
   if (!report || !plan?.summary || !plan.steps?.length) return null;
+  const byId = new Map(
+    workspace.actions
+      .filter((action) => action.observationId === report.id)
+      .map((action) => [action.id, action]),
+  );
   const linked = new Set<ProjectSeoAction>();
   const steps = plan.steps.map((step) => {
-    // A later check can replace an action. Its step then stays as text.
-    const actions = step.actionIds.flatMap(
-      (id) =>
-        workspace.actions.find(
-          (action) => action.observationId === report.id && action.id === id,
-        ) ?? [],
+    // Linked fixes can be verified before the requested measurement has taken place.
+    const actions = (step.kind === "measure" ? [] : step.actionIds).flatMap(
+      (id) => {
+        // A later check can replace an action. Its step then stays as text.
+        const action = byId.get(id);
+        if (!action || (step.pageUrl && action.pageUrl !== step.pageUrl))
+          return [];
+        linked.add(action);
+        return [action];
+      },
     );
-    for (const action of actions) linked.add(action);
     const severities = new Set(actions.map(severity));
     return {
       ...step,
@@ -54,8 +65,6 @@ export function seoPlanMessage(
   return {
     summary: plan.summary,
     strategy: plan.strategy,
-    alternative: plan.alternative,
-    revisit: plan.revisit,
     steps,
     /** The actions that wait for the reader and that no step names. */
     rest: workspace.actions.filter(

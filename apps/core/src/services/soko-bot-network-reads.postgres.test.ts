@@ -1032,10 +1032,12 @@ describe.runIf(Boolean(privateDatabase))(
           where: { turnId, capability: "preview_result" },
           select: { result: true },
         });
+        // Slice 30-3: settlement previews the Preprod turn's own Job, tagged.
         expect(snapshots).toContainEqual({
           result: expect.objectContaining({
+            network: "preprod",
             reference: previewRef,
-            data: expect.objectContaining({ title: "Mainnet Job" }),
+            data: expect.objectContaining({ title: "Preprod Job" }),
           }),
         });
         expect(snapshots).not.toContainEqual({
@@ -1325,7 +1327,7 @@ describe.runIf(Boolean(privateDatabase))(
             })),
           });
           // The split preview reader resolves the receipt's input id first.
-          // Authorization for the resulting card is still pinned to Mainnet.
+          // Authorization for the resulting card reads the turn's Network.
           const db = createNetworkScope(network).networkDb;
           await db.jobEvent.create({
             data: {

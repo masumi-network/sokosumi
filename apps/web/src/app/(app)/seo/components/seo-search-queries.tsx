@@ -183,7 +183,6 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
       {!source && !empty && connection.isLoading ? (
         <div
           role="status"
-          aria-busy="true"
           data-testid="seo-queries-loading"
           className={HOLDER_ITEM_CLASS}
         >

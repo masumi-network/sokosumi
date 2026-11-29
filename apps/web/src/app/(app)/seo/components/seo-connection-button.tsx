@@ -103,7 +103,7 @@ function SeoConnectionControl({
   // The state is not known yet, so no button can have the right label. A screen reader hears the wait.
   if (model.status.isPending)
     return (
-      <div role="status" aria-busy="true" className={STACK_CLASS}>
+      <div role="status" className={STACK_CLASS}>
         <p className="sr-only">{t("connections.checking")}</p>
         <Skeleton className="h-8 w-44" />
       </div>

@@ -114,7 +114,7 @@ export function SeoSiteBrand({
         ) : loading ? (
           // The shares and the chart as bones while the split of a new term list loads; the status text is for a
           // screen reader.
-          <div role="status" aria-busy="true" className="space-y-3">
+          <div role="status" className="space-y-3">
             <p className="sr-only">{t("siteTraffic.brandLoading")}</p>
             <Skeleton className="h-7 w-64 max-w-full" />
             <Skeleton className="h-40 w-full" />

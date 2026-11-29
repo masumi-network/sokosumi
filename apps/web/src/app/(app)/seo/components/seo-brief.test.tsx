@@ -415,19 +415,24 @@ it("shows the reported GA4 event, private periods and counts, without treating a
   expect(outcomes.queryByText("Before the change")).toBeNull();
 });
 
-const showBriefLine = (brief: { data?: SeoAuditBrief; error?: boolean }) => {
+type BriefRead = { data?: SeoAuditBrief; error?: boolean; retrying?: boolean };
+const showBriefLine = (brief: BriefRead) => {
   const reload = vi.fn();
   const edit = vi.fn();
-  render(
+  const component = (read: BriefRead) => (
     <SeoBriefSummary
       model={
-        { data, brief: { ...brief, reload } } as unknown as SeoWorkspaceModel
+        { data, brief: { ...read, reload } } as unknown as SeoWorkspaceModel
       }
       edit={edit}
-    />,
-    { wrapper },
+    />
   );
-  return { reload, edit };
+  const { rerender } = render(component(brief), { wrapper });
+  return {
+    reload,
+    edit,
+    update: (read: BriefRead) => rerender(component(read)),
+  };
 };
 
 it("names the running brief read and offers no button until it ends", () => {
@@ -441,7 +446,7 @@ it("names the running brief read and offers no button until it ends", () => {
 });
 
 it("retries a failed brief read in place of Add brief", async () => {
-  const { reload } = showBriefLine({ data: undefined, error: true });
+  const { reload, update } = showBriefLine({ data: undefined, error: true });
   expect(screen.getByRole("alert")).toHaveTextContent(
     messages.App.Seo.brief.readFailed,
   );
@@ -450,6 +455,12 @@ it("retries a failed brief read in place of Add brief", async () => {
     screen.getByRole("button", { name: messages.App.Seo.brief.retry }),
   );
   expect(reload).toHaveBeenCalledTimes(1);
+  update({ retrying: true });
+  const retry = screen.getByRole("button", {
+    name: messages.App.Seo.brief.retry,
+  });
+  expect(retry).toHaveFocus();
+  expect(retry).toHaveAttribute("aria-busy", "true");
 });
 
 it("offers Add brief only once a read says there is none", async () => {

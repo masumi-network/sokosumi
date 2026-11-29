@@ -31,7 +31,7 @@ function show(overrides: Record<string, unknown>) {
 it("draws the property line as bones while the properties load, and says the wait for a screen reader", () => {
   show({ properties: { isPending: true, isFetching: true, data: undefined } });
   const wait = screen.getByRole("status");
-  expect(wait).toHaveAttribute("aria-busy", "true");
+  expect(wait).not.toHaveAttribute("aria-busy", "true");
   expect(wait).toHaveTextContent(english.App.Seo.statistics.propertiesLoading);
   expect(wait.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(2);
   expect(screen.queryByRole("combobox")).toBeNull();

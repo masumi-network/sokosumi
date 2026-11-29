@@ -9,6 +9,7 @@ import type {
   ChatRoomMessageUnfurl,
   ChatRoomSokoBotParticipant,
 } from "@sokosumi/core-client";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
@@ -3113,7 +3114,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
-                      content={message.content}
+                      content={
+                        message.sender.type === "sokoBot"
+                          ? replyBesideCards(
+                              message.content,
+                              message.resultPreviews?.length ?? 0,
+                            )
+                          : message.content
+                      }
                       onSaveTranscript={
                         canEdit && onSaveTranscript
                           ? (transcript) =>

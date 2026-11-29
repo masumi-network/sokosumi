@@ -205,6 +205,25 @@ async function callerScope(
     : preprodScopeFor(async () => access);
 }
 
+/**
+ * The request's own Preprod scope, when the request is a Preprod request this
+ * middleware let through (its credential, key Network and Workspace access
+ * decided there); undefined for every other request: Mainnet, no header, or a
+ * Preprod scope that refuses. Reads nothing.
+ */
+export function requestPreprodScope(c: {
+  var: Partial<NetworkScopeVariables>;
+}): NetworkScope | undefined {
+  const scope = c.var.networkScope;
+  try {
+    return scope?.network === "preprod" ? scope : undefined;
+  } catch (error) {
+    // A refused scope throws its refusal on its Network side.
+    if (error instanceof HTTPException) return undefined;
+    throw error;
+  }
+}
+
 /** Whom a Coworker's payment is billed to: a Task's Owner and Organization, or a usage call's. */
 export interface BilledParty {
   userId: string | null;

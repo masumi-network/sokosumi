@@ -390,6 +390,7 @@ export function SeoAnalysisDialog({
               <div className="flex items-start gap-2">
                 <Checkbox
                   id="seo-include-property-totals"
+                  aria-describedby="seo-include-audience"
                   name="includePropertyTotals"
                   defaultChecked
                 />
@@ -400,6 +401,7 @@ export function SeoAnalysisDialog({
               <div className="flex items-start gap-2">
                 <Checkbox
                   id="seo-include-sitemaps"
+                  aria-describedby="seo-include-audience"
                   name="includeSitemaps"
                   defaultChecked
                 />
@@ -407,7 +409,10 @@ export function SeoAnalysisDialog({
                   {t("analysis.includeSitemaps")}
                 </Label>
               </div>
-              <p className="text-muted-foreground text-sm">
+              <p
+                id="seo-include-audience"
+                className="text-muted-foreground text-sm"
+              >
                 {t("analysis.includeShared")}
               </p>
             </div>

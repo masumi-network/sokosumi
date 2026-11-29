@@ -54,7 +54,7 @@ export function SeoStatisticsSource({
       <div className="space-y-2">
         {reading ? (
           // The line of the one property, or its field, as bones; the status text is for a screen reader.
-          <div role="status" aria-busy="true" className="space-y-2">
+          <div role="status" className="space-y-2">
             <p className="sr-only">{t("statistics.propertiesLoading")}</p>
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-9 w-full" />

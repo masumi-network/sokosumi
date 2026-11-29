@@ -170,7 +170,7 @@ describe("native SEO connection consent", () => {
     );
     show(vi.fn());
     const wait = screen.getByRole("status");
-    expect(wait).toHaveAttribute("aria-busy", "true");
+    expect(wait).not.toHaveAttribute("aria-busy", "true");
     expect(wait).toHaveTextContent("Checking the Google connection…");
     expect(wait.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     status.resolve(

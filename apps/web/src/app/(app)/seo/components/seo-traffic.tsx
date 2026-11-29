@@ -202,7 +202,6 @@ function SeoSiteTrafficSkeleton() {
   return (
     <div
       role="status"
-      aria-busy="true"
       data-testid="seo-site-traffic-loading"
       className="space-y-5"
     >

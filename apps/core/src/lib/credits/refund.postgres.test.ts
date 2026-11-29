@@ -17,6 +17,7 @@
  * has its own cases in the file.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { convertCreditsToCents } from "@sokosumi/utils";
 import { Client, type Pool } from "pg";
@@ -36,6 +37,12 @@ const outside = vi.hoisted(() => ({
   observing: undefined as
     | typeof import("@/test/spend-comparison").observing
     | undefined,
+  /** The next archive's transaction waits for it after its writes. */
+  archivePause: undefined as
+    | ((
+        tx: import("@sokosumi/database").Prisma.TransactionClient,
+      ) => Promise<void>)
+    | undefined,
 }));
 vi.mock("@vercel/functions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@vercel/functions")>();
@@ -51,6 +58,27 @@ vi.mock("@vercel/functions", async (importOriginal) => {
   };
 });
 vi.unmock("@/lib/db/prisma");
+/** `sokoBotControlPlane.archive`'s conflict message: its transaction's. */
+const ARCHIVE_CONFLICT = "Soko Bot archive collided with active work";
+// The production archive's transaction, held after its own writes when a
+// race asks: the end-first order. No statement of its own.
+vi.mock("@/lib/db/transaction", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db/transaction")>();
+  return {
+    ...actual,
+    serializableTransaction: ((run, conflictMessage, timing) =>
+      actual.serializableTransaction(
+        async (tx) => {
+          const result = await run(tx);
+          const pause = outside.archivePause;
+          if (pause && conflictMessage === ARCHIVE_CONFLICT) await pause(tx);
+          return result;
+        },
+        conflictMessage,
+        timing,
+      )) satisfies typeof actual.serializableTransaction,
+  };
+});
 // The step every refund takes, on `origin/main` and now: a case makes the
 // first one wait, inside its transaction, after its rows. No statement of its own.
 vi.mock("@/helpers/compensating-refund", async (importOriginal) => {
@@ -96,6 +124,25 @@ const base = baseFile(
   { debitMoved: false },
 );
 
+/** What a case leaves that does not name a schema: all of it but the statements. */
+function sameOnBothLayouts(observed: unknown) {
+  const { statements: _named, ...rest } = observed as Record<string, unknown>;
+  return rest;
+}
+
+/** The same case as today's layout recorded it. */
+function recordedOnToday(splitKey: string): unknown {
+  const todayKey = splitKey.replace(/^split layout, /, "today's layout, ");
+  const recorded = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("./refund.base.json", import.meta.url)),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  if (!(todayKey in recorded)) throw new Error(`No case "${todayKey}"`);
+  return recorded[todayKey];
+}
+
 /** Core's modules as a fresh start in this environment loads them. */
 async function load(env: Record<string, string>) {
   delete (globalThis as { coreDatabase?: unknown }).coreDatabase;
@@ -111,7 +158,8 @@ async function load(env: Record<string, string>) {
   const { workspaceRepository } = await import(
     "@sokosumi/database/repositories"
   );
-  const { CMO_SOKO_BOT_VERSION_IDS } = await import("@sokosumi/soko-bot");
+  const { CMO_SOKO_BOT_VERSION_IDS, DEFAULT_SOKO_BOT_VERSION_ID } =
+    await import("@sokosumi/soko-bot");
   const { refundJob } = await import("@/services/job-refund");
   const { JOB_SYNC_TRANSACTION_OPTIONS } = await import(
     "@/services/job-sync-state.service"
@@ -121,8 +169,38 @@ async function load(env: Record<string, string>) {
   );
   const x402 = await import("@/services/task-x402-payment.refund");
   const { creditViewForRequest } = await import("./view");
+  const { refund, COMPENSATED_SPEND_CONSUMPTIONS_SELECT } = await import(
+    "./refund"
+  );
+  const { networkUsesSharedSchema } = await import("@/lib/db/network-scope");
+  const { serializableTransaction } = await import("@/lib/db/transaction");
+  const { isPrismaTransactionConflict } = await import("@/helpers/prisma");
+  const { sokoBotControlPlane } = await import(
+    "@/services/soko-bot-control-plane.service"
+  );
+  const cusoCredits = await import("@/helpers/cuso-project-credits");
+  const { createCompensatingRefund } = await import(
+    "@/helpers/compensating-refund"
+  );
+  const { LIVE_CUSO_WHERE } = await import("@/services/cmo-cuso.service");
   const { observing } = outside;
   if (!observing) throw new Error("No pool reports to a recorder");
+  type Tx = import("@sokosumi/database").Prisma.TransactionClient;
+  /** The test's own pause inside a transaction, after its writes. */
+  type Pause = (tx: Tx) => Promise<void>;
+  /**
+   * The transaction a refund's payer opens: the default client's on today's
+   * layout, as on `origin/main`; the Network's own on the split layout, one
+   * attempt, Read Committed, 5 s, as the claim's `prisma.$transaction`.
+   */
+  function payerTransaction<T>(run: (tx: Tx) => Promise<T>): Promise<T> {
+    if (networkUsesSharedSchema()) return prisma.$transaction(run);
+    // Every model below `refund` is a Network model; the Cuso check is raw.
+    return createNetworkScope("mainnet").netTransactionOnce(
+      (tx) => run(tx as unknown as Tx),
+      { timeout: 5_000 },
+    );
+  }
   return {
     observing,
     fixture,
@@ -130,6 +208,12 @@ async function load(env: Record<string, string>) {
     createNetworkScope,
     createPersonalWorkspace,
     workspaceRepository,
+    LIVE_CUSO_WHERE,
+    payerTransaction,
+    serializableTransaction,
+    isPrismaTransactionConflict,
+    writeOffUnlessLiveCuso: cusoCredits.writeOffUnlessLiveCuso,
+    createCompensatingRefund,
     cusoVersionId: CMO_SOKO_BOT_VERSION_IDS[0],
     /** The history readers as the routes call them, through the Mainnet billing view. */
     readers: creditViewForRequest(createNetworkScope("mainnet")),
@@ -159,6 +243,71 @@ async function load(env: Record<string, string>) {
           operatorId,
           reason: "node_unreachable",
         }),
+      /**
+       * `refund` as its payers hand it a transaction: the default client's on
+       * today's layout, as on `origin/main`; on the split layout the
+       * Network's own, where the Cuso check must reach the shared `soko_bot`
+       * (Codex's finding 1 on #8634). One attempt, Read Committed, 5 s: the
+       * claim's `prisma.$transaction` on `origin/main`.
+       */
+      seam: (chargeId: string) => {
+        const scope = createNetworkScope("mainnet");
+        const run = async (tx: Tx) => {
+          const charge = await tx.transaction.findUniqueOrThrow({
+            where: { id: chargeId },
+            select: {
+              amount: true,
+              userId: true,
+              organizationId: true,
+              ...COMPENSATED_SPEND_CONSUMPTIONS_SELECT,
+            },
+          });
+          return await refund({
+            scope,
+            tx,
+            charge,
+            referenceId: `seam:${chargeId}`,
+            record: `Charge ${chargeId}`,
+          });
+        };
+        return payerTransaction(run);
+      },
+      /**
+       * A Cuso's archive: `sokoBotControlPlane.archive` itself, by an owner
+       * of his Organization, its transaction held after its writes when
+       * `pause` is given. It locks his row (`FOR UPDATE`) before it forfeits.
+       */
+      archive: async (
+        sokoBotId: string,
+        owner: { userId: string; workspaceId: string },
+        pause?: Pause,
+      ) => {
+        outside.archivePause = pause;
+        try {
+          return await sokoBotControlPlane.archive(
+            owner.userId,
+            owner.workspaceId,
+            { kind: "id", sokoBotId },
+          );
+        } finally {
+          outside.archivePause = undefined;
+        }
+      },
+      /** A version change off CMO: its credit statements, as the control plane runs them. */
+      leaveCmo: (sokoBotId: string, pause?: Pause) =>
+        serializableTransaction(async (tx) => {
+          await cusoCredits.forfeitCusoProjectCreditsIfLeavingCmo(
+            sokoBotId,
+            DEFAULT_SOKO_BOT_VERSION_ID,
+            tx,
+          );
+          await tx.sokoBot.updateMany({
+            where: { id: sokoBotId, archivedAt: null },
+            data: { versionId: DEFAULT_SOKO_BOT_VERSION_ID },
+          });
+          await pause?.(tx);
+          return "committed";
+        }, "Soko Bot version change collided with active work"),
     },
   };
 }
@@ -179,7 +328,7 @@ interface Part {
   cents: bigint;
 }
 
-type Kind = "job" | "claim" | "x402";
+type Kind = "job" | "claim" | "x402" | "seam";
 
 /**
  * People, Organizations, credits, charges and the records they paid for,
@@ -203,6 +352,8 @@ function createWorld(loaded: Loaded) {
     jobIds: [] as string[],
     claimIds: [] as string[],
     paymentIds: [] as string[],
+    /** Charges refunded straight through `refund` (the seam). */
+    seamIds: [] as string[],
     payers: [] as Payer[],
   };
   const name = (id: string, as: string) => {
@@ -284,6 +435,8 @@ function createWorld(loaded: Loaded) {
   return {
     labels,
     made,
+    grant,
+    project,
 
     /** A person in their personal workspace, with a Project and two pool buckets. */
     async person(as: string): Promise<Payer> {
@@ -413,6 +566,10 @@ function createWorld(loaded: Loaded) {
       x402Status: "PENDING" | "VERIFIED" = "PENDING",
     ): Promise<string> {
       const db = mainnet();
+      if (kind === "seam") {
+        made.seamIds.push(chargeId);
+        return chargeId;
+      }
       if (kind === "claim") {
         const { id } = await db.taskPaymentClaim.create({
           data: {
@@ -640,6 +797,7 @@ async function observe(
     ...world.made.jobIds,
     ...world.made.claimIds,
     ...world.made.paymentIds,
+    ...world.made.seamIds,
   ];
   expect(
     log.filter(
@@ -892,6 +1050,7 @@ const CALLERS = [
   ["job", "a paid Job (Job sync)"],
   ["claim", "a Cardano Task payment claim"],
   ["x402", "a node-refused Task x402 payment"],
+  ["seam", "a refund in its payer's transaction"],
 ] as const;
 
 describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
@@ -935,11 +1094,24 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
       const { callers } = loaded;
       if (kind === "job") return () => callers.job(recordId);
       if (kind === "claim") return () => callers.claim(recordId);
+      if (kind === "seam") return () => callers.seam(recordId);
       return () => callers.x402Refusal(recordId);
     }
 
     describe.each(CALLERS)("%s: %s", (kind, caller) => {
       const name = (what: string) => key(`${caller}, ${what}`);
+      /**
+       * As recorded; and on the split layout the seam answers and leaves
+       * the rows today's layout does, its statements aside.
+       */
+      const expectCase = (caseKey: string, observed: unknown) => {
+        base.expectAsOnBase(caseKey, observed);
+        if (kind === "seam" && onSplitLayout) {
+          expect(sameOnBothLayouts(observed)).toEqual(
+            sameOnBothLayouts(recordedOnToday(caseKey)),
+          );
+        }
+      };
 
       it(
         "gives a personal charge back to the pool",
@@ -951,7 +1123,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               { bucket: "later of person", cents: CREDIT },
             ]);
             const id = await world.record(kind, "record", payer, chargeId);
-            base.expectAsOnBase(
+            expectCase(
               name("a personal charge"),
               await observe(loaded, world, refundOf(kind, id)),
             );
@@ -970,7 +1142,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             ]);
             const id = await world.record(kind, "record", payer, chargeId);
             await world.expire(payer);
-            base.expectAsOnBase(
+            expectCase(
               name("after the buckets expired"),
               await observe(loaded, world, refundOf(kind, id)),
             );
@@ -990,7 +1162,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
                 { bucket: "pool of Organization", cents: CREDIT },
               ]);
               const id = await world.record(kind, "record", payer, chargeId);
-              base.expectAsOnBase(
+              expectCase(
                 name(`an Organization charge, Project and pool, ${cuso} Cuso`),
                 await observe(loaded, world, refundOf(kind, id)),
               );
@@ -1011,8 +1183,8 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             const id = await world.record(kind, "record", payer, chargeId);
             const first = await observe(loaded, world, refundOf(kind, id));
             const second = await observe(loaded, world, refundOf(kind, id));
-            base.expectAsOnBase(name("asked twice, first"), first);
-            base.expectAsOnBase(name("asked twice, second"), second);
+            expectCase(name("asked twice, first"), first);
+            expectCase(name("asked twice, second"), second);
           }),
         CASE_TIMEOUT,
       );
@@ -1067,7 +1239,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               release();
               return { first: await first, second: await second };
             });
-            base.expectAsOnBase(name("asked twice at once"), observed);
+            expectCase(name("asked twice at once"), observed);
           }),
         CASE_TIMEOUT,
       );
@@ -1084,7 +1256,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
               { userId: null },
             );
             const id = await world.record(kind, "record", payer, chargeId);
-            base.expectAsOnBase(
+            expectCase(
               name("a pool charge with no member"),
               await observe(loaded, world, refundOf(kind, id)),
             );
@@ -1099,7 +1271,7 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
             const payer = await world.person("person");
             const chargeId = await world.charge("person", payer, []);
             const id = await world.record(kind, "record", payer, chargeId);
-            base.expectAsOnBase(
+            expectCase(
               name("a charge of zero"),
               await observe(loaded, world, refundOf(kind, id)),
             );
@@ -1145,5 +1317,475 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
         CASE_TIMEOUT,
       );
     });
+  },
+);
+
+/** Cents left in one Project's buckets: granted, refunded, minus every consumption. */
+function projectCentsLeft(rows: Rows, projectId: string): bigint {
+  const ids = new Set(
+    rows.buckets
+      .filter((bucket) => bucket.projectId === projectId)
+      .map((bucket) => bucket.id),
+  );
+  const granted = rows.buckets
+    .filter((bucket) => ids.has(bucket.id))
+    .reduce((sum, bucket) => sum + bucket.amount, 0n);
+  const used = rows.consumptions
+    .filter((consumption) => ids.has(consumption.bucketId))
+    .reduce((sum, consumption) => sum + consumption.amount, 0n);
+  return granted - used;
+}
+
+/**
+ * The statement a session runs while PostgreSQL reports it waiting for the
+ * held backend: the write that serializes the two. Within 3 s, or the race
+ * has no waiter.
+ */
+async function waiterOn(heldPid: number): Promise<string> {
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    for (let tries = 0; tries < 120; tries += 1) {
+      const { rows } = await client.query<{ query: string }>(
+        `SELECT query FROM pg_stat_activity WHERE datname = current_database() AND $1::int = ANY(pg_blocking_pids(pid))`,
+        [heldPid],
+      );
+      const [row] = rows;
+      if (row) return row.query.replace(/\s+/g, " ").slice(0, 60);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("Nobody waited for the held transaction");
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * An answer or a failure; an expired transaction's message without the
+ * milliseconds it ran, which vary by run (its deadline is the case's point).
+ */
+const settle = (work: Promise<unknown>) =>
+  work.then(
+    (answer) => ({ answer }),
+    (error: unknown) => {
+      const threw = failure(error);
+      return {
+        threw: {
+          ...threw,
+          message:
+            typeof threw.message === "string"
+              ? threw.message.replace(
+                  /however \d+ ms passed/,
+                  "however more than 5000 ms passed",
+                )
+              : threw.message,
+        },
+      };
+    },
+  );
+
+const ENDS = [
+  ["archive", "a Cuso's archive"],
+  ["leaveCmo", "a version change off CMO"],
+] as const;
+const ORDERS = ["the refund first", "the end first"] as const;
+const HOLDS = [
+  ["a short hold", 250],
+  // Past the 5 s every transaction here may run: the holder's own deadline ends it.
+  ["a 6.25 s hold", 6_250],
+] as const;
+/**
+ * Opt-in, as the hire's lock case (`job-hire-network.postgres.test.ts`):
+ * while a Serializable holder waits past its 5 s deadline, PostgreSQL keeps
+ * the predicate locks of every Serializable transaction the other workers
+ * commit (the lock table is the cluster's), and files that write 1,000 rows
+ * that way beside it run out of shared memory (53200). Run them on their own:
+ * RUN_HIRE_LOCK_HOLD=true with the command above.
+ */
+const runsHold = (holdMs: number) =>
+  holdMs < 5_000 || process.env.RUN_HIRE_LOCK_HOLD === "true";
+
+describe.runIf(enabled)(
+  "the refund's Cuso check against a Cuso's end, on a deployment with NETWORK=Mainnet (PostgreSQL)",
+  () => {
+    let loaded: Loaded;
+    let setup: Promise<void> | undefined;
+    beforeAll(() => {
+      setup = (async () => {
+        loaded = await load({ NETWORK: "Mainnet", ...databaseEnv() });
+      })();
+      return setup;
+    }, SETUP_TIMEOUT);
+    afterAll(() => setup?.catch(() => undefined), SETUP_TIMEOUT);
+
+    async function withWorld(run: (world: World) => Promise<void>) {
+      const controls = await controlRows();
+      const world = createWorld(loaded);
+      try {
+        await run(world);
+      } finally {
+        await world.remove();
+      }
+      expect(await controlRows()).toEqual(controls);
+    }
+
+    /**
+     * The first holds the Cuso's row, uncommitted, after its writes; the
+     * second starts and PostgreSQL reports it waiting for that backend; the
+     * hold runs from then; then the first goes on to its commit.
+     */
+    async function race(
+      order: (typeof ORDERS)[number],
+      end: (typeof ENDS)[number][0],
+      sokoBotId: string,
+      chargeId: string,
+      holdMs: number,
+      owner: { userId: string; workspaceId: string },
+    ) {
+      const { callers } = loaded;
+      let reached = (_pid: number) => {};
+      let release = () => {};
+      const atHold = new Promise<number>((resolve) => {
+        reached = resolve;
+      });
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const ending = (pause?: Parameters<typeof callers.leaveCmo>[1]) =>
+        end === "archive"
+          ? callers.archive(sokoBotId, owner, pause)
+          : callers.leaveCmo(sokoBotId, pause);
+      let first: Promise<unknown>;
+      if (order === "the refund first") {
+        outside.hold = { reached, release: released };
+        first = settle(callers.seam(chargeId));
+      } else {
+        let paused = false;
+        first = settle(
+          ending(async (tx) => {
+            // A retry of the end runs on without the hold.
+            if (paused) return;
+            paused = true;
+            const [backend] =
+              await tx.$queryRawUnsafe<{ pid: number }[]>(HELD_BACKEND_SQL);
+            reached(backend?.pid ?? -1);
+            await released;
+          }),
+        );
+      }
+      const heldPid = await Promise.race([atHold, first.then(() => null)]);
+      if (heldPid === null) {
+        outside.hold = undefined;
+        throw new Error(
+          `The first stopped before its hold: ${JSON.stringify(await first)}`,
+        );
+      }
+      // The second opens a second later, so its own 5 s deadline falls well
+      // after the holder's: which of the two a long hold ends is not left to
+      // a few milliseconds.
+      // A short hold ends well before either deadline and needs no gap: the
+      // second opens at once, so the holder pins the predicate locks of
+      // other workers' Serializable transactions (see `runsHold`) for less.
+      if (holdMs > 5_000) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+      let secondDoneAt = 0;
+      const second = settle(
+        order === "the refund first" ? ending() : callers.seam(chargeId),
+      ).finally(() => {
+        secondDoneAt = Date.now();
+      });
+      const waiter = await waiterOn(heldPid);
+      const waiting = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, holdMs));
+      release();
+      const answers = { first: await first, second: await second };
+      return {
+        ...answers,
+        waiter,
+        // The waiter went on only once the holder let go: at its release, or
+        // at the holder's own deadline before it.
+        waiterWentOnDuringTheHold: secondDoneAt - waiting < holdMs,
+      };
+    }
+
+    describe.each(ENDS)("%s: %s", (end, what) => {
+      for (const order of ORDERS) {
+        for (const [hold, holdMs] of HOLDS) {
+          it.runIf(runsHold(holdMs))(
+            `${order}, ${hold}: no refunded Project credit outlives the Cuso`,
+            () =>
+              withWorld(async (world) => {
+                const payer = await world.organization("Organization", "live");
+                // The whole Project bucket and one pool credit: before the
+                // refund the Project has nothing left to write off.
+                const chargeId = await world.charge("Organization", payer, [
+                  { bucket: "Project of Organization", cents: CREDIT },
+                  { bucket: "pool of Organization", cents: CREDIT },
+                ]);
+                await world.record("seam", "record", payer, chargeId);
+                const [sokoBotId] = world.made.sokoBotIds;
+                if (!sokoBotId) throw new Error("No Cuso");
+                // Only an owner of the Organization may archive its Cuso.
+                await loaded.prisma.member.updateMany({
+                  where: {
+                    userId: payer.userId,
+                    organizationId: payer.organizationId ?? "",
+                  },
+                  data: { role: "owner" },
+                });
+                const observed = await observe(loaded, world, () =>
+                  race(order, end, sokoBotId, chargeId, holdMs, payer),
+                );
+                // The race ran: a waiter on the held row, both parties settled.
+                expect(observed).not.toHaveProperty("outcome.threw");
+                base.expectAsOnBase(
+                  `${LAYOUT}, NETWORK=Mainnet: the refund against ${what}, ${order}, ${hold}`,
+                  observed,
+                );
+                const rows = await world.rows();
+                const [bot] = await loaded.prisma.sokoBot.findMany({
+                  where: { id: sokoBotId },
+                  select: { archivedAt: true, versionId: true },
+                });
+                const ended =
+                  bot?.archivedAt != null ||
+                  bot?.versionId !== loaded.cusoVersionId;
+                if (ended) {
+                  expect(projectCentsLeft(rows, payer.projectId)).toBe(0n);
+                }
+              }),
+            CASE_TIMEOUT,
+          );
+        }
+      }
+    });
+
+    it(
+      "touches exactly the rows LIVE_CUSO_WHERE selects, and writes off a Project it matched none in",
+      () =>
+        withWorld(async (world) => {
+          const { prisma } = loaded;
+          const payer = await world.organization("Matrix", "none");
+          const owner = { organizationId: payer.organizationId ?? "" };
+          // Two live Cusos in one Project: the Project index is not unique.
+          const kinds = [
+            "live Cuso",
+            "two live Cusos",
+            "archived Cuso",
+            "deleted Cuso",
+            "bot of another version",
+            "no bot",
+          ] as const;
+          const projects = new Map<string, string>();
+          for (const kind of kinds) {
+            const projectId = await world.project(payer.workspaceId, kind);
+            projects.set(kind, projectId);
+            await world.grant(`Project ${kind}`, owner, CREDIT, { projectId });
+            if (kind === "no bot") continue;
+            for (let n = kind === "two live Cusos" ? 2 : 1; n > 0; n -= 1) {
+              const bot = await prisma.sokoBot.create({
+                data: {
+                  workspaceId: payer.workspaceId,
+                  projectId,
+                  userId: null,
+                  createdByUserId: payer.userId,
+                  versionId:
+                    kind === "bot of another version"
+                      ? "v34"
+                      : loaded.cusoVersionId,
+                  name: kind,
+                  ...(kind === "archived Cuso" && { archivedAt: new Date() }),
+                  ...(kind === "deleted Cuso" && { deletedAt: new Date() }),
+                },
+                select: { id: true },
+              });
+              world.made.sokoBotIds.push(bot.id);
+            }
+          }
+          // Bots no Project's check may touch: a person's, the workspace's
+          // (no Project), on CMO's version. The owner CHECK allows no row
+          // with both a person and a Project, so `"userId" IS NULL` decides
+          // nothing a valid row can hold.
+          for (const as of ["person", "workspace"] as const) {
+            const bot = await prisma.sokoBot.create({
+              data: {
+                workspaceId: payer.workspaceId,
+                projectId: null,
+                userId: as === "person" ? payer.userId : null,
+                createdByUserId: payer.userId,
+                versionId: loaded.cusoVersionId,
+                name: `${as}'s bot`,
+              },
+              select: { id: true },
+            });
+            world.made.sokoBotIds.push(bot.id);
+          }
+          const old = new Date("2000-01-01T00:00:00.000Z");
+          const seen = [];
+          for (const [kind, projectId] of [
+            ...projects,
+            ["the Organization's Project, no bot", payer.projectId] as const,
+          ]) {
+            await prisma.sokoBot.updateMany({
+              where: { id: { in: world.made.sokoBotIds } },
+              data: { updatedAt: old },
+            });
+            const selected = await prisma.sokoBot.findMany({
+              where: { ...loaded.LIVE_CUSO_WHERE, projectId },
+              select: { id: true },
+            });
+            await loaded.payerTransaction((tx) =>
+              loaded.writeOffUnlessLiveCuso(projectId, tx),
+            );
+            const touched = await prisma.sokoBot.findMany({
+              where: {
+                id: { in: world.made.sokoBotIds },
+                updatedAt: { not: old },
+              },
+              select: { id: true },
+            });
+            const left = projectCentsLeft(await world.rows(), projectId);
+            seen.push({ kind, touched: touched.length, left: left.toString() });
+            expect(touched.map((row) => row.id).sort(), kind).toEqual(
+              selected.map((row) => row.id).sort(),
+            );
+            // A Project whose Cuso lives keeps its credit; any other is written off.
+            expect(left, kind).toBe(selected.length > 0 ? CREDIT : 0n);
+          }
+          expect(seen.map(({ kind, touched }) => [kind, touched])).toEqual([
+            ["live Cuso", 1],
+            ["two live Cusos", 2],
+            ["archived Cuso", 0],
+            ["deleted Cuso", 0],
+            ["bot of another version", 0],
+            ["no bot", 0],
+            ["the Organization's Project, no bot", 0],
+          ]);
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "orders a refund before the write-off that drains it when both share a millisecond, 1000 times",
+      () =>
+        withWorld(async (world) => {
+          const payer = await world.organization("Order", "none");
+          const { organizationId } = payer;
+          if (!organizationId) throw new Error("No Organization");
+          // A Project with no credits and no Cuso: each refund's write-off
+          // drains exactly the bucket that refund made.
+          const projectId = await world.project(payer.workspaceId, "Order");
+          const refundIds: string[] = [];
+          // One millisecond for every row, after the fixture's own grants:
+          // their order is their ids' alone.
+          const at = new Date(Date.now() + 1_000);
+          vi.useFakeTimers({ toFake: ["Date"], now: at });
+          try {
+            for (let n = 0; n < 1000; n += 1) {
+              refundIds.push(
+                await loaded.payerTransaction((tx) =>
+                  loaded.createCompensatingRefund(tx, {
+                    amount: CREDIT,
+                    actorUserId: payer.userId,
+                    organizationId,
+                    referenceId: `order:${n}`,
+                    consumptions: [{ amount: CREDIT, bucket: { projectId } }],
+                  }),
+                ),
+              );
+            }
+          } finally {
+            vi.useRealTimers();
+          }
+          // The ledger's order, `(createdAt, id)`: each refund, then its write-off.
+          const rows = await loaded
+            .createNetworkScope("mainnet")
+            .networkDb.transaction.findMany({
+              where: { organizationId, createdAt: at },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: { id: true, amount: true },
+            });
+          expect(rows).toHaveLength(2_000);
+          expect(
+            rows.filter((_, i) => i % 2 === 0).map((row) => row.id),
+          ).toEqual(refundIds);
+          expect(rows.map((row) => row.amount)).toEqual(
+            rows.map((_, i) => (i % 2 === 0 ? CREDIT : -CREDIT)),
+          );
+          // Credit History, newest first: the last write-off above its refund.
+          const page = await loaded.readers.page(
+            {
+              scope: "workspace",
+              userContext: {
+                source: "context",
+                userId: payer.userId,
+                organizationId,
+              },
+              workspaceContext: {
+                workspaceId: payer.workspaceId,
+                userId: null,
+                organizationId,
+              },
+              from: at,
+              to: new Date(at.getTime() + 1),
+            },
+            { take: 2 },
+          );
+          expect(page.rows.map((row) => [row.id, row.amount])).toEqual([
+            [rows[1_999]?.id, -CREDIT],
+            [rows[1_998]?.id, CREDIT],
+          ]);
+        }),
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "fails a Cuso check on a stale Serializable snapshot as a conflict the retry wrapper recognizes, and commits on the retry",
+      () =>
+        withWorld(async (world) => {
+          const { prisma } = loaded;
+          const payer = await world.organization("Retry", "live");
+          const [sokoBotId] = world.made.sokoBotIds;
+          if (!sokoBotId) throw new Error("No Cuso");
+          const failures: unknown[] = [];
+          let attempts = 0;
+          // The post-ending write-off's wrapper and message
+          // (`revokeSubscriptionsLeftByEnding`): the one retry around the check.
+          await loaded.serializableTransaction(async (tx) => {
+            attempts += 1;
+            // The snapshot is taken here; another session then writes Cuso's row.
+            await tx.$queryRawUnsafe("SELECT 1");
+            if (attempts === 1) {
+              await prisma.sokoBot.update({
+                where: { id: sokoBotId },
+                data: { updatedAt: new Date() },
+              });
+            }
+            try {
+              await loaded.writeOffUnlessLiveCuso(payer.projectId, tx);
+            } catch (error) {
+              failures.push(error);
+              throw error;
+            }
+          }, "The write-off raced another write to the same credits");
+          expect(attempts).toBe(2);
+          expect(failures).toHaveLength(1);
+          const [stale] = failures;
+          // Raw SQL on the split layout: Prisma's P2010 with SQLSTATE 40001,
+          // where the model call on today's layout answers P2034.
+          expect(failure(stale)).toMatchObject(
+            onSplitLayout
+              ? { code: "P2010", message: expect.stringContaining("40001") }
+              : { code: "P2034" },
+          );
+          expect(loaded.isPrismaTransactionConflict(stale)).toBe(true);
+          // The retry saw the Cuso live: the Project keeps its credit.
+          expect(projectCentsLeft(await world.rows(), payer.projectId)).toBe(
+            CREDIT,
+          );
+        }),
+      CASE_TIMEOUT,
+    );
   },
 );

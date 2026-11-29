@@ -38,6 +38,7 @@ export function SeoBriefSummary({
   const loading = brief === undefined && !model.brief?.error;
   // A failed read without a saved brief: the button retries the read instead of opening an empty editor.
   const failed = !brief?.revision && Boolean(model.brief?.error);
+  const retrying = loading && model.brief?.retrying;
   const pageGoals = (brief?.pages ?? []).flatMap((goal) => {
     if (
       !model.data.scope.pageIds.includes(goal.pageId) ||
@@ -74,17 +75,18 @@ export function SeoBriefSummary({
           <p className="text-muted-foreground text-sm">{t("brief.empty")}</p>
         )
       ) : null}
-      {model.data.availableActions.canEdit && !loading ? (
+      {model.data.availableActions.canEdit && (!loading || retrying) ? (
         <Button
           type="button"
           size="sm"
           variant="link"
           className="h-auto px-0"
+          loading={retrying}
           onClick={failed ? () => void model.brief?.reload() : edit}
         >
           {brief?.revision
             ? t("brief.edit")
-            : failed
+            : failed || retrying
               ? t("brief.retry")
               : t("brief.add")}
         </Button>
