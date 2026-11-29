@@ -45,9 +45,12 @@ export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
       if (eventId) jump(eventId);
     }
     // One pending check at a time; the cleanup clears it.
-    function checkLater() {
+    function schedule(check: () => void, delay: number) {
       clearTimeout(timer);
-      timer = setTimeout(jumpToHash, 0);
+      timer = setTimeout(check, delay);
+    }
+    function checkLater() {
+      schedule(jumpToHash, 0);
     }
 
     jumpToHash();
@@ -56,13 +59,15 @@ export function useTaskCommentHashJump(onJump: (eventId: string) => void) {
     const navigation = "navigation" in window ? window.navigation : null;
     window.addEventListener("hashchange", checkLater, { signal });
     window.addEventListener("popstate", checkLater, { signal });
+    let poll: ReturnType<typeof setInterval> | undefined;
     if (navigation) {
       navigation.addEventListener("currententrychange", checkLater, { signal });
+    } else {
+      poll = setInterval(jumpToHash, HASH_POLL_MS);
     }
-    const poll = navigation ? undefined : setInterval(jumpToHash, HASH_POLL_MS);
     return () => {
-      clearTimeout(timer);
       clearInterval(poll);
+      clearTimeout(timer);
       listeners.abort();
     };
   }, []);
