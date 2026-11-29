@@ -489,19 +489,19 @@ export function OrganizationChatList({
     if (room !== directBot) return props;
     return {
       ...props,
-      // Under the name, as the bot row had it. The avatar announces it.
+      // Under the name, as the bot row had it, and said after the name.
       // Until the bot row's first status (the server has none) the line holds
       // its height, so the words arrive without moving the rows.
       status: undefined,
-      subtitle: (
-        <span aria-hidden>
-          {liveSokoBot && liveSokoBot.id === directBotId ? (
+      subtitle:
+        liveSokoBot && liveSokoBot.id === directBotId ? (
+          <>
+            <span className="sr-only">, </span>
             <SokoBotStatusLine bot={liveSokoBot} />
-          ) : (
-            "\u00a0"
-          )}
-        </span>
-      ),
+          </>
+        ) : (
+          <span aria-hidden>{"\u00a0"}</span>
+        ),
       trailingLink: dismissSheetOnNavigate ? (
         <SheetClose asChild>{teamLink}</SheetClose>
       ) : (

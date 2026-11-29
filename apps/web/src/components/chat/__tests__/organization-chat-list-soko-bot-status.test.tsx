@@ -156,9 +156,12 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     expect(harnessRowProps.get("bot-direct")).toMatchObject({
       href: "/chat/rooms/bot-direct",
     });
-    expect(
-      within(row).getByText("App.Sidebar.Content.SokoBot.ready"),
-    ).toBeInTheDocument();
+    // Spoken where it is seen, after the name: "Juno, Ready".
+    const words = within(row).getByText("App.Sidebar.Content.SokoBot.ready");
+    expect(words.closest("[aria-hidden]")).toBeNull();
+    expect(words.parentElement).toHaveTextContent(
+      ", App.Sidebar.Content.SokoBot.ready",
+    );
     const team = within(row).getByRole("link", {
       name: "App.Sidebar.Content.SokoBot.team",
     });

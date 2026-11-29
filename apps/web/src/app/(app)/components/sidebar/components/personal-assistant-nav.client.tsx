@@ -9,9 +9,8 @@ import { use } from "react";
 import { SokoBotDirectRowContext } from "@/components/chat/personal-assistant-chrome-store";
 import { useNavPathname } from "@/components/navigation-progress.client";
 import { BotFace } from "@/components/soko-bot/bot-face";
-import { SOKO_BOT_STATUS_TONE } from "@/components/soko-bot/soko-bot-badges";
+import { SOKO_BOT_DOT_CLASS } from "@/components/soko-bot/soko-bot-badges";
 import { SokoBotStatusLine } from "@/components/soko-bot/soko-bot-status-line";
-import { STATUS_TONE_DOT_CLASS } from "@/components/soko-bot/status-badge";
 import { SheetClose } from "@/components/ui/sheet";
 import {
   SidebarGroup,
@@ -241,7 +240,7 @@ function LiveBotFace({ bot }: { bot: SidebarSokoBotLive }) {
         data-slot="soko-bot-status-dot"
         className={cn(
           "ring-sidebar absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2",
-          STATUS_TONE_DOT_CLASS[SOKO_BOT_STATUS_TONE[bot.status]],
+          SOKO_BOT_DOT_CLASS[bot.status],
         )}
       />
     </span>
