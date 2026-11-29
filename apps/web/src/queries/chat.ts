@@ -75,5 +75,7 @@ export const chatQueryKeys = {
     source: unknown,
     descriptorIds: readonly string[],
   ) => chatKey(scope, "results", source, descriptorIds),
+  taskLinkCard: (scope: ChatQueryScopeInput, taskRef: string) =>
+    chatKey(scope, "task-link-card", taskRef),
   sokoBotConnectPrompt: () => chatKey({}, "soko-bot-connect-prompt"),
 } as const;
