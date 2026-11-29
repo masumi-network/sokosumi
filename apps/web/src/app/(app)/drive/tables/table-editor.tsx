@@ -20,6 +20,7 @@ import type {
   TableRow,
   TableView,
 } from "@sokosumi/core-client";
+import { encodeTableCsv } from "@sokosumi/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -104,7 +105,7 @@ import { moveIdToSlot } from "@/lib/utils/move-id";
 import { TableAppendCsv } from "./table-append-csv";
 import { TableCell, TableUpdatedCell } from "./table-cell";
 import { TableColumnDialog } from "./table-column-dialog";
-import { tableCsv } from "./table-csv";
+import { tableRows } from "./table-csv";
 import { TableFindReplace } from "./table-find-replace";
 import { cellWrap, columnWidth } from "./table-layout";
 import { createTableMutations, isTableRejection } from "./table-mutations";
@@ -115,6 +116,7 @@ import {
   tableHistoryText,
   tableValueText,
 } from "./table-value";
+import { encodeTableXlsx } from "./table-xlsx";
 import { useColumnLayout } from "./use-column-layout";
 
 /**
@@ -628,18 +630,20 @@ function TableWorkspace({
     void setCursor(null);
     setSelected([]);
   }
-  async function handleExport() {
-    const csv = await tableCsv(table.id, columns, {
+  async function handleExport(format: "csv" | "xlsx") {
+    const rows = await tableRows(table.id, columns, {
       ...definition,
       archived: archivedRows,
     });
-    if (csv === null) throw new Error(t("exportLimit"));
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
+    if (rows === null) throw new Error(t("exportLimit"));
+    const file =
+      format === "csv"
+        ? new Blob([encodeTableCsv(rows)], { type: "text/csv;charset=utf-8" })
+        : await encodeTableXlsx(table.title, columns, rows);
+    const url = URL.createObjectURL(file);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${table.title}.csv`;
+    link.download = `${table.title}.${format}`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -861,8 +865,15 @@ function TableWorkspace({
                   {t("appendCsv.title")}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => void run(handleExport)}>
+              <DropdownMenuItem
+                onClick={() => void run(() => handleExport("csv"))}
+              >
                 {t("exportCsv")}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => void run(() => handleExport("xlsx"))}
+              >
+                {t("exportXlsx")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {/* A checkbox item, so assistive technology gets the mode too,
