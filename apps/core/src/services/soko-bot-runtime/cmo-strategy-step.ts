@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type CmoCalendarEntry,
+  cmoAppliesChanges,
   getSokoBotVersion,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -27,8 +28,18 @@ import {
   runtimeEvent,
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
+import {
+  applyCmoChange,
+  type CmoApplyOutcome,
+  loadPreviousAssistantReply,
+  ownerChatApproves,
+  ownerChatRequestsChange,
+} from "@/services/cmo-apply-changes.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
-import { findCusoForBot } from "@/services/cmo-cuso.service";
+import {
+  findCusoForBot,
+  startCmoProductionForProject,
+} from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
@@ -37,6 +48,7 @@ import {
 } from "@/services/cmo-plan-review.service";
 import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
 import {
+  approvedMarketingStrategy,
   cmoStrategyBrief,
   cmoStrategyStepTurn,
   listMarketingStrategyFiles,
@@ -107,6 +119,10 @@ export type StepEnd =
       toOwner: string;
       fixed: number;
       left: string[];
+      /** Approved base pinned before generation (O1/O2), verified by applyCmoChange. */
+      base?: { versionId: string; updatedAt: string } | null;
+      /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
+      apply?: CmoApplyOutcome;
     }
   | { state: "failed"; reason: string };
 
@@ -263,6 +279,10 @@ export interface StepContext {
   authorized: AuthorizedSokoBotRuntime;
   change: string | null;
   startedAt: number;
+  /** True only when G1 (direct owner chat) and G2 (explicit owner change request) both passed. */
+  ownerApply?: boolean;
+  /** Approved base pinned before generation so save_strategy never bleeds an unrelated pending proposal. */
+  pinnedBaseVersionId?: string | null;
 }
 
 /** One answer of the strong model, charged to the turn like its steps. */
@@ -394,6 +414,7 @@ async function save(
   context: StepContext,
   round: number,
   body: { part: "all" | "patch"; strategy: StrategyAnswer },
+  candidateId?: string | null,
 ): Promise<SaveOutcome> {
   try {
     const result = (await context.runtime.executeTool({
@@ -401,6 +422,12 @@ async function save(
       capability: "save_strategy",
       toolCallId: `${context.input.toolCallId}:save:${round}`,
       input: body,
+      ...(context.pinnedBaseVersionId
+        ? {
+            cmoBaseVersionId: context.pinnedBaseVersionId,
+            ...(candidateId ? { cmoCandidateId: candidateId } : {}),
+          }
+        : {}),
     })) as { versionId?: string; problems?: unknown };
     return {
       versionId: result.versionId ? String(result.versionId) : null,
@@ -418,16 +445,22 @@ async function save(
 /** Saves an answer the schema takes; an answer it refuses saves nothing. */
 export async function cmoSaveAnswer(
   context: Pick<StepContext, "runtime" | "input"> &
-    Partial<Pick<StepContext, "authorized">>,
+    Partial<Pick<StepContext, "authorized" | "pinnedBaseVersionId">>,
   round: number,
   part: "all" | "patch",
   strategy: StrategyAnswer,
   issues: readonly string[],
   checkCalendar: (versionId: string) => Promise<string[]> = (versionId) =>
     calendarChecks(context as StepContext, versionId),
+  candidateId?: string | null,
 ): Promise<SaveOutcome> {
   if (issues.length > 0) return { versionId: null, problems: [...issues] };
-  const saved = await save(context as StepContext, round, { part, strategy });
+  const saved = await save(
+    context as StepContext,
+    round,
+    { part, strategy },
+    candidateId,
+  );
   // The saved version is checked whole, whatever this save sent: a patch of
   // the goals alone must not read an open calendar problem as fixed.
   return saved.versionId
@@ -481,10 +514,22 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     select: { userMessage: true },
   });
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
-  // A change lands on the version a save builds on: its whole calendar, as
-  // the owner sees it once its posts are made.
+  // When an owner's chat change will apply live, pin the approved version
+  // BEFORE generation so an unrelated pending proposal never rides along (O2)
+  // and any concurrent approval during generation is caught as stale (O1).
+  const approved =
+    change && cuso && context.ownerApply
+      ? await approvedMarketingStrategy(cuso.projectId)
+      : null;
+  const pinnedBase = approved
+    ? { versionId: approved.id, updatedAt: approved.updatedAt.toISOString() }
+    : null;
+  if (pinnedBase) context.pinnedBaseVersionId = pinnedBase.versionId;
+  // A change lands on the pinned approved version when applying live, or on
+  // the newest working version otherwise.
   const working =
-    change && cuso ? await cmoWorkingStrategy(cuso.projectId, false) : null;
+    approved ??
+    (change && cuso ? await cmoWorkingStrategy(cuso.projectId, false) : null);
   const plan = parseMarketingPlan(working?.plan);
   // Hydrated as readMarketingPlan does for the owner: written pieces from
   // their Files (an approved article reads "draft", not "idea"), social
@@ -513,6 +558,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const context_ = await loadCmoMarketingContext(
     authorized.turn.sokoBotId,
     new Date(),
+    pinnedBase ? { executing: true } : {},
   );
   const system = cmoStrategyStepSystem(version);
   const messages: ModelMessage[] = [
@@ -520,11 +566,19 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   ];
   const first = await answer(context, system, messages);
   let last = first.message;
-  return cmoRepairLoop({
+  const result = await cmoRepairLoop({
     part: change ? "patch" : "all",
     first,
-    save: (round, strategy, issues) =>
-      cmoSaveAnswer(context, round, change ? "patch" : "all", strategy, issues),
+    save: (round, strategy, issues, candidateId) =>
+      cmoSaveAnswer(
+        context,
+        round,
+        change ? "patch" : "all",
+        strategy,
+        issues,
+        undefined,
+        candidateId,
+      ),
     mayRepair: () =>
       STEP_BUDGET_MS - (Date.now() - context.startedAt) >= REPAIR_MIN_MS,
     repair: async (round, problems) => {
@@ -554,6 +608,9 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       return repaired;
     },
   });
+  return result.state === "saved" && pinnedBase
+    ? { ...result, base: pinnedBase }
+    : result;
 }
 
 /** One answer of the model, fitted to the save's schema. */
@@ -578,6 +635,7 @@ export async function cmoRepairLoop(input: {
     round: number,
     strategy: StrategyAnswer,
     issues: readonly string[],
+    candidateId?: string | null,
   ) => Promise<SaveOutcome>;
   repair: (
     round: number,
@@ -589,7 +647,7 @@ export async function cmoRepairLoop(input: {
   // A new strategy's try is always whole. A change's try is the patch not
   // saved yet: a refused patch's corrections stay in it for the next try.
   let attempt = first.strategy;
-  let outcome = await input.save(1, attempt, first.issues);
+  let outcome = await input.save(1, attempt, first.issues, null);
   let saved: { versionId: string; problems: string[]; toOwner: string } | null =
     outcome.versionId
       ? {
@@ -610,7 +668,12 @@ export async function cmoRepairLoop(input: {
       withStrategyFix(attempt, fix.strategy, part === "patch"),
     );
     attempt = fitted.strategy;
-    outcome = await input.save(round + 1, attempt, fitted.issues);
+    outcome = await input.save(
+      round + 1,
+      attempt,
+      fitted.issues,
+      saved?.versionId ?? null,
+    );
     if (!outcome.versionId) continue;
     saved = {
       versionId: outcome.versionId,
@@ -737,12 +800,29 @@ export function cmoStrategyStepAnswer(
     problemsFixed: end.fixed,
     ...(end.left.length > 0 ? { problemsLeft: end.left } : {}),
   };
+  if (!strategyTurn && end.apply?.applied)
+    return {
+      ...saved,
+      toOwner: end.toOwner,
+      approved: true,
+      postsChanged: end.apply.receipts,
+      ...(end.apply.refused.length > 0
+        ? { postsNotChanged: end.apply.refused }
+        : {}),
+      next:
+        end.apply.receipts.length > 0
+          ? "The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says."
+          : "The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.",
+    };
   return strategyTurn
     ? { ...saved, endTurn: end.toOwner }
     : pending
       ? {
           ...saved,
           toOwner: end.toOwner,
+          ...(end.apply && !end.apply.applied
+            ? { notApplied: end.apply.reason }
+            : {}),
           upcomingPosts:
             "unchanged: they follow this version once the owner approves it",
           next: "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
@@ -752,6 +832,138 @@ export function cmoStrategyStepAnswer(
           toOwner: end.toOwner,
           next: "The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.",
         };
+}
+
+export interface OwnerApplyGateResult {
+  apply: boolean;
+  /** Set when this was an owner direct chat on an apply-enabled version, but intent did not approve auto-apply. */
+  declinedReason?: string;
+  /** Cached previous assistant reply for post-generation candidate verification. */
+  previousAssistantReply?: string;
+  costUsd: number;
+}
+
+/**
+ * Decides before generation whether this chat change carries the owner's
+ * direct approval (G1: top-level direct human owner/admin chat, never a
+ * background child, chained turn, teammate, or strategy turn; G2: fail-closed
+ * confirmation that the owner's message asked to apply this change now, not
+ * just options/advice/proposal).
+ */
+export async function resolveOwnerApplyGate(
+  input: {
+    turn: {
+      id: string;
+      versionId: string | null;
+      actingUserId: string | null;
+    };
+    strategyTurn: boolean;
+    change: string | null;
+    ownerMessage: string;
+  },
+  deps: {
+    approves?: typeof ownerChatApproves;
+    previousReply?: typeof loadPreviousAssistantReply;
+    requestsChange?: typeof ownerChatRequestsChange;
+  } = {},
+): Promise<OwnerApplyGateResult> {
+  if (
+    input.strategyTurn ||
+    !input.change ||
+    !input.turn.actingUserId ||
+    !cmoAppliesChanges(getSokoBotVersion(input.turn.versionId).skills)
+  ) {
+    return { apply: false, costUsd: 0 };
+  }
+  const approves = deps.approves ?? ownerChatApproves;
+  if (!(await approves(input.turn))) {
+    return { apply: false, costUsd: 0 };
+  }
+  const previousAssistantReply = await (
+    deps.previousReply ?? loadPreviousAssistantReply
+  )(input.turn.id);
+  const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
+    ownerMessage: input.ownerMessage,
+    proposedChange: input.change,
+    previousAssistantReply,
+  });
+  if (!intent.approved) {
+    return {
+      apply: false,
+      declinedReason: intent.reason,
+      costUsd: intent.costUsd,
+    };
+  }
+  return {
+    apply: true,
+    ...(previousAssistantReply ? { previousAssistantReply } : {}),
+    costUsd: intent.costUsd,
+  };
+}
+
+/**
+ * cmo-v28-apply: a chat change the owner's own message asked for is the
+ * approval, so Core applies it to the month's upcoming posts at once. A
+ * strategy turn, a teammate's or a background turn's change, a chat asking
+ * only for options/advice, a candidate wider than the owner's request, or a
+ * version without the skill, keeps waiting for the owner's approval.
+ */
+async function withOwnerApply(
+  end: StepEnd,
+  input: {
+    authorized: AuthorizedSokoBotRuntime;
+    toolInput: ExecuteSokoBotToolInput;
+    strategyTurn: boolean;
+    ownerMessage: string;
+    gate: OwnerApplyGateResult;
+  },
+): Promise<StepEnd> {
+  const { turn } = input.authorized;
+  if (end.state !== "saved" || input.strategyTurn || !turn.actingUserId)
+    return end;
+  if (!input.gate.apply) {
+    return input.gate.declinedReason
+      ? {
+          ...end,
+          apply: { applied: false, reason: input.gate.declinedReason },
+        }
+      : end;
+  }
+  if (!end.base) {
+    return {
+      ...end,
+      apply: { applied: false, reason: "no approved month to change" },
+    };
+  }
+  const apply = await applyCmoChange({
+    candidateId: end.versionId,
+    userId: turn.actingUserId,
+    expectedBase: end.base,
+    ownerAuthorization: {
+      ownerMessage: input.ownerMessage,
+      previousAssistantReply: input.gate.previousAssistantReply ?? null,
+    },
+  }).catch(
+    (error: unknown): CmoApplyOutcome => ({
+      applied: false,
+      reason: error instanceof Error ? error.message.slice(0, 300) : "failed",
+    }),
+  );
+  if (apply.costUsd && apply.costUsd > 0) {
+    await chargeCheck(input.toolInput, SOKO_BOT_JEV_MODEL, apply.costUsd).catch(
+      () => undefined,
+    );
+  }
+  if (apply.applied && apply.receipts.length > 0) {
+    const version = await prisma.marketingStrategy.findUnique({
+      where: { id: end.versionId },
+      select: { projectId: true },
+    });
+    // New and rewritten drafts get their words and pictures from production.
+    if (version)
+      await startCmoProductionForProject(version.projectId).catch(() => {});
+  }
+  return { ...end, apply };
 }
 
 /**
@@ -844,6 +1056,7 @@ export async function writeCmoStrategy(
     );
   if (decision.kind === "start") {
     const step = decision.step;
+    const strategyTurn = cmoStrategyStepTurn(turn.clientTurnId);
     const context: StepContext = {
       runtime,
       input,
@@ -853,27 +1066,55 @@ export async function writeCmoStrategy(
     };
     waitUntil(
       runAsBackgroundWork(async () => {
-        const end = await runStep(context).catch((error: unknown): StepEnd => {
-          emitCoreError(
-            {
-              operation: "cmo_strategy_step",
-              turn: { id: input.turnId },
-              failure: messageSafeErrorFields(error),
-            },
-            {
-              message: "Core's strategy step failed",
-              why: "Its model call, a save or a check threw",
-              fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
-            },
-            { alert: "cmo_strategy_step_failed" },
+        const gate = await resolveOwnerApplyGate({
+          turn: authorized.turn,
+          strategyTurn,
+          change,
+          ownerMessage: turn.userMessage,
+        }).catch(
+          (): OwnerApplyGateResult => ({
+            apply: false,
+            declinedReason:
+              "could not confirm the owner's change request automatically; it waits for their approval",
+            costUsd: 0,
+          }),
+        );
+        if (gate.costUsd > 0) {
+          await chargeCheck(input, SOKO_BOT_JEV_MODEL, gate.costUsd).catch(
+            () => undefined,
           );
-          return {
-            state: "failed",
-            reason:
-              error instanceof Error
-                ? error.message.slice(0, 300)
-                : "the step failed",
-          };
+        }
+        context.ownerApply = gate.apply;
+        const written = await runStep(context).catch(
+          (error: unknown): StepEnd => {
+            emitCoreError(
+              {
+                operation: "cmo_strategy_step",
+                turn: { id: input.turnId },
+                failure: messageSafeErrorFields(error),
+              },
+              {
+                message: "Core's strategy step failed",
+                why: "Its model call, a save or a check threw",
+                fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
+              },
+              { alert: "cmo_strategy_step_failed" },
+            );
+            return {
+              state: "failed",
+              reason:
+                error instanceof Error
+                  ? error.message.slice(0, 300)
+                  : "the step failed",
+            };
+          },
+        );
+        const end = await withOwnerApply(written, {
+          authorized,
+          toolInput: input,
+          strategyTurn,
+          ownerMessage: turn.userMessage,
+          gate,
         });
         if (end.state === "saved" && end.left.length > 0)
           emitCoreWarning(
@@ -892,7 +1133,21 @@ export async function writeCmoStrategy(
             state: end.state,
             ms: Date.now() - context.startedAt,
             ...(end.state === "saved"
-              ? { fixed: end.fixed, left: end.left.length }
+              ? {
+                  fixed: end.fixed,
+                  left: end.left.length,
+                  ...(end.apply
+                    ? {
+                        applied: end.apply.applied,
+                        ...(end.apply.applied
+                          ? {
+                              posts: end.apply.receipts.length,
+                              refused: end.apply.refused.length,
+                            }
+                          : { notApplied: end.apply.reason }),
+                      }
+                    : {}),
+                }
               : {}),
           },
         });

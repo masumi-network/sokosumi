@@ -9,8 +9,10 @@ import {
 import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
+import { CMO_READ_LINKS } from "./cmo-read-links-skill.js";
 import {
   EVERY_NETWORK_STRATEGY_SKILL,
   everyNetworkStrategy,
@@ -770,6 +772,8 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_INDUSTRY,
   CMO_CONTEXT_ON_DEMAND,
   CMO_STRATEGY_STEP,
+  CMO_APPLY_CHANGES,
+  CMO_READ_LINKS,
   CMO_PLAYBOOKS,
   CMO_TOOL_HIGHLIGHTS,
   CMO_VIDEO_SHAPES,
