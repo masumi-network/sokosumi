@@ -11,7 +11,8 @@ import { createMailbox } from "./mailbox.ts";
 // opens its Advanced view: the empty and error states say what is missing,
 // the Daily limit shows its whole number, and each schedule's controls carry
 // the schedule's name. By keyboard, New schedule, Cancel and Change look keep
-// focus where the user is, and the time chips name their values.
+// focus where the user is, the time chips name their values, and Repeat and
+// the animals are radio groups the arrow keys move through.
 // Each size signs up a new throwaway user; nothing is paid for or connected.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -164,6 +165,15 @@ for (const { name, ...viewport } of PROJECTS) {
       // The chips say their value, not only "Time" and "Timezone".
       await main.getByRole("button", { name: /^Time \d{2}:\d{2}$/ }).waitFor();
       await main.getByRole("button", { name: /^Timezone \S+$/ }).waitFor();
+      await main.getByRole("group", { name: "At" }).waitFor();
+      // Repeat is one Tab stop; the arrow keys move the choice.
+      const repeat = main.getByRole("radiogroup", { name: "Repeat" });
+      await repeat.getByRole("radio", { checked: true }).focus();
+      await page.keyboard.press("ArrowRight");
+      const weekly = repeat.getByRole("radio", { name: "Weekly" });
+      await weekly.waitFor();
+      assert.equal(await weekly.getAttribute("aria-checked"), "true");
+      assert.ok(await focused(weekly), "ArrowRight left Repeat's choice");
       await shot("5-new-schedule");
       await main.getByRole("button", { name: "Cancel" }).focus();
       await page.keyboard.press("Enter");
@@ -173,7 +183,19 @@ for (const { name, ...viewport } of PROJECTS) {
       const changeLook = main.getByRole("button", { name: "Change look" });
       await changeLook.focus();
       await page.keyboard.press("Enter");
-      await page.getByRole("dialog", { name: "Design the look" }).waitFor();
+      const look = page.getByRole("dialog", { name: "Design the look" });
+      await look.waitFor();
+      const animals = look.getByRole("radiogroup", { name: "Animal" });
+      const animal = animals.getByRole("radio", { checked: true });
+      const before = await animal.getAttribute("aria-label");
+      await animal.focus();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(
+        (name) =>
+          document.activeElement?.getAttribute("aria-checked") === "true" &&
+          document.activeElement.getAttribute("aria-label") !== name,
+        before,
+      );
       await page.keyboard.press("Escape");
       await page.getByRole("dialog", { name: "Design the look" }).waitFor({
         state: "detached",
