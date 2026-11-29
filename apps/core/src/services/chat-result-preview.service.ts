@@ -45,7 +45,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { FileActor } from "@/lib/files/actor";
 import { requireProjectAccess } from "@/lib/image-studio/access";
-import { isPreprodOn } from "@/lib/network";
+import { canUsePreprodInWorkspace, isPreprodOn } from "@/lib/network";
 import {
   savedScheduleSummaryForUser,
   seoMonitorDescriptionForUser,
@@ -1145,6 +1145,51 @@ export async function resolveChatResultReference(
   return snapshot;
 }
 
+/**
+ * The Workspaces of these Preprod snapshots in which the viewer may use
+ * Preprod. Reads nothing when no snapshot is Preprod's, so a Mainnet card
+ * costs no statement.
+ */
+async function viewerPreprodWorkspaces(
+  snapshots: ChatResultSnapshot[],
+  viewerUserId: string,
+): Promise<Set<string>> {
+  const ids = [
+    ...new Set(
+      snapshots
+        .filter((snapshot) => snapshot.network === "preprod")
+        .map((snapshot) => snapshot.workspaceId),
+    ),
+  ];
+  if (ids.length === 0 || !isPreprodOn()) return new Set();
+  const [user, workspaces] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: viewerUserId },
+      select: { role: true, preprodEnabled: true },
+    }),
+    prisma.workspace.findMany({
+      where: {
+        id: { in: ids },
+        OR: [
+          { userId: viewerUserId },
+          { organization: { members: { some: { userId: viewerUserId } } } },
+        ],
+      },
+      select: {
+        id: true,
+        organization: { select: { preprodEnabled: true } },
+      },
+    }),
+  ]);
+  return new Set(
+    workspaces
+      .filter((workspace) =>
+        canUsePreprodInWorkspace(user ?? {}, user?.role, workspace),
+      )
+      .map((workspace) => workspace.id),
+  );
+}
+
 export async function hydrateChatResultSnapshots(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
@@ -1154,6 +1199,9 @@ export async function hydrateChatResultSnapshots(
   const mainnet = createNetworkScope("mainnet");
   const resolved =
     scope ?? (await preloadChatResultHydration(snapshots, viewerUserId));
+  const preprodViewer = turnScope
+    ? new Set<string>()
+    : await viewerPreprodWorkspaces(snapshots, viewerUserId);
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
       // A snapshot reads only the Network that recorded it; untagged is Mainnet.
@@ -1165,6 +1213,15 @@ export async function hydrateChatResultSnapshots(
             ? createNetworkScope("preprod")
             : null);
       if (!networkScope) return { id: snapshot.data.id, state: "unavailable" };
+      // shortcut: the owner has not decided what a viewer without Preprod
+      // access sees of a Preprod card (2026-11-29); until then the stored
+      // snapshot, with no live Preprod read.
+      if (
+        !turnScope &&
+        snapshot.network === "preprod" &&
+        !preprodViewer.has(snapshot.workspaceId)
+      )
+        return snapshot.data;
       if (snapshot.data.state === "unavailable") {
         try {
           const current = await resolveChatResultReference({

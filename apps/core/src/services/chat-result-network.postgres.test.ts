@@ -497,6 +497,11 @@ describe.runIf(Boolean(privateDatabase))(
       "hydrates each passive message snapshot on its recorded Network",
       async () => {
         const routes = await app();
+        // The Organization may use Preprod; the last step takes that away.
+        await prisma.organization.update({
+          where: { id: ORG },
+          data: { preprodEnabled: true },
+        });
         const messages = [
           { id: id(201), snapshots: [snapshot(SAME, id(301))] },
           { id: id(202), snapshots: [snapshot(SAME, id(302), "preprod")] },
@@ -563,6 +568,24 @@ describe.runIf(Boolean(privateDatabase))(
         } finally {
           env.NETWORK_PREPROD_ENABLED = true;
         }
+
+        // Without Preprod access the viewer gets the card as it was stored,
+        // read from no Preprod Job; Mainnet's card is still live.
+        await prisma.organization.update({
+          where: { id: ORG },
+          data: { preprodEnabled: false },
+        });
+        expect(
+          await getJson(routes, `/${ROOM}/messages/${id(202)}/results`),
+        ).toMatchObject([snapshot(SAME, id(302)).data]);
+        expect(
+          (
+            await getJson(
+              routes,
+              `/${ROOM}/message-results?messageIds=${id(201)},${id(203)}`,
+            )
+          ).map((entry: { results: never[] }) => titles(entry.results)),
+        ).toEqual([["Mainnet Job"], ["Mainnet elsewhere", null]]);
       },
     );
 
