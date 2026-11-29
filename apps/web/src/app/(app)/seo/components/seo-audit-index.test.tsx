@@ -480,9 +480,7 @@ describe("SEO audit list", () => {
     expect(screen.queryAllByRole("listitem")).toHaveLength(0);
     expect(screen.getByRole("button", { name: "Create audit" })).toBeVisible();
     expect(screen.queryByText(messages.App.Seo.setup.googleTitle)).toBeNull();
-    expect(
-      screen.queryByText(messages.App.Seo.audits.onboarding.checkTitle),
-    ).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 2 })).toHaveLength(1);
   });
 
   it("opens the form for a new Audit when the link asks for it, one time", async () => {

@@ -15,7 +15,7 @@ function Checkbox({
       data-slot="checkbox"
       className={cn(
         // Match the selected edge to the fill while keeping the shared unchecked and focus styles.
-        "peer border-input dark:bg-quinary not-data-[state=unchecked]:bg-primary not-data-[state=unchecked]:text-primary-foreground dark:not-data-[state=unchecked]:bg-primary not-data-[state=unchecked]:border-transparent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring forced-colors:focus-visible:[outline:2px_solid_Highlight] forced-colors:focus-visible:outline-offset-2 aria-invalid:border-destructive size-[18px] shrink-0 rounded-[calc(var(--radius)-6px)] border transition-[background-color,transform] duration-150 ease-out press outline-none disabled:cursor-not-allowed disabled:opacity-50",
+        "peer border-input dark:bg-quinary not-data-[state=unchecked]:bg-primary not-data-[state=unchecked]:text-primary-foreground dark:not-data-[state=unchecked]:bg-primary not-data-[state=unchecked]:border-transparent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring forced-colors:focus-visible:[outline:2px_solid_Highlight] forced-colors:focus-visible:outline-offset-2 aria-invalid:border-destructive size-4.5 shrink-0 rounded-[calc(var(--radius)-6px)] border transition-[background-color,transform] duration-150 ease-out press outline-none disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       {...props}

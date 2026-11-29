@@ -14634,14 +14634,9 @@
         "urlPlaceholder": "https://example.com/page",
         "disclosure": "Creating the audit requests a free page check. Paid checks only run when you start them.",
         "onboarding": {
-          "eyebrow": "SEO agent",
           "title": "Start your first SEO audit",
           "titleProject": "Start this project's first SEO audit",
-          "body": "Start with one public page and add related pages later. Your agent tracks rankings, finds page issues and drafts fixes. You approve each one.",
-          "addTitle": "Add a page",
-          "connectBody": "Connect Google to see the searches and clicks of your page. You do this after you create the audit.",
-          "checkTitle": "Run the first check",
-          "checkBody": "The agent reads your pages, finds issues and drafts fixes."
+          "body": "Start with one public page and add related pages later. Your agent tracks rankings, finds page issues and drafts fixes. You approve each one."
         }
       },
       "chat": {

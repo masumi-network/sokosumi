@@ -14634,14 +14634,9 @@
         "urlPlaceholder": "https://example.com/seite",
         "disclosure": "Beim Erstellen wird eine kostenlose Seitenprüfung angefordert. Kostenpflichtige Prüfungen laufen nur, wenn du sie startest.",
         "onboarding": {
-          "eyebrow": "SEO-Agent",
           "title": "Starte dein erstes SEO-Audit",
           "titleProject": "Starte das erste SEO-Audit dieses Projekts",
-          "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei.",
-          "addTitle": "Seite hinzufügen",
-          "connectBody": "Verbinde Google, um Suchanfragen und Klicks deiner Seite zu sehen. Das machst du, nachdem du das Audit erstellt hast.",
-          "checkTitle": "Erste Prüfung starten",
-          "checkBody": "Der Agent liest deine Seiten, findet Probleme und entwirft Korrekturen."
+          "body": "Beginne mit einer öffentlichen Seite und füge weitere Seiten später hinzu. Dein Agent verfolgt Rankings, findet Probleme auf Seiten und entwirft Korrekturen. Du gibst jede einzeln frei."
         }
       },
       "chat": {

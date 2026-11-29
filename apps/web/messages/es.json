@@ -14634,14 +14634,9 @@
         "urlPlaceholder": "https://example.com/pagina",
         "disclosure": "Al crear la auditoría se solicita una comprobación gratuita de la página. Las comprobaciones de pago solo se ejecutan cuando tú las inicias.",
         "onboarding": {
-          "eyebrow": "Agente SEO",
           "title": "Empieza tu primera auditoría SEO",
           "titleProject": "Empieza la primera auditoría SEO de este proyecto",
-          "body": "Empieza con una página pública y añade páginas relacionadas después. Tu agente sigue las posiciones, encuentra problemas en las páginas y prepara correcciones. Tú apruebas cada una.",
-          "addTitle": "Añade una página",
-          "connectBody": "Conecta Google para ver las búsquedas y los clics de tu página. Lo haces después de crear la auditoría.",
-          "checkTitle": "Inicia la primera comprobación",
-          "checkBody": "El agente lee tus páginas, encuentra problemas y prepara correcciones."
+          "body": "Empieza con una página pública y añade páginas relacionadas después. Tu agente sigue las posiciones, encuentra problemas en las páginas y prepara correcciones. Tú apruebas cada una."
         }
       },
       "chat": {
