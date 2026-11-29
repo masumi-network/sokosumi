@@ -94,6 +94,31 @@ describe("ScheduleForm", () => {
     expect(screen.getByRole("group", { name: "On" })).toBeTruthy();
   });
 
+  it("keeps Repeat's choice when a press on another chip is cancelled", async () => {
+    const user = await openForm();
+    const weekly = screen.getByRole("radio", { name: "Weekly" });
+    // Press on Weekly, slide off and release elsewhere: no click (WCAG 2.5.2).
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: weekly },
+      { target: screen.getByLabelText("Name") },
+      { keys: "[/MouseLeft]" },
+    ]);
+    expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+    expect(weekly).not.toBeChecked();
+
+    await user.click(weekly);
+    expect(weekly).toBeChecked();
+  });
+
+  it("keeps Repeat's choice when focus alone lands on another chip", async () => {
+    await openForm();
+    const weekly = screen.getByRole("radio", { name: "Weekly" });
+    act(() => weekly.focus());
+    expect(weekly).toHaveFocus();
+    expect(screen.getByRole("radio", { name: "Weekdays" })).toBeChecked();
+    expect(weekly).not.toBeChecked();
+  });
+
   it("names the At group around time and timezone", async () => {
     await openForm();
     const at = within(screen.getByRole("group", { name: "At" }));

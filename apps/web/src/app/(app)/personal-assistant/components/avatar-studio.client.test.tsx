@@ -219,6 +219,74 @@ describe("AvatarStudio", () => {
     ).toHaveFocus();
   });
 
+  it("keeps the look when a press on an animal or a colour is cancelled", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const owl = animals.getByRole("radio", { name: "Owl" });
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    const swatch = background
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    const away = screen.getByRole("button", { name: "Shuffle" });
+    // Press, slide off and release elsewhere: no click (WCAG 2.5.2).
+    for (const target of [owl, swatch]) {
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: away },
+        { keys: "[/MouseLeft]" },
+      ]);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    expect(owl).not.toBeChecked();
+    expect(swatch).not.toBeChecked();
+
+    await user.click(owl);
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe("owl");
+  });
+
+  it("keeps the look when focus alone lands on an animal or a colour", () => {
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    act(() => owl.focus());
+    act(() => swatch.focus());
+    expect(swatch).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("shuffles to another valid look", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

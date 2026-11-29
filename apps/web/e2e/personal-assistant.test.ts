@@ -177,6 +177,22 @@ for (const { name, ...viewport } of PROJECTS) {
       });
       await weekly.waitFor();
       assert.ok(await focused(weekly), "ArrowRight left Repeat's choice");
+      // A press on Monthly that slides off before release chooses nothing
+      // (WCAG 2.5.2): only a click, or an arrow key, changes Repeat.
+      await repeat.getByRole("radio", { name: "Monthly" }).hover();
+      await page.mouse.down();
+      await scheduleName.hover();
+      await page.mouse.up();
+      await repeat
+        .getByRole("radio", { name: "Weekly", checked: true })
+        .waitFor();
+      assert.equal(
+        await repeat
+          .getByRole("radio", { name: "Monthly" })
+          .getAttribute("aria-checked"),
+        "false",
+        "a cancelled press chose Monthly",
+      );
       await shot("5-new-schedule");
       await main.getByRole("button", { name: "Cancel" }).focus();
       await page.keyboard.press("Enter");

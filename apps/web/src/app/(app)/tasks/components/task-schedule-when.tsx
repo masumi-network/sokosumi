@@ -27,6 +27,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useArrowChoice } from "@/hooks/use-arrow-choice";
 import { DOW, type Dow, formatWeekday } from "@/lib/schedules/cron";
 import type {
   ScheduleRepeat,
@@ -100,7 +101,10 @@ function Row({
 }: {
   label: string;
   htmlFor?: string;
-  radio?: { value: string; onValueChange: (value: string) => void };
+  radio?: Pick<
+    React.ComponentProps<typeof RadioGroupPrimitive.Root>,
+    "value" | "onValueChange" | "onKeyDown" | "onPointerDown"
+  >;
   children: React.ReactNode;
 }) {
   const labelId = useId();
@@ -116,8 +120,6 @@ function Row({
       </label>
       {radio ? (
         // One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
-        // Each item also chooses itself on focus: Radix only does while the
-        // arrow is still held, so an instant press moved focus but not the choice.
         <RadioGroupPrimitive.Root
           {...radio}
           aria-labelledby={labelId}
@@ -403,6 +405,7 @@ export function TaskScheduleWhen({
   const cronId = useId();
   const intervalId = useId();
   const endAfterId = useId();
+  const repeatArrows = useArrowChoice();
   const set = (patch: Partial<ScheduleWhen>) =>
     onChange({ ...value, ...patch });
   const customCron = value.customCron.trim();
@@ -420,6 +423,7 @@ export function TaskScheduleWhen({
       <Row
         label={t("repeat")}
         radio={{
+          ...repeatArrows.groupProps,
           value: value.repeat,
           onValueChange: (repeat) => set({ repeat: repeat as ScheduleRepeat }),
         }}
@@ -428,7 +432,11 @@ export function TaskScheduleWhen({
           <RadioGroupPrimitive.Item
             key={repeat}
             value={repeat}
-            onFocus={() => value.repeat !== repeat && set({ repeat })}
+            onFocus={() =>
+              repeatArrows.onItemFocus(
+                () => value.repeat !== repeat && set({ repeat }),
+              )
+            }
             className={chipClass(value.repeat === repeat)}
           >
             {t(`repeats.${repeat}`)}

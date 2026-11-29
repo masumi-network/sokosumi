@@ -52,6 +52,7 @@ import {
   matchesMediaQuery,
   REDUCED_MOTION_MEDIA_QUERY,
 } from "@/hooks/effects/use-media-query";
+import { useArrowChoice } from "@/hooks/use-arrow-choice";
 import { setSokoBotAvatarCodeAction } from "@/lib/actions/soko-bot/action";
 import { stillSrc } from "@/lib/bot-avatar/load";
 import { cn } from "@/lib/utils";
@@ -86,11 +87,12 @@ function Swatches({
   isDisabled: (colour: AvatarColour) => boolean;
 }) {
   const t = useTranslations("App.SokoBot.AvatarStudio.colours");
+  const arrows = useArrowChoice();
   return (
     <Group label={label}>
-      {/* One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
-          Focus chooses too: Radix only does when the arrow is still held. */}
+      {/* One Tab stop; the arrow keys move the choice (WAI-ARIA radio group). */}
       <RadioGroupPrimitive.Root
+        {...arrows.groupProps}
         value={value}
         onValueChange={(next) => onChange(next as AvatarColour)}
         aria-label={label}
@@ -103,7 +105,9 @@ function Swatches({
             aria-label={t(colour)}
             title={t(colour)}
             disabled={isDisabled(colour)}
-            onFocus={() => colour !== value && onChange(colour)}
+            onFocus={() =>
+              arrows.onItemFocus(() => colour !== value && onChange(colour))
+            }
             style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
             className={cn(
               "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
@@ -200,6 +204,7 @@ export function AvatarStudio({
     [value],
   );
   const [state, setState] = useState<AvatarState>("idle");
+  const animalArrows = useArrowChoice();
   // Setup pins Create to the foot, right under More details, so its fold opens
   // below the screen. Once the fold has its height, bring it up.
   const moreDetailsRef = useRef<HTMLButtonElement>(null);
@@ -348,6 +353,7 @@ export function AvatarStudio({
           <Group label={t("animal")}>
             {/* One Tab stop; the arrow keys move the choice, as in the colour rows. */}
             <RadioGroupPrimitive.Root
+              {...animalArrows.groupProps}
               value={look.animal}
               onValueChange={(animal) =>
                 updateLook(withAnimal(look, animal as AvatarAnimal))
@@ -362,8 +368,11 @@ export function AvatarStudio({
                   aria-label={t(`animals.${animal}`)}
                   title={t(`animals.${animal}`)}
                   onFocus={() =>
-                    animal !== look.animal &&
-                    updateLook(withAnimal(look, animal))
+                    animalArrows.onItemFocus(
+                      () =>
+                        animal !== look.animal &&
+                        updateLook(withAnimal(look, animal)),
+                    )
                   }
                   className={cn(
                     "focus-visible:ring-ring aspect-square overflow-hidden rounded-xl outline-none focus-visible:ring-2",
