@@ -39,6 +39,7 @@ import {
 } from "@/config/social-providers";
 import {
   placeholderText,
+  planningMetaOf,
   postWritten,
   spokenChanged,
 } from "@/helpers/cmo-post-plan";
@@ -956,22 +957,14 @@ export async function ownMessageProblem(
       id: { not: input.postId },
       status: { not: "CANCELED" },
     },
-    select: { id: true, text: true, planning: true },
+    select: { id: true, provider: true, text: true, planning: true },
   });
   // An idea still shows its plan's brief or title until it is written.
-  const written = siblings.filter((sibling) => {
-    const planning = sibling.planning as {
-      brief?: unknown;
-      title?: unknown;
-      textAuthored?: unknown;
-    };
-    return (
-      (planning?.textAuthored === true ||
-        (sibling.text !== planning?.brief &&
-          sibling.text !== planning?.title)) &&
-      (video === null || monthVideoGroup(sibling.planning) !== video)
-    );
-  });
+  const written = siblings.filter(
+    (sibling) =>
+      postWritten(sibling, planningMetaOf(sibling.planning)) &&
+      (video === null || monthVideoGroup(sibling.planning) !== video),
+  );
   const { repeats, costUsd } = await findRepeats(
     [...written.map((sibling) => sibling.text), input.text],
     "post",
@@ -1054,17 +1047,12 @@ export async function linkedInOpeningProblem(
     },
     select: { id: true, text: true, planning: true },
   });
-  const written = others.filter((other) => {
-    const planning = other.planning as {
-      title?: unknown;
-      brief?: unknown;
-      textAuthored?: unknown;
-    };
-    return (
-      planning?.textAuthored === true ||
-      (other.text !== planning?.title && other.text !== planning?.brief)
-    );
-  });
+  const written = others.filter((other) =>
+    postWritten(
+      { text: other.text, provider: post.provider },
+      planningMetaOf(other.planning),
+    ),
+  );
   const openings = written.map((other) => linkedInOpening(other.text));
   const { repeats, costUsd: compared } = await findRepeats(
     [...openings, opening],
@@ -1941,6 +1929,30 @@ export async function updateSocialPost(
     providerChanged
   ) {
     data.text = text;
+    if (
+      input.text !== undefined &&
+      post.planning &&
+      typeof post.planning === "object" &&
+      !Array.isArray(post.planning)
+    ) {
+      const storedPlanning = socialPostPlanningSchema.safeParse(
+        post.planning,
+      ).data;
+      if (storedPlanning) {
+        if (text.trim() !== "" && !storedPlanning.textAuthored) {
+          data.planning = jsonInput({
+            ...(post.planning as Record<string, unknown>),
+            textAuthored: true,
+          });
+        } else if (text.trim() === "" && storedPlanning.textAuthored) {
+          const { textAuthored: _ignored, ...rest } = post.planning as Record<
+            string,
+            unknown
+          >;
+          data.planning = jsonInput(rest);
+        }
+      }
+    }
     if (input.media === undefined) {
       const validation = validateSocialPostMedia(provider, media);
       if (!validation.ok) {

@@ -28,6 +28,7 @@ import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 
 import { LIMITS } from "@/config/constants";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
 import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
@@ -2588,15 +2589,7 @@ async function schedule(
     planning: unknown;
   },
 ): Promise<void> {
-  const planning = post.planning as {
-    brief?: unknown;
-    title?: unknown;
-    textAuthored?: unknown;
-  };
-  const written =
-    post.text.trim() !== "" &&
-    (planning?.textAuthored === true ||
-      (post.text !== planning?.brief && post.text !== planning?.title));
+  const written = postWritten(post, planningMetaOf(post.planning));
   if (!written || !context.connected.has(post.provider)) return;
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.

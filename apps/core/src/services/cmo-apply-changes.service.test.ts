@@ -4,7 +4,12 @@ import {
 } from "@sokosumi/soko-bot";
 import { socialPostTextLength } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
-import { clipText, postWritten } from "@/helpers/cmo-post-plan";
+import {
+  clipText,
+  placeholderText,
+  planningMetaOf,
+  postWritten,
+} from "@/helpers/cmo-post-plan";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
@@ -804,5 +809,22 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         },
       ),
     ).toBe(true);
+    // Both weighted-clipped (140 Han) and legacy UTF-16-sliced (141 Han) placeholders read as unwritten.
+    const han141Planning = planningMetaOf({ title: "CN", brief: han141 });
+    expect(
+      postWritten(
+        {
+          text: placeholderText({ title: "CN", brief: han141 }, "x"),
+          provider: "x",
+        },
+        han141Planning,
+      ),
+    ).toBe(false);
+    expect(postWritten({ text: han141, provider: "x" }, han141Planning)).toBe(
+      false,
+    );
+    expect(postWritten({ text: "Standalone copy", provider: "x" }, null)).toBe(
+      true,
+    );
   });
 });

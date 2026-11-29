@@ -61,15 +61,54 @@ export function placeholderText(
   return clipText(entry.brief ?? entry.title, provider);
 }
 
+/** Legacy UTF-16 slice placeholder used before weighted X clipping. */
+function legacyPlaceholderText(
+  entry: Pick<CmoCalendarEntry, "brief" | "title">,
+  provider: string,
+): string {
+  return (entry.brief ?? entry.title)
+    .trim()
+    .slice(0, SOCIAL_POST_TEXT_LIMITS[provider as SocialPostProvider] ?? 280);
+}
+
+export interface PostPlanningMeta {
+  brief?: string;
+  title?: string;
+  textAuthored?: boolean;
+}
+
+/** Extracts placeholder-comparison fields from stored `post.planning` JSON. */
+export function planningMetaOf(raw: unknown): PostPlanningMeta | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const brief = typeof record.brief === "string" ? record.brief : undefined;
+  const title = typeof record.title === "string" ? record.title : undefined;
+  const textAuthored =
+    typeof record.textAuthored === "boolean" ? record.textAuthored : undefined;
+  if (
+    brief === undefined &&
+    title === undefined &&
+    textAuthored === undefined
+  ) {
+    return null;
+  }
+  return { brief, title, textAuthored };
+}
+
 /** Whether a planned post's text is its words, not its placeholder. */
 export function postWritten(
   post: { text: string; provider: string },
-  planning: SocialPostPlanning | null | undefined,
+  planning: PostPlanningMeta | SocialPostPlanning | null | undefined,
 ): boolean {
   if (post.text.trim() === "") return false;
-  if (planning?.textAuthored === true) return true;
-  const title = planning?.title ?? post.text.slice(0, 80);
-  return post.text !== placeholderText({ ...planning, title }, post.provider);
+  if (!planning || planning.textAuthored === true) return true;
+  const title = planning.title ?? post.text.slice(0, 80);
+  const entry = { brief: planning.brief, title };
+  return (
+    post.text !== placeholderText(entry, post.provider) &&
+    post.text !== legacyPlaceholderText(entry, post.provider) &&
+    (planning.brief === undefined || post.text !== planning.brief.trim())
+  );
 }
 
 /** Whether a talking video's post now speaks other words, or with another presenter or voice. */

@@ -668,6 +668,8 @@ export async function planMarketingStrategyPosts(
       id: true,
       status: true,
       provider: true,
+      socialConnectionId: true,
+      socialConnection: { select: { subscriptionType: true } },
       planning: true,
       media: true,
     },
@@ -677,6 +679,7 @@ export async function planMarketingStrategyPosts(
     orderBy: { createdAt: "asc" },
     select: { id: true, provider: true, subscriptionType: true },
   });
+  const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
   // An entry is found by its post's id or by the plan's entry id; the
   // newest post of an entry wins.
@@ -822,6 +825,11 @@ export async function planMarketingStrategyPosts(
     const draft = post.status !== "SCHEDULED" || remake;
     const updatedPlanning =
       draft && entryDraft ? { ...planning, textAuthored: true } : planning;
+    const postSubscriptionType = post.socialConnectionId
+      ? (connectionById.get(post.socialConnectionId)?.subscriptionType ??
+        post.socialConnection?.subscriptionType ??
+        null)
+      : null;
     await db.socialPost.update({
       where: { id: post.id },
       data:
@@ -845,7 +853,7 @@ export async function planMarketingStrategyPosts(
                           text: clipText(
                             entryDraft,
                             provider,
-                            connection?.subscriptionType,
+                            postSubscriptionType,
                           ),
                         }
                       : {}),

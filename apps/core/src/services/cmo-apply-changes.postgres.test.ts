@@ -23,6 +23,11 @@ vi.mock("@/services/x-subscription-tier.service", () => ({
   }) => connection.subscriptionType,
 }));
 
+import {
+  placeholderText,
+  planningMetaOf,
+  postWritten,
+} from "@/helpers/cmo-post-plan";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
@@ -46,6 +51,7 @@ import {
   answerMarketingStrategyQuestion,
   cmoStrategyStepTurnId,
   listMarketingStrategyPosts,
+  planMarketingStrategyPosts,
 } from "@/services/marketing-strategy.service";
 import {
   cancelSocialPost,
@@ -3316,5 +3322,215 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         },
       ]),
     ).toHaveLength(1);
+  });
+
+  it("treats both clipped and legacy X placeholders as unwritten, marks explicit Social text edits authored while preserving media-only edits, and uses each draft's bound X tier on approval (C11a/C11b/C11c)", async () => {
+    // C11a: Both a 140-Han clipped placeholder and a legacy 141-Han placeholder for a 141-Han brief
+    // read as unwritten for both media scheduling (postWritten) and production (cmoWriterPieces).
+    const world = await seed();
+    const han141 = "测".repeat(141);
+    const han140 = placeholderText({ title: "CN brief", brief: han141 }, "x");
+    expect(han140).toBe("测".repeat(140));
+    const clippedPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: han140,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(5)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "cn-clipped",
+          title: "CN brief",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    const legacyPost = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(6)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "cn-legacy",
+          title: "CN brief",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, provider: true, text: true, planning: true },
+    });
+    expect(postWritten(clippedPost, planningMetaOf(clippedPost.planning))).toBe(
+      false,
+    );
+    expect(postWritten(legacyPost, planningMetaOf(legacyPost.planning))).toBe(
+      false,
+    );
+    const listedA = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    for (const entryId of ["cn-clipped", "cn-legacy"]) {
+      const found = listedA.find((item) => item.entryId === entryId);
+      expect(found?.entry.status).toBe("idea");
+      expect(found?.entry.draft).toBeUndefined();
+      expect(
+        cmoWriterPieces([
+          { ...found!.entry, media: found!.media.map((m) => m.fileUrl) },
+        ]),
+      ).toHaveLength(1);
+    }
+
+    // C11b: On an unmarked planned draft, a non-text updateSocialPost edit keeps it unwritten,
+    // an explicit text edit matching brief verbatim marks textAuthored: true, and a subsequent
+    // non-text edit preserves textAuthored: true.
+    const briefText = "Ship Starter at $29/mo with zero setup fees.";
+    const unmarked = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: briefText,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        planning: jsonInput({
+          id: "edit-verbatim",
+          title: "Verbatim edit",
+          format: "post",
+          brief: briefText,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    const afterNonText = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: unmarked.id,
+      revision: unmarked.revision,
+      firstComment: "Link in reply.",
+    });
+    const listedBeforeText = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    const beforeTextEntry = listedBeforeText.find(
+      (item) => item.entryId === "edit-verbatim",
+    );
+    expect(beforeTextEntry?.entry.status).toBe("idea");
+    expect(
+      cmoWriterPieces([
+        {
+          ...beforeTextEntry!.entry,
+          media: beforeTextEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toHaveLength(1);
+
+    const afterExplicitText = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: unmarked.id,
+      revision: afterNonText.revision,
+      text: briefText,
+    });
+    const afterFollowupNonText = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: unmarked.id,
+      revision: afterExplicitText.revision,
+      firstComment: "Updated link in reply.",
+    });
+    expect(afterFollowupNonText.revision).toBe(afterExplicitText.revision + 1);
+    const listedAfterText = await listMarketingStrategyPosts({
+      id: world.baseId,
+      projectId: world.projectId,
+    });
+    const afterTextEntry = listedAfterText.find(
+      (item) => item.entryId === "edit-verbatim",
+    );
+    expect(afterTextEntry?.entry.status).toBe("draft");
+    expect(afterTextEntry?.entry.draft).toBe(briefText);
+    expect(
+      cmoWriterPieces([
+        {
+          ...afterTextEntry!.entry,
+          media: afterTextEntry!.media.map((m) => m.fileUrl),
+        },
+      ]),
+    ).toEqual([]);
+
+    // C11c: With an older Premium X account and a newer Basic X account, planMarketingStrategyPosts
+    // applies the existing draft's own bound Basic X tier (280 weighted -> 140 Han) so scheduling succeeds.
+    const world2 = await seed();
+    await prisma.projectSocialConnection.updateMany({
+      where: { projectId: world2.projectId, provider: "x" },
+      data: { subscriptionType: "Premium" },
+    });
+    const basicSuffix = randomUUID().slice(0, 8);
+    const basicX = await prisma.projectSocialConnection.create({
+      data: {
+        projectId: world2.projectId,
+        provider: "x",
+        status: "active",
+        subscriptionType: null,
+        externalAccountId: `x-basic-${basicSuffix}`,
+        externalHandle: `basic_${basicSuffix}`,
+        composioConnectedAccountId: `ca-basic-x-${basicSuffix}`,
+        activeExternalAccountKey: `x:x-basic-${basicSuffix}`,
+        connectorUserId: `sokosumi:user:${world2.ownerId}`,
+        connectedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    await prisma.socialPost.update({
+      where: { id: world2.posts.keep.id },
+      data: {
+        socialConnectionId: basicX.id,
+        status: "DRAFT",
+      },
+    });
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world2.baseId, projectId: world2.projectId },
+      workspaceId: world2.workspaceId,
+      entries: [
+        {
+          ...entry("keep", 5, "x"),
+          draft: han141,
+        },
+      ],
+      creator: { userId: world2.ownerId },
+    });
+    const updatedKeep = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: world2.posts.keep.id },
+      select: { id: true, text: true, revision: true, scheduledAt: true },
+    });
+    expect(updatedKeep.text).toBe("测".repeat(140));
+    const scheduledKeep = await scheduleSocialPost({
+      projectId: world2.projectId,
+      workspaceId: world2.workspaceId,
+      organizationId: world2.organizationId,
+      userId: world2.ownerId,
+      postId: updatedKeep.id,
+      revision: updatedKeep.revision,
+      scheduledAt: updatedKeep.scheduledAt!,
+    });
+    expect(scheduledKeep.status).toBe("SCHEDULED");
   });
 });
