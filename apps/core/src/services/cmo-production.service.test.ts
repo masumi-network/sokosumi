@@ -765,6 +765,41 @@ describe("advanceCmoProduction", () => {
     });
   });
 
+  it("emits an initial cmo.production.snapshot event at turn launch with revisions from the same Social rows", async () => {
+    const { RuntimeEventLog } = await import("@/lib/soko-bot/turn-loop");
+    const appendSpy = vi
+      .spyOn(RuntimeEventLog.prototype, "appendUnless")
+      .mockResolvedValue(true);
+    try {
+      startTurn.mockResolvedValueOnce({
+        turnId: "run-snap",
+        sessionId: "sess-snap",
+        status: "QUEUED",
+      });
+      const pA = { ...post({ id: "post-a" }), entryId: "entry-a", revision: 2 };
+      const pB = { ...post({ id: "post-b" }), entryId: "entry-b", revision: 5 };
+      await advanceCmoProduction(cuso([pA, pB]), NOW);
+      expect(appendSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "cmo.production.snapshot",
+          data: {
+            versionId: "strategy-1",
+            approvedAtMs: APPROVED,
+            postRevisions: {
+              "post-a": 2,
+              "entry-a": 2,
+              "post-b": 5,
+              "entry-b": 5,
+            },
+          },
+        }),
+        ["cmo.production.snapshot"],
+      );
+    } finally {
+      appendSpy.mockRestore();
+    }
+  });
+
   it("is not finished while an article has no file, and is once it has one", async () => {
     const article = entry({ id: "seo-1", channel: "seo", format: "article" });
     const missing = await advanceCmoProduction(

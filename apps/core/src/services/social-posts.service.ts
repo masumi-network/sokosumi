@@ -92,6 +92,12 @@ import {
   socialPostStatisticsSchema,
 } from "@/schemas/social-post-statistics.schema";
 import {
+  CMO_DELIVERED_POST_STATUSES,
+  cmoPostDestinationKey,
+  loadSameMonthStrategyHistoryIds,
+} from "@/services/cmo-change-apply.service";
+import { UNPUBLISHED_POST_STATUSES } from "@/services/marketing-strategy.service";
+import {
   requireLockedOpenProject,
   requireScopedProject,
 } from "@/services/project-social-connections.service";
@@ -2791,31 +2797,60 @@ export async function createPlannedSocialPost(
     if (made) return mapSocialPost(made);
     if (input.baseMarketingStrategyId && !input.planning.videoOf) {
       const sameMonth = input.baseStrategySameMonth ?? true;
+      const targetDestKey = cmoPostDestinationKey(
+        input.planning.id,
+        input.provider,
+        input.planning.format,
+      );
+      const historyIds = sameMonth
+        ? await loadSameMonthStrategyHistoryIds(
+            tx,
+            input.projectId,
+            input.baseMarketingStrategyId,
+            undefined,
+            input.marketingStrategyId,
+          )
+        : [];
       const existing = await tx.socialPost.findMany({
         where: {
           projectId: input.projectId,
           marketingStrategyId: {
-            in: [input.marketingStrategyId, input.baseMarketingStrategyId],
+            in: [input.marketingStrategyId, ...historyIds],
           },
           status: { not: "CANCELED" },
           planning: { path: ["id"], equals: input.planning.id },
         },
-        select: { marketingStrategyId: true, status: true, planning: true },
+        select: {
+          marketingStrategyId: true,
+          provider: true,
+          status: true,
+          planning: true,
+        },
       });
+      const unpublishedStatuses =
+        UNPUBLISHED_POST_STATUSES as readonly string[];
+      const deliveredStatuses =
+        CMO_DELIVERED_POST_STATUSES as readonly string[];
       const hasMain = existing.some((row) => {
-        if (
-          !sameMonth &&
-          row.marketingStrategyId === input.baseMarketingStrategyId &&
-          (row.status === "PUBLISHED" ||
-            row.status === "PUBLISHING" ||
-            row.status === "FAILED" ||
-            row.status === "MISSED")
-        ) {
+        const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
+        if (!parsed || parsed.videoOf || parsed.id !== input.planning.id) {
           return false;
         }
-        const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
-        return Boolean(
-          parsed && !parsed.videoOf && parsed.id === input.planning.id,
+        const rowDestKey = cmoPostDestinationKey(
+          parsed.id,
+          row.provider,
+          parsed.format,
+        );
+        if (row.marketingStrategyId === input.marketingStrategyId) {
+          return rowDestKey === targetDestKey;
+        }
+        if (!sameMonth) return false;
+        if (row.marketingStrategyId === input.baseMarketingStrategyId) {
+          if (unpublishedStatuses.includes(row.status)) return true;
+          return rowDestKey === targetDestKey;
+        }
+        return (
+          deliveredStatuses.includes(row.status) && rowDestKey === targetDestKey
         );
       });
       if (hasMain) {

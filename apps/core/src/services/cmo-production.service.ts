@@ -32,6 +32,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { getSeoAnalysisExecution } from "@/lib/seo/analysis-executor-config";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
+import { RuntimeEventLog, runtimeEvent } from "@/lib/soko-bot/turn-loop";
 import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import { cmoPlanLevel, isCmoSubscribed } from "@/services/cmo-billing.service";
 import { scheduleMissingCmoBrandIndex } from "@/services/cmo-brand-media.service";
@@ -81,6 +82,7 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
@@ -608,11 +610,21 @@ export async function cmoHiredAt(
   return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
+/** Runtime event kind capturing the approved strategy and post revisions a production turn started from. */
+export const CMO_PRODUCTION_SNAPSHOT_EVENT = "cmo.production.snapshot";
+
+export type CmoProductionTurnSnapshot = {
+  versionId: string;
+  approvedAtMs: number;
+  postRevisions: Record<string, number>;
+};
+
 async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
   title = `Make ${cuso.businessName}'s month`,
+  snapshot?: CmoProductionTurnSnapshot,
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -650,6 +662,13 @@ async function startProductionRun(
       destinationRoomId: bot.sharedRoomId,
     },
   });
+  if (snapshot && started.turnId && started.sessionId) {
+    await new RuntimeEventLog(started.turnId, started.sessionId)
+      .appendUnless(runtimeEvent(CMO_PRODUCTION_SNAPSHOT_EVENT, snapshot), [
+        CMO_PRODUCTION_SNAPSHOT_EVENT,
+      ])
+      .catch(() => {});
+  }
   const { reconciliationLeaseToken } = started;
   if (
     reconciliationLeaseToken &&
@@ -764,6 +783,10 @@ interface ProductionRead {
   pieces: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
   pending: CmoPiece[];
+  /** Post revisions captured from the exact Social rows used to build this read. */
+  postRevisions: ReadonlyMap<string, number>;
+  /** Unpublished (`DRAFT` / `NEEDS_APPROVAL` / `SCHEDULED`) video copy IDs keyed by parent post ID. */
+  unpublishedCopyIdsByParent: ReadonlyMap<string, readonly string[]>;
   /** Pieces whose picture failed twice for their visual. */
   failedMedia: Set<string>;
   /** This approval's runs, newest first. */
@@ -807,6 +830,8 @@ export async function readCmoProduction(
       approvedAt,
       pieces: [],
       pending: [],
+      postRevisions: new Map(),
+      unpublishedCopyIdsByParent: new Map(),
       failedMedia: new Set(),
       runs: [],
       working: false,
@@ -816,6 +841,27 @@ export async function readCmoProduction(
     listMarketingStrategyPosts(approved),
     listMarketingStrategyFiles(approved),
   ]);
+  const postRevisions = new Map<string, number>();
+  const unpublishedCopyIdsByParent = new Map<string, string[]>();
+  for (const post of posts) {
+    postRevisions.set(post.entry.id, post.revision);
+    if (
+      post.entryId &&
+      !post.entry.videoOf &&
+      (!postRevisions.has(post.entryId) || post.entry.status !== "skipped")
+    ) {
+      postRevisions.set(post.entryId, post.revision);
+    }
+    if (
+      post.entry.videoOf &&
+      post.status &&
+      (UNPUBLISHED_POST_STATUSES as readonly string[]).includes(post.status)
+    ) {
+      const existing = unpublishedCopyIdsByParent.get(post.entry.videoOf);
+      if (existing) existing.push(post.entry.id);
+      else unpublishedCopyIdsByParent.set(post.entry.videoOf, [post.entry.id]);
+    }
+  }
   const strategy = withMarketingFiles(
     withSocialPostCalendar(plan, posts),
     files,
@@ -938,6 +984,8 @@ export async function readCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
+    unpublishedCopyIdsByParent,
     failedMedia,
     runs,
     working,
@@ -1030,6 +1078,7 @@ export async function advanceCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
     failedMedia,
     runs,
     working,
@@ -1072,6 +1121,14 @@ export async function advanceCmoProduction(
       );
     });
   if (!strategy || !approvedAt || working) return current;
+  const turnSnapshot: CmoProductionTurnSnapshot | undefined =
+    version && approvedAt
+      ? {
+          versionId: version.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: Object.fromEntries(postRevisions),
+        }
+      : undefined;
   // A made month is reviewed for its pillars, skills and voice, and the
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
@@ -1094,6 +1151,7 @@ export async function advanceCmoProduction(
           message,
           clientTurnId,
           `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          turnSnapshot,
         ),
     });
     return current;
@@ -1119,7 +1177,13 @@ export async function advanceCmoProduction(
     coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
-    startProductionRun(cuso, message, `${runId}${current.ready}`),
+    startProductionRun(
+      cuso,
+      message,
+      `${runId}${current.ready}`,
+      undefined,
+      turnSnapshot,
+    ),
   );
   if (started && restart)
     recordCoreError(

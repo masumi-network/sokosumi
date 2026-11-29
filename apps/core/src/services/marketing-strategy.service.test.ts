@@ -2467,6 +2467,98 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     expect(written[0]?.revisions["launch@tiktok"]).toBeUndefined();
     expect(written[0]?.revisions["launch"]).toBe(2);
   });
+
+  it("ignores untouched CANCELED or PUBLISHED videoOf copies when enforcing revision guards on a parent", async () => {
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "reel-uuid",
+            status: "DRAFT",
+            provider: "instagram",
+            revision: 1,
+            updatedAt: new Date("2026-11-29T00:00:00Z"),
+            text: "Reel caption",
+            media: [],
+            planning: {
+              id: "launch",
+              title: "Launch",
+              format: "reel",
+              shortFormat: "voiceover",
+              script: "Most coffee sits for weeks before you drink it.",
+              alsoOn: ["tiktok"],
+            },
+          },
+          {
+            id: "old-canceled-copy",
+            status: "CANCELED",
+            provider: "tiktok",
+            revision: 9,
+            updatedAt: new Date("2026-11-29T12:00:00Z"),
+            text: "Canceled copy",
+            media: [],
+            planning: {
+              id: "launch@tiktok",
+              videoOf: "launch",
+              title: "Launch",
+              format: "video",
+              shortFormat: "voiceover",
+              script: "Old script",
+            },
+          },
+          {
+            id: "published-copy",
+            status: "PUBLISHED",
+            provider: "youtube",
+            revision: 4,
+            updatedAt: new Date("2026-11-29T12:00:00Z"),
+            text: "Published copy",
+            media: [],
+            planning: {
+              id: "launch@youtube",
+              videoOf: "launch",
+              title: "Launch",
+              format: "short",
+              shortFormat: "voiceover",
+              script: "Most coffee sits for weeks before you drink it.",
+            },
+          },
+        ],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async () => undefined,
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(
+      planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: [
+          {
+            id: "launch",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "instagram",
+            format: "reel",
+            title: "Launch",
+            status: "draft",
+            shortFormat: "voiceover",
+            script: "Most coffee sits for weeks before you drink it.",
+            alsoOn: [],
+          } as never,
+        ],
+        expectedPostRevisions: { "reel-uuid": 1 },
+        forbidUnexpectedExistingPosts: true,
+        expectedPostUnchangedSince: {
+          defaultAt: new Date("2026-11-29T01:00:00Z"),
+        },
+      }),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe("withSocialPostCalendar", () => {

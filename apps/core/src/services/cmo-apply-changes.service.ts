@@ -10,6 +10,7 @@ import {
   type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import { normalizeCmoChannelFormat } from "@sokosumi/utils";
 import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
@@ -19,15 +20,19 @@ import {
   previewDependentQuotesToMove,
   QUOTED_POST_CANCELLED,
 } from "@/helpers/social-post-quote";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { truncateUtf8 } from "@/lib/soko-bot/persisted-value";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   beginCmoChangeApply,
+  CMO_DELIVERED_POST_STATUSES,
   candidatePlanDigest,
   cmoApplyLogOf,
+  cmoPostDestinationKey,
   commitCmoChangeApply,
+  loadSameMonthStrategyHistoryIds,
   recordCmoApplyOp,
   runCmoApplyUndoStep,
   setCmoApplyState,
@@ -187,20 +192,24 @@ export function cmoChangeOps(input: {
   base: CmoCalendarEntry[];
   candidate: CmoCalendarEntry[];
   posts: CmoApplyPost[];
-  /** Entry IDs that already have any non-canceled main post on the base strategy. */
+  /** Entry IDs that already have an active unpublished main post on the base strategy. */
   existingEntryIds?: ReadonlySet<string>;
+  /** Normalized destination keys (`cmoPostDestinationKey`) already settled/delivered in this month. */
+  existingDestinationKeys?: ReadonlySet<string>;
   /** Whether `base` and `candidate` belong to the same plan month (defaults to true). */
   sameMonth?: boolean;
   timeZone: string;
   now: Date;
 }): CmoPlannedOp[] {
-  const today = input.now.toISOString().slice(0, 10);
+  const today = toLocalDateKey(input.now, input.timeZone);
   const sameMonth = input.sameMonth ?? true;
   const before = new Map(input.base.map((entry) => [entry.id, entry]));
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
   const mains: CmoApplyPost[] = [];
   const blockedEntryIds = new Set<string>(input.existingEntryIds);
+  const blockedDestinationKeys = new Set<string>(input.existingDestinationKeys);
+  const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
   for (const post of input.posts) {
     if (post.status === "CANCELED") continue;
     const planning = planningOf(post);
@@ -210,7 +219,15 @@ export function cmoChangeOps(input: {
         post,
       ]);
     else {
-      if (planning?.id) blockedEntryIds.add(planning.id);
+      if (planning?.id) {
+        if (unpublishedStatuses.includes(post.status)) {
+          blockedEntryIds.add(planning.id);
+        } else {
+          blockedDestinationKeys.add(
+            cmoPostDestinationKey(planning.id, post.provider, planning.format),
+          );
+        }
+      }
       mains.push(post);
     }
   }
@@ -256,15 +273,23 @@ export function cmoChangeOps(input: {
   for (const entry of input.candidate) {
     const provider = socialPostProvider(entry.channel);
     if (!provider || !upcoming(entry, today)) continue;
-    if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id)) {
+    const destKey = cmoPostDestinationKey(entry.id, provider, entry.format);
+    if (
+      matchedEntryIds.has(entry.id) ||
+      blockedEntryIds.has(entry.id) ||
+      blockedDestinationKeys.has(destKey)
+    ) {
       continue;
     }
     const old = before.get(entry.id);
-    if (old) {
-      if (
-        sameMonth &&
-        (old.status === "published" || !materiallyChanged(old, entry))
-      ) {
+    if (old && sameMonth) {
+      const oldProvider = socialPostProvider(old.channel);
+      const oldSameDestinationPublished =
+        old.status === "published" &&
+        oldProvider === provider &&
+        normalizeCmoChannelFormat(oldProvider, old.format).format ===
+          normalizeCmoChannelFormat(provider, entry.format).format;
+      if (oldSameDestinationPublished || !materiallyChanged(old, entry)) {
         continue;
       }
     }
@@ -1650,34 +1675,60 @@ async function loadEditableVideoCopies(
   });
 }
 
-async function loadNonCanceledBaseEntryIds(
-  marketingStrategyId: string,
-  sameMonth: boolean,
-): Promise<Set<string>> {
+async function loadBlockedBasePosts(input: {
+  projectId: string;
+  baseVersionId: string;
+  candidateId: string;
+  targetMonth?: string;
+  sameMonth: boolean;
+}): Promise<{
+  unpublishedEntryIds: Set<string>;
+  destinationKeys: Set<string>;
+}> {
+  const unpublishedEntryIds = new Set<string>();
+  const destinationKeys = new Set<string>();
+  if (!input.sameMonth) {
+    return { unpublishedEntryIds, destinationKeys };
+  }
+  const historyIds = await loadSameMonthStrategyHistoryIds(
+    prisma,
+    input.projectId,
+    input.baseVersionId,
+    input.targetMonth,
+    input.candidateId,
+  );
   const rows = await prisma.socialPost.findMany({
     where: {
-      marketingStrategyId,
+      marketingStrategyId: { in: historyIds },
       status: { not: "CANCELED" },
     },
-    select: { status: true, planning: true },
+    select: {
+      marketingStrategyId: true,
+      provider: true,
+      status: true,
+      planning: true,
+    },
   });
-  const ids = new Set<string>();
+  const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
+  const deliveredStatuses = CMO_DELIVERED_POST_STATUSES as readonly string[];
   for (const row of rows) {
-    if (
-      !sameMonth &&
-      (row.status === "PUBLISHED" ||
-        row.status === "PUBLISHING" ||
-        row.status === "FAILED" ||
-        row.status === "MISSED")
-    ) {
-      continue;
-    }
     const planning = socialPostPlanningSchema.safeParse(row.planning).data;
-    if (planning && !planning.videoOf) {
-      ids.add(planning.id);
+    if (!planning || planning.videoOf) continue;
+    if (row.marketingStrategyId === input.baseVersionId) {
+      if (unpublishedStatuses.includes(row.status)) {
+        unpublishedEntryIds.add(planning.id);
+      } else {
+        destinationKeys.add(
+          cmoPostDestinationKey(planning.id, row.provider, planning.format),
+        );
+      }
+    } else if (deliveredStatuses.includes(row.status)) {
+      destinationKeys.add(
+        cmoPostDestinationKey(planning.id, row.provider, planning.format),
+      );
     }
   }
-  return ids;
+  return { unpublishedEntryIds, destinationKeys };
 }
 
 /**
@@ -1759,25 +1810,31 @@ export async function applyCmoChange(input: {
   let verifiedFlaggedQuoteRevisions: Map<string, Map<string, number>> | null =
     null;
   if (input.ownerAuthorization) {
-    const previewPosts = await prisma.socialPost.findMany({
-      where: {
-        marketingStrategyId: base.id,
-        status: { in: [...UNPUBLISHED_POST_STATUSES] },
-        leaseToken: null,
-        OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
-      },
-      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-      select: APPLY_POST_SELECT,
-    });
-    const previewExistingEntryIds = await loadNonCanceledBaseEntryIds(
-      base.id,
+    const previewPosts = sameMonth
+      ? await prisma.socialPost.findMany({
+          where: {
+            marketingStrategyId: base.id,
+            status: { in: [...UNPUBLISHED_POST_STATUSES] },
+            leaseToken: null,
+            OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+          },
+          orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+          select: APPLY_POST_SELECT,
+        })
+      : [];
+    const previewBlocked = await loadBlockedBasePosts({
+      projectId: candidate.projectId,
+      baseVersionId: base.id,
+      candidateId: input.candidateId,
+      targetMonth: nextPlan.month ?? basePlan.month,
       sameMonth,
-    );
+    });
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
       posts: previewPosts,
-      existingEntryIds: previewExistingEntryIds,
+      existingEntryIds: previewBlocked.unpublishedEntryIds,
+      existingDestinationKeys: previewBlocked.destinationKeys,
       sameMonth,
       timeZone,
       now,
@@ -1861,6 +1918,8 @@ export async function applyCmoChange(input: {
       previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
       sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
       sourceExcerptsTruncated: input.ownerAuthorization.sourceExcerptsTruncated,
+      currentDate: formatProjectLocalDate(now, timeZone),
+      timeZone,
       candidateSummary: summary,
     });
     authorizationCostUsd = verdict.costUsd;
@@ -1896,25 +1955,31 @@ export async function applyCmoChange(input: {
     organizationId: workspace.organizationId,
     userId: input.userId,
   };
-  const posts = await prisma.socialPost.findMany({
-    where: {
-      marketingStrategyId: base.id,
-      status: { in: [...UNPUBLISHED_POST_STATUSES] },
-      leaseToken: null,
-      OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
-    },
-    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-    select: APPLY_POST_SELECT,
-  });
-  const existingEntryIds = await loadNonCanceledBaseEntryIds(
-    base.id,
+  const posts = sameMonth
+    ? await prisma.socialPost.findMany({
+        where: {
+          marketingStrategyId: base.id,
+          status: { in: [...UNPUBLISHED_POST_STATUSES] },
+          leaseToken: null,
+          OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+        },
+        orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+        select: APPLY_POST_SELECT,
+      })
+    : [];
+  const blocked = await loadBlockedBasePosts({
+    projectId: candidate.projectId,
+    baseVersionId: base.id,
+    candidateId: input.candidateId,
+    targetMonth: nextPlan.month ?? basePlan.month,
     sameMonth,
-  );
+  });
   const ops = cmoChangeOps({
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
     posts,
-    existingEntryIds,
+    existingEntryIds: blocked.unpublishedEntryIds,
+    existingDestinationKeys: blocked.destinationKeys,
     sameMonth,
     timeZone,
     now,
@@ -2563,23 +2628,35 @@ export type CmoSourceReadExcerpt = {
   tool: string;
   target?: string;
   content: string;
+  /** True when this specific tool result was clipped, paginated, or otherwise incomplete. */
+  truncated?: boolean;
 };
 
 export type CmoTurnSourceExcerpts = {
   excerpts: CmoSourceReadExcerpt[];
+  /** True when the turn's source list itself could not be loaded or exceeded verifier budget. */
   truncated: boolean;
 };
+
+function formatProjectLocalDate(now: Date, timeZone: string): string {
+  const dateKey = toLocalDateKey(now, timeZone);
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "long",
+  }).format(now);
+  return `${dateKey} (${weekday})`;
+}
 
 const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option, and sourceExcerpts if sources were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply. Answer yes if candidateSummary stays within what ownerMessage asked for, with no unrequested removals, contradicted constraints, or off-topic edits. Authorized actions include: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); adding drafts or updating posts on active channels with reasonable upcoming dates, times, and copy to fulfill a video, link, launch, or proof request (treat a chosen calendar date as matching a relative day/week unless it contradicts an explicit calendar date); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, channel, or constraint stated in ownerMessage or sourceExcerpts; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
+      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option, and sourceExcerpts if sources were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply, using currentDate and timeZone when supplied to resolve relative days or weeks (such as 'today', 'tomorrow', 'this Thursday', or 'next week'). Answer yes if candidateSummary stays within what ownerMessage asked for, with no unrequested removals, contradicted constraints, or off-topic edits. Authorized actions include: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); adding drafts or updating posts on active channels with reasonable upcoming dates, times, and copy to fulfill a video, link, launch, or proof request (when currentDate and timeZone are provided, verify that any relative day or week requested by the owner—such as 'this Thursday'—matches the resolved calendar date; otherwise treat a reasonable upcoming date as matching unless it contradicts an explicit date or weekday); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, resolved relative weekday/date, channel, or constraint stated in ownerMessage or sourceExcerpts; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences the owner did not ask to change or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
   },
   candidateFactsGrounded: {
     type: "boolean" as const,
     instructions:
-      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. When ownerMessage states the changed fact directly without referencing an external URL, video, or file, no sourceExcerpts are needed. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts, or supplies a specific price, percentage, or metric for a URL, video, or file referenced in ownerMessage when sourceExcerpts is absent or does not contain that value.",
+      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. Each item in sourceExcerpts may carry truncated: true when that specific source read was clipped, paginated, or incomplete. When ownerMessage states the changed fact directly (or previousAssistantReply confirms it) without depending on an external URL, video, file, or other read source, no sourceExcerpts are needed and an unrelated truncated or paginated source (such as a paginated read_chat) does NOT disqualify it. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by a complete (truncated !== true) item in sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary: changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts; or supplies a specific price, percentage, metric, or factual claim for a URL, video, file, email, profile, table, or chat referenced in ownerMessage when the corresponding source in sourceExcerpts is absent, marked truncated: true, or does not contain that value.",
   },
 };
 
@@ -2588,6 +2665,10 @@ export interface OwnerCandidateAuthInput {
   previousAssistantReply?: string | null;
   sourceExcerpts?: readonly CmoSourceReadExcerpt[];
   sourceExcerptsTruncated?: boolean;
+  /** Project-local current date with weekday (e.g. `2026-11-29 (Sunday)`) for resolving relative dates. */
+  currentDate?: string;
+  /** Project IANA timezone (e.g. `America/Los_Angeles`). */
+  timeZone?: string;
   candidateSummary: CmoCandidateChangesSummary;
 }
 
@@ -2676,6 +2757,8 @@ export async function ownerChatAuthorizesCandidate(
         ownerMessage,
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
         ...(sourceExcerpts.length > 0 ? { sourceExcerpts } : {}),
+        ...(input.currentDate ? { currentDate: input.currentDate } : {}),
+        ...(input.timeZone ? { timeZone: input.timeZone } : {}),
         candidateSummary: input.candidateSummary,
       },
       questions: CANDIDATE_AUTH_QUESTIONS,
@@ -2876,12 +2959,9 @@ export async function loadTurnSourceExcerpts(
   let totalChars = 0;
   let truncated = false;
   for (const row of rows) {
-    if (hasSourceResultTruncation(row.result)) {
-      truncated = true;
-      break;
-    }
+    const rowTruncated = hasSourceResultTruncation(row.result);
     const content = sourceReadContent(row.result);
-    if (!content) continue;
+    if (!content && !rowTruncated) continue;
     if (
       excerpts.length >= MAX_SOURCE_EXCERPTS ||
       content.length > MAX_SOURCE_EXCERPT_CHARS ||
@@ -2895,6 +2975,7 @@ export async function loadTurnSourceExcerpts(
       tool: row.capability,
       ...(target ? { target } : {}),
       content,
+      ...(rowTruncated ? { truncated: true } : {}),
     });
     totalChars += content.length;
   }

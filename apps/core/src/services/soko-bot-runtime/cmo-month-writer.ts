@@ -87,7 +87,6 @@ import {
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
 import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
-import { listMarketingStrategyPosts } from "@/services/marketing-strategy.service";
 import {
   findStyleReferences,
   infographicSuits,
@@ -582,10 +581,15 @@ export async function writeCmoMonthPieces(
   const read = () =>
     readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
   const readResult = await read();
-  const { version, approvedAt, strategy, pending, failedMedia } = readResult;
-  const mockPostRevisions = (
-    readResult as { postRevisions?: ReadonlyMap<string, number> }
-  ).postRevisions;
+  const {
+    version,
+    approvedAt,
+    strategy,
+    pending,
+    failedMedia,
+    postRevisions,
+    unpublishedCopyIdsByParent,
+  } = readResult;
   if (!strategy)
     throw new SokoBotRuntimeValidationError(
       "No strategy is approved: there is no month to write.",
@@ -604,43 +608,29 @@ export async function writeCmoMonthPieces(
     );
   }
   const sourceVersionId = version?.id;
-  const expectedPostRevisions = new Map<string, number>(
-    mockPostRevisions ?? [],
-  );
-  if (
-    !mockPostRevisions &&
-    version &&
-    typeof prisma.socialPost?.findMany === "function"
-  ) {
-    const strategyPosts = await listMarketingStrategyPosts({
-      id: version.id,
-      projectId: cuso.projectId,
-    });
-    for (const post of strategyPosts) {
-      expectedPostRevisions.set(post.entry.id, post.revision);
-      if (
-        post.entryId &&
-        !post.entry.videoOf &&
-        (!expectedPostRevisions.has(post.entryId) ||
-          post.entry.status !== "skipped")
-      ) {
-        expectedPostRevisions.set(post.entryId, post.revision);
-      }
-    }
-  }
+  // Revisions come strictly from the same Social rows that built `strategy`
+  // and `pending`, never from a second Social read that could adopt a later
+  // owner caption edit.
+  const expectedPostRevisions = new Map<string, number>(postRevisions ?? []);
   const copyIdsOf = new Map<string, string[]>();
-  for (const entry of strategy.calendar) {
-    if (
-      !entry.videoOf ||
-      entry.status === "published" ||
-      entry.status === "skipped"
-    ) {
-      continue;
+  if (unpublishedCopyIdsByParent) {
+    for (const [parentId, ids] of unpublishedCopyIdsByParent) {
+      copyIdsOf.set(parentId, [...ids]);
     }
-    copyIdsOf.set(entry.videoOf, [
-      ...(copyIdsOf.get(entry.videoOf) ?? []),
-      entry.id,
-    ]);
+  } else {
+    for (const entry of strategy.calendar) {
+      if (
+        !entry.videoOf ||
+        entry.status === "published" ||
+        entry.status === "skipped"
+      ) {
+        continue;
+      }
+      copyIdsOf.set(entry.videoOf, [
+        ...(copyIdsOf.get(entry.videoOf) ?? []),
+        entry.id,
+      ]);
+    }
   }
   const saveGuardsFor = (
     entries: readonly CmoCalendarEntry[],

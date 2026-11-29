@@ -1441,6 +1441,7 @@ export async function planMarketingStrategyPosts(
   if (hasRevisionGuards) {
     const touchedParentIds = new Set<string>();
     for (const copy of canceledCopies.values()) {
+      if (!unpublished(copy.status)) continue;
       const stored = parseSocialPostPlanning(copy.planning);
       assertPostObserved(copy.id, copy, stored);
     }
@@ -1459,6 +1460,7 @@ export async function planMarketingStrategyPosts(
       }
     }
     for (const post of posts) {
+      if (!unpublished(post.status)) continue;
       const copyPlanning = parseSocialPostPlanning(post.planning);
       if (
         !copyPlanning?.videoOf ||
@@ -1846,6 +1848,8 @@ export interface MarketingStrategyPost {
   media: SocialPostMediaRef[];
   /** The post's revision, which an edit of its words names. */
   revision: number;
+  /** Raw SocialPost status from the same query that built `entry`. */
+  status?: SocialPostStatus;
 }
 
 const CALENDAR_STATUS: Record<SocialPostStatus, CmoCalendarEntry["status"]> = {
@@ -1965,6 +1969,7 @@ export async function listMarketingStrategyPosts(
       ...(firstComment ? { firstComment } : {}),
       media: parseSocialPostMedia(post.media, post.id),
       revision: post.revision,
+      status: post.status,
     };
   });
 }

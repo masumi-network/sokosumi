@@ -71,6 +71,8 @@ import {
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
 import {
+  CMO_PRODUCTION_SNAPSHOT_EVENT,
+  type CmoProductionTurnSnapshot,
   cmoPraiseOnly,
   cmoProofPoints,
 } from "@/services/cmo-production.service";
@@ -557,14 +559,7 @@ export function namesAnyEntry(
   return named.split(", ").some((id) => ids.has(id.trim()));
 }
 
-/** Runtime event kind capturing the approved strategy and post revisions a production turn started from. */
-export const CMO_PRODUCTION_SNAPSHOT_EVENT = "cmo.production.snapshot";
-
-export type CmoProductionTurnSnapshot = {
-  versionId: string;
-  approvedAtMs: number;
-  postRevisions: Record<string, number>;
-};
+export { CMO_PRODUCTION_SNAPSHOT_EVENT, type CmoProductionTurnSnapshot };
 
 /** Loads the production turn's initial start snapshot (version, approval time, post revisions) if recorded. */
 export async function loadCmoProductionTurnSnapshot(
@@ -997,8 +992,6 @@ export async function saveCmoRecord(
                   }
                 : {}),
               ...(pieces &&
-              !input.cmoBaseVersionId &&
-              !input.cmoExpectedPostRevisions &&
               turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX)
                 ? {
                     onWrittenPostRevisions: (written) => {
@@ -1022,8 +1015,6 @@ export async function saveCmoRecord(
         });
         if (
           pieces &&
-          !input.cmoBaseVersionId &&
-          !input.cmoExpectedPostRevisions &&
           turn?.clientTurnId?.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
           saved.approvedAt &&
           writtenReceipt &&

@@ -325,7 +325,7 @@ export function buildCmoStrategyChangeBrief(
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
-    "Only when the owner asks to plan or build a dated launch or campaign (not when they ask to edit, move, or add specific named posts, channels, or dates), plan a full arc (a teaser before, a launch-day announcement, and a follow-up after) across the active connected social channels; whenever the owner names specific posts, channels, or dates, keep the change strictly to those.",
+    "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
@@ -1345,7 +1345,7 @@ export function cmoStrategyStepAnswer(
         "unchanged: they follow this version once the owner approves it",
       ...(surfaceOutside ? outsideFields : {}),
       next: surfaceOutside
-        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${incompleteNote}`
+        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
         : "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
     };
   }
@@ -1353,7 +1353,7 @@ export function cmoStrategyStepAnswer(
     ...saved,
     toOwner: end.toOwner,
     ...outsideFields,
-    next: `The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.${outsideNote}${incompleteNote}`,
+    next: `The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.${outsideNote}${clippedNote}${incompleteNote}`,
   };
 }
 

@@ -951,6 +951,76 @@ describe("writeCmoMonthPieces on cmo-v20", () => {
     expect(result.refused.map((item) => item.id).sort()).toEqual(["p1", "p2"]);
   });
 
+  it("excludes FAILED/PUBLISHING copies from copyIdsOf when unpublishedCopyIdsByParent is provided", async () => {
+    const parentPiece = {
+      ...piece("vid-1"),
+      channel: "youtube",
+      format: "talking_video",
+      media: [] as string[],
+    };
+    const failedCopy = {
+      ...piece("copy-failed"),
+      channel: "linkedin",
+      format: "talking_video",
+      videoOf: "vid-1",
+      status: "draft" as const,
+      notSent: "LinkedIn refused it.",
+    };
+    const draftCopy = {
+      ...piece("copy-draft"),
+      channel: "instagram",
+      format: "talking_video",
+      videoOf: "vid-1",
+      status: "draft" as const,
+    };
+    const stratWithCopies = {
+      ...strategy,
+      calendar: [parentPiece, failedCopy, draftCopy],
+    };
+    const baseRead = {
+      version: { id: "strat-v1", monthReview: null },
+      approvedAt: new Date("2026-11-29T00:00:00Z"),
+      strategy: stratWithCopies,
+      postRevisions: new Map([
+        ["vid-1", 1],
+        ["copy-failed", 2],
+        ["copy-draft", 3],
+      ]),
+      unpublishedCopyIdsByParent: new Map([["vid-1", ["copy-draft"]]]),
+      failedMedia: new Set(),
+    };
+    m.readCmoProduction
+      .mockResolvedValueOnce({ ...baseRead, pending: [parentPiece] })
+      .mockResolvedValue({ ...baseRead, pending: [] });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [
+          written("vid-1", {
+            script:
+              "Name the asset, map the buyer path, then pick a mint route cleanly.",
+            draft: "Parent video caption.",
+          }),
+        ],
+      },
+    });
+    m.getSocialPost.mockResolvedValue({
+      revision: 2,
+      marketingStrategyId: "strat-v1",
+    });
+    const tools = runtime();
+    await writeCmoMonthPieces(tools as never, input, authorized);
+    const saveCall = tools.executeTool.mock.calls
+      .map(([call]) => call)
+      .find((call) => call.capability === "save_strategy");
+    expect(saveCall?.cmoExpectedPostRevisions).toEqual({
+      "vid-1": 1,
+      "copy-draft": 3,
+    });
+    expect(saveCall?.cmoExpectedPostRevisions).not.toHaveProperty(
+      "copy-failed",
+    );
+  });
+
   it("refuses a stale production turn at entry when approval was replaced and binds update_social_post to sourceVersionId", async () => {
     const oldApprovalMs = 1_795_900_000_000;
     const newApprovalMs = 1_795_900_060_000;

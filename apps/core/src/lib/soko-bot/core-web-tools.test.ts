@@ -81,6 +81,30 @@ describe("runCoreWebTool", () => {
       );
     });
 
+    it("records truncated: true when maxChars clips an eval-world fixture page", async () => {
+      const output = await runCoreWebTool({
+        ...base,
+        capability: "web_fetch",
+        toolCallId: "call-eval-clip",
+        toolInput: { url: "https://www.sokosumi.com", maxChars: 500 },
+      });
+      expect(fetchPage).not.toHaveBeenCalled();
+      expect(output).toMatchObject({
+        url: "https://www.sokosumi.com",
+        status: 200,
+        truncated: true,
+      });
+      expect((output as { text: string }).text).toHaveLength(500);
+      expect(recordResult).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          toolCallId: "call-eval-clip",
+          status: "completed",
+          truncated: true,
+        }),
+      );
+    });
+
     it("answers an unknown page with a 404, not a real request", async () => {
       await expect(
         runCoreWebTool({

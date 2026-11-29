@@ -226,9 +226,7 @@ describe("Core's strategy step", () => {
     const brief = cmoStrategyChangeBrief("NMKR", "LinkedIn once a week");
     expect(brief).toContain("The owner asked: LinkedIn once a week");
     expect(brief).toContain("Leave out every field and entry you keep");
-    expect(brief).toContain(
-      "teaser before, a launch-day announcement, and a follow-up after",
-    );
+    expect(brief).toContain("teaser before the milestone");
     expect(brief).toContain("active connected social channels");
     expect(brief).toContain(
       "owner-supplied facts, figures, and proof points in each added or rewritten entry's brief",
@@ -1823,16 +1821,70 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(String(partialRefusal.next)).toContain("postsNotChanged");
   });
 
-  it("scopes the launch-arc instruction to campaign planning without widening narrow named-post edits", () => {
-    const brief = cmoStrategyChangeBrief(
+  it("distinguishes campaign milestone dates from explicit single-post restrictions in the change brief", () => {
+    const campaignBrief = cmoStrategyChangeBrief(
+      "Acme",
+      "Plan a December 15 launch for our new Starter tier",
+    );
+    expect(campaignBrief).toContain(
+      "treat that date as the campaign milestone",
+    );
+    expect(campaignBrief).toContain(
+      "not a restriction limiting publication to that single day",
+    );
+    expect(campaignBrief).toContain("a teaser before the milestone");
+    expect(campaignBrief).toContain("a launch-day announcement on it");
+    expect(campaignBrief).toContain("a follow-up after it");
+
+    const singlePostBrief = cmoStrategyChangeBrief(
       "Acme",
       "Move our launch-day LinkedIn post to Thursday",
     );
-    expect(brief).toContain(
-      "Only when the owner asks to plan or build a dated launch or campaign (not when they ask to edit, move, or add specific named posts, channels, or dates)",
+    expect(singlePostBrief).toContain(
+      "Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     );
-    expect(brief).toContain(
-      "whenever the owner names specific posts, channels, or dates, keep the change strictly to those",
+  });
+
+  it("includes clippedNote in next on pending owner-requested (applied: false) and non-pending strategy answers", () => {
+    const pendingClipped = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "waits for owner approval" },
+        calendarDetailsTruncated: true,
+        clippedPostIds: ["social-1"],
+        clippedEntryIds: ["plan-1"],
+      },
+      false,
+      true,
     );
+    expect(pendingClipped).toMatchObject({
+      calendarDetailsTruncated: true,
+      clippedPostIds: ["social-1"],
+      clippedEntryIds: ["plan-1"],
+    });
+    expect(String(pendingClipped.next)).toContain("get_social_post");
+    expect(String(pendingClipped.next)).toContain(
+      'read_calendar({ versionId: "v2", ids: clippedEntryIds })',
+    );
+
+    const nonPendingClipped = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Saved draft.",
+        fixed: 0,
+        left: [],
+        calendarDetailsTruncated: true,
+        clippedPostIds: ["social-2"],
+      },
+      false,
+      false,
+    );
+    expect(String(nonPendingClipped.next)).toContain("get_social_post");
   });
 });

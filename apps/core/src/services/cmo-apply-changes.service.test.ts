@@ -305,6 +305,31 @@ describe("cmoChangeOps", () => {
       ["create", "was-canceled"],
     ]);
   });
+
+  it("evaluates upcoming eligibility in the project's local timezone instead of UTC", () => {
+    // 2026-11-30T02:00:00Z is 18:00 on 2026-11-29 in America/Los_Angeles (PST).
+    const laEvening = new Date("2026-11-30T02:00:00Z");
+    const result = cmoChangeOps({
+      base: [
+        entry("tonight", "2026-11-29", "x", {
+          time: "20:00",
+          status: "skipped",
+        }),
+      ],
+      candidate: [
+        entry("tonight", "2026-11-29", "x", {
+          time: "20:00",
+          status: "idea",
+        }),
+      ],
+      posts: [],
+      timeZone: "America/Los_Angeles",
+      now: laEvening,
+    });
+    expect(result.map((op) => [op.kind, op.entryId])).toEqual([
+      ["create", "tonight"],
+    ]);
+  });
 });
 
 describe("ownerChatRequestsChange (G2)", () => {
@@ -1025,14 +1050,24 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       {
         ownerMessage: "Use the attached price list to update our posts.",
         sourceExcerpts,
+        currentDate: "2026-11-29 (Sunday)",
+        timeZone: "America/Los_Angeles",
         candidateSummary: summary,
       },
       inspectEval as never,
     );
     expect(result.approved).toBe(true);
-    expect(capturedState).toMatchObject({ sourceExcerpts });
+    expect(capturedState).toMatchObject({
+      sourceExcerpts,
+      currentDate: "2026-11-29 (Sunday)",
+      timeZone: "America/Los_Angeles",
+    });
     expect(matchInstructions).toContain("sourceExcerpts");
     expect(matchInstructions).toContain("cancels, removes, or skips");
+    expect(matchInstructions).toContain(
+      "changes channel cadences the owner did not ask to change",
+    );
+    expect(matchInstructions).toContain("currentDate and timeZone");
     expect(matchInstructions).toContain("off-topic");
     expect(matchInstructions).not.toContain(
       "the source contents are not pasted",
@@ -1041,7 +1076,54 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(groundInstructions).toContain(
       "contradicts ownerMessage or sourceExcerpts",
     );
-    expect(groundInstructions).toContain("sourceExcerpts is absent");
+    expect(groundInstructions).toContain("is absent, marked truncated: true");
+    expect(groundInstructions).toContain(
+      "unrelated truncated or paginated source",
+    );
+
+    // An unrelated paginated source (e.g. read_chat hasMore: true) does NOT veto
+    // an owner-supplied fact before calling Jev; per-source `truncated: true` is forwarded.
+    const paginatedChatEval = vi.fn(
+      async (input: { state: Record<string, unknown> }) => {
+        capturedState = input.state;
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.94 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, probability: 0.96 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    const paginatedResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Change our Starter plan price to $19/month.",
+        sourceExcerpts: [
+          {
+            tool: "read_chat",
+            target: "room-1",
+            content: JSON.stringify({ hasMore: true, messages: [] }),
+            truncated: true,
+          },
+        ],
+        sourceExcerptsTruncated: false,
+        candidateSummary: summary,
+      },
+      paginatedChatEval as never,
+    );
+    expect(paginatedResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(paginatedChatEval).toHaveBeenCalledTimes(1);
+    expect(capturedState).toMatchObject({
+      sourceExcerpts: [
+        expect.objectContaining({ tool: "read_chat", truncated: true }),
+      ],
+    });
 
     // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
     const ungroundedEval = vi.fn(async () => ({
