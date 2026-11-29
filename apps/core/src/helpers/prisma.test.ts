@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  isCreditBucketReferenceUniqueConstraintError,
   isPrismaForeignKeyViolation,
   isPrismaRecordNotFoundError,
   isPrismaTransactionConflict,
+  isPrismaUniqueViolation,
   isProjectIdentifierUniqueConstraintError,
 } from "@/helpers/prisma";
 
@@ -114,5 +116,62 @@ describe("isProjectIdentifierUniqueConstraintError", () => {
     expect(isProjectIdentifierUniqueConstraintError(new Error("boom"))).toBe(
       false,
     );
+  });
+});
+
+describe("isPrismaUniqueViolation", () => {
+  it("detects Prisma P2002 and ignores raw SQL P2010/23505 globally", () => {
+    expect(isPrismaUniqueViolation({ code: "P2002" })).toBe(true);
+    expect(
+      isPrismaUniqueViolation({
+        code: "P2010",
+        meta: {
+          code: "23505",
+          driverAdapterError: {
+            cause: {
+              originalCode: "23505",
+              kind: "UniqueConstraintViolation",
+              constraint: { index: "organization_pkey" },
+            },
+          },
+        },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("isCreditBucketReferenceUniqueConstraintError", () => {
+  it("detects Prisma P2002 on referenceId + referenceType", () => {
+    expect(
+      isCreditBucketReferenceUniqueConstraintError({
+        code: "P2002",
+        meta: { target: ["referenceId", "referenceType"] },
+      }),
+    ).toBe(true);
+  });
+
+  it("ignores raw SQL P2010 and other P2002 constraints", () => {
+    expect(
+      isCreditBucketReferenceUniqueConstraintError({
+        code: "P2010",
+        meta: {
+          driverAdapterError: {
+            cause: {
+              originalCode: "23505",
+              kind: "UniqueConstraintViolation",
+              constraint: {
+                index: "credit_bucket_referenceId_referenceType_key",
+              },
+            },
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isCreditBucketReferenceUniqueConstraintError({
+        code: "P2002",
+        meta: { target: ["id"] },
+      }),
+    ).toBe(false);
   });
 });

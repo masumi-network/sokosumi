@@ -224,6 +224,7 @@ export function sqlTableLayoutFromEnv(
 }
 
 // Until the process that owns the configuration passes its names.
+let configuredLayout: SqlTableLayout = PUBLIC_LAYOUT;
 let configured = createSqlTables(PUBLIC_LAYOUT);
 
 /**
@@ -233,11 +234,25 @@ let configured = createSqlTables(PUBLIC_LAYOUT);
  * it when it finishes.
  */
 export function configureSqlTables(layout: SqlTableLayout): () => void {
+  const beforeLayout = configuredLayout;
   const before = configured;
   configured = createSqlTables(layout);
+  configuredLayout = { ...layout };
   return () => {
     configured = before;
+    configuredLayout = beforeLayout;
   };
+}
+
+/**
+ * True when `schema` names the configured Preprod schema on a split layout
+ * (distinct from Mainnet's schema).
+ */
+export function isConfiguredPreprodSchema(schema: string): boolean {
+  return (
+    configuredLayout.preprod !== configuredLayout.mainnet &&
+    schema === configuredLayout.preprod
+  );
 }
 
 /** `SqlTables.sharedTable` on the configured layout. */
