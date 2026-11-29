@@ -134,40 +134,43 @@ export function ArchivedTasksList({
                   key={task.id}
                   className={cn(
                     HOLDER_ITEM_CLASS,
-                    "flex items-center gap-3 px-3 py-2",
+                    "flex items-start gap-3 px-3 py-2 md:items-center",
                   )}
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-                      <Link
-                        href={`/tasks/archived/${task.id}`}
-                        className="flex min-w-0 items-baseline gap-2 text-sm font-medium hover:underline"
-                      >
-                        {task.identifier ? (
-                          <span className="text-muted-foreground shrink-0 tabular-nums">
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    {/* The title gets the row's width; the status rides
+                        with the meta line so it never wraps alone. */}
+                    <Link
+                      href={`/tasks/archived/${task.id}`}
+                      className="line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere hover:underline"
+                    >
+                      {task.identifier ? (
+                        <>
+                          <span className="text-muted-foreground me-1 tabular-nums">
                             {task.identifier}
-                          </span>
-                        ) : null}
-                        <span className="line-clamp-2 wrap-anywhere">
-                          {task.name}
-                        </span>
-                      </Link>
+                          </span>{" "}
+                        </>
+                      ) : null}
+                      {task.name}
+                    </Link>
+                    <div className="flex min-w-0 items-start gap-2">
                       <TaskStatusBadge
                         status={task.status}
                         label={tStatus(task.status)}
-                        className="w-fit rounded-sm"
+                        className="w-fit shrink-0 rounded-sm"
                       />
+                      <p className="text-muted-foreground min-w-0 flex-1 pt-0.5 text-xs wrap-anywhere">
+                        {task.project ?? t("noProject")}
+                        {task.archivedOn
+                          ? ` · ${t("archivedOn", { date: task.archivedOn })}`
+                          : null}
+                      </p>
                     </div>
-                    <p className="text-muted-foreground text-xs wrap-anywhere">
-                      {task.project ?? t("noProject")}
-                      {task.archivedOn
-                        ? ` · ${t("archivedOn", { date: task.archivedOn })}`
-                        : null}
-                    </p>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
+                    className="h-10 md:h-8"
                     loading={restoringIds.has(task.id)}
                     onClick={() => handleRestore(task)}
                     aria-label={t("restoreNamed", { name: task.name })}

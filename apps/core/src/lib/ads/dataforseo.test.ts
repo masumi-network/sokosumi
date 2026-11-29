@@ -242,6 +242,14 @@ describe("fetchMarketKeywords", () => {
     expect(m.composioFetch).not.toHaveBeenCalled();
   });
 
+  it("in an eval lane's turn, answers as if unconfigured and calls nothing", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    await expect(
+      runInEvalWorld("ws-eval", () => fetchMarketKeywords(query)),
+    ).rejects.toBeInstanceOf(ComposioConfigError);
+    expect(m.composioFetch).not.toHaveBeenCalled();
+  });
+
   it("rejects a proxy response without a DataForSEO body", async () => {
     m.composioFetch.mockResolvedValue(
       new Response(JSON.stringify({ status: 502 })),

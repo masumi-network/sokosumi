@@ -8,10 +8,13 @@ import {
   createNetworkScope,
   createRefusedNetworkScope,
   type NetworkScope,
+  type SharedDb,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import type { EnvVariables } from "@/lib/hono";
 import {
   canUsePreprodInWorkspace,
+  isNetworkRoutingEnabled,
   isPreprodOn,
   NETWORKS,
   type Network,
@@ -88,8 +91,8 @@ export const requestNetworkMiddleware = createMiddleware(async (c, next) => {
  * and role, so it gets their access.
  *
  * Still refused: an MCP token (its context has no `oauthClientId`, and its
- * tool calls send no header; ticket 36), a Coworker key (its payments are
- * ticket 21's third slice) and a Soko Bot key (ticket 30).
+ * tool calls send no header; ticket 36), a Coworker key (its payments ask
+ * `paymentScope`) and a Soko Bot key (ticket 30).
  */
 export async function hasPreprodAccess(
   authContext: AuthenticationContext | undefined,
@@ -149,6 +152,37 @@ export async function preprodScopeFor(
 }
 
 /**
+ * Resolves the effective Network of an authenticated caller from
+ * `X-Sokosumi-Network` and a verified API key's Network (`apiKeyNetwork`).
+ * Returns `mismatchError` (403 `api_key_network_mismatch`) when the header
+ * explicitly contradicts the key's Network. Unknown header values throw 400
+ * `network_unknown` via `namedNetwork`.
+ */
+export function resolveCallerNetwork(
+  c: Context,
+  caller: AuthenticationContext | undefined = c.get("authContext") as
+    | AuthenticationContext
+    | undefined,
+): { network: Network; mismatchError: HTTPException | null } {
+  const { network, sent } = namedNetwork(c);
+  const keyNetwork =
+    caller?.actor === "user" ? caller.apiKeyNetwork : undefined;
+  if (keyNetwork && sent && keyNetwork !== network) {
+    return {
+      network,
+      mismatchError: forbidden(
+        `This API key is for ${keyNetwork}, and ${NETWORK_HEADER} names ${network}`,
+        { kind: CORE_API_ERROR_KINDS.API_KEY_NETWORK_MISMATCH },
+      ),
+    };
+  }
+  return {
+    network: sent ? network : (keyNetwork ?? network),
+    mismatchError: null,
+  };
+}
+
+/**
  * The scope of an authenticated request. An API key carries its Network while
  * Preprod is on (`apiKeyNetwork`): without the header the request is for the
  * key's Network, and a header that names the other one gets a scope that
@@ -162,20 +196,111 @@ async function callerScope(
   caller: AuthenticationContext | undefined,
   access: AuthenticationContext | undefined,
 ): Promise<NetworkScope> {
-  const { network, sent } = namedNetwork(c);
-  const keyNetwork =
-    caller?.actor === "user" ? caller.apiKeyNetwork : undefined;
-  if (keyNetwork && sent && keyNetwork !== network) {
-    return createRefusedNetworkScope(
-      forbidden(
-        `This API key is for ${keyNetwork}, and ${NETWORK_HEADER} names ${network}`,
-        { kind: CORE_API_ERROR_KINDS.API_KEY_NETWORK_MISMATCH },
-      ),
-    );
+  const { network, mismatchError } = resolveCallerNetwork(c, caller);
+  if (mismatchError) {
+    return createRefusedNetworkScope(mismatchError);
   }
-  return (sent ? network : (keyNetwork ?? network)) === "mainnet"
+  return network === "mainnet"
     ? createNetworkScope("mainnet")
     : preprodScopeFor(async () => access);
+}
+
+/** Whom a Coworker's payment is billed to: a Task's Owner and Organization, or a usage call's. */
+export interface BilledParty {
+  userId: string | null;
+  organizationId: string | null;
+}
+
+/**
+ * The scope for a Coworker's payment (a Task event's charge, an x402 payment,
+ * usage). The billed party is known only in the route, so the route asks
+ * here, before the charge, with the open transaction for the access read.
+ *
+ * While Preprod is off this is the request's own scope, and a payload names no
+ * Network. While it is on: the Network the payload names, else the header's,
+ * else Mainnet, and a payload and a header that disagree are 400
+ * `network_mismatch`. Preprod needs the billed party's flag: the
+ * Organization's when the payment is billed to one, else the user's; no admin
+ * shortcut, and only for a Coworker (a Soko Bot is ticket 30). A Mainnet
+ * payment reads nothing.
+ */
+export async function paymentScope(
+  // An authenticated router's context: a public one has neither variable.
+  c: Context<EnvVariables>,
+  payment: {
+    /** The Network the payload names, if it names one. */
+    payloadNetwork?: Network;
+    billed: BilledParty;
+    db: SharedDb;
+  },
+): Promise<NetworkScope> {
+  const { networkScope, authContext } = c.var;
+  if (!isNetworkRoutingEnabled()) return networkScope;
+  const header = namedNetwork(c);
+  const { payloadNetwork, billed, db } = payment;
+  if (payloadNetwork && header.sent && payloadNetwork !== header.network) {
+    throw badRequest(
+      `This payment is for ${payloadNetwork}, and ${NETWORK_HEADER} names ${header.network}`,
+      { kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH },
+    );
+  }
+  if ((payloadNetwork ?? header.network) === "mainnet") {
+    return createNetworkScope("mainnet");
+  }
+  if (!isPreprodOn()) {
+    throw forbidden("Preprod is switched off", {
+      kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+    });
+  }
+  if (
+    authContext?.actor !== "coworker" ||
+    !(await billedPartyHasPreprod(billed, db))
+  ) {
+    throw forbidden("The billed workspace has no Preprod access", {
+      kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+    });
+  }
+  return createNetworkScope("preprod");
+}
+
+/**
+ * The scope of the Network a Coworker's payment call names in its header, for
+ * looking up an earlier payment with the same key before `paymentScope` is
+ * asked: a replay moves no money, so no billed party's access is read, and one
+ * that lost its access since still learns whether its charge landed. 403
+ * `preprod_off` for Preprod while Preprod is off, before any read. Reads
+ * nothing.
+ */
+export function namedPaymentScope(c: Context): NetworkScope {
+  const network = requestNetwork(c);
+  if (network === "preprod" && !isPreprodOn()) {
+    throw forbidden("Preprod is switched off", {
+      kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+    });
+  }
+  return createNetworkScope(network);
+}
+
+/** Ticket 31's rule with no role: a payment has no admin shortcut. */
+async function billedPartyHasPreprod(
+  { userId, organizationId }: BilledParty,
+  db: SharedDb,
+): Promise<boolean> {
+  if (organizationId) {
+    const organization = await db.organization.findUnique({
+      where: { id: organizationId },
+      select: { preprodEnabled: true },
+    });
+    return canUsePreprodInWorkspace({}, null, {
+      organization: organization ?? {},
+    });
+  }
+  if (!userId) return false;
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { preprodEnabled: true },
+  });
+  return canUsePreprodInWorkspace(user ?? {}, null, { organization: null });
 }
 
 /**
@@ -210,7 +335,7 @@ export async function publicRequestNetworkScope(
   c: Context,
 ): Promise<NetworkScope> {
   const network = requestNetwork(c);
-  if (!isPreprodOn()) {
+  if (!isNetworkRoutingEnabled()) {
     return network === "mainnet"
       ? createNetworkScope("mainnet")
       : preprodScopeFor(async () => undefined);

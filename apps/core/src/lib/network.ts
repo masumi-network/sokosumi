@@ -30,6 +30,12 @@ const _everyNetworkListed: Exclude<
   ? true
   : never = true;
 
+/** The Network a payload names in the spelling of the deployment's `NETWORK` (`PaymentSource.network`). */
+export const NETWORK_BY_NAME = {
+  Mainnet: "mainnet",
+  Preprod: "preprod",
+} as const satisfies Record<string, Network>;
+
 /**
  * Returns `value` as a Network, or throws. A missing or unknown Network is an
  * error, never a default: a value that slipped past the types must not reach
@@ -76,6 +82,22 @@ export function canUsePreprodInWorkspace(
   if (!isPreprodOn()) return false;
   if (hasAdminRole(role)) return true;
   return (workspace.organization ?? user).preprodEnabled === true;
+}
+
+/** Keep interpreting scoped keys and headers while a configuration failure keeps Preprod offline. */
+export function isNetworkRoutingEnabled(): boolean {
+  const env = getEnv();
+  return (
+    env.NETWORK_PREPROD_ENABLED ||
+    env.missingPreprodMasumiVariables !== undefined
+  );
+}
+
+/** The Network that is not `network`: where a key used on one is looked up on the other. */
+export function otherNetwork(network: Network): Network {
+  const other = NETWORKS.find((candidate) => candidate !== network);
+  if (!other) throw new Error(`No Network besides ${network}`);
+  return other;
 }
 
 export function networksThatAreOn(): readonly Network[] {

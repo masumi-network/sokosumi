@@ -2,10 +2,7 @@ import { z } from "@hono/zod-openapi";
 import { badRequest } from "@/helpers/error";
 import {
   seoDeviceSchema,
-  seoEditorialKeywordSchema,
-  seoIdeaRankSchema,
   seoModuleCoverageSchema,
-  seoSeveritySchema,
   seoUrlSchema,
 } from "@/schemas/project-seo.schema";
 import {
@@ -22,6 +19,7 @@ import {
   storedSeoChecklist,
 } from "@/schemas/seo-audit-coverage.schema";
 import { seoPageSpeed } from "@/schemas/seo-page-speed.schema";
+import { seoSiteCrawlSchema } from "@/schemas/seo-site-crawl.schema";
 import { storedSiteSpeed } from "@/schemas/seo-site-speed.schema";
 import * as seoDecisions from "./project-seo-decisions";
 import { legacySeoReportSchema } from "./project-seo-legacy-report";
@@ -34,11 +32,17 @@ import {
   skippedPages,
 } from "./project-seo-public-report";
 import {
-  difficulty,
   ESTIMATE_KEYS,
   legacyReportKeywords,
-  storedEstimate,
 } from "./project-seo-report-keywords";
+import {
+  action,
+  competitor,
+  finding,
+  keyword,
+  observedAt,
+  text,
+} from "./project-seo-report-rows";
 import { seoReportPageScope } from "./project-seo-report-scope";
 import {
   focusedSerpFields,
@@ -59,6 +63,7 @@ import {
   seoArticleDates,
   seoTopicLaunch,
 } from "./seo-content-history";
+import { parseCrawlNextArtifact } from "./seo-crawl-next-report";
 import { readPageMarketEvidence } from "./seo-page-market-evidence";
 import { readableStoredPageSpeed, readPageSpeed } from "./seo-page-speed";
 import { publicSitemapList, workerSitemaps } from "./seo-public-sitemaps";
@@ -70,57 +75,9 @@ import {
   pageResearchCoverage,
   siteResearchCoverage,
 } from "./seo-research-coverage";
+import { readSiteCrawl } from "./seo-site-crawl";
 import { readableStoredSiteSpeed, readSiteSpeed } from "./seo-site-speed";
 
-const text = z.string().max(20_000);
-const nullableNumber = z.number().finite().nullable();
-const observedAt = z.string().datetime();
-const source = z.object({ sourceRef: text, observedAt });
-const finding = source.extend({
-  id: text,
-  pageUrl: seoUrlSchema,
-  device: seoDeviceSchema.nullable(),
-  rowId: text,
-  title: text,
-  severity: seoSeveritySchema,
-  evidence: z.array(text).max(100),
-});
-const keyword = source.extend({
-  keyword: text,
-  pageUrl: seoUrlSchema,
-  device: seoDeviceSchema.nullable(),
-  position: nullableNumber,
-  positionStatus: z.enum(["ranked", "not_in_range", "unavailable"]),
-  checkedResults: z.number().int().nullable(),
-  volume: nullableNumber.optional(),
-  difficulty,
-  intent: text.nullable().optional(),
-  editorial: seoEditorialKeywordSchema.optional(),
-  ideaRank: seoIdeaRankSchema,
-  ...storedEstimate,
-  source: text.optional(),
-});
-const competitor = source.extend({
-  pageUrl: seoUrlSchema,
-  scopePageUrls: z.array(seoUrlSchema).max(10).optional(),
-  role: z.enum(["page", "competitor"]),
-  backlinks: nullableNumber,
-  referringDomains: nullableNumber,
-  rank: nullableNumber.optional(),
-  source: text.optional(),
-});
-const action = z.object({
-  id: text,
-  pageUrl: seoUrlSchema,
-  findingIds: z.array(text),
-  title: text,
-  why: text,
-  effort: z.enum(["low", "medium", "high"]),
-  expectedEffect: text,
-  edit: z
-    .object({ target: text, before: text.nullable(), after: text })
-    .nullable(),
-});
 const publicSeoPayload = z.object({
   version: z.literal(1),
   kind: z.string().max(100),
@@ -139,6 +96,8 @@ const publicSeoPayload = z.object({
     readableStoredSiteSpeed,
     storedSiteSpeed.optional().catch(undefined),
   ),
+  /** A site audit's crawl of the rest of the site. Older rows and focused checks have none. */
+  siteCrawl: seoSiteCrawlSchema.optional().catch(undefined),
   checks: storedSeoChecklist,
   keywords: z.array(keyword).max(5000),
   competitors: z.array(competitor).max(1000),
@@ -297,7 +256,17 @@ const partial = z
             device: seoDeviceSchema,
             result: z.enum(["pass", "fired", "blocked", "not_checked"]),
           })
-          .passthrough(),
+          .passthrough()
+          // Only a full audit's row can close an action: a focused row keeps no rule key, page-only mark or final address.
+          .transform(
+            ({
+              ruleKey: _r,
+              pageOnly: _p,
+              finalUrl: _f,
+              outsideSiteMarket: _m,
+              ...row
+            }) => row,
+          ),
       )
       .max(10000),
     // A focused result carries no estimate: only a page Report does. One sent all the same is not read.
@@ -325,6 +294,10 @@ const partial = z
 /** Parse trusted artifact bytes, keeping an explicit projection rather than arbitrary report fields. */
 export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
   refusePrivateReport(raw);
+  if (object(raw)?.kind === "crawl_next")
+    return publicSeoPayloadSchema.parse(
+      parseCrawlNextArtifact(raw, parsePublicSeoArtifact),
+    );
   if (object(raw)?.kind === "site") {
     const site = z
       .object({
@@ -343,13 +316,11 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       pageUrls = pages.flatMap((page) => page.pageUrls),
       { strategy, note } = publicSeoStrategy(raw, pageUrls),
       siteFindings = publicSiteFindings(raw, pageUrls, first.observedAt);
+    const sameMarket = (page: PublicSeoPayload) =>
+      page.countryCode === first.countryCode &&
+      page.languageCode === first.languageCode;
     const eligible = pages.flatMap((page, i) => {
-      if (
-        page.kind !== "audit_full" ||
-        page.countryCode !== first.countryCode ||
-        page.languageCode !== first.languageCode
-      )
-        return [];
+      if (page.kind !== "audit_full" || !sameMarket(page)) return [];
       const child = object(site.data.pages[i]);
       const sourceUrl = child?.kind !== "site" && object(child?.request)?.url;
       return page.pageUrls.map((url) => ({
@@ -379,6 +350,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       pageUrls,
       pageSpeed,
       siteSpeed: readSiteSpeed(raw, pageUrls, pageSpeed),
+      siteCrawl: readSiteCrawl(raw),
       strategyDecisions: decisions,
       decisionSources: decisions?.some((d) => d.kind === OPEN_STRATEGY)
         ? sources
@@ -395,7 +367,16 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         first.pageUrls[0]!,
         pages.flatMap((p) => p.researchCoverage ?? []),
       ),
-      checks: pages.flatMap((page) => page.checks),
+      // The site inherits its first page's market. Rows in other markets
+      // remain visible, but do not enter recheck comparisons for that market.
+      checks: pages.flatMap((page) =>
+        sameMarket(page)
+          ? page.checks
+          : page.checks.map((check) => ({
+              ...check,
+              outsideSiteMarket: true as const,
+            })),
+      ),
       keywords: pages.flatMap((page) => page.keywords),
       competitors: pages.flatMap((page) => page.competitors),
       ...(pages.some((page) => page.seasonalIdeas) && {
@@ -565,7 +546,12 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         }),
       },
     ],
-    checks: readChecklist(result.checklist, result.couldNotSee, pageUrl),
+    checks: readChecklist(
+      result.checklist,
+      result.couldNotSee,
+      pageUrl,
+      result.header.finalUrl,
+    ),
     keywords,
     competitors,
     findings,
@@ -582,6 +568,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       effort: row.effort,
       expectedEffect: row.whatToExpect,
       edit: row.edit ? { ...row.edit, before: row.edit.before ?? null } : null,
+      ...(row.bodyDraft && { bodyDraft: row.bodyDraft }),
     })),
     coverage: {
       checked: result.checklist.filter(

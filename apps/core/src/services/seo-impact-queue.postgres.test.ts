@@ -240,6 +240,8 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     traffic.clear();
     traffic.set(PAGE, flat(70));
     await prisma.projectSeoSuggestion.deleteMany({ where: { projectId } });
+    // An audit recheck has no suggestion to take it along.
+    await prisma.projectSeoImpactVerdict.deleteMany({ where: { projectId } });
   });
 
   afterAll(async () => {
@@ -365,6 +367,40 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
     expect((await rowOf(change.id)).state).toBe("ready");
   });
 
+  it("prepares an audit recheck with its change bounds as a verified change", async () => {
+    const window = impactWindow(CHANGED_AT, CRAWLED_AT);
+    const latest = new Date(CHANGED_AT.getTime() + DAY_MS);
+    const change = await prisma.projectSeoImpactVerdict.create({
+      data: {
+        projectId,
+        changeSource: "audit_recheck",
+        changedAt: CHANGED_AT,
+        changeEarliest: CHANGED_AT,
+        changeLatest: latest,
+        pageUrl: PAGE,
+        property: "sc-domain:battery-sensei.app",
+        state: "waiting_window",
+        crawledAt: CRAWLED_AT,
+        measuredUrl: PAGE,
+        windowStart: new Date(`${window.windowStart}T00:00:00Z`),
+        windowEnd: new Date(`${window.windowEnd}T00:00:00Z`),
+      },
+    });
+
+    expect(await prepareSeoImpactInputs(tick, NOW)).toMatchObject({
+      prepared: 1,
+      failed: 0,
+    });
+    expect((await rowOf(change.id)).input).toMatchObject({
+      changeSource: "audit_recheck",
+      changeBounds: {
+        earliest: CHANGED_AT.toISOString(),
+        latest: latest.toISOString(),
+      },
+      changeCheck: "verified",
+    });
+  });
+
   it("keeps the pin of a waiting result for the next read", async () => {
     const change = await finalChange();
     await prepareSeoImpactInputs(tick, NOW);
@@ -387,6 +423,149 @@ describe.skipIf(!enabled)("SEO impact queue against PostgreSQL", () => {
           pageUrl: fixture.result.comparison.pageUrl,
         }),
       }),
+    });
+  });
+
+  describe("a waiting result", () => {
+    const CONTROL = `${SITE}/control`;
+    // 23:00 on 2026-11-30, 00:00 on 2026-12-01 and 00:00 on 2026-12-02 in Pacific time.
+    const DAY_BEFORE = new Date("2026-12-01T07:00:00.000Z");
+    const RETRY_DAY = new Date("2026-12-01T08:00:00.000Z");
+    const DAY_AFTER = new Date("2026-12-02T08:00:00.000Z");
+
+    /**
+     * A change whose worker waits until 2026-12-01 with `comparisonPage`,
+     * CONTROL by default, as its comparison page. Five pages outrank the
+     * control page after that: only the pin keeps it a candidate.
+     */
+    async function waitingChange(comparisonPage = CONTROL) {
+      traffic.set(CONTROL, flat(30));
+      const change = await finalChange();
+      await prepareSeoImpactInputs(tick, NOW);
+      const claim = (await claimSeoImpact(NOW))!;
+      expect(claim.input.candidates.map((c) => c.pageUrl)).toEqual([CONTROL]);
+      const waiting = {
+        ...resultFor(claim.input, "waiting"),
+        comparison: { ...fixture.result.comparison, pageUrl: comparisonPage },
+      };
+      await recordSeoImpactVerdict(claim.claimId, waiting, NOW);
+      for (const page of ["a", "b", "c", "d", "e"])
+        traffic.set(`${SITE}/${page}`, flat(30));
+      traffic.set(CONTROL, flat(10));
+      return { change, waiting };
+    }
+
+    it("is read again on its retry day, with its comparison page pinned", async () => {
+      const { change } = await waitingChange();
+
+      expect(await prepareSeoImpactInputs(tick, DAY_BEFORE)).toMatchObject({
+        prepared: 0,
+      });
+      expect((await rowOf(change.id)).state).toBe("waiting_retry");
+      expect(await prepareSeoImpactInputs(tick, RETRY_DAY)).toMatchObject({
+        prepared: 1,
+        failed: 0,
+      });
+      expect(await rowOf(change.id)).toMatchObject({
+        state: "ready",
+        claimId: null,
+        attempts: 0,
+      });
+      const claim = (await claimSeoImpact(RETRY_DAY))!;
+      expect(claim.input).toMatchObject({
+        impactId: change.id,
+        readAt: RETRY_DAY.toISOString(),
+        pin: { comparisonPage: CONTROL },
+      });
+      expect(claim.input.candidates.map((c) => c.pageUrl)).toContain(CONTROL);
+      expect(claim.input.candidates).toHaveLength(5);
+
+      await recordSeoImpactVerdict(
+        claim.claimId,
+        resultFor(claim.input),
+        RETRY_DAY,
+      );
+      expect(await rowOf(change.id)).toMatchObject({
+        state: "measured",
+        waits: 1,
+        verdictAt: RETRY_DAY,
+      });
+    });
+
+    it("is read again after a missed retry day", async () => {
+      const { change } = await waitingChange();
+
+      expect(await prepareSeoImpactInputs(tick, DAY_AFTER)).toMatchObject({
+        prepared: 1,
+      });
+      expect((await rowOf(change.id)).state).toBe("ready");
+    });
+
+    it("keeps waiting, behind the other changes, when its retry read fails", async () => {
+      const { change } = await waitingChange();
+      vi.mocked(readNativeSeoTool).mockRejectedValueOnce(new Error("refused"));
+      expectCoreLog("warn", "SEO impact tracking could not prepare a change");
+
+      expect(await prepareSeoImpactInputs(tick, RETRY_DAY)).toMatchObject({
+        prepared: 0,
+        failed: 1,
+      });
+      expect(await rowOf(change.id)).toMatchObject({
+        state: "waiting_retry",
+        updatedAt: RETRY_DAY,
+      });
+    });
+
+    it("refuses the waiting result under the last claim of its retry after the change ended", async () => {
+      const { change, waiting } = await waitingChange();
+      await prepareSeoImpactInputs(tick, RETRY_DAY);
+      let at = RETRY_DAY;
+      let claim = (await claimSeoImpact(at))!;
+      for (let used = 1; used < SEO_IMPACT_MAX_CLAIMS; used += 1) {
+        at = new Date(at.getTime() + SEO_IMPACT_CLAIM_MS);
+        claim = (await claimSeoImpact(at))!;
+      }
+      at = new Date(at.getTime() + SEO_IMPACT_CLAIM_MS);
+      expect(await claimSeoImpact(at)).toBeNull();
+      expect((await rowOf(change.id)).state).toBe("not_measurable");
+
+      await expect(
+        recordSeoImpactVerdict(claim.claimId, waiting, at),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it("refuses the waiting result again under the claim of its retry", async () => {
+      const { change, waiting } = await waitingChange();
+      await prepareSeoImpactInputs(tick, RETRY_DAY);
+      const claim = (await claimSeoImpact(RETRY_DAY))!;
+
+      await expect(
+        recordSeoImpactVerdict(claim.claimId, waiting, RETRY_DAY),
+      ).rejects.toMatchObject({ status: 422 });
+      expect((await rowOf(change.id)).state).toBe("ready");
+    });
+
+    it("pins no comparison page that the waiting input did not offer", async () => {
+      const { change } = await waitingChange(`${SITE}/a`);
+      await prepareSeoImpactInputs(tick, RETRY_DAY);
+      const claim = (await claimSeoImpact(RETRY_DAY))!;
+      expect(claim.input).toMatchObject({ impactId: change.id, pin: null });
+    });
+
+    it("drops the pin of a comparison page that has a tracked change since", async () => {
+      const { change } = await waitingChange();
+      await finalChange({ pageUrl: CONTROL });
+      await prisma.projectSeoImpactVerdict.updateMany({
+        where: { projectId, pageUrl: CONTROL },
+        data: { state: "measured" },
+      });
+
+      await prepareSeoImpactInputs(tick, RETRY_DAY);
+      const claim = (await claimSeoImpact(RETRY_DAY))!;
+      expect(claim.input).toMatchObject({ impactId: change.id, pin: null });
+      expect(claim.input.candidates.map((c) => c.pageUrl)).not.toContain(
+        CONTROL,
+      );
     });
   });
 

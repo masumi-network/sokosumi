@@ -1,9 +1,9 @@
 import * as Sentry from "@sentry/node";
-import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
-import prisma from "@/lib/db/prisma";
+import type { NetworkDb, SharedDb } from "@/lib/db/network-scope";
 import { emitCoreWarning } from "@/lib/evlog";
+import type { Network } from "@/lib/network";
 
 /**
  * Prefix stamped onto a duplicate Agent row's identifiers when it is parked,
@@ -28,7 +28,7 @@ export const PARKED_IDENTIFIER_PREFIX = "legacy-v2:";
  * repointed below.
  */
 export async function consolidateDuplicateAgentRelations(
-  tx: Prisma.TransactionClient,
+  tx: NetworkDb,
   duplicateAgentId: string,
   canonicalAgentId: string,
 ): Promise<void> {
@@ -134,11 +134,13 @@ export async function consolidateDuplicateAgentRelations(
  * repair) pair — so the two files differ on purpose.
  */
 export async function retargetDuplicateAgentNotifications(
+  sharedDb: SharedDb,
+  network: Network,
   duplicateAgentId: string,
   canonicalAgentId: string,
 ): Promise<void> {
   try {
-    await prisma.$executeRaw`
+    await sharedDb.$executeRaw`
       UPDATE ${sharedTable("notification")}
       SET "metadata" = jsonb_set(
         "metadata"::jsonb,
@@ -147,7 +149,8 @@ export async function retargetDuplicateAgentNotifications(
       )::text
       WHERE "id" IN (
         SELECT "id" FROM ${sharedTable("notification")}
-        WHERE CASE
+        WHERE ("network" = ${network} OR ("network" IS NULL AND ${network} = 'mainnet'))
+        AND CASE
           WHEN "metadata" IS NULL THEN FALSE
           WHEN NOT pg_input_is_valid("metadata", 'jsonb') THEN FALSE
           ELSE "metadata"::jsonb ->> 'agentId' = ${duplicateAgentId}
