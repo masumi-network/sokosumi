@@ -2,12 +2,17 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { JobType, jobInclude, NextJobAction } from "@sokosumi/database";
 import { mapJobWithStatus } from "@sokosumi/database/helpers";
 import { jobPurchaseRepository } from "@sokosumi/database/repositories";
-
-import { paymentClient } from "@/clients/masumi-payment.client.js";
+import { masumiClients } from "@/clients/masumi.js";
 import { requireJobCollaboration } from "@/helpers/access-control.js";
 import { notFound, unprocessableEntity } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import {
+  createNetworkScope,
+  type NetworkDb,
+  type NetworkScope,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import {
   type OpenAPIHonoWithAuth,
@@ -111,12 +116,24 @@ export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { id } = c.req.valid("param");
 
+    requireMainnetMasumiPayment(c.var.networkScope);
     const { blockchainIdentifier, externalId } = await prisma.$transaction(
       async (tx) => {
         // Refunding belongs to the job's Owner (ADR 0057).
-        await requireJobCollaboration(c.var.authContext, id, tx, {
-          right: "manage",
-        });
+        // shortcut: Job refund stays on Mainnet's legacy transaction until slice 25-5 moves refunds to the Job's Network.
+        const legacyMainnetScope = Object.defineProperties(
+          Object.create(createNetworkScope("mainnet")),
+          {
+            networkDb: { value: tx as unknown as NetworkDb },
+            sharedDb: { value: tx },
+          },
+        ) as NetworkScope;
+        await requireJobCollaboration(
+          c.var.authContext,
+          id,
+          legacyMainnetScope,
+          { right: "manage" },
+        );
 
         const job = await tx.job.findUnique({
           where: { id },
@@ -153,7 +170,9 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     );
 
     const refundResult =
-      await paymentClient().requestRefund(blockchainIdentifier);
+      await masumiClients("mainnet").payment.requestRefund(
+        blockchainIdentifier,
+      );
     if (refundResult.isErr()) {
       throw unprocessableEntity(
         "Failed to request refund from payment service",

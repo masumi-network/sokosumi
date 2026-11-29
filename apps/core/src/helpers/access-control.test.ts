@@ -9,6 +9,7 @@ import {
 import { HTTPException } from "hono/http-exception";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { requireTaskAssignableSokoBot } from "@/helpers/soko-bot-task-assign";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import type { EnvVariables } from "@/lib/hono";
 import type {
   CoworkerAuthenticationContext,
@@ -28,6 +29,7 @@ import {
   requireJobRead,
   requireJobReadForRouteVars,
   requireMutableTaskWriteAccess,
+  requireParentTaskNotParked,
   requireTaskAssignableCoworker,
   requireTaskAssignableUser,
   requireTaskCollaboration,
@@ -2044,14 +2046,45 @@ describe("requireCoworkerChatCapabilityInWorkspace", () => {
   });
 });
 
+function jobReadScope(tx: Prisma.TransactionClient) {
+  return {
+    network: "mainnet",
+    networkDb: { job: tx.job },
+    sharedDb: tx,
+  } as unknown as NetworkScope;
+}
+
+// The callers must choose a Network, including on today's layout.
+if (false) {
+  // @ts-expect-error A Job read requires a Network scope.
+  void requireJobRead(jobReadWorkspaceContext, "job_123");
+  // @ts-expect-error A route Job read requires a Network scope.
+  void requireJobReadForRouteVars({} as EnvVariables["Variables"], "job_123");
+  // @ts-expect-error Job ownership requires a Network scope.
+  void requireJobOwnership(sessionUserContext, "job_123");
+  // @ts-expect-error Job collaboration requires a Network scope.
+  void requireJobCollaboration(userAuthContext, "job_123");
+  // @ts-expect-error Parent Task parked check requires a Network scope.
+  void requireParentTaskNotParked({ taskId: "tsk_123" });
+}
+
 describe("requireJobRead", () => {
+  it("rejects a legacy transaction outside Mainnet", async () => {
+    const tx = createTransactionClient();
+    const scope = { ...jobReadScope(tx), network: "preprod" } as const;
+    await expect(
+      requireJobRead(jobReadWorkspaceContext, "job_123", scope, "user_123", tx),
+    ).rejects.toThrow("Expected the Mainnet scope, got preprod's");
+    expect(tx.job.findFirst).not.toHaveBeenCalled();
+  });
+
   it("uses workspace-scoped job reads", async () => {
     const tx = createTransactionClient();
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce({
       id: "job_123",
     } as never);
 
-    await requireJobRead(jobReadWorkspaceContext, "job_123", tx);
+    await requireJobRead(jobReadWorkspaceContext, "job_123", jobReadScope(tx));
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: {
@@ -2067,7 +2100,12 @@ describe("requireJobRead", () => {
       id: "job_123",
     } as never);
 
-    await requireJobRead(jobReadWorkspaceContext, "job_123", tx, "user_123");
+    await requireJobRead(
+      jobReadWorkspaceContext,
+      "job_123",
+      jobReadScope(tx),
+      "user_123",
+    );
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: {
@@ -2101,7 +2139,7 @@ describe("requireJobRead", () => {
       requireJobRead(
         { workspaceId: "", userId: null, organizationId: null },
         "job_123",
-        tx,
+        jobReadScope(tx),
       ),
     ).rejects.toThrow("Job not found");
 
@@ -2115,7 +2153,7 @@ describe("requireJobRead", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce(null);
 
     await expect(
-      requireJobRead(jobReadWorkspaceContext, "job_123", tx),
+      requireJobRead(jobReadWorkspaceContext, "job_123", jobReadScope(tx)),
     ).rejects.toThrow("Job not found");
   });
 });
@@ -2127,7 +2165,7 @@ describe("requireJobOwnership", () => {
       id: "job_123",
     } as never);
 
-    await requireJobOwnership(sessionUserContext, "job_123", tx);
+    await requireJobOwnership(sessionUserContext, "job_123", jobReadScope(tx));
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: {
@@ -2142,7 +2180,7 @@ describe("requireJobOwnership", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce(null);
 
     await expect(
-      requireJobOwnership(sessionUserContext, "job_123", tx),
+      requireJobOwnership(sessionUserContext, "job_123", jobReadScope(tx)),
     ).rejects.toThrow("You can only access your own jobs");
   });
 });
@@ -2166,7 +2204,7 @@ describe("requireJobReadForRouteVars", () => {
       workspaceContext: jobReadWorkspaceContext,
     };
 
-    await requireJobReadForRouteVars(vars, "job_123", tx);
+    await requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx);
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: {
@@ -2205,7 +2243,7 @@ describe("requireJobReadForRouteVars", () => {
     };
 
     await expect(
-      requireJobReadForRouteVars(vars, "job_123", tx),
+      requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx),
     ).rejects.toThrow("Job not found");
   });
 
@@ -2227,7 +2265,7 @@ describe("requireJobReadForRouteVars", () => {
       workspaceContext: jobReadWorkspaceContext,
     };
 
-    await requireJobReadForRouteVars(vars, "job_123", tx);
+    await requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx);
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: { id: "job_123", workspaceId },
@@ -2272,7 +2310,7 @@ describe("requireJobReadForRouteVars", () => {
       workspaceContext: jobReadWorkspaceContext,
     };
 
-    await requireJobReadForRouteVars(vars, "job_123", tx);
+    await requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx);
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: { id: "job_123", workspaceId },
@@ -2314,7 +2352,7 @@ describe("requireJobReadForRouteVars", () => {
       workspaceContext: jobReadWorkspaceContext,
     };
 
-    await requireJobReadForRouteVars(vars, "job_123", tx);
+    await requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx);
   });
 
   it("rejects a delegated coworker reading a cross-vendor sibling job", async () => {
@@ -2345,7 +2383,7 @@ describe("requireJobReadForRouteVars", () => {
     };
 
     await expect(
-      requireJobReadForRouteVars(vars, "job_123", tx),
+      requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx),
     ).rejects.toThrow("Task not found");
   });
 
@@ -2370,7 +2408,7 @@ describe("requireJobReadForRouteVars", () => {
     };
 
     await expect(
-      requireJobReadForRouteVars(vars, "job_123", tx),
+      requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx),
     ).rejects.toThrow("You can only access jobs assigned to your coworker");
 
     expect(tx.task.findFirst).not.toHaveBeenCalled();
@@ -2388,7 +2426,7 @@ describe("requireJobReadForRouteVars", () => {
     };
 
     await expect(
-      requireJobReadForRouteVars(vars, "job_123", tx),
+      requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx),
     ).rejects.toThrow("Coworker is not allowed to use tasks");
 
     expect(tx.job.findFirst).not.toHaveBeenCalled();
@@ -2422,7 +2460,7 @@ describe("requireJobReadForRouteVars", () => {
       workspaceContext: jobReadWorkspaceContext,
     };
 
-    await requireJobReadForRouteVars(vars, "job_123", tx);
+    await requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx);
   });
 });
 
@@ -2436,7 +2474,7 @@ describe("requireJobCollaboration", () => {
     } as never);
 
     await expect(
-      requireJobCollaboration(userAuthContext, "job_123", tx),
+      requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx)),
     ).resolves.toMatchObject({ id: "job_123" });
   });
 
@@ -2445,7 +2483,7 @@ describe("requireJobCollaboration", () => {
     vi.mocked(tx.job.findFirst).mockResolvedValueOnce(null);
 
     await expect(
-      requireJobCollaboration(userAuthContext, "job_123", tx),
+      requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx)),
     ).rejects.toThrow("You can only access your own jobs");
   });
 
@@ -2465,7 +2503,7 @@ describe("requireJobCollaboration", () => {
       requireJobCollaboration(
         { ...userAuthContext, userId: "member_456" },
         "job_of_another_member",
-        tx,
+        jobReadScope(tx),
       ),
     ).rejects.toThrow("You can only access your own jobs");
   });
@@ -2488,7 +2526,7 @@ describe("requireJobCollaboration", () => {
       jobWithoutOwner(tx);
 
       await expect(
-        requireJobCollaboration(userAuthContext, "job_123", tx),
+        requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx)),
       ).resolves.toMatchObject({ id: "job_123" });
       expect(requireAssignedOrganizationSeatMock).toHaveBeenCalledWith(
         "user_123",
@@ -2505,7 +2543,7 @@ describe("requireJobCollaboration", () => {
       });
 
       await expect(
-        requireJobCollaboration(userAuthContext, "job_123", tx, {
+        requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx), {
           right: "manage",
         }),
       ).resolves.toMatchObject({ id: "job_123" });
@@ -2519,7 +2557,7 @@ describe("requireJobCollaboration", () => {
       );
 
       await expect(
-        requireJobCollaboration(userAuthContext, "job_123", tx, {
+        requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx), {
           right: "manage",
         }),
       ).rejects.toMatchObject({ status: 403 });
@@ -2533,7 +2571,7 @@ describe("requireJobCollaboration", () => {
       });
 
       await expect(
-        requireJobCollaboration(userAuthContext, "job_123", tx, {
+        requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx), {
           right: "manage",
         }),
       ).rejects.toMatchObject({
@@ -2564,7 +2602,11 @@ describe("requireJobCollaboration", () => {
         pendingVendorGrantId: null,
       } as never);
 
-    await requireJobCollaboration(delegatedCoworkerContext, "job_123", tx);
+    await requireJobCollaboration(
+      delegatedCoworkerContext,
+      "job_123",
+      jobReadScope(tx),
+    );
 
     expect(tx.job.findFirst).toHaveBeenCalledWith({
       where: { id: "job_123", ownerId: "user_delegate" },
@@ -2587,7 +2629,7 @@ describe("requireJobCollaboration", () => {
     } as never);
 
     await expect(
-      requireJobCollaboration(userAuthContext, "job_123", tx),
+      requireJobCollaboration(userAuthContext, "job_123", jobReadScope(tx)),
     ).rejects.toSatisfy((error: unknown) => {
       expect(error).toBeInstanceOf(HTTPException);
       expect((error as HTTPException).cause).toMatchObject({
@@ -2615,7 +2657,11 @@ describe("requireJobCollaboration", () => {
     } as never);
 
     await expect(
-      requireJobCollaboration(delegatedCoworkerContext, "job_123", tx),
+      requireJobCollaboration(
+        delegatedCoworkerContext,
+        "job_123",
+        jobReadScope(tx),
+      ),
     ).rejects.toThrow("You can only access jobs assigned to your coworker");
   });
 
@@ -2624,7 +2670,11 @@ describe("requireJobCollaboration", () => {
     vi.mocked(tx.coworker.findFirst).mockResolvedValueOnce(null);
 
     await expect(
-      requireJobCollaboration(delegatedCoworkerContext, "job_123", tx),
+      requireJobCollaboration(
+        delegatedCoworkerContext,
+        "job_123",
+        jobReadScope(tx),
+      ),
     ).rejects.toThrow("Coworker is not allowed to use tasks");
 
     expect(tx.job.findFirst).not.toHaveBeenCalled();
@@ -2635,7 +2685,7 @@ describe("requireJobCollaboration", () => {
     const bareCoworkerContext = createCoworkerContext("cow_123");
 
     await expect(
-      requireJobCollaboration(bareCoworkerContext, "job_123", tx),
+      requireJobCollaboration(bareCoworkerContext, "job_123", jobReadScope(tx)),
     ).rejects.toThrow("Context headers");
 
     expect(tx.job.findFirst).not.toHaveBeenCalled();
@@ -2683,7 +2733,11 @@ describe("shared Soko Bot collaboration", () => {
     [
       "requireJobCollaboration",
       (tx: Prisma.TransactionClient) =>
-        requireJobCollaboration(sharedSokoBotAuthContext, "job_123", tx),
+        requireJobCollaboration(
+          sharedSokoBotAuthContext,
+          "job_123",
+          jobReadScope(tx),
+        ),
     ],
     [
       "requireTaskCommentAccess",
@@ -2698,7 +2752,7 @@ describe("shared Soko Bot collaboration", () => {
     [
       "requireJobReadForRouteVars",
       (tx: Prisma.TransactionClient) =>
-        requireJobReadForRouteVars(vars, "job_123", tx),
+        requireJobReadForRouteVars(vars, "job_123", jobReadScope(tx), tx),
     ],
   ])("%s answers 403 before any read", async (_, call) => {
     const tx = createTransactionClient();

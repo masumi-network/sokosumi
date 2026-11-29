@@ -1,6 +1,5 @@
 // Base: 9ed8ced1b. Record only from the public layout on the base implementation.
 import { readFileSync, writeFileSync } from "node:fs";
-import { createRegistryClient } from "@sokosumi/masumi/clients";
 import { Hono } from "hono";
 import type { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
@@ -31,6 +30,7 @@ vi.mock("@vercel/functions", async (load) => {
   const { observePool } = await import("@/test/spend-comparison");
   return {
     ...actual,
+    waitUntil: vi.fn(),
     attachDatabasePool(pool: Pool) {
       state.pools.push(pool);
       observePool(pool);
@@ -38,27 +38,6 @@ vi.mock("@vercel/functions", async (load) => {
     },
   };
 });
-
-// Invoke the registered cron operation synchronously. Its lock and deferred
-// scheduling have independent tests. The cursor and the registry diff are real.
-vi.mock("@/routes/sync/handler.js", () => ({
-  async handleSyncRequest(
-    c: { json: (body: unknown) => Response },
-    _lock: string,
-    work: (context: object) => Promise<void>,
-    options: { network?: "mainnet" },
-  ) {
-    const { createNetworkScope } = await import("@/lib/db/network-scope");
-    const { createCoreLogger } = await import("@/lib/evlog");
-    await work({
-      scope: options.network && createNetworkScope(options.network),
-      abortSignal: new AbortController().signal,
-      shouldContinue: () => true,
-      log: createCoreLogger({ operation: "cron_sync" }),
-    });
-    return c.json({ ok: true });
-  },
-}));
 
 const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
 const clock = Date.parse("2026-11-27T12:00:00.000Z");
@@ -95,13 +74,11 @@ if (enabled) {
   }, 60_000);
 }
 
-it
-  .skipIf(!enabled)
-  .each([
-    ["Mainnet", "mainnet"],
-    ["Preprod", "mainnet"],
-    ...(onSplitLayout ? [["Preprod", "preprod"] as const] : []),
-  ] as const)(
+it.skipIf(!enabled).each([
+  ["Mainnet", "mainnet"],
+
+  ...(onSplitLayout ? [["Preprod", "preprod"] as const] : []),
+] as const)(
   "preserves readiness writes and reads on deployment %s, scope %s",
   async (network, scopeNetwork) => {
     state.network = network;
@@ -110,7 +87,8 @@ it
     const { cardanoV2ReadySources, x402ReadySources } = await import(
       "@/lib/agent-catalog/availability"
     );
-    const { paymentClient } = await import("@/clients/masumi-payment.client");
+    const { masumiClients } = await import("@/clients/masumi");
+    const { payment } = masumiClients(scope.network);
     const { syncCardanoV2RailReadiness } = await import(
       "./agent-sync.readiness"
     );
@@ -144,10 +122,10 @@ it
         node.networks = [];
       }
       const { log, outcome } = await observing(async () => [
-        await syncCardanoV2RailReadiness(scope, paymentClient(), {
+        await syncCardanoV2RailReadiness(scope, payment, {
           sleep: async () => {},
         }),
-        await syncX402BuySideReadiness(scope, paymentClient()),
+        await syncX402BuySideReadiness(scope, payment),
       ]);
       expect(outcome).toHaveLength(2);
       expect(log.length).toBeGreaterThan(0);
@@ -213,30 +191,41 @@ it
 );
 
 // Before PR 8 the registry sync read Network rates on the default client and stopped early on split.
-it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
+it
+  .skipIf(!enabled)
+  .each(
+    onSplitLayout ? (["Mainnet", "Preprod"] as const) : (["Mainnet"] as const),
+  )(
   "resets the stored registry cursor only on a Cardano change on %s",
   async (network) => {
-    // The registry client captures its deployment rail at import. Give each
-    // deployment its own real SDK client while both run in one test process.
+    // The original comparison used a separate SDK instance for each deployment.
+    // Exercise the mounted cron and its lease with the corresponding scope.
     state.network = network;
-    const { default: mount, AGENTS_SYNC_METADATA_KEY: key } = await import(
+    state.preprodEnabled = network === "Preprod";
+    const { waitUntil } = await import("@vercel/functions");
+    const { PREPROD_PAUSE_KEY } = await import("@/helpers/preprod-control");
+    const { default: mount, AGENTS_SYNC_METADATA_KEY } = await import(
       "@/routes/sync/agents/get"
     );
-    const { registryClient } = await import("@/clients/masumi-registry.client");
-    const { getEnv } = await import("@/config/env");
-    const env = getEnv();
-    vi.spyOn(registryClient, "getAgentsDiff").mockImplementation(
-      createRegistryClient(network, env.REGISTRY_API_URL, env.REGISTRY_API_KEY)
-        .getAgentsDiff,
-    );
-    const scope = await testScope();
+    const scope = await testScope(state.preprodEnabled ? "preprod" : "mainnet");
+    const key =
+      scope.network === "mainnet"
+        ? AGENTS_SYNC_METADATA_KEY
+        : "preprod:" + AGENTS_SYNC_METADATA_KEY;
     const app = new Hono();
     mount(app);
     // After reading/resetting its cursor the registry sync now reaches the
     // registry on both layouts, including past the former default-client rate read.
     const node = stubMasumiSyncHttp();
-    vi.useFakeTimers({ toFake: ["Date"], now: clock });
     const rows = scope.sharedDb.syncMetadata;
+    if (state.preprodEnabled)
+      await rows.create({
+        data: {
+          key: PREPROD_PAUSE_KEY,
+          cursorId: "open",
+          lastSyncedAt: new Date(clock),
+        },
+      });
     const data = {
       cursorId: "registry-page",
       lastSyncedAt: new Date(clock - 60_000),
@@ -249,8 +238,15 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
         update: data,
       });
       if (phase === "x402-only") node.networks = [];
-      const response = await app.request("/agents");
+      vi.mocked(waitUntil).mockClear();
+      const response = await app.request(
+        state.preprodEnabled ? "/preprod/agents" : "/agents",
+        { headers: { authorization: "Bearer test-cron-secret" } },
+      );
       expect(response.status).toBe(200);
+      await Promise.all(
+        vi.mocked(waitUntil).mock.calls.map(([promise]) => promise),
+      );
       const row = await rows.findUnique({ where: { key }, select: columns });
       calls.push({ phase, row, request: node.registryRequests.at(-1) });
     }
@@ -265,6 +261,28 @@ it.skipIf(!enabled).each(["Mainnet", "Preprod"] as const)(
       writeFileSync(file, JSON.stringify(calls));
     }
     const expected = JSON.parse(readFileSync(file, "utf8")) as typeof calls;
+    if (scope.network === "preprod") {
+      for (const call of expected) {
+        if (call.row) call.row.key = `preprod:${call.row.key}`;
+      }
+    }
+    for (const request of node.requests) {
+      expect(new URL(request.url).origin).toBe(
+        scope.network === "mainnet"
+          ? "https://example.com"
+          : "https://preprod.example.com",
+      );
+      expect(request.credential).toBe(
+        scope.network +
+          (request.url.includes("/payment/") ? " payment" : " registry"),
+      );
+    }
+    if (network === "Mainnet")
+      await expect(
+        JSON.stringify(node.requests, null, 2) + "\n",
+      ).toMatchFileSnapshot(
+        "./__tests__/fixtures/masumi-mainnet-cron.http.json",
+      );
     const actual = JSON.parse(JSON.stringify(calls)) as typeof calls;
     expect(actual.map(({ row }) => row)).toEqual(
       expected.map(({ row }) => row),

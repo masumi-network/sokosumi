@@ -38,6 +38,9 @@ export function getComposio(): Composio | null {
         apiKey: env.COMPOSIO_API_KEY,
         baseURL: env.COMPOSIO_API_BASE_URL ?? null,
         allowTracking: false,
+        // The SDK otherwise asks npm for its latest version on every client:
+        // an outbound call no request needs (and eval lanes must not make).
+        disableVersionCheck: true,
         logger: composioLogger,
       })
     : null;
