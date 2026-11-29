@@ -6,9 +6,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
-const { pools, inputs } = vi.hoisted(() => ({
+interface Statement {
+  pid: number;
+  text: string;
+  values?: unknown[];
+}
+
+const { pools, statements } = vi.hoisted(() => ({
   pools: [] as Pool[],
-  inputs: [] as unknown[][],
+  statements: [] as Statement[],
 }));
 
 vi.mock("@vercel/functions", async (load) => ({
@@ -20,14 +26,29 @@ vi.mock("@vercel/functions", async (load) => ({
         ...args: unknown[]
       ) => unknown;
       (client as { query: unknown }).query = (...args: unknown[]) => {
-        const config = args[0] as { values?: unknown[] } | string;
-        if (typeof config !== "string" && config.values)
-          inputs.push(config.values);
+        const config = args[0] as Omit<Statement, "pid"> | string;
+        statements.push({
+          pid: (client as typeof client & { processID: number }).processID,
+          ...(typeof config === "string" ? { text: config } : config),
+        });
         return query(...args);
       };
     });
   },
 }));
+
+vi.mock("@/lib/ably/publish", async (load) => ({
+  ...(await load<typeof import("@/lib/ably/publish")>()),
+  publishCalendarInvalidationToUsers: vi.fn(),
+  publishTaskEventData: vi.fn(),
+}));
+
+function debitStatements() {
+  return statements.filter(
+    ({ text }) =>
+      text.includes('"Transaction"') && text.includes("ANY($1::text[])"),
+  );
+}
 
 const source =
   process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
@@ -93,6 +114,7 @@ async function seed() {
   for (const [id, assignment] of [
     ["reader-task", { assigneeId: assignee.id }],
     ["reader-bot-task", { assigneeSokoBotId: bot.id }],
+    ["reader-write", { assigneeId: assignee.id, status: "DRAFT" }],
     ["reader-private", { visibility: "PRIVATE" }],
     ["reader-archived", { archivedAt: new Date() }],
   ] as const) {
@@ -112,6 +134,8 @@ async function seed() {
     data: [
       { id: "reader-equal", userId: owner.id, amount: -cents(5) },
       { id: "reader-legacy", userId: owner.id, amount: -cents(2) },
+      { id: "reader-created", userId: owner.id, amount: 0n },
+      { id: "reader-write-debit", userId: owner.id, amount: -cents(11) },
       { id: "", userId: owner.id, amount: 0n },
     ],
   });
@@ -124,6 +148,7 @@ async function seed() {
   for (const taskId of ["reader-task", "reader-bot-task"]) {
     await prisma.taskEvent.createMany({
       data: [
+        { status: "CREATED" as const, transactionId: "reader-created" },
         {
           comment: "mainnet",
           network: "mainnet",
@@ -172,6 +197,9 @@ async function seed() {
       })),
     });
   }
+  await prisma.taskEvent.create({
+    data: { taskId: "reader-write", transactionId: "reader-write-debit" },
+  });
   for (const [db, id] of [
     [mainnet, "mainnet-job"],
     [preprod, "preprod-job"],
@@ -229,12 +257,22 @@ async function seed() {
   });
 
   const app = createCoreApp();
-  const request = (path: string, token?: string, network?: string) =>
+  const request = (
+    path: string,
+    token?: string,
+    network?: string,
+    options?: { method: string; body: unknown },
+  ) =>
     app.request(`${ORIGIN}/v1${path}`, {
+      ...(options && {
+        method: options.method,
+        body: JSON.stringify(options.body),
+      }),
       headers: {
         origin: ORIGIN,
         ...(token && { authorization: `Bearer ${token}` }),
         ...(network && { "X-Sokosumi-Network": network }),
+        ...(options && { "content-type": "application/json" }),
       },
     });
   const detail = (network?: string) =>
@@ -253,6 +291,7 @@ async function seed() {
     request("/share/public-reader", undefined, network);
   return {
     prisma,
+    userKey,
     detail,
     lists,
     share,
@@ -286,12 +325,14 @@ describe.runIf(enabled)("Task event readers", () => {
 
   it("uses Mainnet's ledger total and the public share's historical fallback", async () => {
     for (const network of [undefined, "mainnet"]) {
+      statements.length = 0;
       const detail = await world.detail(network);
       expect(detail.status).toBe(200);
       expect(await detail.json()).toMatchObject({
         data: { credits: 7, jobs: [{ id: "mainnet-job" }] },
       });
-      inputs.length = 0;
+      expect(debitStatements()).toHaveLength(onSplitLayout ? 1 : 0);
+      statements.length = 0;
       for (const list of await world.lists(network)) {
         expect(list.status).toBe(200);
         expect(await list.json()).toMatchObject({
@@ -303,9 +344,10 @@ describe.runIf(enabled)("Task event readers", () => {
       }
       // Today's three batch reads still load the included debit relation.
       expect(
-        inputs.filter(
-          (binds) =>
-            binds.includes("reader-equal") && binds.includes("reader-legacy"),
+        statements.filter(
+          ({ values }) =>
+            values?.includes("reader-equal") &&
+            values.includes("reader-legacy"),
         ),
       ).toHaveLength(onSplitLayout ? 0 : 3);
     }
@@ -317,7 +359,7 @@ describe.runIf(enabled)("Task event readers", () => {
       });
     }
     for (const network of [undefined, "mainnet", "preprod"]) {
-      inputs.length = 0;
+      statements.length = 0;
       const share = await world.share(network);
       expect(share.status).toBe(200);
       const events = [
@@ -354,7 +396,11 @@ describe.runIf(enabled)("Task event readers", () => {
         },
       });
       // The one array bind carries precisely the public reader's fallback IDs.
-      expect(inputs.filter((binds) => binds.some(Array.isArray))).toEqual(
+      expect(
+        statements
+          .map(({ values }) => values)
+          .filter((values) => values?.some(Array.isArray)),
+      ).toEqual(
         onSplitLayout ? [[["reader-missing", "reader-legacy", ""]]] : [],
       );
     }
@@ -366,6 +412,64 @@ describe.runIf(enabled)("Task event readers", () => {
       expect((await world.request(`/share/${token}`)).status).toBe(404);
     }
   }, 20_000);
+
+  it.runIf(!onSplitLayout)(
+    "keeps the Preprod-header detail on today's ledger read path",
+    async () => {
+      statements.length = 0;
+      const response = await world.detail("preprod");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: { credits: 7, jobs: [] },
+      });
+      expect(debitStatements()).toEqual([]);
+    },
+  );
+
+  it.runIf(onSplitLayout).each([
+    { method: "PUT", path: "/workspace", body: { organizationId: null } },
+    {
+      method: "PATCH",
+      path: "",
+      body: { runAt: new Date(Date.now() + 86_400_000).toISOString() },
+    },
+  ])(
+    "hydrates $method on the Task write transaction's backend",
+    async ({ method, path, body }) => {
+      statements.length = 0;
+      const response = await world.request(
+        `/tasks/reader-write${path}`,
+        world.userKey,
+        undefined,
+        { method, body },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        data: {
+          credits: 11,
+          ...(method === "PATCH" && {
+            events: expect.arrayContaining([
+              expect.objectContaining({ status: "QUEUED" }),
+            ]),
+          }),
+        },
+      });
+      const begin = statements.findIndex(({ text }) => text === "BEGIN");
+      const commit = statements.findIndex(({ text }) => text === "COMMIT");
+      expect(begin).toBeGreaterThanOrEqual(0);
+      expect(commit).toBeGreaterThan(begin);
+      const write = statements.slice(begin, commit + 1);
+      const debits = debitStatements();
+      expect(debits.map(({ values }) => values)).toEqual([
+        [["reader-write-debit"]],
+      ]);
+      expect(write).toContain(debits[0]);
+      expect(new Set(write.map(({ pid }) => pid))).toEqual(
+        new Set([statements[begin]?.pid]),
+      );
+      expect(statements[begin]?.pid).toBeGreaterThan(0);
+    },
+  );
 
   it.runIf(onSplitLayout)(
     "keeps Mainnet readers available under a Preprod ledger lock",
@@ -416,6 +520,7 @@ describe.runIf(enabled)("Task event readers", () => {
           ({ comment, transaction }) => [comment, transaction?.amount ?? null],
         ),
       ).toEqual([
+        [null, 0n],
         ["mainnet", -world.cents(5)],
         ["equal on Preprod", null],
         ["Preprod only", null],

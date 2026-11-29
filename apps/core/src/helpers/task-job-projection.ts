@@ -24,10 +24,7 @@ export function taskJobProjectionInclude<
     jobs: typeof taskInclude.jobs;
     events: typeof taskInclude.events;
   },
->(
-  include: I,
-  scope: NetworkScope | null,
-): Omit<I, "jobs"> & { jobs: I["jobs"] | false } {
+>(include: I, scope: NetworkScope | null) {
   if (usesSharedMainnetJobs(scope)) return include;
   return {
     ...include,
@@ -36,7 +33,7 @@ export function taskJobProjectionInclude<
       ...include.events,
       include: taskEventReadInclude(include.events.include),
     },
-    jobs: false,
+    jobs: false as const,
   };
 }
 

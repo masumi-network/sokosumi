@@ -19,10 +19,10 @@ type TaskEventDebit = { amount: bigint } | null;
  */
 export function taskEventReadInclude<I extends { transaction: unknown }>(
   include: I,
-): I {
+): I | Omit<I, "transaction"> {
   if (networkUsesSharedSchema()) return include;
   const { transaction: _transaction, ...withoutTransaction } = include;
-  return withoutTransaction as I;
+  return withoutTransaction;
 }
 
 export async function withTaskEventTransactions<E extends TaskEventDebitLink>(

@@ -569,7 +569,13 @@ export default function mount(app: OpenAPIHonoWithAuth) {
         if (parksForInstructions) parkedEventId = statusEvent.id;
         updatedTask = {
           ...updatedTask,
-          events: [...updatedTask.events, statusEvent],
+          events: [
+            ...updatedTask.events,
+            {
+              transaction: null,
+              ...statusEvent,
+            },
+          ],
         };
       }
       return {
