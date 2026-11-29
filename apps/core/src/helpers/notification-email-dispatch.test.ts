@@ -69,6 +69,16 @@ vi.mock("@/lib/ably/channel-occupancy", () => ({
   hasAppInFront: (...args: unknown[]) => hasAppInFrontMock(...args),
 }));
 
+const lanes = vi.hoisted(() => ({
+  organizations: new Set<string>(),
+  /** Room id → its organization, for chat rows that carry neither. */
+  rooms: new Map<string, string>(),
+}));
+vi.mock("@/lib/evals/eval-guard", () => ({
+  isEvalWorkspaceNow: async () => false,
+  isEvalOrganizationNow: async (id: string) => lanes.organizations.has(id),
+}));
+
 vi.mock("@/lib/db/prisma", () => {
   const client = {
     notification: {
@@ -90,6 +100,11 @@ vi.mock("@/lib/db/prisma", () => {
       },
     },
     user: { findUnique: userFindUniqueMock },
+    chatRoom: {
+      findUnique: async (query: { where: { id: string } }) => ({
+        organizationId: lanes.rooms.get(query.where.id) ?? "org-customer",
+      }),
+    },
     chatRoomMessage: { findFirst: async () => ({ id: "message_1" }) },
     $queryRaw: async () => [],
   };
@@ -429,6 +444,56 @@ describe("dispatchNotificationEmail", () => {
     });
     expect(cancelEmailMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it("simulates a lane room guest's email and leaves no schedule to cancel later (Codex)", async () => {
+    // A guest's mention has no workspace or organization: the room decides.
+    const { evalWorldWorkspace } = await import(
+      "@/lib/evals/eval-world-context"
+    );
+    lanes.rooms.set("room_1", "org-lane");
+    lanes.organizations.add("org-lane");
+    hasAppInFrontMock.mockResolvedValue(true);
+    const marks: (string | null)[] = [];
+    const answer = sendEmailMock.getMockImplementation();
+    sendEmailMock.mockImplementation(async (...args: unknown[]) => {
+      marks.push(evalWorldWorkspace());
+      return answer?.(...args);
+    });
+    try {
+      await dispatch(mention());
+    } finally {
+      lanes.rooms.clear();
+      lanes.organizations.clear();
+    }
+    // Sent inside the eval world, where the email client answers itself.
+    expect(marks).toEqual(["eval-lane-notification"]);
+    // Kept as emailed, but with no provider schedule: a later read finds
+    // nothing to cancel, so no request can reach Resend for it.
+    expect(notificationUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "notification_1", isRead: false }),
+      data: { emailId: "email_1", emailScheduledAt: null },
+    });
+    expect(cancelEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("schedules a customer room's email unchanged, outside the eval world", async () => {
+    const { evalWorldWorkspace } = await import(
+      "@/lib/evals/eval-world-context"
+    );
+    hasAppInFrontMock.mockResolvedValue(true);
+    const marks: (string | null)[] = [];
+    const answer = sendEmailMock.getMockImplementation();
+    sendEmailMock.mockImplementation(async (...args: unknown[]) => {
+      marks.push(evalWorldWorkspace());
+      return answer?.(...args);
+    });
+    await dispatch(mention());
+    expect(marks).toEqual([null]);
+    expect(notificationUpdateManyMock).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "notification_1", isRead: false }),
+      data: { emailId: "email_1", emailScheduledAt: TEN_MINUTES_LATER },
+    });
   });
 
   it("hands Resend a send time the category's delay out when the app is in front", async () => {

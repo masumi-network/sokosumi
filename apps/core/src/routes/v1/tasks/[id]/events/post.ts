@@ -18,6 +18,7 @@ import {
   internalServerError,
   unprocessableEntity,
 } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
@@ -154,6 +155,8 @@ function mountTaskEventRoute(
         task =
           (await requireNativeSeoWorkerAccess(authContext, taskId, tx)) ?? task;
       const isAgent = isAgentAuthContext(authContext);
+      const requestsCharge =
+        isAgent && (masumiPayment != null || (credits != null && credits > 0));
 
       if (!isCancelOnlyWrite) {
         if (isAgent) {
@@ -259,16 +262,14 @@ function mountTaskEventRoute(
       let pausedForInsufficientBalance = false;
       let chargedScope: NetworkScope | undefined;
 
-      if (
-        isAgent &&
-        (masumiPayment != null || (credits != null && credits > 0))
-      ) {
+      if (requestsCharge) {
         const namedNetwork = masumiPayment?.PaymentSource?.network;
         const scope = await paymentScope(c, {
           payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
+        if (masumiPayment) requireMainnetMasumiPayment(scope);
         const settled = await settleTaskEventCharge({
           task,
           credits,
@@ -404,7 +405,11 @@ function mountTaskEventRoute(
       }
 
       return {
-        event: await mapCreatedTaskEventForResponse(tx, createdEvent.id),
+        event: await mapCreatedTaskEventForResponse(
+          tx,
+          createdEvent.id,
+          requestsCharge,
+        ),
         addedParticipantUserIds,
         userId: task.ownerId,
         organizationId: task.organizationId,

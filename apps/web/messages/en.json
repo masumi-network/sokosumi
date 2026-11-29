@@ -8034,7 +8034,9 @@
           "365": "365 days",
           "all": "All"
         },
+        "all": "All",
         "empty": "No page change was tracked in this period.",
+        "emptyFiltered": "No tracked page change matches these filters.",
         "customer": "Customer",
         "page": "Page",
         "suggestion": "Suggestion",
@@ -8048,6 +8050,7 @@
         "notYet": "Not yet",
         "windowRange": "{start} to {end}",
         "readyOn": "Data final on {date}",
+        "closingEvidence": "{row} · {device}: baseline {baseline}, rechecked {checked}",
         "sources": {
           "cuso_done": "Marked done",
           "audit_recheck": "Audit recheck"
@@ -10151,6 +10154,8 @@
         "replyBadge": "Thread reply"
       },
       "Toolbar": {
+        "more": "More composer options",
+        "emojiAndStickers": "Emoji & stickers",
         "mention": "Mention coworker",
         "attach": "Attach file",
         "dropToAttach": "Drop files to attach",
@@ -10363,6 +10368,9 @@
         "sendToSelfSuccess": "Sent to yourself",
         "sendToSelfError": "Failed to send to yourself",
         "sendToSelfOpen": "Open"
+      },
+      "ReplyPrivately": {
+        "action": "Reply privately"
       },
       "MentionAll": {
         "label": "Everyone"
@@ -12485,7 +12493,8 @@
         "mine": "Nobody you have talked to yet. Everyone you email or meet shows up here.",
         "recent": "Nobody was added in the last two weeks.",
         "list": "This list is empty. Select people in All contacts and add them here.",
-        "archived": "No archived contacts. People you archive show up here, ready to restore."
+        "archived": "No archived contacts. People you archive show up here, ready to restore.",
+        "quiet": "Nobody has gone quiet. People you have not talked to in 60 days show up here."
       },
       "views": {
         "label": "Contact views",
@@ -13078,6 +13087,17 @@
         "import": "Import",
         "cancel": "Cancel",
         "done": "Done"
+      },
+      "quiet": {
+        "title": "Gone quiet",
+        "hint": "People you talked to before, not in the last 60 days, with no follow-up planned.",
+        "open": "{count, plural, =1 {1 gone quiet} other {# gone quiet}}",
+        "followUp": "Follow up next week",
+        "followUpShort": "Next week",
+        "followUpFor": " for {name}",
+        "followUpOn": "Follow-up {date}",
+        "followUpSet": "Follow-up with {name} planned for next week",
+        "lastTalked": "Last talked {when}"
       }
     },
     "Fundraising": {
@@ -14279,6 +14299,7 @@
         "graphLabel": "SEO activity, newest first",
         "auditRun": "Audit results",
         "checkRun": "Check results",
+        "crawlRun": "Crawl results",
         "recheckRun": "Recheck results",
         "analysisRequested": "Check requested",
         "metricsSynced": "Statistics synced",
@@ -14286,6 +14307,7 @@
         "scopeChanged": "Page selection changed",
         "pageChanged": "Page change recorded",
         "checkSummary": "{checked, plural, one {# test} other {# tests}}",
+        "crawlSummary": "{read, plural, one {# page read} other {# pages read}}",
         "sourceDetails": "Details",
         "resultsSaved": "Results saved",
         "incomplete": "Some requested work could not be completed.",
@@ -14336,6 +14358,7 @@
         "links": "Backlink overview",
         "audit_lite": "Custom check",
         "audit_full": "Full audit",
+        "crawl_next": "Next 500 pages",
         "keywords": "Keywords, one per line",
         "competitors": "Competitor URLs, one per line",
         "country": "Search country",
@@ -14715,16 +14738,20 @@
         "sortWorst": "{column}, worst first"
       },
       "planMessage": {
+        "handoffLead": "Use the selected audit to work through these steps in order. Check the current page before editing. For changes already implemented, verify the result before doing more work.",
         "title": "Your plan",
         "pdf": "Open full audit PDF",
         "pdfMissing": "No PDF for this check",
+        "overview": "Audit overview & figures",
         "direction": "Direction:",
         "steps": "Steps of the plan",
         "order": "Why at this position:",
         "ideas": "Ideas to try",
         "wording": "Suggested wording",
         "check": "How you will know it worked",
+        "stepDetails": "Details & how to verify",
         "stepActions": "Actions for this step",
+        "supporting": "Plan scope and assumptions",
         "later": "What I did not choose, and why",
         "revisit": "What would change this plan",
         "window": "Target month: {month}",
@@ -14906,6 +14933,7 @@
         "scopeChanges": "{count, plural, one {# page selection change} other {# page selection changes}}",
         "label": "Checks",
         "running": "Running",
+        "queued": "Waiting to start",
         "left": "about {minutes} min left",
         "late": "longer than usual",
         "earlier": "Earlier check ({day}).",
@@ -15031,8 +15059,11 @@
         "check": "Run the first check",
         "checkBody": "The agent reads your pages, finds issues and drafts fixes. You approve each one.",
         "checkRunning": "The agent is checking your pages. You can leave this page: the results show here when the check is done.",
+        "checkQueued": "The agent has not started the check yet. You can leave this page: the results show here when the check is done.",
         "checkStarted": "Started {when}.",
         "checkStartedNow": "Started just now.",
+        "checkRequested": "Requested {when}.",
+        "checkRequestedNow": "Requested just now.",
         "checkRunningBadge": "Check running",
         "checkFailed": "The last check did not finish. Run it again.",
         "checkEnded": "The check ended.",
@@ -15806,6 +15837,104 @@
           "deadline": "The audit ran out of time.",
           "quota": "A CrUX rate limit was reached.",
           "other": "The speed test did not finish."
+        }
+      },
+      "siteCrawl": {
+        "title": "Site crawl",
+        "read": "Pages read: {count}",
+        "stop": {
+          "pageCap": "Stopped at the page limit",
+          "depthCap": "Stopped at the depth limit",
+          "templateCap": "Stopped at the limit for one page template",
+          "linkCap": "Stopped at the link limit",
+          "time": "Stopped at the time limit",
+          "rateLimited": "Stopped: the site limited the request rate",
+          "robots": "Stopped: robots.txt blocks the crawl",
+          "fetchFailed": "Stopped: a fetch failed"
+        },
+        "notCrawled": "The audit could not crawl the site",
+        "notDetermined": "Not determined",
+        "missing": "This report has no result for this check.",
+        "clear": "No problem found",
+        "otherGaps": "What the crawl could not see",
+        "showMore": "Show {count} more",
+        "listed": "The crawl lists {listed} of {total}.",
+        "candidates": "A script may add a link to these pages, so they are not confirmed orphans.",
+        "status": "Status {status}",
+        "from": "Linked from",
+        "kind": {
+          "javascript": "Reached through JavaScript",
+          "nofollowOnly": "Only nofollow links",
+          "loop": "Loop",
+          "tooManyHops": "Too many hops",
+          "targetNot2xx": "Canonical target is not 2xx",
+          "otherHost": "Canonical on another host",
+          "conflicting": "Canonicals conflict",
+          "changedInRender": "JavaScript changes the canonical",
+          "removedInRender": "JavaScript removes the canonical",
+          "unreadable": "Canonical cannot be read"
+        },
+        "count": {
+          "linkingPages": "Linking pages: {count}",
+          "pages": "Pages: {count}",
+          "shellPages": "Shell pages: {count}"
+        },
+        "left": {
+          "links": "Links not judged: {count}",
+          "pages": "Pages not checked: {count}",
+          "compared": "Pages undecided: {count}",
+          "sitemapUrls": "Sitemap URLs not checked: {count}",
+          "canonicals": "Pages not judged: {count}",
+          "seen": "Pages not seen: {count}"
+        },
+        "noSitemapPage": "The sitemap names no page on this site.",
+        "noPages": "The crawl read no page of this site.",
+        "olderReport": "This report is from before this check.",
+        "stopped": "The crawl stopped before it read each page and link.",
+        "undecided": "Not determined: {count} checks",
+        "openPage": "show the Audit's checks of this page",
+        "copy": {
+          "button": "Copy agent instructions",
+          "lead": "Fix this problem that the site crawl found on the website. Change only what it names, then run the site audit again.",
+          "partial": "{stop}. Pages that the crawl did not read can have this problem too.",
+          "fix": {
+            "brokenLinks": "Fix or remove each link to the URLs below. Each URL answers with an error.",
+            "redirectChains": "Find the links to the first URL of each chain below, and point each one to the URL where the chain ends. Where a chain loops, or ends at a URL that does not answer with status 200, fix the redirects first.",
+            "duplicateTitles": "Give each page below a title that no other page has.",
+            "missingTitle": "Give each page below a title.",
+            "missingH1": "Give each page below one h1 heading.",
+            "noindexInSitemap": "Remove each page below from the sitemap, or remove its noindex if search must show the page.",
+            "badCanonicals": "Give each page below one canonical URL on this site that answers with status 200.",
+            "orphans": "Check first that no page of the site links to each page below with a link that has no nofollow. Then add such a link from another page of the site, or remove the page from the sitemap.",
+            "javascript": "Put the links and the main text of each page group below in the HTML that the server sends."
+          }
+        },
+        "checks": {
+          "brokenLinks": "Broken links",
+          "noindexInSitemap": "Noindex pages in the sitemap",
+          "badCanonicals": "Bad canonicals",
+          "missingTitle": "Pages without a title",
+          "redirectChains": "Redirect chains",
+          "missingH1": "Pages without an h1",
+          "duplicateTitles": "Duplicate titles",
+          "orphans": "Orphan pages",
+          "javascript": "Page groups that need JavaScript"
+        },
+        "next": {
+          "button": "Crawl the next 500 pages",
+          "busy": "Another check runs now. Wait until it finishes.",
+          "title": "Crawl the next 500 pages?",
+          "body": "The crawl goes on from where the last crawl stopped. It reads up to 500 pages that no crawl read yet and checks them. Then it audits up to 15 problem pages in full.",
+          "price": "Price: the provider cost plus 50%, at least 100 credits. Sokosumi charges it when the crawl finishes.",
+          "confirm": "Start the crawl",
+          "cancel": "Cancel",
+          "started": "The crawl of the next pages started.",
+          "heading": "Next pages",
+          "audited": "Pages audited in full",
+          "pickedFor": "Picked for: {reasons}",
+          "findings": "{count, plural, =0 {No issues} one {# issue} other {# issues}}",
+          "moreFindings": "{count, plural, one {# more issue} other {# more issues}}",
+          "skipped": "Picked but not audited"
         }
       }
     },

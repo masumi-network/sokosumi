@@ -5,7 +5,7 @@ import type {
   X402Wallet,
 } from "@sokosumi/masumi";
 
-import type { paymentClient } from "@/clients/masumi-payment.client";
+import { type masumiClients, requireSameMasumiNetwork } from "@/clients/masumi";
 import { getEnv } from "@/config/env";
 import { allowedX402ReadinessNetworks } from "@/lib/agent-catalog/availability";
 import {
@@ -24,6 +24,7 @@ import {
   computeEnabledPricedNetworks,
   type PurchasingWalletWithBalances,
 } from "./agent-sync.x402-readiness.compose";
+import { isNetworkSyncRefusal } from "./network-sync-lease.js";
 
 /**
  * Ceilings for far-side error text echoed into logs and Sentry. Each check
@@ -62,7 +63,7 @@ function hasPreviewHost(candidate: string | undefined): boolean {
 /**
  * Whether this deploy must warn and write its markers but never page Sentry.
  *
- * Preview mainnet crons run a deliberately non-admin `PAYMENT_API_KEY`, so
+ * Preview mainnet crons run a deliberately non-admin `MAINNET_PAYMENT_API_KEY`, so
  * they report unready pairs that live mainnet does not have. Fail-closed
  * listing and pay behavior are unchanged here; only the page is suppressed.
  *
@@ -165,7 +166,7 @@ function summarizeEmptyX402Readiness(
  * x402 listing is hidden (fail closed), which is why the two cases alert
  * differently.
  *
- * Accepted race: cross-instance ordering comes from the agents-sync
+ * Accepted Mainnet race: cross-instance ordering comes from the agents-sync
  * distributed lock, which is stealable after LOCK_TIMEOUT. A holder stalled
  * that long can commit straggler writes here (the DB writes deliberately take
  * no abort signal and do not re-check lock ownership — readiness is advisory
@@ -175,20 +176,26 @@ function summarizeEmptyX402Readiness(
  * corrects the marker. Fencing every write on ownerToken is sync-lock-wide
  * work, not x402-specific; not worth the machinery for a one-cycle,
  * fail-closed window.
+ * Preprod writes check ownership, expiry, pause and generation in their transaction.
  *
  * Returns whether the ready source set CHANGED.
  */
 export async function syncX402BuySideReadiness(
   scope: NetworkScope,
-  nodeClient: Pick<
-    ReturnType<typeof paymentClient>,
-    | "getX402AvailableNetworks"
-    | "getX402KeySpendCaps"
-    | "getX402PurchasingWallets"
-    | "getX402WalletBalances"
-  >,
+  payment: {
+    readonly network: NetworkScope["network"];
+    beginX402Readiness(): Pick<
+      ReturnType<typeof masumiClients>["payment"],
+      | "getX402AvailableNetworks"
+      | "getX402KeySpendCaps"
+      | "getX402PurchasingWallets"
+      | "getX402WalletBalances"
+    >;
+  },
   options: { signal?: AbortSignal } = {},
 ): Promise<boolean> {
+  requireSameMasumiNetwork(scope, payment);
+  const nodeClient = payment.beginX402Readiness();
   // ONE client instance for the whole cycle: the spend caps read IS the
   // memoized `GET /api-key-status` the client already resolves, so this
   // costs one request, not two, because separate instances each fetch it.
@@ -262,7 +269,7 @@ export async function syncX402BuySideReadiness(
           "The x402 buy-side readiness check failed, so the last recorded readiness stays served",
         why: "The payment node did not answer one or more x402 readiness reads",
         cause: checkError,
-        fix: "Check that the payment node is reachable and that Soko's PAYMENT_API_KEY can read its x402 networks, api-key status and wallets. The next agents sync checks again.",
+        fix: "Check that the payment node is reachable and that the payment key for this Network can read its x402 networks, api-key status and wallets. The next agents sync checks again.",
       },
     );
     try {
@@ -309,6 +316,7 @@ export async function syncX402BuySideReadiness(
         );
       }
     } catch (markerError) {
+      if (isNetworkSyncRefusal(markerError, scope.network)) throw markerError;
       // Readiness is advisory and must never crash the sync loop.
       emitCoreWarning(
         { operation: OPERATION },
@@ -340,6 +348,7 @@ export async function syncX402BuySideReadiness(
       serializedReadySources,
     );
   } catch (cacheError) {
+    if (isNetworkSyncRefusal(cacheError, scope.network)) throw cacheError;
     // Readiness is advisory and must never crash the sync loop. A failed
     // write leaves the old cache intact, so retry on the next cycle.
     emitCoreWarning(
@@ -357,6 +366,7 @@ export async function syncX402BuySideReadiness(
   try {
     await clearReadinessFailure(scope, "x402");
   } catch (cleanupError) {
+    if (isNetworkSyncRefusal(cleanupError, scope.network)) throw cleanupError;
     // Cache persistence already succeeded. Keep readinessChanged so source
     // changes still propagate; retry marker cleanup next time. Loud, not just
     // a log line: while the stale marker survives, the createMany latch above

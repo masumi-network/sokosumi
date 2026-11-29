@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/node";
 
-import type { paymentClient } from "@/clients/masumi-payment.client";
+import { type masumiClients, requireSameMasumiNetwork } from "@/clients/masumi";
 import { cardanoV2ReadySources } from "@/lib/agent-catalog/availability";
 import {
   clearReadinessFailure,
@@ -11,6 +11,8 @@ import {
 } from "@/lib/agent-catalog/readiness";
 import type { NetworkScope } from "@/lib/db/network-scope";
 import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
+
+import { isNetworkSyncRefusal } from "./network-sync-lease.js";
 
 /**
  * The retry budget: what one attempt gets, how long the loop waits between
@@ -116,8 +118,8 @@ export interface SyncCardanoV2RailReadinessOptions {
 }
 
 type CardanoReadinessClient = Pick<
-  ReturnType<typeof paymentClient>,
-  "getCardanoV2RailReadiness"
+  ReturnType<typeof masumiClients>["payment"],
+  "network" | "getCardanoV2RailReadiness"
 >;
 
 /**
@@ -293,6 +295,7 @@ async function refreshCardanoV2RailReadiness(
         );
       }
     } catch (markerError) {
+      if (isNetworkSyncRefusal(markerError, scope.network)) throw markerError;
       // Readiness is advisory and must never crash the registry sync loop.
       logCoreWarning(log, {
         message:
@@ -325,6 +328,7 @@ async function refreshCardanoV2RailReadiness(
       serializedReadySources,
     );
   } catch (cacheError) {
+    if (isNetworkSyncRefusal(cacheError, scope.network)) throw cacheError;
     // Readiness is advisory and must never crash the registry sync loop. A
     // failed write leaves the old cache intact, so retry on the next cycle.
     logCoreWarning(log, {
@@ -340,6 +344,7 @@ async function refreshCardanoV2RailReadiness(
   try {
     await clearReadinessFailure(scope, "cardanoV2");
   } catch (cleanupError) {
+    if (isNetworkSyncRefusal(cleanupError, scope.network)) throw cleanupError;
     // Cache persistence already succeeded. Keep readinessChanged so source
     // changes still trigger a registry replay; retry marker cleanup next time.
     logCoreWarning(log, {
@@ -381,6 +386,7 @@ export async function syncCardanoV2RailReadiness(
   node: CardanoReadinessClient,
   options: SyncCardanoV2RailReadinessOptions = {},
 ): Promise<boolean> {
+  requireSameMasumiNetwork(scope, node);
   const log = createCoreLogger({ operation: "agent_cardano_v2_readiness" });
   try {
     const changed = await refreshCardanoV2RailReadiness(
