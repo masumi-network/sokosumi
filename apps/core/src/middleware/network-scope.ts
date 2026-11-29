@@ -74,21 +74,6 @@ function namedNetwork(c: Context): NamedNetwork {
 }
 
 /**
- * Whether the request itself names Mainnet: its header, or without one a
- * Mainnet API key's Network. A request without either names no Network.
- */
-export function requestNamesMainnet(c: Context): boolean {
-  const { sent } = namedNetwork(c);
-  const caller = c.get("authContext") as AuthenticationContext | undefined;
-  const keyNetwork =
-    caller?.actor === "user" ? caller.apiKeyNetwork : undefined;
-  return (
-    (sent || keyNetwork !== undefined) &&
-    resolveCallerNetwork(c, caller).network === "mainnet"
-  );
-}
-
-/**
  * Answers 400 to a request whose header names no Network, on every route.
  * Mounted after CORS, so a browser can read the answer.
  */
@@ -218,6 +203,25 @@ async function callerScope(
   return network === "mainnet"
     ? createNetworkScope("mainnet")
     : preprodScopeFor(async () => access);
+}
+
+/**
+ * The request's own Preprod scope, when the request is a Preprod request this
+ * middleware let through (its credential, key Network and Workspace access
+ * decided there); undefined for every other request: Mainnet, no header, or a
+ * Preprod scope that refuses. Reads nothing.
+ */
+export function requestPreprodScope(c: {
+  var: Partial<NetworkScopeVariables>;
+}): NetworkScope | undefined {
+  const scope = c.var.networkScope;
+  try {
+    return scope?.network === "preprod" ? scope : undefined;
+  } catch (error) {
+    // A refused scope throws its refusal on its Network side.
+    if (error instanceof HTTPException) return undefined;
+    throw error;
+  }
 }
 
 /** Whom a Coworker's payment is billed to: a Task's Owner and Organization, or a usage call's. */

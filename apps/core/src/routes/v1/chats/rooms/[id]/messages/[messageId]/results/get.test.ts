@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   membership: vi.fn(),
   message: vi.fn(),
   hydrate: vi.fn(),
-  preload: vi.fn(),
   budget: vi.fn(),
 }));
 vi.mock("@/middleware/auth", async (original) => {
@@ -27,12 +26,8 @@ vi.mock("@/helpers/chat-message-read-budget", () => ({
 vi.mock("@/lib/db/prisma", () => ({
   default: { chatRoomMessage: { findFirst: mocks.message } },
 }));
-vi.mock("@/services/chat-result-preview.service", async (original) => ({
-  ...(await original<
-    typeof import("@/services/chat-result-preview.service")
-  >()),
+vi.mock("@/services/chat-result-preview.service", () => ({
   hydrateChatResultSnapshots: mocks.hydrate,
-  preloadChatResultHydration: mocks.preload,
 }));
 const roomId = "00000000-0000-4000-8000-000000000001";
 const messageId = "00000000-0000-4000-8000-000000000002";
@@ -71,7 +66,6 @@ describe("room result hydration", () => {
       metadata: { result_preview_snapshots: [{ kind: "future" }] },
     });
     mocks.hydrate.mockResolvedValue([]);
-    mocks.preload.mockResolvedValue("page scope");
     const response = await app().request(
       `/${roomId}/messages/${messageId}/results`,
     );
@@ -86,14 +80,14 @@ describe("room result hydration", () => {
       where: { id: messageId, roomId, deletedAt: null },
       select: { metadata: true },
     });
-    // No Preprod card: none is read live.
-    expect(mocks.preload).toHaveBeenCalledWith(
+    // No Preprod scope: a Mainnet request reads its Preprod cards saved.
+    expect(mocks.hydrate).toHaveBeenCalledWith(
       [],
       "reader",
-      expect.anything(),
-      [],
+      undefined,
+      undefined,
+      undefined,
     );
-    expect(mocks.hydrate).toHaveBeenCalledWith([], "reader", "page scope");
   });
   it("returns 404 for a missing or deleted message", async () => {
     mocks.message.mockResolvedValue(null);

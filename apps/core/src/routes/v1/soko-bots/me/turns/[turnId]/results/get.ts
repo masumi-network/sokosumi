@@ -3,17 +3,16 @@ import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
+import { isPreprodOn } from "@/lib/network";
 import { requireUserAuthContext } from "@/middleware/auth";
-import { resolveCallerNetwork } from "@/middleware/network-scope";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
   collectTurnResultSnapshots,
   hydrateChatResultSnapshots,
-  preloadChatResultHydration,
-  turnResultSnapshots,
 } from "@/services/chat-result-preview.service";
 import {
   requireReachableSokoBot,
@@ -68,40 +67,34 @@ async function handle(
       }
     : // The caller's own bot, never a shared bot they asked once.
       { requestedByUserId: auth.userId, sokoBot: { userId: auth.userId } };
-  const turn = await prisma.sokoBotTurn.findFirst({
-    where: { id: turnId, ...owner, status: "COMPLETED" },
-    select: { id: true, network: true },
-  });
+  const where = { id: turnId, ...owner, status: "COMPLETED" as const };
+  // While Preprod is off this is origin/main's lookup; while it is on the
+  // stored turn's Network decides, never its cards' tags.
+  const turn = isPreprodOn()
+    ? await prisma.sokoBotTurn.findFirst({
+        where,
+        select: { id: true, network: true },
+      })
+    : await prisma.sokoBotTurn.findFirst({ where, select: { id: true } });
   if (!turn) throw notFound("Result unavailable");
-  // The stored turn's Network decides, never its cards' tags: on the other
-  // Network the turn is one this caller cannot see (null is a Mainnet turn).
-  if (
-    (turn.network === "preprod" ? "preprod" : "mainnet") !==
-    resolveCallerNetwork(c).network
-  )
-    throw notFound("Result unavailable");
-  const { snapshots, preprod } = turnResultSnapshots(
-    await collectTurnResultSnapshots(turn.id),
-    {
-      network: turn.network,
-      // Read only for a Preprod turn: a Mainnet turn's lookup stays main's.
-      preprodGeneration:
-        turn.network === "preprod"
-          ? ((
-              await prisma.sokoBotTurn.findUnique({
-                where: { id: turn.id },
-                select: { preprodGeneration: true },
-              })
-            )?.preprodGeneration ?? null)
-          : null,
-    },
-  );
+  let turnScope: NetworkScope | undefined;
+  if ("network" in turn) {
+    // The request's own scope: one that refuses answers its refusal.
+    const requestScope = c.var.networkScope;
+    const network = requestScope.network;
+    // On the other Network the turn is one this caller cannot see (null is
+    // a Mainnet turn): origin/main's answer for that.
+    if ((turn.network === "preprod" ? "preprod" : "mainnet") !== network)
+      throw notFound("Result unavailable");
+    if (network === "preprod") turnScope = requestScope;
+  }
   return ok(
     c,
     await hydrateChatResultSnapshots(
-      snapshots,
+      await collectTurnResultSnapshots(turn.id),
       auth.userId,
-      await preloadChatResultHydration(snapshots, auth.userId, prisma, preprod),
+      undefined,
+      turnScope,
     ),
   );
 }

@@ -5,10 +5,8 @@ import {
   type CmoReportUpdateInput,
   cmoReportUpdateInputSchema,
 } from "@sokosumi/soko-bot";
-import {
-  RESULT_SNAPSHOTS_KEY,
-  readMessageSourceTurnId,
-} from "@/helpers/chat-result-metadata";
+import { z } from "zod";
+import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
 import {
   CMO_REPORT_KEY,
   CMO_REPORT_MESSAGE_PREFIX,
@@ -47,6 +45,10 @@ export type CmoUpdateRecord = CmoReport & {
   turnId: string | null;
 };
 
+const reportTurnSchema = z.object({
+  soko_bot: z.object({ turn_id: z.string() }),
+});
+
 function toRecord(message: {
   id: string;
   createdAt: Date;
@@ -58,7 +60,9 @@ function toRecord(message: {
         ...report,
         id: message.id,
         at: message.createdAt.toISOString(),
-        turnId: readMessageSourceTurnId(message.metadata),
+        turnId:
+          reportTurnSchema.safeParse(message.metadata).data?.soko_bot.turn_id ??
+          null,
       }
     : null;
 }

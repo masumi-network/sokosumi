@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { assertChatMessageReadBudget } from "@/helpers/chat-message-read-budget";
+import { readMessageResultSnapshots } from "@/helpers/chat-result-metadata";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
@@ -10,12 +11,11 @@ import {
 } from "@/lib/hono";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { requireUserAuthContext } from "@/middleware/auth";
-import { requestNamesMainnet } from "@/middleware/network-scope";
+import { requestPreprodScope } from "@/middleware/network-scope";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
   hydrateChatResultSnapshots,
   preloadChatResultHydration,
-  readRoomMessageResults,
 } from "@/services/chat-result-preview.service";
 import { requireChatRoomUserMembership } from "../../helpers";
 
@@ -75,15 +75,17 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       where: { id: { in: messageIds }, roomId: id, deletedAt: null },
       select: { id: true, metadata: true },
     });
-    const { messages: prepared, preprod } = await readRoomMessageResults(
-      messages,
-      requestNamesMainnet(c),
-    );
+    const prepared = messages.map((message) => ({
+      messageId: message.id,
+      snapshots: readMessageResultSnapshots(message.metadata),
+    }));
+    // A Preprod Job card reads live only on a Preprod request's own scope.
+    const preprodScope = requestPreprodScope(c);
     const scope = await preloadChatResultHydration(
       prepared.flatMap((message) => message.snapshots),
       auth.userId,
       prisma,
-      preprod,
+      preprodScope,
     );
     // One message failing to hydrate is omitted, so only its card errors.
     const settled = await Promise.allSettled(
@@ -93,6 +95,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           message.snapshots,
           auth.userId,
           scope,
+          undefined,
+          preprodScope,
         ),
       })),
     );
