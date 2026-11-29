@@ -32,7 +32,7 @@ export function ArchivedTasksHeader({
           <TaskTitleHeading
             focusKey="archived"
             title={t("title")}
-            className="leading-normal tracking-normal"
+            className="w-fit leading-normal tracking-normal"
           />
         )}
         <p className="text-muted-foreground text-sm">{t("description")}</p>
