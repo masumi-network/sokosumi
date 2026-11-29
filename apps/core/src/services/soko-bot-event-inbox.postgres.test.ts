@@ -122,6 +122,7 @@ async function source(
     name: "work",
     workspaceId,
     ownerId,
+    taskId: null as string | null,
     events: eventId
       ? [
           {
@@ -134,6 +135,7 @@ async function source(
   };
   return {
     ...delegation,
+    jobId: kind === "JOB" ? entityId : null,
     job: kind === "JOB" ? entity : null,
     task:
       kind === "TASK"
@@ -142,15 +144,113 @@ async function source(
   };
 }
 
-async function scan(rows: SokoBotDelegation[]) {
-  // Ticket 24-6 owns the per-Network source query. Deliver its observations
-  // at that boundary; grouping, consumed lookups, turns and inbox use PostgreSQL.
-  vi.spyOn(prisma.sokoBotDelegation, "findMany").mockResolvedValueOnce(rows);
-  return sokoBotEventsSyncService.syncDelegatedWork({
-    abortSignal: new AbortController().signal,
-    shouldContinue: () => true,
-    sokoBotId: botId,
-  });
+type ScannedRow = SokoBotDelegation & {
+  job?: {
+    id: string;
+    name: string | null;
+    workspaceId: string;
+    ownerId: string | null;
+    taskId?: string | null;
+    events: { id: string; status: string; createdAt: Date }[];
+  } | null;
+};
+
+async function scan(rows: ScannedRow[]) {
+  if (!onSplitLayout) {
+    // Ticket 30-3 owns the Preprod Job event wake. Deliver observations at the
+    // page-read boundary; grouping, consumed lookups, turns and inbox use PostgreSQL.
+    vi.spyOn(prisma.sokoBotDelegation, "findMany").mockResolvedValueOnce(
+      rows as never,
+    );
+    return await sokoBotEventsSyncService.syncDelegatedWork({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => true,
+      sokoBotId: botId,
+    });
+  }
+  // The split layout reads each page in one statement: deliver the same
+  // observations as that statement's flat rows; every other raw SQL runs.
+  const page = rows.map(splitPageRow);
+  const real = prisma.$queryRaw.bind(prisma);
+  const pageSpy = vi
+    .spyOn(prisma, "$queryRaw")
+    .mockImplementation((async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ) =>
+      strings.join("").includes('AS "taskEventCreatedAt"')
+        ? page
+        : real(strings, ...values)) as typeof prisma.$queryRaw);
+  try {
+    return await sokoBotEventsSyncService.syncDelegatedWork({
+      abortSignal: new AbortController().signal,
+      shouldContinue: () => true,
+      sokoBotId: botId,
+    });
+  } finally {
+    pageSpy.mockRestore();
+  }
+}
+
+type SourceRow = Awaited<ReturnType<typeof source>>;
+
+/** A `source` row as one row of the split layout's page statement. */
+function splitPageRow(row: ScannedRow) {
+  const { turn, task, job } = row as SourceRow;
+  return {
+    id: row.id,
+    turnId: row.turnId,
+    kind: row.kind,
+    network: row.network,
+    lastSeenStatus: row.lastSeenStatus,
+    lastSeenEventId: row.lastSeenEventId,
+    lastSeenEventAt: row.lastSeenEventAt,
+    followUp: row.followUp,
+    followUpAllows: row.followUpAllows,
+    authority: row.authority,
+    followUpTurnId: row.followUpTurnId,
+    taskId: task?.id ?? null,
+    taskName: task?.name ?? null,
+    taskStatus: task?.status ?? null,
+    taskVisibility: task?.visibility ?? null,
+    taskOwnerId: task?.ownerId ?? null,
+    taskWorkspaceId: task?.workspaceId ?? null,
+    taskProjectId: null,
+    taskArchivedAt: null,
+    taskAssigneeSokoBotId: null,
+    taskEventId: task?.events[0]?.id ?? null,
+    taskEventComment: null,
+    taskEventCreatedAt: task?.events[0]?.createdAt ?? null,
+    taskEventSokoBotId: null,
+    jobId: job?.id ?? null,
+    jobName: job?.name ?? null,
+    jobOwnerId: job?.ownerId ?? null,
+    jobWorkspaceId: job?.workspaceId ?? null,
+    jobTaskId: null,
+    jobTaskVisibility: null,
+    jobTaskOwnerId: null,
+    jobTaskProjectId: null,
+    jobEventId: job?.events[0]?.id ?? null,
+    jobEventStatus: job?.events[0]?.status ?? null,
+    jobEventCreatedAt: job?.events[0]?.createdAt ?? null,
+    turnSokoBotId: turn.sokoBotId,
+    turnRequestedByUserId: turn.requestedByUserId,
+    botUserId: turn.sokoBot.userId,
+    botProjectId: turn.sokoBot.projectId,
+    turnWorkspaceId: turn.workspaceId,
+    turnVersionId: turn.versionId,
+    turnParentTurnId: turn.parentTurnId,
+    turnStatus: turn.status,
+    turnSource: turn.source,
+    turnChainDepth: turn.chainDepth,
+    turnAskedByUserId: turn.askedByUserId,
+    turnCapabilityNames: turn.capabilityNames,
+    parentId: null,
+    parentSource: null,
+    parentChainDepth: null,
+    parentAskedByUserId: null,
+    parentRequestedByUserId: null,
+  };
 }
 
 async function oldInsert(eventId: string, purpose: string) {
