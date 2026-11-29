@@ -108,6 +108,7 @@ vi.mock("@/services/social-posts.service", () => ({
     work: () => Promise<unknown>,
   ) => work(),
   MonthPostsChangedError: class MonthPostsChangedError extends Error {},
+  OverdueScheduledPostResetError: class OverdueScheduledPostResetError extends Error {},
 }));
 
 vi.mock("@/services/social-post-publisher.service", () => ({
@@ -1583,5 +1584,50 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       ),
     ).resolves.toMatchObject({ id: POST_ID, status: "CANCELED" });
     expect(socialCancelMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes forbidOverdueScheduledReset to updateSocialPost and translates a post-lock deadline crossing to SokoBotTaintedActionError", async () => {
+    const { OverdueScheduledPostResetError } = await import(
+      "@/services/social-posts.service"
+    );
+    const { executeSocialTool } = await import("./social");
+    const authorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const runtime = makeRuntime(authorized);
+    const futureSlot = futureIso(2 * HOUR_MS);
+    socialGetMock.mockResolvedValue(
+      makePost({
+        status: "SCHEDULED",
+        scheduledAt: futureSlot,
+        nextAttemptAt: null,
+      }),
+    );
+    socialUpdateMock.mockRejectedValueOnce(
+      new OverdueScheduledPostResetError(),
+    );
+
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          text: "Updated copy crossing deadline under lock",
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(
+      new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
+      ),
+    );
+    expect(socialUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        postId: POST_ID,
+        forbidOverdueScheduledReset: true,
+      }),
+      expect.anything(),
+    );
   });
 });

@@ -61,6 +61,7 @@ import {
   listSocialPosts,
   MonthPostsChangedError,
   monthSiblingsStamp,
+  OverdueScheduledPostResetError,
   ownMessageProblem,
   prepareSocialPostMutationMedia,
   requireMonthPostPicture,
@@ -958,16 +959,32 @@ export async function executeSocialTool(
                   )) !== checkedAgainst.stamp
                 )
                   throw new MonthPostsChangedError();
-                return updateSocialPost(
-                  {
-                    ...params,
-                    ...scope,
-                    media,
-                    threadParts,
-                    sokoBotId: authorized.turn.sokoBotId,
-                  },
-                  tx,
-                );
+                try {
+                  return await updateSocialPost(
+                    {
+                      ...params,
+                      ...scope,
+                      media,
+                      threadParts,
+                      sokoBotId: authorized.turn.sokoBotId,
+                      ...(txWriteAuthority.requireUnsentPost
+                        ? { forbidOverdueScheduledReset: true }
+                        : {}),
+                    },
+                    tx,
+                  );
+                } catch (error) {
+                  if (error instanceof OverdueScheduledPostResetError) {
+                    const { SokoBotTaintedActionError } = await import(
+                      "@/lib/soko-bot/turn-loop"
+                    );
+                    throw new SokoBotTaintedActionError(
+                      "update_social_post",
+                      TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
+                    );
+                  }
+                  throw error;
+                }
               }
               case "schedule_social_post": {
                 const params =

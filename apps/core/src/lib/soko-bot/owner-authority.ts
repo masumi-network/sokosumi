@@ -2318,10 +2318,22 @@ async function resolveWatchRowForClientTurnId(
   }
   // Pre-migration legacy watches (`authority === null`) derive deterministically;
   // non-null payloads pass straight to strict validation so corrupt JSONB fails closed.
-  const authority =
-    watch.authority === null
-      ? resolveWatchWakeAuthority(watch)
-      : watch.authority;
+  let authority: unknown;
+  if (watch.authority === null) {
+    try {
+      authority = resolveWatchWakeAuthority(watch);
+    } catch (error) {
+      if (error instanceof OwnerAuthorityError) {
+        return {
+          kind: "unresolved",
+          detail: WATCH_AUTHORITY_UNAVAILABLE_MESSAGE,
+        };
+      }
+      throw error;
+    }
+  } else {
+    authority = watch.authority;
+  }
   const persisted = parseOwnerAuthority(authority);
   const revoked =
     persisted && persisted.origin !== "system"

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
 
 const { db, startTurnMock } = vi.hoisted(() => ({
   db: {
@@ -955,6 +956,64 @@ describe("syncSokoBotWatches", () => {
         "post_chat",
         "get_image",
       ]);
+    });
+
+    it("records a legacy owner-chat watch with a mismatched Project as FAILED without granting access and continues syncing later watches", async () => {
+      expectCoreLog("error", "Could not start a Soko Bot follow-up");
+      db.projectImageJob.findUnique.mockResolvedValue({
+        status: "SUCCEEDED",
+        kind: "GENERATE",
+      });
+      const mismatchedLegacyWatch = waiting({
+        id: "watch-legacy-mismatch",
+        authority: null,
+        projectId: "project-saved",
+        turn: {
+          ...waiting().turn,
+          source: "CHAT",
+          sokoBot: { userId: "user-1", projectId: "project-current" },
+        },
+      });
+      const healthyWatch = waiting({
+        id: "watch-later-ok",
+        authority: null,
+        projectId: "project-1",
+        turn: {
+          ...waiting().turn,
+          id: "turn-2",
+          source: "CHAT",
+          sokoBot: { userId: "user-1", projectId: "project-1" },
+        },
+      });
+      db.sokoBotTurn.findMany.mockResolvedValue([]);
+      db.sokoBotWatch.findMany.mockResolvedValueOnce([
+        mismatchedLegacyWatch,
+        healthyWatch,
+      ]);
+
+      const result = await sync();
+
+      expect(result).toEqual({
+        checked: 2,
+        fired: 1,
+        deferred: 0,
+        failed: 1,
+      });
+      expect(db.sokoBotWatch.update).toHaveBeenCalledWith({
+        where: { id: "watch-legacy-mismatch" },
+        data: {
+          status: "FAILED",
+          outcome: expect.stringContaining("could not start:"),
+        },
+      });
+      expect(startTurnMock).toHaveBeenCalledTimes(1);
+      expect(startTurnMock.mock.calls[0][0].clientTurnId).toBe(
+        "watch:watch-later-ok",
+      );
+      expect(db.sokoBotWatch.update).toHaveBeenCalledWith({
+        where: { id: "watch-later-ok" },
+        data: { firedTurnId: "follow-1" },
+      });
     });
   });
 });

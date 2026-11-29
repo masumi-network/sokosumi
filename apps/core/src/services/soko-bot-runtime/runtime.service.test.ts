@@ -445,6 +445,11 @@ vi.mock("@/services/social-posts.service", () => ({
       super("Another post of this month changed while this edit was checked.");
     }
   },
+  OverdueScheduledPostResetError: class extends Error {
+    constructor() {
+      super("Scheduled post is already due or awaiting retry.");
+    }
+  },
   withSocialPostBatch: (_unsaved: ReadonlySet<string>, run: () => unknown) =>
     run(),
 }));

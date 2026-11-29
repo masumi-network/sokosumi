@@ -729,57 +729,57 @@ export async function syncSokoBotWatches(input: {
       },
     });
     if (claimed.count === 0) continue;
-    const watchAuthority = resolveWatchWakeAuthority(watch);
-    const sharedBot = watch.turn.sokoBot?.userId === null;
-    const actingUserId = sokoBotActingUserId({
-      requestedByUserId: watch.turn.requestedByUserId,
-      sokoBot: {
-        userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
-      },
-    });
-    const askedByKind: OwnerAuthorityAskedByKind =
-      watch.turn.chainDepth > 0
-        ? "ASSISTANT"
-        : watch.turn.askedByUserId !== null &&
-            watch.turn.askedByUserId !== watch.turn.requestedByUserId
-          ? "TEAMMATE"
-          : sharedBot
-            ? "TEAMMATE"
-            : "OWNER";
-    const liveProjectId =
-      watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
-    const revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
-    const capabilities = capabilitiesForWatchFollowUp(
-      watch.kind,
-      watch.turn.capabilityNames,
-      {
-        authority: watchAuthority,
-        live: {
-          sokoBotId: watch.sokoBotId,
-          workspaceId: watch.turn.workspaceId,
-          versionId: watch.turn.versionId,
-          actingUserId,
-          askedByKind,
-          sharedBot,
-          source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
-          ...(watchAuthority.scheduleId
-            ? { scheduleId: watchAuthority.scheduleId }
-            : {}),
-          ...(liveProjectId
-            ? {
-                targetScope: {
-                  kind: "project" as const,
-                  projectId: liveProjectId,
-                },
-              }
-            : {}),
-          hasWorkspaceAccess: true,
-          botAlive: true,
-          ...(revoked ? { revoked: true } : {}),
-        },
-      },
-    );
     try {
+      const watchAuthority = resolveWatchWakeAuthority(watch);
+      const sharedBot = watch.turn.sokoBot?.userId === null;
+      const actingUserId = sokoBotActingUserId({
+        requestedByUserId: watch.turn.requestedByUserId,
+        sokoBot: {
+          userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
+        },
+      });
+      const askedByKind: OwnerAuthorityAskedByKind =
+        watch.turn.chainDepth > 0
+          ? "ASSISTANT"
+          : watch.turn.askedByUserId !== null &&
+              watch.turn.askedByUserId !== watch.turn.requestedByUserId
+            ? "TEAMMATE"
+            : sharedBot
+              ? "TEAMMATE"
+              : "OWNER";
+      const liveProjectId =
+        watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
+      const revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
+      const capabilities = capabilitiesForWatchFollowUp(
+        watch.kind,
+        watch.turn.capabilityNames,
+        {
+          authority: watchAuthority,
+          live: {
+            sokoBotId: watch.sokoBotId,
+            workspaceId: watch.turn.workspaceId,
+            versionId: watch.turn.versionId,
+            actingUserId,
+            askedByKind,
+            sharedBot,
+            source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
+            ...(watchAuthority.scheduleId
+              ? { scheduleId: watchAuthority.scheduleId }
+              : {}),
+            ...(liveProjectId
+              ? {
+                  targetScope: {
+                    kind: "project" as const,
+                    projectId: liveProjectId,
+                  },
+                }
+              : {}),
+            hasWorkspaceAccess: true,
+            botAlive: true,
+            ...(revoked ? { revoked: true } : {}),
+          },
+        },
+      );
       const started = await sokoBotControlPlane.startTurn({
         ...turnProvenance(watch.turn),
         userId: watch.turn.requestedByUserId,
