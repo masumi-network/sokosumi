@@ -102,14 +102,26 @@ export function DriveMakeTranscript({
   const targetPath = transcriptPathOf(pathname);
   const lookup = useScopedQuery({
     ...splitDriveQueryKey(driveQueryKeys.folderFile(store, folder, targetPath)),
-    queryFn: ({ signal }) =>
-      fetchFolderFile({
-        store,
-        folder,
-        name: transcriptName(name),
-        pathname: targetPath,
-        signal,
-      }),
+    // Searched by the name shown and, when it differs, the stored one:
+    // `Kickoff call.wav` may be stored as `Kickoff_call.wav`, and older
+    // transcripts were named from the stored path.
+    queryFn: async ({ signal }) => {
+      const names = new Set([
+        transcriptName(name),
+        targetPath.slice(targetPath.lastIndexOf("/") + 1),
+      ]);
+      for (const candidate of names) {
+        const file = await fetchFolderFile({
+          store,
+          folder,
+          name: candidate,
+          pathname: targetPath,
+          signal,
+        });
+        if (file) return file;
+      }
+      return null;
+    },
     enabled: transcribable,
   });
   if (!transcribable) return null;

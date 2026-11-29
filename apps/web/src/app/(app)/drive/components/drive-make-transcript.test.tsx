@@ -110,6 +110,25 @@ describe("DriveMakeTranscript", () => {
     expect(mocks.copy).toHaveBeenCalledWith(TEXT);
   });
 
+  it("also looks the transcript up by its stored name when the shown name differs", async () => {
+    mocks.lookup.mockImplementation(async ({ name }: { name: string }) =>
+      name === "Kickoff_call transcript.md"
+        ? { id: "t-2", displayName: name, sizeBytes: 60, contentRevision: 1 }
+        : null,
+    );
+    renderPanel();
+    expect(
+      await screen.findByRole("region", { name: "text" }),
+    ).toHaveTextContent("We agreed to ship on Friday.");
+    expect(mocks.lookup).toHaveBeenCalledTimes(2);
+    expect(mocks.lookup).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "Kickoff_call transcript.md",
+        pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
+      }),
+    );
+  });
+
   it("transcribes by keyboard and shows the text in place", async () => {
     const user = userEvent.setup();
     const done = Promise.withResolvers<{ id: string; name: string }>();
