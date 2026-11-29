@@ -202,6 +202,30 @@ export function evalWebFetch(input: { url: string; maxChars?: number }) {
   };
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * A page of the world as HTML, for a browser opened in an eval lane (UI
+ * shots): its title and paragraphs, styled inline, fetching nothing. Null
+ * for an address the world lacks.
+ */
+export function evalWebPageHtml(url: string): string | null {
+  const page = BY_KEY.get(pageKey(url));
+  if (!page) return null;
+  const paragraphs = page.text
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join("");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(page.title)}</title><style>body{margin:0;font:18px/1.5 system-ui,sans-serif;background:#fafaf9;color:#1c1917}main{max-width:880px;margin:0 auto;padding:96px 32px}h1{font-size:44px;line-height:1.1;margin:0 0 32px}</style></head><body><main><h1>${escapeHtml(page.title)}</h1>${paragraphs}</main></body></html>`;
+}
+
 function words(text: string): Set<string> {
   return new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
 }

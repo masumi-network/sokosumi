@@ -12,6 +12,14 @@ export function isLocalDevHostname(hostname: string): boolean {
 /** Domains of first-party apps: Sokosumi and CMO.xyz, previews included. */
 const FIRST_PARTY_DOMAINS = ["sokosumi.com", "cmo.xyz"];
 
+/** A host of a first-party app (Sokosumi or CMO.xyz), any subdomain. */
+export function isFirstPartyHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return FIRST_PARTY_DOMAINS.some(
+    (domain) => host === domain || host.endsWith(`.${domain}`),
+  );
+}
+
 /**
  * A page of a first-party app, over https; local dev hosts in development.
  * Where a provider may send a person back after connecting an account.
@@ -24,13 +32,7 @@ export function isFirstPartyAppUrl(value: string): boolean {
     return false;
   }
   const host = url.hostname.toLowerCase();
-  if (
-    url.protocol === "https:" &&
-    FIRST_PARTY_DOMAINS.some(
-      (domain) => host === domain || host.endsWith(`.${domain}`),
-    )
-  )
-    return true;
+  if (url.protocol === "https:" && isFirstPartyHost(host)) return true;
   return (
     getEnv().NODE_ENV === "development" &&
     (url.protocol === "http:" || url.protocol === "https:") &&

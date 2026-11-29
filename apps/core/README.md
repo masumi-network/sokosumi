@@ -50,6 +50,10 @@ Configuration is validated at startup with Zod (`src/config/env.ts`). Copy `apps
 
 The versioned judge makes one bounded AI Gateway vision call with EU routing, zero retention and prompt training disabled. Images are resized privately in Core; reference photos use the existing Files access checks. No public image URLs are created. Results are workspace-owned and this PR adds no internal data sharing or UI. Images below a 1080 px short side fail the supported-placement size check. `logo_present` is N/A unless the brief asks the generator for a logo. Text matching is skipped for cutouts, explicit no-text briefs and headlines added later at export. When a prompt snapshot is missing, the eval is skipped.
 
+### UI shots
+
+`UI_SHOTS_ENABLED=true` lets Core film a public https page as a short video and stills on a tilted 3D plane (Content Studio job `core:ui-shots`, `src/lib/ui-shots/`). It defaults to `false`, and both starting a job and running one check it. Locally it needs `CHROMIUM_EXECUTABLE_PATH` and `FFMPEG_PATH`.
+
 Evaluation is best effort through Core's existing `waitUntil` mechanism, after the asset transaction commits. There is no backfill or automatic retry after a failed or interrupted judge call; its reserved row prevents duplicate spend for the same asset and rubric. A rubric version change permits a new evaluation.
 
 ### Required (typical local setup)

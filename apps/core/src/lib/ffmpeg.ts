@@ -95,6 +95,61 @@ export const captionFontsDir = once(async () => {
   return dir;
 });
 
+/**
+ * Encodes PNG frames, piped in as they come, into an H.264 mp4 at `out`:
+ * CRF 20, yuv420p and faststart, so it plays everywhere and starts at once.
+ * A frame source that throws kills ffmpeg and rejects with its error.
+ */
+export async function encodeFrames(
+  frames: AsyncIterable<Uint8Array>,
+  options: { fps: number; out: string; timeoutMs: number },
+): Promise<void> {
+  const binary = await ffmpegBinary();
+  const child = spawn(
+    binary,
+    [
+      ...["-v", "error", "-nostdin", "-y"],
+      ...["-f", "image2pipe", "-c:v", "png", "-framerate", String(options.fps)],
+      ...["-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "20"],
+      ...["-pix_fmt", "yuv420p", "-movflags", "+faststart", options.out],
+    ],
+    { stdio: ["pipe", "ignore", "pipe"], timeout: options.timeoutMs },
+  );
+  const errors: Buffer[] = [];
+  child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
+  const exited = new Promise<void>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0
+        ? resolve()
+        : reject(
+            new Error(
+              `ffmpeg exited with ${code}: ${Buffer.concat(errors).toString().slice(-400)}`,
+            ),
+          ),
+    );
+  });
+  // Awaited below; this only keeps an early exit from going unhandled.
+  exited.catch(() => undefined);
+  // A write after ffmpeg has gone answers EPIPE; its exit says why.
+  child.stdin.on("error", () => undefined);
+  try {
+    for await (const frame of frames) {
+      if (!child.stdin.write(frame))
+        await Promise.race([
+          new Promise((resolve) => child.stdin.once("drain", resolve)),
+          exited,
+        ]);
+    }
+    child.stdin.end();
+  } catch (error) {
+    child.kill("SIGKILL");
+    await exited.catch(() => undefined);
+    throw error;
+  }
+  await exited;
+}
+
 /** Runs ffmpeg and rejects with the end of its error output when it fails. */
 export async function runFfmpeg(
   args: string[],
