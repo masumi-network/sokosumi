@@ -1,0 +1,199 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { errorHandler } from "@/helpers/error-handler";
+import { forgetDriveRooms } from "@/lib/drive-blob";
+import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { AuthenticationContext } from "@/middleware/auth";
+import mountTranscript, { transcriptName } from "./transcript.js";
+
+vi.mock("@/middleware/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/middleware/auth")>();
+  const { stubAuthMiddleware } = await import(
+    "@/test-fixtures/auth-middleware"
+  );
+  return { ...actual, authMiddleware: stubAuthMiddleware };
+});
+
+const state = vi.hoisted(() => ({
+  files: new Map<string, { bytes: Uint8Array; contentType: string }>(),
+  member: true,
+  rooms: [] as {
+    folderPath: string;
+    storage: string;
+    createdByUserId: string;
+    colleagues: { userId: string }[];
+  }[],
+}));
+const spies = vi.hoisted(() => ({
+  transcribe: vi.fn(async () => "Hello from the call."),
+  write: vi.fn(async (input: { pathname: string; name: string }) => ({
+    id: "res_1",
+    name: input.name,
+    pathname: input.pathname,
+    mimeType: "text/markdown",
+    size: 1,
+    url: "https://blob.example/x",
+  })),
+}));
+
+vi.mock("@/lib/voice-transcription", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/voice-transcription")>()),
+  transcribeVoice: spies.transcribe,
+}));
+vi.mock("@/services/image-studio-drive.service", () => ({
+  writeOwnerDriveFile: spies.write,
+}));
+vi.mock("@/helpers/drive-tasks-workspace", () => ({
+  resolveDriveTasksWorkspace: vi.fn(async () => ({ workspaceId: "ws_1" })),
+}));
+vi.mock("@/lib/drive-blob", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/drive-blob")>()),
+  driveHead: vi.fn(async (pathname: string) => {
+    const file = state.files.get(pathname);
+    return file
+      ? { size: file.bytes.byteLength, contentType: file.contentType }
+      : null;
+  }),
+  driveExists: vi.fn(async (pathname: string) => state.files.has(pathname)),
+  driveRead: vi.fn(async (pathname: string) => {
+    const file = state.files.get(pathname);
+    return file ? { stream: new Response(Buffer.from(file.bytes)).body } : null;
+  }),
+}));
+vi.mock("@/lib/db/prisma", () => ({
+  default: {
+    dataRoom: { findMany: vi.fn(async () => state.rooms) },
+    member: {
+      findUnique: vi.fn(async () =>
+        state.member
+          ? { role: "member", organization: { id: "org_1", name: "Org" } }
+          : null,
+      ),
+    },
+  },
+}));
+
+const MEMBER: AuthenticationContext = {
+  actor: "user",
+  userId: "user_123",
+  organizationId: "org_1",
+  role: "user",
+  authenticationMethod: "session",
+};
+const DRIVE = "drive/organizations/org_1";
+const CALL = `${DRIVE}/Calls/Kickoff.m4a`;
+
+function transcribe(pathname: string) {
+  const app = new OpenAPIHonoWithAuth();
+  app.onError(errorHandler);
+  app.use("*", async (c, next) => {
+    c.set("isAuthenticated", true);
+    c.set("authContext", MEMBER);
+    c.set("requestId", "req_123");
+    await next();
+  });
+  mountTranscript(app);
+  return app.request("/transcript", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ pathname }),
+  });
+}
+
+function addFile(pathname: string, contentType = "audio/m4a", size = 16) {
+  state.files.set(pathname, { bytes: new Uint8Array(size), contentType });
+}
+
+beforeEach(() => {
+  forgetDriveRooms();
+  state.files.clear();
+  state.member = true;
+  state.rooms = [];
+  vi.clearAllMocks();
+});
+
+describe("POST /drive/files/transcript", () => {
+  it("saves what was said as Markdown beside the recording", async () => {
+    addFile(CALL);
+    const response = await transcribe(CALL);
+    expect(response.status).toBe(201);
+    expect((await response.json()).data).toEqual({
+      id: "res_1",
+      name: "Kickoff transcript.md",
+      pathname: `${DRIVE}/Calls/Kickoff transcript.md`,
+    });
+    const [write] = spies.write.mock.calls[0] as unknown as [
+      { bytes: Uint8Array; contentType: string; organizationId: string },
+    ];
+    expect(new TextDecoder().decode(write.bytes)).toBe(
+      "# Kickoff.m4a\n\nHello from the call.\n",
+    );
+    expect(write.contentType).toBe("text/markdown");
+    expect(write.organizationId).toBe("org_1");
+  });
+
+  it("refuses a file that is not a recording", async () => {
+    addFile(`${DRIVE}/Notes.pdf`, "application/pdf");
+    const response = await transcribe(`${DRIVE}/Notes.pdf`);
+    expect(response.status).toBe(422);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("refuses a recording over the size cap before reading it", async () => {
+    addFile(CALL, "audio/m4a", 10 * 1024 * 1024 + 1);
+    expect((await transcribe(CALL)).status).toBe(413);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("keeps an existing transcript", async () => {
+    addFile(CALL);
+    addFile(`${DRIVE}/Calls/Kickoff transcript.md`, "text/markdown");
+    expect((await transcribe(CALL)).status).toBe(409);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+    expect(spies.write).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when nothing was said", async () => {
+    addFile(CALL);
+    spies.transcribe.mockResolvedValueOnce("");
+    expect((await transcribe(CALL)).status).toBe(422);
+    expect(spies.write).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a missing recording", async () => {
+    expect((await transcribe(CALL)).status).toBe(404);
+  });
+
+  it("refuses a non-member", async () => {
+    addFile(CALL);
+    state.member = false;
+    expect((await transcribe(CALL)).status).toBe(403);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("hides a data room the caller is not in", async () => {
+    const inRoom = `${DRIVE}/Room/Pitch.m4a`;
+    addFile(inRoom);
+    state.rooms = [
+      {
+        folderPath: "Room",
+        storage: "PRIVATE",
+        createdByUserId: "someone_else",
+        colleagues: [],
+      },
+    ];
+    expect((await transcribe(inRoom)).status).toBe(404);
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+});
+
+describe("transcriptName", () => {
+  it("swaps the extension for transcript.md", () => {
+    expect(transcriptName("Call 03.m4a")).toBe("Call 03 transcript.md");
+    expect(transcriptName("memo")).toBe("memo transcript.md");
+  });
+
+  it("stays within Drive's name limit", () => {
+    expect(transcriptName(`${"a".repeat(300)}.mp3`)).toHaveLength(255);
+  });
+});

@@ -11373,6 +11373,17 @@
         "tooLarge": "Bilder über 25 MB lassen sich hier noch nicht zuschneiden. Lade das Bild herunter und schneide es auf deinem Gerät zu.",
         "positionX": "Ausschnitt, von links nach rechts",
         "positionY": "Ausschnitt, von oben nach unten"
+      },
+      "Transcript": {
+        "make": "Transkribieren",
+        "pending": "Wird transkribiert…",
+        "hint": "Speichert das Gesprochene als Textdatei neben dieser Aufnahme. Bis zu {max} MB.",
+        "saved": "{name} in Dateien gespeichert",
+        "open": "Öffnen",
+        "exists": "Ein Transkript dieser Aufnahme liegt bereits in diesem Ordner.",
+        "tooLarge": "Diese Aufnahme ist größer als {max} MB. Kürze sie oder speichere sie in geringerer Qualität und versuche es erneut.",
+        "noSpeech": "In dieser Aufnahme wurde keine Sprache gefunden.",
+        "failed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es gleich noch einmal."
       }
     },
     "SokoBot": {

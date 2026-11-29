@@ -11373,6 +11373,17 @@
         "tooLarge": "Las imágenes de más de 25 MB aún no se pueden recortar aquí. Descárgala y recórtala en tu dispositivo.",
         "positionX": "Posición del recorte, de izquierda a derecha",
         "positionY": "Posición del recorte, de arriba abajo"
+      },
+      "Transcript": {
+        "make": "Transcribir",
+        "pending": "Transcribiendo…",
+        "hint": "Guarda lo que se dijo como archivo de texto junto a esta grabación. Hasta {max} MB.",
+        "saved": "{name} guardado en Archivos",
+        "open": "Abrir",
+        "exists": "Ya hay una transcripción de esta grabación en esta carpeta.",
+        "tooLarge": "Esta grabación supera los {max} MB. Acórtala o guárdala con menor calidad y vuelve a intentarlo.",
+        "noSpeech": "No se encontró voz en esta grabación.",
+        "failed": "No se pudo transcribir esta grabación. Inténtalo de nuevo en un momento."
       }
     },
     "SokoBot": {

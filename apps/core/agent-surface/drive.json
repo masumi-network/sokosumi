@@ -41,6 +41,10 @@
       "mcp": false,
       "reason": "Returns PDF bytes as a download, not JSON, like `GET /drive/files/content`; it changes nothing in Drive."
     },
+    "POST /drive/files/transcript": {
+      "cli": "drive transcribe",
+      "mcp": "drive_transcribe"
+    },
     "PATCH /drive/files/move": {
       "cli": "drive move",
       "mcp": "drive_move"

@@ -11373,6 +11373,17 @@
         "tooLarge": "Images over 25 MB can't be cropped here yet. Download it and crop it on your device.",
         "positionX": "Crop position, left to right",
         "positionY": "Crop position, top to bottom"
+      },
+      "Transcript": {
+        "make": "Transcribe",
+        "pending": "Transcribing…",
+        "hint": "Save what was said as a text file next to this recording. Up to {max} MB.",
+        "saved": "Saved {name} to Files",
+        "open": "Open",
+        "exists": "A transcript of this recording is already in this folder.",
+        "tooLarge": "This recording is over {max} MB. Shorten it or save it at a lower quality, then try again.",
+        "noSpeech": "No speech was found in this recording.",
+        "failed": "Couldn't transcribe this recording. Try again in a moment."
       }
     },
     "SokoBot": {

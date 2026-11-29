@@ -1718,6 +1718,11 @@ export const CLI_COMMAND_CATALOG = [
     body: true,
   },
   {
+    command: "drive transcribe",
+    usage: "--input-json JSON",
+    operation: "POST /drive/files/transcript",
+  },
+  {
     command: "drive move",
     usage: "--input-json JSON",
     operation: "PATCH /drive/files/move",

@@ -6,8 +6,6 @@ import { aiGateway } from "@/lib/ai-gateway-purpose";
 export const VOICE_TRANSCRIPTION_MODEL = "elevenlabs/scribe-v2";
 /** The composer's formats: MP4 (Safari, recent Chrome) and WebM (Firefox). */
 export const VOICE_TRANSCRIPTION_CONTENT_TYPES = ["audio/mp4", "audio/webm"];
-/** A two-minute voice message at 128 kbps is about 2 MB. */
-export const VOICE_TRANSCRIPTION_MAX_BYTES = 10 * 1024 * 1024;
 const TRANSCRIBE_TIMEOUT_MS = 60_000;
 
 /** What was said, trimmed; empty when nothing was. */

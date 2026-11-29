@@ -11,6 +11,7 @@ import {
   effectiveType,
   rendersAsMarkdown,
 } from "@/app/drive/components/drive-file-preview";
+import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcript";
 import { GoogleSheetBar } from "@/app/drive/components/google-sheet-bar";
 import { MarkdownDownloadMenu } from "@/app/drive/components/markdown-download-menu";
 import { TableCreateDialog } from "@/app/drive/tables/table-create-dialog";
@@ -174,6 +175,17 @@ export function DriveFileViewer({
     <FileMediaDialog
       {...media}
       media={kind.isVideo ? "video" : kind.isAudio ? "audio" : null}
+      action={
+        file.pathname ? (
+          <DriveMakeTranscript
+            pathname={file.pathname}
+            name={file.displayName}
+            mimeType={file.mimeType}
+            sizeBytes={file.sizeBytes ?? null}
+            store={store}
+          />
+        ) : null
+      }
     />
   );
 }

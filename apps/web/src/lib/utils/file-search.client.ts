@@ -23,6 +23,7 @@ import {
   patchDriveResourcesByIdMetadata,
   postDriveCollections,
   postDriveFilesCombinePdf,
+  postDriveFilesTranscript,
   postDriveLabels,
   postDriveResourcesByIdSuggestionsBySuggestionIdDecision,
   putDriveShares,
@@ -556,4 +557,28 @@ export async function decideSuggestion(input: {
       throwOnError: true,
     });
   return response.data.data;
+}
+
+/** Core refused a transcript: `status` and `kind` say why. */
+export class DriveTranscriptError extends Error {
+  constructor(
+    readonly status: number,
+    readonly kind: string | null,
+  ) {
+    super(`Transcript failed: ${status} ${kind ?? ""}`);
+    this.name = "DriveTranscriptError";
+  }
+}
+
+/** What was said in a Drive recording, saved as Markdown beside it. */
+export async function transcribeDriveRecording(
+  pathname: string,
+): Promise<{ id: string; name: string }> {
+  const { data, error, response } = await postDriveFilesTranscript({
+    client: getBrowserCoreClient(),
+    body: { pathname },
+  });
+  if (data) return data.data;
+  const fields: { kind?: string } = error ?? {};
+  throw new DriveTranscriptError(response?.status ?? 0, fields.kind ?? null);
 }
