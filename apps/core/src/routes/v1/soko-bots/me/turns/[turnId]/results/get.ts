@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { notFound } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
-import type { NetworkScope } from "@/lib/db/network-scope";
+import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { isPreprodOn } from "@/lib/network";
@@ -92,6 +92,8 @@ async function handle(
         throw notFound("Result unavailable");
       turnScope = preprodScope;
     } else if (preprodScope) throw notFound("Result unavailable");
+    // A Mainnet or legacy turn's cards read on Mainnet, whatever they say.
+    else turnScope = createNetworkScope("mainnet");
   }
   return ok(
     c,
