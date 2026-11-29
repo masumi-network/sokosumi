@@ -14,9 +14,14 @@ export function taskCommentHash(eventId: string): string {
   return `${COMMENT_HASH_PREFIX}${eventId}`;
 }
 
+/**
+ * The comment a hash names. Next's router can write a same-page link's
+ * fragment twice (`#comment-a#comment-a`), so the last one counts.
+ */
 export function taskCommentIdFromHash(hash: string): string | null {
   if (!hash.startsWith(COMMENT_HASH_PREFIX)) return null;
-  return hash.slice(COMMENT_HASH_PREFIX.length) || null;
+  const last = hash.lastIndexOf(COMMENT_HASH_PREFIX);
+  return hash.slice(last + COMMENT_HASH_PREFIX.length) || null;
 }
 
 /**

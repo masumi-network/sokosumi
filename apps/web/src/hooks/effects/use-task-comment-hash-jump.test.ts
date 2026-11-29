@@ -11,6 +11,10 @@ describe("taskCommentIdFromHash", () => {
     expect(taskCommentIdFromHash("#comment-ev_1")).toBe("ev_1");
   });
 
+  it("reads the last comment id when the router doubles the fragment", () => {
+    expect(taskCommentIdFromHash("#comment-ev_1#comment-ev_2")).toBe("ev_2");
+  });
+
   it("ignores other hashes and an empty id", () => {
     expect(taskCommentIdFromHash("")).toBeNull();
     expect(taskCommentIdFromHash("#comment-")).toBeNull();
