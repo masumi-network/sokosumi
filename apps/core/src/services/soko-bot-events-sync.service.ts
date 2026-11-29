@@ -8,6 +8,7 @@ import type {
   TaskStatus,
   TaskVisibility,
 } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import {
   type SokoBotFollowUpAllows,
@@ -15,13 +16,17 @@ import {
 } from "@sokosumi/soko-bot";
 import { createError } from "evlog";
 import { getEnv } from "@/config/env";
+import {
+  admittedPreprodGeneration,
+  networkStamp,
+} from "@/helpers/preprod-control";
 import { isPrivateTaskVisibleToHuman } from "@/helpers/task-visibility";
 import {
   createNetworkScope,
   networkUsesSharedSchema,
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { createCoreLogger } from "@/lib/evlog";
+import { createCoreLogger, logCoreWarning } from "@/lib/evlog";
 import { type Network, networkKey, requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
@@ -29,6 +34,10 @@ import {
   JOB_WAKE_STATUSES,
   TASK_WAKE_STATUSES,
 } from "@/lib/soko-bot/delegation-wake";
+import {
+  DetachedNetworkRefusal,
+  isTemporaryDetachedRefusal,
+} from "@/lib/soko-bot/detached-network";
 import { consumedEventOccurrences } from "@/lib/soko-bot/event-inbox";
 import { FOLLOW_UP_RETRY_SUFFIX } from "@/lib/soko-bot/follow-up-retry";
 import {
@@ -41,7 +50,6 @@ import {
 } from "@/lib/soko-bot/owner-authority";
 import { type OwnerRequestTurn } from "@/lib/soko-bot/owner-request";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
-import { freshPreprodTurnsDeferred } from "@/lib/soko-bot/schedule-resume";
 import {
   DELEGATION_EVENT_TURN_PREFIX,
   inheritedFollowUpRoute,
@@ -256,6 +264,8 @@ function followUpLine(plan: FollowUpPlan): string {
 
 interface BotWork {
   network: Network;
+  /** The Preprod generation this tick admitted Preprod work under. */
+  preprodGeneration?: number;
   sokoBotId: string;
   /** Who the turn acts for; null when a shared bot acts on its own. */
   userId: string | null;
@@ -602,17 +612,30 @@ interface SplitPageRow {
  * with its Task and newest Task event, its Mainnet Job with the Job's newest
  * event and shared parent Task, and its turn, so all come from one snapshot
  * (a Job renamed, deleted or given an event mid-read is seen before or after,
- * never half). Preprod Job delegations stay out of the page while fresh
- * Preprod turns are deferred; slice 30-3 reads their Jobs from preprod.
+ * never half). Without `preprodGeneration` it is the Mainnet page: Task
+ * delegations and Mainnet or untagged Job delegations, with Mainnet Jobs; a
+ * row linked to a Task too reads its Mainnet Job, as on today's layout. With
+ * it, the Preprod page: Job-only Preprod delegations saved under that open
+ * generation, with Preprod Jobs. Each has its own cursor, so Preprod work
+ * never takes a place on Mainnet's page.
  */
 export async function readSplitDelegationPage(
   input: Pick<SokoBotEventsSyncInput, "sokoBotId" | "turnIds">,
   cursor?: string | null,
+  preprodGeneration: number | null = null,
 ) {
   // An empty cursor or bot id means none, as today's layout reads them.
   const after = cursor || null;
   const sokoBotId = input.sokoBotId || null;
   const turnIds = input.turnIds ? [...input.turnIds] : null;
+  const network: Network = preprodGeneration === null ? "mainnet" : "preprod";
+  const pageRows =
+    preprodGeneration === null
+      ? PrismaRaw.sql`(d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
+          AND (d."network" = 'mainnet' OR d."network" IS NULL)))`
+      : PrismaRaw.sql`d."jobId" IS NOT NULL AND d."taskId" IS NULL
+          AND d."network" = 'preprod'
+          AND d."preprodGeneration" = ${preprodGeneration}::int`;
   // The page is chosen from the delegation and its required turn and bot
   // first; the optional relations join to those rows only. A missing Task,
   // Job or parent never drops a delegation from the page.
@@ -636,9 +659,7 @@ export async function readSplitDelegationPage(
       JOIN ${sharedTable("soko_bot")} b ON b."id" = t."sokoBotId"
       WHERE (${after}::uuid IS NULL OR d."id" > ${after}::uuid)
         AND (${turnIds}::uuid[] IS NULL OR d."turnId" = ANY(${turnIds}::uuid[]))
-        AND (d."taskId" IS NOT NULL OR (d."jobId" IS NOT NULL
-          AND (NOT ${freshPreprodTurnsDeferred()}::boolean
-            OR d."network" = 'mainnet' OR d."network" IS NULL)))
+        AND ${pageRows}
         AND d."action" <> ${INVOLVING_DELEGATION.action.not}
         AND (${sokoBotId}::uuid IS NULL OR t."sokoBotId" = ${sokoBotId}::uuid)
         AND b."archivedAt" IS NULL
@@ -690,14 +711,14 @@ export async function readSplitDelegationPage(
       LIMIT 1
     ) te ON TRUE
     LEFT JOIN LATERAL (
-      SELECT x.* FROM ${netTable("mainnet", "Job")} x WHERE x."id" = p."jobId" LIMIT 1
+      SELECT x.* FROM ${netTable(network, "Job")} x WHERE x."id" = p."jobId" LIMIT 1
     ) j ON TRUE
     LEFT JOIN LATERAL (
       SELECT x.* FROM ${sharedTable("task")} x WHERE x."id" = j."taskId" LIMIT 1
     ) jt ON TRUE
     LEFT JOIN LATERAL (
       SELECT e."id", e."status", e."createdAt"
-      FROM ${netTable("mainnet", "jobEvent")} e
+      FROM ${netTable(network, "jobEvent")} e
       WHERE e."jobId" = j."id"
       ORDER BY e."createdAt" DESC, e."id" DESC
       LIMIT 1
@@ -836,6 +857,11 @@ export class SokoBotEventsSyncService {
       create: { key: SOKO_EVENTS_SYNC_KEY, lastSyncedAt: new Date() },
       update: {},
     });
+    // Preprod Job work joins a tick only while Preprod is open, at the
+    // generation it was saved under; today's layout holds no Preprod rows.
+    const preprodGeneration = networkUsesSharedSchema()
+      ? null
+      : await admittedPreprodGeneration();
     const readSharedSchemaPage = (cursor?: string | null) =>
       prisma.sokoBotDelegation.findMany({
         where: {
@@ -959,16 +985,49 @@ export class SokoBotEventsSyncService {
         delegations.push(...page);
       }
     }
-    result.scanned = delegations.length;
+    // Admitted Preprod Job work reads its own page from its own cursor after
+    // Mainnet's, so it never takes a place on Mainnet's page.
+    const preprodScan =
+      preprodGeneration === null || input.sokoBotId
+        ? null
+        : await prisma.syncMetadata.upsert({
+            where: { key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY) },
+            create: {
+              key: networkKey("preprod", SOKO_EVENTS_SYNC_KEY),
+              lastSyncedAt: new Date(),
+            },
+            update: {},
+          });
+    const preprodDelegations =
+      preprodGeneration === null
+        ? []
+        : await readSplitDelegationPage(
+            input,
+            preprodScan?.cursorId,
+            preprodGeneration,
+          );
+    if (preprodGeneration !== null && input.sokoBotId) {
+      let page = preprodDelegations;
+      while (page.length === BATCH_SIZE) {
+        page = await readSplitDelegationPage(
+          input,
+          page.at(-1)?.id,
+          preprodGeneration,
+        );
+        preprodDelegations.push(...page);
+      }
+    }
+    const scanned = [...delegations, ...preprodDelegations];
+    result.scanned = scanned.length;
     const retryableFollowUps = await failedFollowUpTurns(
-      delegations.flatMap((delegation) =>
+      scanned.flatMap((delegation) =>
         delegation.followUp && delegation.followUpTurnId
           ? [delegation.followUpTurnId]
           : [],
       ),
     );
     const revokedSources = await loadRevokedAuthoritySources(
-      delegations.flatMap((delegation) =>
+      scanned.flatMap((delegation) =>
         delegation.followUp
           ? [
               resolveDelegationWakeAuthority(delegation, {
@@ -983,7 +1042,7 @@ export class SokoBotEventsSyncService {
     );
 
     const byBot = new Map<string, BotWork>();
-    for (const delegation of delegations) {
+    for (const delegation of scanned) {
       if (!input.shouldContinue() || input.abortSignal.aborted) break;
       if (
         delegation.task &&
@@ -1064,6 +1123,9 @@ export class SokoBotEventsSyncService {
       );
       const work = byBot.get(workKey) ?? {
         network,
+        ...(network === "preprod" && preprodGeneration !== null
+          ? { preprodGeneration }
+          : {}),
         sokoBotId: delegation.turn.sokoBotId,
         userId: actingUserId,
         workspaceId: delegation.turn.workspaceId,
@@ -1173,7 +1235,9 @@ export class SokoBotEventsSyncService {
               },
             })
           : (
-              await createNetworkScope("mainnet").networkDb.jobEvent.findMany({
+              await createNetworkScope(
+                delegation.network === "preprod" ? "preprod" : "mainnet",
+              ).networkDb.jobEvent.findMany({
                 where: { jobId: current.id, ...cursor },
                 orderBy: [{ createdAt: "asc" }, { id: "asc" }],
                 take: MAX_CHANGES_PER_TURN,
@@ -1270,10 +1334,18 @@ export class SokoBotEventsSyncService {
 
     for (const work of byBot.values()) {
       if (!input.shouldContinue()) break;
+      // Preprod cursors move only with an admitted start, or under the pause
+      // fence when there is nothing to start: a pause leaves every row as it was.
+      const preprod = work.network === "preprod";
+      const staged: BotWork["baselines"] = [];
       if (work.baselines.length > 0) {
-        await this.markSeen(work.baselines);
+        if (preprod) staged.push(...work.baselines);
+        else await this.markSeen(work.baselines);
       }
-      if (work.changes.length === 0) continue;
+      if (work.changes.length === 0) {
+        if (preprod) await this.markPreprodSeen(staged, work, result);
+        continue;
+      }
       // EVENT turns are self-started and bill the owner, so they answer to the
       // owner's pause and daily cap like every other turn the bot begins. A
       // bot that comments on its own Task produces an event that would
@@ -1328,9 +1400,13 @@ export class SokoBotEventsSyncService {
           });
         }
       }
-      await this.markSeen(consumedPrefix);
+      if (preprod) staged.push(...consumedPrefix);
+      else await this.markSeen(consumedPrefix);
       work.changes = work.changes.filter((change) => !isConsumed(change));
-      if (!work.changes.length) continue;
+      if (!work.changes.length) {
+        if (preprod) await this.markPreprodSeen(staged, work, result);
+        continue;
+      }
       // Collapse duplicate delegations, preserving distinct event occurrences.
       const unique = new Map<string, Change>();
       for (const change of work.changes)
@@ -1377,6 +1453,9 @@ export class SokoBotEventsSyncService {
       try {
         const started = await sokoBotControlPlane.startTurn({
           network: work.network,
+          ...(work.preprodGeneration !== undefined
+            ? { expectedPreprodGeneration: work.preprodGeneration }
+            : {}),
           userId: work.userId,
           sokoBotId: work.sokoBotId,
           workspaceId: work.workspaceId,
@@ -1404,6 +1483,8 @@ export class SokoBotEventsSyncService {
           })),
         });
         result.woken += 1;
+        // The admitted start counts and drains whatever its siblings' cursors do.
+        if (preprod) await this.markPreprodSeen(staged, work);
         // The start result grants this call the drain after its own fresh start
         // or won recovery claim, including when a CAS proves its acknowledgement
         // committed despite a lost response. An observing duplicate leaves the
@@ -1440,9 +1521,17 @@ export class SokoBotEventsSyncService {
             });
         }
       } catch (error) {
-        if (error instanceof SokoBotBusyError) {
+        if (
+          error instanceof SokoBotBusyError ||
+          isTemporaryDetachedRefusal(work.network, error)
+        ) {
           // The bot is mid-turn; the drift stays unseen and retries next tick.
           result.deferred += 1;
+          continue;
+        }
+        // Another generation's work: later ticks leave it out of the page.
+        if (error instanceof DetachedNetworkRefusal && error.final) {
+          result.failed += 1;
           continue;
         }
         result.failed += 1;
@@ -1476,8 +1565,78 @@ export class SokoBotEventsSyncService {
           lastSyncedAt: new Date(),
         },
       });
+      if (preprodScan)
+        await prisma.syncMetadata.update({
+          where: { key: preprodScan.key },
+          data: {
+            cursorId:
+              preprodDelegations.length === BATCH_SIZE
+                ? preprodDelegations.at(-1)!.id
+                : null,
+            lastSyncedAt: new Date(),
+          },
+        });
     }
     return result;
+  }
+
+  /**
+   * Preprod cursor writes, in one transaction behind the pause fence at this
+   * tick's generation. A pause or a new generation writes nothing; a
+   * delegation deleted meanwhile is skipped. Without `result` (after an
+   * admitted start) a failure is logged and counted nowhere.
+   */
+  private async markPreprodSeen(
+    items: BotWork["baselines"],
+    work: BotWork,
+    result?: SokoBotEventsSyncResult,
+  ) {
+    if (items.length === 0 || work.preprodGeneration === undefined) return;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await networkStamp(
+          {
+            network: "preprod",
+            expectedPreprodGeneration: work.preprodGeneration,
+          },
+          tx,
+        );
+        for (const item of items) {
+          await tx.sokoBotDelegation.updateMany({
+            where: { id: item.delegationId },
+            data: {
+              lastSeenStatus: item.status,
+              lastSeenEventId: item.eventId ?? null,
+              ...(item.eventAt !== undefined
+                ? { lastSeenEventAt: item.eventAt }
+                : {}),
+            },
+          });
+        }
+      });
+    } catch (error) {
+      if (
+        isTemporaryDetachedRefusal("preprod", error) ||
+        (error instanceof DetachedNetworkRefusal && error.final)
+      ) {
+        if (result) result.deferred += 1;
+        return;
+      }
+      const log = createCoreLogger({
+        operation: OPERATION,
+        sokoBot: { id: work.sokoBotId },
+      });
+      logCoreWarning(
+        log,
+        {
+          message: "Could not save what a Soko Bot saw of its Preprod work",
+          why: "Writing the delegation cursors threw",
+          fix: "Nothing is lost: the next soko-bot-events sync reads the same changes again.",
+        },
+        { failure: messageSafeErrorFields(error) },
+      );
+      log.emit();
+    }
   }
 
   private async markSeen(

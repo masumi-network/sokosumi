@@ -7,7 +7,10 @@ import {
 } from "@sokosumi/soko-bot";
 import { taskNotificationHref } from "@sokosumi/utils";
 import { z } from "zod";
-import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
+import {
+  preprodTag,
+  RESULT_SNAPSHOTS_KEY,
+} from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import { seoTaskResultHint } from "@/helpers/seo-task-notification";
 import { writableAssistantRoomWhere } from "@/helpers/shared-soko-bot-room";
@@ -456,6 +459,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
                 : {}),
               soko_bot: {
                 turn_id: turn.id,
+                ...preprodTag(turn),
                 source: turn.source,
                 ...(turn.backgroundTitle
                   ? { background_run_title: turn.backgroundTitle }

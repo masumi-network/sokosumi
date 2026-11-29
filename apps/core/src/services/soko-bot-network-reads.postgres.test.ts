@@ -1181,16 +1181,13 @@ describe.runIf(Boolean(privateDatabase))(
             context,
             classifier,
           );
-          // The first read lifts only 30-1's temporary admission refusal.
-          const networkAtStart = vi
-            .fn<() => Network>()
-            .mockReturnValueOnce("mainnet")
-            .mockReturnValue(network);
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: true },
+          });
           const started = await plane.startTurn({
-            get network() {
-              return networkAtStart();
-            },
-            expectedPreprodGeneration: 7,
+            network,
+            ...(network === "preprod" ? { expectedPreprodGeneration: 7 } : {}),
             userId: OWNER,
             sokoBotId: id(11),
             workspaceId,
@@ -1236,11 +1233,20 @@ describe.runIf(Boolean(privateDatabase))(
               ]),
             },
           });
-          const posted = await tool(turnId, "post_chat", {
+          const post = {
             roomId: id(41),
             content: `Job update from ${label}`,
             resultReferences: [previewRef],
-          });
+          };
+          if (network === "preprod") {
+            // A Preprod turn talks in its own reply only (slice 30-3).
+            await expect(tool(turnId, "post_chat", post)).rejects.toThrow(
+              "Capability is not available on Preprod",
+            );
+            await prisma.sokoBotTurn.delete({ where: { id: turnId } });
+            return;
+          }
+          const posted = await tool(turnId, "post_chat", post);
           expect(posted, json(posted)).toMatchObject({
             messageId: expect.any(String),
           });

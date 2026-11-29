@@ -113,6 +113,18 @@ export async function readPreprodControl(
   }
 }
 
+/**
+ * The generation Preprod work may run under now: null while Preprod is off
+ * (reads nothing), paused or unreadable.
+ */
+export async function admittedPreprodGeneration(
+  db: DbClient = prisma,
+): Promise<number | null> {
+  if (!isPreprodOn()) return null;
+  const control = await readPreprodControl(db);
+  return control.state === "open" ? control.generation : null;
+}
+
 const UNREADABLE = {
   message: "Could not read the Preprod pause and generation",
   why: "The database read failed, or a stored value is not valid",

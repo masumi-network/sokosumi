@@ -1,6 +1,9 @@
 import { type Prisma } from "@sokosumi/database";
 import { sharedTable } from "@sokosumi/database/sql-tables";
-import { type SokoBotCapability } from "@sokosumi/soko-bot";
+import {
+  isSokoBotPreprodCapability,
+  type SokoBotCapability,
+} from "@sokosumi/soko-bot";
 import { getEnv } from "@/config/env";
 import {
   sokoBotTurnAudience,
@@ -151,6 +154,16 @@ export async function authorize(
   if (input.capability && !grant.capabilities.includes(input.capability)) {
     throw new SokoBotRuntimeAuthorizationError(
       "Capability is not granted for this turn",
+    );
+  }
+  // A Preprod turn runs only Preprod's tools, whatever its row was granted.
+  if (
+    input.capability &&
+    turn.network === "preprod" &&
+    !isSokoBotPreprodCapability(input.capability)
+  ) {
+    throw new SokoBotRuntimeAuthorizationError(
+      "Capability is not available on Preprod",
     );
   }
   let storedSessionId = turn.eveSessionId;

@@ -170,6 +170,10 @@ async function seedShared() {
     },
   });
   if (onSplitLayout) {
+    // A private copy: control rows another file left in its template go.
+    await prisma.syncMetadata.deleteMany({
+      where: { key: { in: [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY] } },
+    });
     await prisma.syncMetadata.createMany({
       data: [
         { key: PREPROD_PAUSE_KEY, cursorId: "open", lastSyncedAt: CLOCK },
@@ -468,6 +472,77 @@ describe.runIf(Boolean(privateDatabase))(
         where: { id: { in: [id(211), id(212)] } },
       });
     });
+
+    it.runIf(onSplitLayout)(
+      "tags a Preprod turn's reply whether it answers, fails or is cancelled, and never a Mainnet one",
+      async () => {
+        const { persistSokoBotChatTurn } = await import(
+          "./soko-bot-chat.service"
+        );
+        let n = 0;
+        for (const network of ["mainnet", "preprod"] as const)
+          for (const status of ["COMPLETED", "FAILED", "CANCELLED"] as const) {
+            n += 1;
+            const asked = await prisma.chatRoomMessage.create({
+              data: {
+                id: id(600 + n),
+                roomId: ROOM,
+                senderUserId: OWNER,
+                content: "@Result reader how is it going?",
+                createdAt: CLOCK,
+              },
+            });
+            const reply = await prisma.chatRoomMessage.create({
+              data: {
+                id: id(700 + n),
+                roomId: ROOM,
+                senderSokoBotId: BOT,
+                content: "",
+                createdAt: CLOCK,
+              },
+            });
+            const mention = await prisma.chatRoomMention.create({
+              data: {
+                messageId: asked.id,
+                sokoBotId: BOT,
+                status: "sent",
+                responseMessageId: reply.id,
+                network,
+                ...(network === "preprod" ? { preprodGeneration: 7 } : {}),
+              },
+            });
+            const turnId = id(800 + n);
+            await turn(turnId, network);
+            await prisma.sokoBotTurn.update({
+              where: { id: turnId },
+              data: {
+                status,
+                finalAnswer: status === "COMPLETED" ? "All good." : null,
+                chatMentionId: mention.id,
+                chatResponseMessageId: reply.id,
+                completedAt: CLOCK,
+              },
+            });
+            await prisma.$transaction((tx) =>
+              persistSokoBotChatTurn(turnId, tx),
+            );
+            const { metadata } = await prisma.chatRoomMessage.findUniqueOrThrow(
+              {
+                where: { id: reply.id },
+                select: { metadata: true },
+              },
+            );
+            const tag = (metadata as { soko_bot?: Record<string, unknown> })
+              .soko_bot;
+            expect(tag, `${network} ${status}`).toMatchObject({
+              turn_id: turnId,
+            });
+            if (network === "preprod")
+              expect(tag, status).toMatchObject({ network: "preprod" });
+            else expect(tag, status).not.toHaveProperty("network");
+          }
+      },
+    );
 
     it.runIf(onSplitLayout)(
       "tags a Preprod turn's live preview and leaves a Mainnet one untagged",

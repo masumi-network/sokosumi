@@ -338,7 +338,9 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
   });
 
   // Classification and context still join Network tables via the shared client.
-  it.skipIf(onSplitLayout).each(["mainnet", "preprod"] as const)(
+  // The Preprod start is proven on the split layout, where Preprod can be on:
+  // "stamps the current generation on a Preprod turn" (generation suite).
+  it.skipIf(onSplitLayout).each(["mainnet"] as const)(
     "reserves a fresh turn only when its %s Network admits it",
     async (network) => {
       const { userId, workspaceId } = await seedBot();
@@ -350,31 +352,7 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
           acceptedAt: new Date().toISOString(),
         });
       onTestFinished(() => session.mockRestore());
-      if (network === "preprod") {
-        // This writer fixture bypasses admission on the public layout. Its
-        // catalog reads use the same public tables as its other reads.
-        const catalogScope = networkScopes.createNetworkScope("mainnet");
-        const scope = vi
-          .spyOn(networkScopes, "createNetworkScope")
-          .mockReturnValueOnce(catalogScope);
-        onTestFinished(() => scope.mockRestore());
-        // A Preprod turn starts only while Preprod is open (ticket 24).
-        await prisma.syncMetadata.upsert({
-          where: { key: PREPROD_PAUSE_KEY },
-          create: {
-            key: PREPROD_PAUSE_KEY,
-            cursorId: "open",
-            lastSyncedAt: new Date(),
-          },
-          update: { cursorId: "open" },
-        });
-        onTestFinished(async () => {
-          await prisma.syncMetadata.deleteMany({
-            where: { key: PREPROD_PAUSE_KEY },
-          });
-        });
-      }
-      const starting = sokoBotControlPlane.startTurn({
+      const started = await sokoBotControlPlane.startTurn({
         network,
         userId,
         workspaceId,
@@ -382,18 +360,6 @@ describe.skipIf(!enabled)("Soko Bot Network writers", () => {
         message: "How is my board doing?",
         presetRoute: { route: "DIRECT_RESPONSE", reason: "Fixture" },
       });
-      if (network === "preprod") {
-        await expect(starting).rejects.toMatchObject({
-          status: 503,
-          kind: "preprod_control_unavailable",
-        });
-        expect(session).not.toHaveBeenCalled();
-        await expect(
-          prisma.sokoBotTurn.count({ where: { workspaceId } }),
-        ).resolves.toBe(0);
-        return;
-      }
-      const started = await starting;
       await expect(
         prisma.sokoBotTurn.findUniqueOrThrow({ where: { id: started.turnId } }),
       ).resolves.toMatchObject({ network });

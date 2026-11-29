@@ -3,6 +3,7 @@ import {
   Prisma,
   type SokoBot,
   type SokoBotTurn,
+  type SokoBotTurnSource,
   SokoBotTurnStatus,
 } from "@sokosumi/database";
 import { PrismaRaw } from "@sokosumi/database/client";
@@ -19,6 +20,7 @@ import {
   isSokoBotCapability,
   isSokoBotCompetitorCapability,
   isSokoBotNewsletterCapability,
+  isSokoBotPreprodCapability,
   limitSokoBotWrites,
   type OwnerAuthorityStopRuleInput,
   redactSokoBotSensitiveText,
@@ -98,7 +100,7 @@ import {
   recordCoreWarning,
   runAsBackgroundWork,
 } from "@/lib/evlog";
-import { requireNetwork } from "@/lib/network";
+import { canUsePreprodInWorkspace, requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import {
   accountQuestionHint,
@@ -719,6 +721,226 @@ function actionRequested(
     route !== "CLARIFY" &&
     capabilityNames.some((capability) => ACTION_CAPABILITIES.has(capability))
   );
+}
+
+function turnDeadlineMs(
+  input: Pick<StartSokoBotTurnInput, "background" | "personStarted">,
+  personAsked: boolean,
+): number {
+  return input.background
+    ? BACKGROUND_RUN_DEADLINE_MS
+    : personAsked || input.personStarted
+      ? PERSON_TURN_DEADLINE_MS
+      : TURN_DEADLINE_MS;
+}
+
+/** A Preprod start in progress: its reservation, until the turn has started. */
+interface PreprodAdmission {
+  reserved?: SokoBotTurn;
+  started?: boolean;
+}
+
+/**
+ * Admits a fresh Preprod turn before the Mainnet wallet is read: Preprod on
+ * and open at the expected generation, and the asking person and every
+ * Workspace the turn acts in with Preprod access. Reads nothing on Mainnet.
+ */
+async function requirePreprodAdmission(
+  input: StartSokoBotTurnInput,
+  bot: { workspaceId: string },
+  workspaceId: string,
+): Promise<void> {
+  createNetworkScope("preprod");
+  const control = await readPreprodControl();
+  if (
+    control.state !== "unavailable" &&
+    input.expectedPreprodGeneration !== undefined &&
+    control.generation !== input.expectedPreprodGeneration
+  ) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
+    );
+  }
+  if (control.state !== "open") {
+    throw new DetachedNetworkRefusal(
+      control.state === "paused"
+        ? CORE_API_ERROR_KINDS.PREPROD_PAUSED
+        : CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
+    );
+  }
+  const workspaceIds = [...new Set([workspaceId, bot.workspaceId])];
+  const asker = input.chat?.askedByUserId ?? input.userId;
+  const [user, workspaces] = await Promise.all([
+    asker === null
+      ? null
+      : prisma.user.findUnique({
+          where: { id: asker },
+          select: { role: true },
+        }),
+    prisma.workspace.findMany({
+      where: { id: { in: workspaceIds } },
+      select: {
+        user: { select: { preprodEnabled: true } },
+        organization: { select: { preprodEnabled: true } },
+      },
+    }),
+  ]);
+  if (
+    workspaces.length !== workspaceIds.length ||
+    !workspaces.every((workspace) =>
+      canUsePreprodInWorkspace(workspace.user ?? {}, user?.role, {
+        organization: workspace.organization,
+      }),
+    )
+  ) {
+    throw new DetachedNetworkRefusal(
+      CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+    );
+  }
+}
+
+/**
+ * Saves a Preprod turn before its classifier runs: a `QUEUED` row with its
+ * Network and generation, stamped under the bot's lock and the pause fence,
+ * holding the bot's foreground or background slot as an active turn does.
+ */
+async function reservePreprodTurn(params: {
+  input: StartSokoBotTurnInput;
+  sokoBotId: string;
+  source: SokoBotTurnSource;
+  clientTurnId: string;
+  message: string;
+  versionId: string;
+  destinationRoomId: string | null;
+  askedByUserId: string | null | undefined;
+  deadlineMs: number;
+}): Promise<SokoBotTurn> {
+  const { input, sokoBotId, clientTurnId } = params;
+  try {
+    return await serializableTransaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id"
+        FROM ${sharedTable("soko_bot")}
+        WHERE "id" = ${sokoBotId}::uuid
+        FOR UPDATE
+      `;
+      const reservedAt = await databaseNow(tx);
+      const currentBot = await tx.sokoBot.findUnique({
+        where: { id: sokoBotId },
+        select: { archivedAt: true, adminPausedAt: true, status: true },
+      });
+      if (
+        !currentBot ||
+        currentBot.archivedAt ||
+        currentBot.adminPausedAt ||
+        currentBot.status === "PAUSED"
+      ) {
+        throw new SokoBotBusyError("Soko Bot is paused");
+      }
+      if (input.background) {
+        const running = await tx.sokoBotTurn.count({
+          where: {
+            sokoBotId,
+            parentTurnId: { not: null },
+            status: { in: [...ACTIVE_TURN_STATUSES] },
+          },
+        });
+        if (running >= MAX_ACTIVE_BACKGROUND_RUNS)
+          throw new SokoBotBusyError(
+            `${MAX_ACTIVE_BACKGROUND_RUNS} background runs are already working; wait for one or stop one first`,
+          );
+      } else {
+        const active = await tx.sokoBotTurn.findFirst({
+          where: {
+            sokoBotId,
+            ...FOREGROUND_TURN,
+            status: { in: [...ACTIVE_TURN_STATUSES] },
+          },
+          select: { id: true },
+        });
+        if (active)
+          throw new SokoBotTurnInProgressError("Soko Bot is already working");
+      }
+      if (input.chat?.mentionId)
+        await requireOpenMention(tx, input.chat.mentionId);
+      const stamp = await networkStamp(input, tx);
+      return tx.sokoBotTurn.create({
+        data: {
+          ...stamp,
+          sokoBotId,
+          requestedByUserId: input.userId,
+          workspaceId: input.workspaceId,
+          source: params.source,
+          status: "QUEUED",
+          clientTurnId,
+          versionId: params.versionId,
+          createdAt: reservedAt,
+          userMessage: params.message,
+          destinationRoomId: params.destinationRoomId,
+          ...(input.chat?.mentionId !== undefined
+            ? { chatMentionId: input.chat.mentionId }
+            : {}),
+          ...(input.chat?.responseMessageId !== undefined
+            ? { chatResponseMessageId: input.chat.responseMessageId }
+            : {}),
+          ...(params.askedByUserId !== undefined
+            ? { askedByUserId: params.askedByUserId }
+            : {}),
+          chainDepth: input.chat?.chainDepth ?? 0,
+          parentTurnId: input.background?.parentTurnId ?? null,
+          backgroundTitle: input.background?.title ?? null,
+          deadlineAt: new Date(reservedAt.getTime() + params.deadlineMs),
+          capabilityNames: [],
+          leaseToken: randomUUID(),
+          leaseExpiresAt: new Date(reservedAt.getTime() + TURN_LEASE_MS),
+          reconcilerHeartbeatAt: reservedAt,
+        },
+      });
+    }, "Soko Bot turn collided with another request");
+  } catch (error) {
+    // Another start of the same client turn id reserved it first.
+    const raced = await prisma.sokoBotTurn.findUnique({
+      where: { sokoBotId_clientTurnId: { sokoBotId, clientTurnId } },
+      select: { id: true },
+    });
+    if (raced)
+      throw new SokoBotTurnInProgressError("Soko Bot is already working");
+    throw error;
+  }
+}
+
+/**
+ * Takes over a Preprod reservation whose starter stopped renewing it, under
+ * the same stale rule as a stale start; null while its starter holds it.
+ */
+async function takeOverPreprodReservation(
+  turn: SokoBotTurn,
+): Promise<SokoBotTurn | null> {
+  const leaseToken = randomUUID();
+  const now = await databaseNow();
+  const { count } = await prisma.sokoBotTurn.updateMany({
+    where: {
+      id: turn.id,
+      status: "QUEUED",
+      leaseToken: turn.leaseToken,
+      reconcilerHeartbeatAt: turn.reconcilerHeartbeatAt,
+      ...staleTurnLeaseWhere(now),
+    },
+    data: {
+      leaseToken,
+      leaseExpiresAt: new Date(now.getTime() + TURN_LEASE_MS),
+      reconcilerHeartbeatAt: now,
+    },
+  });
+  if (count === 0) return null;
+  return prisma.sokoBotTurn.findUnique({ where: { id: turn.id } });
+}
+
+/** A reservation that did not start is removed: a retry starts afresh. */
+async function releasePreprodReservation(turn: SokoBotTurn): Promise<void> {
+  await prisma.sokoBotTurn.deleteMany({
+    where: { id: turn.id, status: "QUEUED", leaseToken: turn.leaseToken },
+  });
 }
 
 export function staleTurnLeaseWhere(now: Date): Prisma.SokoBotTurnWhereInput {
@@ -2352,6 +2574,20 @@ export class SokoBotControlPlane {
   async startTurn(
     input: StartSokoBotTurnInput,
   ): Promise<SokoBotTurnStartResult> {
+    const admission: PreprodAdmission = {};
+    try {
+      return await this.startAdmittedTurn(input, admission);
+    } catch (error) {
+      if (admission.reserved && !admission.started)
+        await releasePreprodReservation(admission.reserved);
+      throw error;
+    }
+  }
+
+  private async startAdmittedTurn(
+    input: StartSokoBotTurnInput,
+    admission: PreprodAdmission,
+  ): Promise<SokoBotTurnStartResult> {
     // The single choke point for every turn, whatever started it: chat,
     // schedules, ingest, coworker events or the lab. Refusing here is what
     // makes the administrator switch mean "no model calls".
@@ -2441,7 +2677,18 @@ export class SokoBotControlPlane {
         },
       },
     });
+    let reserved: SokoBotTurn | null = null;
     if (duplicate) {
+      // A client turn id names one turn: a direct start never gets the other
+      // Network's. Detached work compares its stored provenance instead.
+      if (
+        input.expectedPreprodGeneration === undefined &&
+        (duplicate.network ?? "mainnet") !== input.network
+      ) {
+        throw new SokoBotIdempotencyConflictError(
+          "Client turn id was already used on the other Network",
+        );
+      }
       requireDetachedTurnProvenance(input, duplicate);
       if (
         !matchesReservedTurnMessage(duplicate, message, input.presetRoute) ||
@@ -2452,6 +2699,15 @@ export class SokoBotControlPlane {
           "Client turn id was already used for different input",
         );
       }
+      if (duplicate.status === "QUEUED" && duplicate.network === "preprod") {
+        // Reserved before its classifier and not yet started: a stale
+        // reservation is taken over and admitted again; a held one is busy.
+        reserved = await takeOverPreprodReservation(duplicate);
+        if (!reserved)
+          throw new SokoBotTurnInProgressError("Soko Bot is already working");
+      }
+    }
+    if (duplicate && !reserved) {
       await this.bindResolvedScheduleReservation(
         input,
         bot.id,
@@ -2503,25 +2759,10 @@ export class SokoBotControlPlane {
     if (input.chat?.mentionId)
       await requireOpenMention(prisma, input.chat.mentionId);
 
-    // Slice 30-3 removes this temporary refusal when Preprod turns can run.
-    if (input.network === "preprod") {
-      createNetworkScope(input.network);
-      const control = await readPreprodControl();
-      if (
-        control.state !== "unavailable" &&
-        input.expectedPreprodGeneration !== undefined &&
-        control.generation !== input.expectedPreprodGeneration
-      ) {
-        throw new DetachedNetworkRefusal(
-          CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
-        );
-      }
-      throw new DetachedNetworkRefusal(
-        control.state === "paused"
-          ? CORE_API_ERROR_KINDS.PREPROD_PAUSED
-          : CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
-      );
-    }
+    // Preprod is admitted before the Mainnet wallet is read: off, paused,
+    // stale, unreadable or without access, no wallet statement runs.
+    if (input.network === "preprod")
+      await requirePreprodAdmission(input, bot, workspace.id);
     try {
       await requireSokoBotTurnFunding(input.userId, bot.id);
     } catch (error) {
@@ -2551,6 +2792,17 @@ export class SokoBotControlPlane {
               },
             );
           },
+        );
+      }
+      // The same Mainnet wallet pays on either Network; a Preprod turn says so.
+      if (
+        input.network === "preprod" &&
+        error instanceof SokoBotBillingAccessError &&
+        error.reason === "credits"
+      ) {
+        throw new SokoBotBillingAccessError(
+          `${error.message} Soko Bot turns cost Mainnet credits on either Network.`,
+          error.reason,
         );
       }
       throw error;
@@ -2692,6 +2944,31 @@ export class SokoBotControlPlane {
         ),
       ].join(" "),
     );
+    // A person asking in chat — owner or teammate — gets every tool. Jev's
+    // route is a hint for the bot and the record, not a gate: a misread
+    // "yes, go ahead" must not leave the bot saying it cannot create the
+    // table it just offered. Only turns nobody typed — schedules, events,
+    // ingest, another assistant — stay scoped to their route.
+    const personAsked =
+      source === "CHAT" &&
+      !input.presetRoute &&
+      !input.chat?.askedByBot &&
+      (input.chat?.chainDepth ?? 0) === 0;
+    // A Preprod turn is saved with its Network and generation before the
+    // classifier's first paid call; a failed start releases it again.
+    if (input.network === "preprod" && !reserved)
+      reserved = await reservePreprodTurn({
+        input,
+        sokoBotId: bot.id,
+        source,
+        clientTurnId,
+        message,
+        versionId: version.id,
+        destinationRoomId: destinationRoom?.id ?? null,
+        askedByUserId,
+        deadlineMs: turnDeadlineMs(input, personAsked),
+      });
+    if (reserved) admission.reserved = reserved;
     const preClassificationCandidates =
       version.decisionReceipts && !input.presetRoute
         ? routeCandidatesForTurn({
@@ -2745,16 +3022,6 @@ export class SokoBotControlPlane {
         candidateTaskIds: classifierContext.namedTaskIds,
       };
     }
-    // A person asking in chat — owner or teammate — gets every tool. Jev's
-    // route is a hint for the bot and the record, not a gate: a misread
-    // "yes, go ahead" must not leave the bot saying it cannot create the
-    // table it just offered. Only turns nobody typed — schedules, events,
-    // ingest, another assistant — stay scoped to their route.
-    const personAsked =
-      source === "CHAT" &&
-      !input.presetRoute &&
-      !input.chat?.askedByBot &&
-      (input.chat?.chainDepth ?? 0) === 0;
     if (personAsked) {
       const { unsureRoute: _unsure, ...hint } = classification.classification;
       classification.classification = hint;
@@ -2880,6 +3147,9 @@ export class SokoBotControlPlane {
           : routeCapabilities) as readonly SokoBotCapability[],
     ).filter(
       (capability) =>
+        // A Preprod turn talks, reads and hires; nothing else (morning 5).
+        (input.network === "mainnet" ||
+          isSokoBotPreprodCapability(capability)) &&
         input.presetRoute?.systemKey !== "meeting-prep" &&
         (!isSokoBotNewsletterCapability(capability) || newsletterAvailable) &&
         (!isSokoBotCompetitorCapability(capability) || competitorsAvailable) &&
@@ -2929,15 +3199,8 @@ export class SokoBotControlPlane {
       };
     }
     const startNow = (await databaseNow()).getTime();
-    const deadlineAt = new Date(
-      startNow +
-        (input.background
-          ? BACKGROUND_RUN_DEADLINE_MS
-          : personAsked || input.personStarted
-            ? PERSON_TURN_DEADLINE_MS
-            : TURN_DEADLINE_MS),
-    );
-    const leaseToken = randomUUID();
+    const deadlineAt = new Date(startNow + turnDeadlineMs(input, personAsked));
+    const leaseToken = reserved?.leaseToken ?? randomUUID();
     // Eve only offers create-operation idempotency. A fresh session per Core
     // turn makes ambiguous retries exactly-once; Context carries bounded prior
     // conversation and durable memory supplies continuity across sessions.
@@ -2957,7 +3220,9 @@ export class SokoBotControlPlane {
       : null;
     // A mute or standing instruction the owner typed is saved before the turn
     // reads memory, whether or not the model would have thought to.
+    // No memory is written from Preprod.
     const capturedPreference =
+      input.network === "mainnet" &&
       personAsked &&
       !askedByTeammate &&
       (classification.classification.signals?.statesPreference ?? 0) >=
@@ -2970,6 +3235,7 @@ export class SokoBotControlPlane {
     // The owner may be answering "which account?": the model needs the
     // question's id and options to pass them, which no message carries.
     const accountQuestion =
+      input.network === "mainnet" &&
       (input.source ?? "CHAT") === "CHAT" &&
       personAsked &&
       !askedByTeammate &&
@@ -3073,6 +3339,7 @@ export class SokoBotControlPlane {
           const usedToday = await tx.sokoBotTurn.count({
             where: {
               sokoBotId: bot.id,
+              ...(reserved ? { id: { not: reserved.id } } : {}),
               createdAt: {
                 gte: localDayStart(reservedAt, currentBot.ingestTimezone),
               },
@@ -3093,6 +3360,7 @@ export class SokoBotControlPlane {
           const running = await tx.sokoBotTurn.count({
             where: {
               sokoBotId: bot.id,
+              ...(reserved ? { id: { not: reserved.id } } : {}),
               parentTurnId: { not: null },
               status: { in: [...ACTIVE_TURN_STATUSES] },
             },
@@ -3105,6 +3373,7 @@ export class SokoBotControlPlane {
           const active = await tx.sokoBotTurn.findFirst({
             where: {
               sokoBotId: bot.id,
+              ...(reserved ? { id: { not: reserved.id } } : {}),
               ...FOREGROUND_TURN,
               status: { in: [...ACTIVE_TURN_STATUSES] },
             },
@@ -3145,94 +3414,112 @@ export class SokoBotControlPlane {
           previous: previousTurn,
           now: reservedAt,
         });
-        const stamp = await networkStamp(input, tx);
-        const created = await tx.sokoBotTurn.create({
-          data: {
-            ...stamp,
-            sokoBotId: bot.id,
-            requestedByUserId: input.userId,
-            workspaceId: input.workspaceId,
-            source,
-            status: "STARTING",
-            route: classification.classification.route,
-            clientTurnId,
-            versionId: version.id,
-            modelId: turnModel.model,
-            modelReason: turnModel.reason,
-            createdAt: reservedAt,
-            userMessage: message,
-            destinationRoomId: destinationRoom?.id ?? null,
-            ...(destinationAudience
-              ? {
-                  destinationAudience: {
-                    userIds: destinationAudience.userMembers
-                      .map((m) => m.userId)
-                      .sort(),
-                    coworkerIds: destinationAudience.coworkerMembers
-                      .map((m) => m.coworkerId)
-                      .sort(),
-                    botIds: destinationAudience.sokoBotMembers
-                      .map((m) => m.sokoBotId)
-                      .sort(),
-                  },
-                }
-              : {}),
-            ...(input.chat?.mentionId !== undefined
-              ? { chatMentionId: input.chat.mentionId }
-              : {}),
-            ...(input.chat?.responseMessageId !== undefined
-              ? { chatResponseMessageId: input.chat.responseMessageId }
-              : {}),
-            ...(askedByUserId !== undefined ? { askedByUserId } : {}),
-            chainDepth: input.chat?.chainDepth ?? 0,
-            parentTurnId: input.background?.parentTurnId ?? null,
-            backgroundTitle: input.background?.title ?? null,
-            classification: jsonInput(classification.classification),
-            classifierModel: classification.model,
-            classifierVersion: classification.version,
-            classifierLatencyMs: classification.latencyMs,
-            classificationFailed: classification.failed,
-            // Seeds the turn's usage before the agent loop starts. The drain
-            // reads this row's `usage` as its starting aggregate, so the
-            // classifier's tokens survive every later step write. Its cost is
-            // deliberately kept out of `costUsdMicros`, which is what the
-            // owner is billed for.
-            ...(classification.usage
-              ? {
-                  usage: jsonInput({
-                    inputTokens: classification.usage.inputTokens,
-                    outputTokens: classification.usage.outputTokens,
-                    cacheReadTokens: 0,
-                    cacheWriteTokens: 0,
-                    costUsd: classification.usage.costUsd,
-                  }),
-                  overheadCostUsdMicros: BigInt(
-                    Math.round(classification.usage.costUsd * 1_000_000),
-                  ),
-                }
-              : {}),
-            capabilityNames: [...capabilities],
-            eveSessionId: sessionIdForTurn,
-            eveStreamIndex: -1,
-            deadlineAt,
-            leaseToken,
-            leaseExpiresAt: new Date(reservedAt.getTime() + TURN_LEASE_MS),
-            reconcilerHeartbeatAt: reservedAt,
-            contextSnapshot: {
-              create: {
-                id: contextSnapshotId,
-                generatedAt: new Date(context.packet.generatedAt),
-                schemaVersion: context.packet.schemaVersion,
-                hash: context.packet.hash,
-                packet: jsonInput(context.packet),
-                byteSize: context.byteSize,
-                tokenEstimate: context.tokenEstimate,
-                counts: jsonInput(context.counts),
-                omissions: jsonInput(context.omissions),
-              },
+        // A reserved Preprod turn keeps the generation it was saved under.
+        const stamp = await networkStamp(
+          reserved
+            ? {
+                network: "preprod",
+                expectedPreprodGeneration: reserved.preprodGeneration ?? -1,
+              }
+            : input,
+          tx,
+        );
+        const turnData = {
+          ...stamp,
+          sokoBotId: bot.id,
+          requestedByUserId: input.userId,
+          workspaceId: input.workspaceId,
+          source,
+          status: "STARTING",
+          route: classification.classification.route,
+          clientTurnId,
+          versionId: version.id,
+          modelId: turnModel.model,
+          modelReason: turnModel.reason,
+          createdAt: reservedAt,
+          userMessage: message,
+          destinationRoomId: destinationRoom?.id ?? null,
+          ...(destinationAudience
+            ? {
+                destinationAudience: {
+                  userIds: destinationAudience.userMembers
+                    .map((m) => m.userId)
+                    .sort(),
+                  coworkerIds: destinationAudience.coworkerMembers
+                    .map((m) => m.coworkerId)
+                    .sort(),
+                  botIds: destinationAudience.sokoBotMembers
+                    .map((m) => m.sokoBotId)
+                    .sort(),
+                },
+              }
+            : {}),
+          ...(input.chat?.mentionId !== undefined
+            ? { chatMentionId: input.chat.mentionId }
+            : {}),
+          ...(input.chat?.responseMessageId !== undefined
+            ? { chatResponseMessageId: input.chat.responseMessageId }
+            : {}),
+          ...(askedByUserId !== undefined ? { askedByUserId } : {}),
+          chainDepth: input.chat?.chainDepth ?? 0,
+          parentTurnId: input.background?.parentTurnId ?? null,
+          backgroundTitle: input.background?.title ?? null,
+          classification: jsonInput(classification.classification),
+          classifierModel: classification.model,
+          classifierVersion: classification.version,
+          classifierLatencyMs: classification.latencyMs,
+          classificationFailed: classification.failed,
+          // Seeds the turn's usage before the agent loop starts. The drain
+          // reads this row's `usage` as its starting aggregate, so the
+          // classifier's tokens survive every later step write. Its cost is
+          // deliberately kept out of `costUsdMicros`, which is what the
+          // owner is billed for.
+          ...(classification.usage
+            ? {
+                usage: jsonInput({
+                  inputTokens: classification.usage.inputTokens,
+                  outputTokens: classification.usage.outputTokens,
+                  cacheReadTokens: 0,
+                  cacheWriteTokens: 0,
+                  costUsd: classification.usage.costUsd,
+                }),
+                overheadCostUsdMicros: BigInt(
+                  Math.round(classification.usage.costUsd * 1_000_000),
+                ),
+              }
+            : {}),
+          capabilityNames: [...capabilities],
+          eveSessionId: sessionIdForTurn,
+          eveStreamIndex: -1,
+          deadlineAt,
+          leaseToken,
+          leaseExpiresAt: new Date(reservedAt.getTime() + TURN_LEASE_MS),
+          reconcilerHeartbeatAt: reservedAt,
+          contextSnapshot: {
+            create: {
+              id: contextSnapshotId,
+              generatedAt: new Date(context.packet.generatedAt),
+              schemaVersion: context.packet.schemaVersion,
+              hash: context.packet.hash,
+              packet: jsonInput(context.packet),
+              byteSize: context.byteSize,
+              tokenEstimate: context.tokenEstimate,
+              counts: jsonInput(context.counts),
+              omissions: jsonInput(context.omissions),
             },
           },
-        });
+        } satisfies Prisma.SokoBotTurnUncheckedCreateInput;
+        const created = reserved
+          ? await tx.sokoBotTurn.update({
+              where: { id: reserved.id, status: "QUEUED", leaseToken },
+              data: {
+                ...turnData,
+                status: "STARTING",
+                // Saved when the turn was admitted, before its classifier.
+                createdAt: reserved.createdAt,
+              },
+            })
+          : await tx.sokoBotTurn.create({ data: turnData });
         for (const occurrence of input.eventBatch ?? []) {
           await reserveEventOccurrence(
             tx,
@@ -3426,6 +3713,7 @@ export class SokoBotControlPlane {
         return { turn: created, memoryRevision };
       }, "Soko Bot turn collided with another request");
       turn = reservation.turn;
+      admission.started = true;
       if (classification.model)
         await recordModelCall({
           turnId: turn.id,
@@ -3438,7 +3726,7 @@ export class SokoBotControlPlane {
           failed: classification.failed,
         });
     } catch (error) {
-      if (error instanceof DetachedNetworkRefusal) throw error;
+      if (error instanceof DetachedNetworkRefusal || reserved) throw error;
       // Another request with this idempotency key may have committed between
       // the optimistic read and serializable acquisition. Return its durable
       // result instead of surfacing a false busy/conflict response.
