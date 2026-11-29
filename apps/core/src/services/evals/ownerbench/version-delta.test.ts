@@ -683,8 +683,10 @@ describe("versionDelta", () => {
     expect(sameModel.holdout?.meetsBar).toBe(true);
     expect(sameModel.meetsBar).toBe(true);
 
-    // Rows proven deterministic-only (zero turns, no judge) stay comparable alongside per-item judged rows.
-    const withDeterministic = (): ParityReport => ({
+    // Rows proven deterministic-only (zero turns, no judge verdict/items/model) stay
+    // comparable alongside per-item judged rows, even if a saved report carries the
+    // historical judgeMode: "per-item" marker from an older rejudge export.
+    const withDeterministic = (staleJudgeMode = false): ParityReport => ({
       ...withJudgeModel("chatgpt-plan:gpt-6.2-astra"),
       cases: [
         ...withJudgeModel("chatgpt-plan:gpt-6.2-astra").cases,
@@ -697,6 +699,7 @@ describe("versionDelta", () => {
               judge: null,
               judgeModel: null,
               output: {
+                ...(staleJudgeMode ? { judgeMode: "per-item" } : {}),
                 score: { stepsPassed: 0 },
                 totals: {
                   turns: 0,
@@ -712,11 +715,16 @@ describe("versionDelta", () => {
       ],
     });
     const detResult = versionDeltaBySet(
-      withDeterministic(),
-      withDeterministic(),
+      withDeterministic(false),
+      withDeterministic(true),
       ["owner-a", "owner-det"],
       ["owner-holdout-a"],
     );
     expect(detResult.environmentProblem).toBeNull();
+    expect(detResult.holdout?.meetsBar).toBe(true);
+    expect(
+      detResult.dev.rows.find((row) => row.caseId === "owner-det")?.candidate
+        ?.status,
+    ).toBe("FAILED");
   });
 });

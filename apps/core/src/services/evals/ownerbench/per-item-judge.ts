@@ -527,8 +527,13 @@ export async function rejudgeEvalRunReport<
           !Array.isArray(task.result.output)
             ? (task.result.output as Record<string, unknown>)
             : {};
-        // Never leave stale votes/reasons from an earlier judge on a failed replacement.
-        const { judgeItems: _staleJudgeItems, ...cleanPrevOutput } = prevOutput;
+        // Never leave stale votes/reasons or a stale judgeMode marker from an
+        // earlier judge on a failed replacement or zero-turn deterministic row.
+        const {
+          judgeItems: _staleJudgeItems,
+          judgeMode: _staleJudgeMode,
+          ...cleanPrevOutput
+        } = prevOutput;
         const backfilled =
           task.rescuedJudgeError && status !== "ERROR" && backfillMetadata
             ? await backfillMetadata({

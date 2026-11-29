@@ -189,7 +189,8 @@ describe("journeyParity", () => {
       reason: expect.stringContaining("different judges"),
     });
 
-    // Rows proven deterministic-only (zero turns, no judge) remain comparable across adapters.
+    // Rows proven deterministic-only (zero turns, no judge) remain comparable across adapters,
+    // including saved zero-turn rows that carry a historical judgeMode: "per-item" marker.
     const deterministic = journeyParity(
       report({
         "owner-det": [
@@ -198,6 +199,7 @@ describe("journeyParity", () => {
             failed: [1],
             runtime: local,
             deterministicOnly: true,
+            judgeMode: "per-item",
           },
         ],
       }),
@@ -208,6 +210,7 @@ describe("journeyParity", () => {
             failed: [1],
             runtime: deployed,
             deterministicOnly: true,
+            judgeMode: "per-item",
           },
         ],
       }),

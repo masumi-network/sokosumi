@@ -46,8 +46,11 @@ export interface ParityReport {
 }
 
 /**
- * True only when a scored row carries zero judge evidence and explicitly proves
- * no bot turns ran (so no judge was invoked). Missing fields fail closed.
+ * True only when a scored row carries zero judge verdicts/votes/models and
+ * explicitly proves no bot turns ran (so no judge was invoked). Earlier rejudge
+ * exports stamped `judgeMode: "per-item"` even on zero-turn rows, so a bare
+ * `judgeMode` marker alone does not disqualify an otherwise proven zero-turn
+ * deterministic row. Missing turn proof fails closed.
  */
 export function isProvenDeterministicOnly(result: ParityResult): boolean {
   if (result.judge != null) return false;
@@ -60,14 +63,12 @@ export function isProvenDeterministicOnly(result: ParityResult): boolean {
     typeof result.output === "object" &&
     !Array.isArray(result.output)
       ? (result.output as {
-          judgeMode?: unknown;
           judgeItems?: unknown;
           totals?: { turns?: unknown; tokenTurns?: unknown };
           steps?: { turnIds?: unknown }[];
         })
       : null;
   if (!output) return false;
-  if (output.judgeMode != null) return false;
   if (output.judgeItems != null) return false;
   if (typeof output.totals?.turns === "number" && output.totals.turns > 0)
     return false;

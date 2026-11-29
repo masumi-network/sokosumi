@@ -669,4 +669,57 @@ describe("rejudgeEvalRunReport", () => {
       "Re-judging stopped early",
     );
   });
+
+  it("strips stale judgeMode and judgeItems when rewriting a zero-turn deterministic row", async () => {
+    const judgeFn = vi.fn();
+    const rescored = await rejudgeEvalRunReport({
+      report: {
+        run: {
+          id: "run-zero-turn",
+          environment: "local-chatgpt-plan-real-jev",
+        },
+        cases: [
+          {
+            caseId: devJourney.id,
+            states: ["FAILED"],
+            passRate: 0,
+            results: [
+              {
+                id: "r-zero",
+                caseId: devJourney.id,
+                repeat: 1,
+                status: "FAILED",
+                turnId: null,
+                checks: [{ label: "1. Step could start", pass: false }],
+                judge: null,
+                judgeModel: null,
+                output: {
+                  jev: "real",
+                  judgeMode: "per-item",
+                  judgeItems: [{ id: "stale" }],
+                  totals: { turns: 0, tokenTurns: 0 },
+                  steps: [
+                    { index: 0, kind: "owner", label: "ask", turnIds: [] },
+                  ],
+                },
+                error: null,
+                durationMs: 10,
+              },
+            ],
+          },
+        ],
+      },
+      journeys: [devJourney],
+      judgeFn,
+    });
+
+    expect(judgeFn).not.toHaveBeenCalled();
+    const row = rescored.cases[0]?.results[0];
+    expect(row?.status).toBe("FAILED");
+    expect(row?.judge).toBeNull();
+    expect(row?.judgeModel).toBeNull();
+    const out = row?.output as Record<string, unknown>;
+    expect(out.judgeMode).toBeUndefined();
+    expect(out.judgeItems).toBeUndefined();
+  });
 });
