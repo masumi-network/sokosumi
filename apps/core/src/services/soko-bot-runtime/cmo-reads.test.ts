@@ -55,11 +55,19 @@ vi.mock("@/services/competitor-feed.service", () => ({
   recentCompetitorMoves: mocks.moves,
 }));
 
+import {
+  persistedToolResult,
+  TOOL_RESULT_MAX_BYTES,
+} from "@/lib/soko-bot/persisted-value";
 import type {
   AuthorizedSokoBotRuntime,
   ExecuteSokoBotToolInput,
 } from "../soko-bot-runtime.service";
-import { CMO_READ_CAP_BYTES, executeCmoRead } from "./cmo-reads";
+import {
+  CMO_CALENDAR_RESPONSE_CAP_BYTES,
+  CMO_READ_CAP_BYTES,
+  executeCmoRead,
+} from "./cmo-reads";
 
 const NOW = new Date("2026-12-01T08:00:00Z");
 
@@ -230,7 +238,10 @@ describe("executeCmoRead", () => {
       NOW,
     )) as { pieces: unknown[]; more: number; note: string };
     expect(
-      Buffer.byteLength(JSON.stringify(result.pieces)),
+      Buffer.byteLength(JSON.stringify(result), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(
+      Buffer.byteLength(JSON.stringify(result.pieces), "utf8"),
     ).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
     expect(result.pieces.length + result.more).toBe(200);
     expect(result.note).toMatch(/narrower range/);
@@ -381,6 +392,9 @@ describe("executeCmoRead", () => {
       expect(page.matched).toBe(1);
       expect(page.pieces).toHaveLength(1);
       expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(
         Buffer.byteLength(JSON.stringify(page.pieces), "utf8"),
       ).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
       const part = page.pieces[0]!;
@@ -443,5 +457,132 @@ describe("executeCmoRead", () => {
         NOW,
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
+  });
+
+  it("fits the entire serialized read_calendar response under both 16 KiB audit and 24 KiB read caps with 20 multilingual 55-char IDs and bounds 40 worst-case IDs", async () => {
+    const versionId = "01960001-0001-7001-8001-000000000444";
+    const largeId = `轮播${"多语言定价轮播条目".repeat(6)}`.slice(0, 55);
+    expect(largeId.length).toBe(55);
+    const otherIds = Array.from({ length: 19 }, (_, i) => {
+      const id =
+        `条目${String(i + 1).padStart(2, "0")}${"多语言日程标志".repeat(8)}`.slice(
+          0,
+          55,
+        );
+      expect(id.length).toBe(55);
+      return id;
+    });
+    const all20Ids = [largeId, ...otherIds];
+    const largeCarousel = {
+      id: largeId,
+      date: "2026-12-08",
+      channel: "instagram",
+      format: "carousel",
+      title: "大型多语言轮播",
+      status: "idea",
+      brief: "重点介绍产品特性与定价详情",
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"多语言内容详情".repeat(130)} ${i === 9 ? "尾页旧价$19" : ""}`,
+      ),
+    };
+    const otherEntries = otherIds.map((id, i) => ({
+      ...piece(i + 1, 2 + (i % 10)),
+      id,
+      draft: "short copy",
+    }));
+    mocks.strategyVersionForProject.mockResolvedValue({
+      id: versionId,
+      approvedAt: NOW,
+    });
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [largeCarousel, ...otherEntries],
+    });
+
+    const firstPage = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: all20Ids }),
+      authorized(),
+      NOW,
+    )) as {
+      strategy: { versionId?: string; approved: boolean };
+      ids: string[];
+      pieces: {
+        id: string;
+        partial: boolean;
+        offset: number;
+        nextOffset: number | null;
+        chunk: string;
+      }[];
+      matched: number;
+      more: number;
+      remainingIds: string[];
+      note: string;
+    };
+    const serializedBytes = Buffer.byteLength(
+      JSON.stringify(firstPage),
+      "utf8",
+    );
+    expect(serializedBytes).toBeLessThanOrEqual(
+      CMO_CALENDAR_RESPONSE_CAP_BYTES,
+    );
+    expect(serializedBytes).toBeLessThanOrEqual(TOOL_RESULT_MAX_BYTES);
+    expect(serializedBytes).toBeLessThanOrEqual(CMO_READ_CAP_BYTES);
+    expect(firstPage.strategy.versionId).toBe(versionId);
+    expect(firstPage.matched).toBe(20);
+    expect(firstPage.more).toBe(19);
+    expect(firstPage.remainingIds).toEqual(otherIds);
+    expect(firstPage.pieces).toHaveLength(1);
+    expect(firstPage.pieces[0]?.partial).toBe(true);
+    expect(firstPage.pieces[0]?.nextOffset).toBeGreaterThan(0);
+
+    // Persisted audit row stores the entire page intact (no truncated preview).
+    const persisted = persistedToolResult(firstPage, "read_calendar") as Record<
+      string,
+      unknown
+    >;
+    expect(persisted.truncated).toBeUndefined();
+    expect(persisted.preview).toBeUndefined();
+    expect(persisted).toEqual(firstPage);
+
+    // Worst-case 40 x 64-char 4-byte emoji IDs still fit under cap with whole IDs only.
+    const emojiIds = Array.from({ length: 40 }, (_, i) =>
+      `${String(i).padStart(2, "0")}${"🚀".repeat(31)}`.slice(0, 64),
+    );
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [
+        { ...largeCarousel, id: emojiIds[0]! },
+        ...emojiIds.slice(1).map((id, i) => ({
+          ...piece(i + 1, 2 + (i % 10)),
+          id,
+          draft: "x",
+        })),
+      ],
+    });
+    const worstCase = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: emojiIds }),
+      authorized(),
+      NOW,
+    )) as {
+      ids: string[];
+      idsMore?: number;
+      remainingIds?: string[];
+      remainingIdsMore?: number;
+      pieces: { chunk: string; nextOffset: number | null }[];
+    };
+    expect(
+      Buffer.byteLength(JSON.stringify(worstCase), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(worstCase.pieces[0]?.chunk.length).toBeGreaterThan(0);
+    expect(worstCase.pieces[0]?.nextOffset).toBeGreaterThan(0);
+    expect((worstCase.ids?.length ?? 0) + (worstCase.idsMore ?? 0)).toBe(40);
+    expect(
+      (worstCase.remainingIds?.length ?? 0) + (worstCase.remainingIdsMore ?? 0),
+    ).toBe(39);
+    for (const id of worstCase.ids ?? []) expect(emojiIds).toContain(id);
+    for (const id of worstCase.remainingIds ?? [])
+      expect(emojiIds).toContain(id);
   });
 });

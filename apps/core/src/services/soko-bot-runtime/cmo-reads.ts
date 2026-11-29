@@ -5,6 +5,7 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
+import { TOOL_RESULT_MAX_BYTES } from "@/lib/soko-bot/persisted-value";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { listCmoReports } from "@/services/cmo-reports.service";
@@ -24,13 +25,27 @@ import {
 
 /** What one read hands back at most; the rest is counted, never cut silently. */
 export const CMO_READ_CAP_BYTES = 24 * 1_024;
+/**
+ * Whole-response UTF-8 byte cap for `read_calendar`. Kept strictly under both
+ * `CMO_READ_CAP_BYTES` (24 KiB) and `TOOL_RESULT_MAX_BYTES` (16 KiB) so the
+ * full page, `remainingIds`, and `nextOffset` persist intact and survive
+ * completed-call replays without falling back to a truncated preview.
+ */
+export const CMO_CALENDAR_RESPONSE_CAP_BYTES = Math.min(
+  CMO_READ_CAP_BYTES,
+  TOOL_RESULT_MAX_BYTES - 884,
+);
+/** Per-field UTF-8 byte cap for echoed `ids` / `remainingIds` lists. */
+const CALENDAR_ID_LIST_MAX_BYTES = 3_600;
+/** Keep `pieces` below `sanitizePersistedValue`'s 100-item collection limit. */
+const CALENDAR_MAX_PIECES_PER_PAGE = 95;
 /** Days a calendar read may span. */
 const MAX_CALENDAR_DAYS = 31;
 const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
 
 function bytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value) ?? "");
+  return Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
 }
 
 /** Items while they fit the cap, with how many more matched. */
@@ -138,8 +153,25 @@ async function workingPlan(
   };
 }
 
-/** Room reserved for JSON envelope fields around one chunked calendar entry. */
-const SINGLE_ENTRY_CHUNK_OVERHEAD_BYTES = 1_536;
+/**
+ * Packs whole IDs in order (never slicing an ID mid-string) so the JSON array
+ * fits within `maxBytes` UTF-8 bytes.
+ */
+function packWholeIdsWithinBytes(
+  ids: readonly string[],
+  maxBytes: number,
+): { kept: string[]; omitted: number } {
+  const kept: string[] = [];
+  let used = 2;
+  for (const id of ids) {
+    const itemBytes =
+      Buffer.byteLength(JSON.stringify(id), "utf8") + (kept.length > 0 ? 1 : 0);
+    if (used + itemBytes > maxBytes) break;
+    kept.push(id);
+    used += itemBytes;
+  }
+  return { kept, omitted: ids.length - kept.length };
+}
 
 /**
  * Slices a contiguous chunk of `raw` starting at `start` whose JSON-encoded
@@ -252,79 +284,151 @@ export async function executeCmoRead(
         month: plan.month,
         approved,
       };
-      const { items, more } =
-        query.offset === undefined
-          ? capped(projected)
-          : { items: [], more: projected.length };
-      if (items.length === 0 && projected.length > 0) {
-        const target = projected[0]!;
-        const fullTarget = matching[0]!;
-        const raw = JSON.stringify(target);
-        const requestedOffset = query.offset ?? 0;
-        const start =
-          requestedOffset > 0 &&
-          requestedOffset < raw.length &&
-          raw.charCodeAt(requestedOffset) >= 0xdc00 &&
-          raw.charCodeAt(requestedOffset) <= 0xdfff
-            ? requestedOffset - 1
-            : Math.min(requestedOffset, raw.length);
-        const chunkBudget =
-          CMO_READ_CAP_BYTES - SINGLE_ENTRY_CHUNK_OVERHEAD_BYTES;
-        const chunk = sliceJsonChunkWithinBytes(raw, start, chunkBudget);
-        const nextOffset =
-          start + chunk.length < raw.length ? start + chunk.length : null;
-        const remainingPieces = projected.length - 1;
-        const versionArg = resolvedVersionId
-          ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
-          : "";
-        const fieldsArg = query.fields
-          ? `, fields: ${JSON.stringify(query.fields)}`
-          : "";
+      const boundedIds = ids
+        ? packWholeIdsWithinBytes([...ids], CALENDAR_ID_LIST_MAX_BYTES)
+        : null;
+      const scopeFields = boundedIds
+        ? {
+            ids: boundedIds.kept,
+            ...(boundedIds.omitted > 0 ? { idsMore: boundedIds.omitted } : {}),
+          }
+        : { from, to };
+      const buildStructuredResponse = (
+        keptItems: Record<string, unknown>[],
+      ) => {
+        const more = projected.length - keptItems.length;
+        const remainingRaw =
+          ids && more > 0
+            ? matching.slice(keptItems.length).map((e) => e.id)
+            : [];
+        const boundedRemaining = packWholeIdsWithinBytes(
+          remainingRaw,
+          CALENDAR_ID_LIST_MAX_BYTES,
+        );
         return {
           strategy: strategyMeta,
-          ...(ids ? { ids: [...ids] } : { from, to }),
-          pieces: [
-            {
-              id: fullTarget.id,
-              partial: true,
-              offset: start,
-              nextOffset,
-              totalLength: raw.length,
-              chunk,
-              availableFields: Object.keys(fullTarget),
-            },
-          ],
+          ...scopeFields,
+          pieces: keptItems,
           matched: matching.length,
-          ...(remainingPieces > 0 ? { more: remainingPieces } : {}),
-          note:
-            nextOffset !== null
-              ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.`
-              : remainingPieces > 0
-                ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}.`
-                : `Reached the end of entry ${fullTarget.id}.`,
+          ...(more > 0
+            ? {
+                more,
+                ...(boundedRemaining.kept.length > 0
+                  ? { remainingIds: boundedRemaining.kept }
+                  : {}),
+                ...(boundedRemaining.omitted > 0
+                  ? { remainingIdsMore: boundedRemaining.omitted }
+                  : {}),
+                note:
+                  boundedRemaining.kept.length > 0
+                    ? `${more} more matched ${more === 1 ? "piece did" : "pieces did"} not fit in one read: call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""}${boundedRemaining.omitted > 0 ? ` (${boundedRemaining.omitted} additional matched ids omitted; narrow the request)` : ""} (or narrow with fields).`
+                    : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
+              }
+            : {}),
+          ...(matching.length === 0
+            ? { note: "No piece matches: say so rather than guess." }
+            : {}),
         };
+      };
+      if (projected.length === 0) {
+        return buildStructuredResponse([]);
       }
-      const remainingIds =
-        ids && more > 0 ? matching.slice(items.length).map((e) => e.id) : [];
-      return {
+      if (query.offset === undefined) {
+        const items: Record<string, unknown>[] = [];
+        let bestResponse: ReturnType<typeof buildStructuredResponse> | null =
+          null;
+        for (const entry of projected) {
+          if (items.length >= CALENDAR_MAX_PIECES_PER_PAGE) break;
+          const candidateItems = [...items, entry];
+          const candidateResponse = buildStructuredResponse(candidateItems);
+          if (bytes(candidateResponse) > CMO_CALENDAR_RESPONSE_CAP_BYTES) break;
+          items.push(entry);
+          bestResponse = candidateResponse;
+        }
+        if (bestResponse) return bestResponse;
+      }
+      const target = projected[0]!;
+      const fullTarget = matching[0]!;
+      const raw = JSON.stringify(target);
+      const requestedOffset = query.offset ?? 0;
+      const start =
+        requestedOffset > 0 &&
+        requestedOffset < raw.length &&
+        raw.charCodeAt(requestedOffset) >= 0xdc00 &&
+        raw.charCodeAt(requestedOffset) <= 0xdfff
+          ? requestedOffset - 1
+          : Math.min(requestedOffset, raw.length);
+      const remainingPieces = projected.length - 1;
+      const remainingRaw =
+        ids && remainingPieces > 0 ? matching.slice(1).map((e) => e.id) : [];
+      const boundedRemaining = packWholeIdsWithinBytes(
+        remainingRaw,
+        CALENDAR_ID_LIST_MAX_BYTES,
+      );
+      const versionArg = resolvedVersionId
+        ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
+        : "";
+      const fieldsArg = query.fields
+        ? `, fields: ${JSON.stringify(query.fields)}`
+        : "";
+      const availableFields = Object.keys(fullTarget);
+      const buildChunkResponse = (
+        chunk: string,
+        nextOffset: number | null,
+      ) => ({
         strategy: strategyMeta,
-        ...(ids ? { ids: [...ids] } : { from, to }),
-        pieces: items,
+        ...scopeFields,
+        pieces: [
+          {
+            id: fullTarget.id,
+            partial: true,
+            offset: start,
+            nextOffset,
+            totalLength: raw.length,
+            chunk,
+            availableFields,
+          },
+        ],
         matched: matching.length,
-        ...(more > 0
+        ...(remainingPieces > 0
           ? {
-              more,
-              ...(remainingIds.length > 0 ? { remainingIds } : {}),
-              note:
-                remainingIds.length > 0
-                  ? `${more} more matched ${more === 1 ? "piece did" : "pieces did"} not fit in one read: call read_calendar with ids: ${JSON.stringify(remainingIds)}${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""} (or narrow with fields).`
-                  : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
+              more: remainingPieces,
+              ...(boundedRemaining.kept.length > 0
+                ? { remainingIds: boundedRemaining.kept }
+                : {}),
+              ...(boundedRemaining.omitted > 0
+                ? { remainingIdsMore: boundedRemaining.omitted }
+                : {}),
             }
           : {}),
-        ...(matching.length === 0
-          ? { note: "No piece matches: say so rather than guess." }
-          : {}),
-      };
+        note:
+          nextOffset !== null
+            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : ""}.` : ""}`
+            : remainingPieces > 0
+              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : ""}.`
+              : `Reached the end of entry ${fullTarget.id}.`,
+      });
+      const emptyEnvelopeBytes = bytes(buildChunkResponse("", raw.length));
+      let chunkBudget = Math.max(
+        0,
+        CMO_CALENDAR_RESPONSE_CAP_BYTES - emptyEnvelopeBytes,
+      );
+      let chunk = sliceJsonChunkWithinBytes(raw, start, chunkBudget);
+      let nextOffset =
+        start + chunk.length < raw.length ? start + chunk.length : null;
+      let response = buildChunkResponse(chunk, nextOffset);
+      while (
+        bytes(response) > CMO_CALENDAR_RESPONSE_CAP_BYTES &&
+        chunk.length > 0
+      ) {
+        const excess = bytes(response) - CMO_CALENDAR_RESPONSE_CAP_BYTES;
+        chunkBudget = Math.max(0, chunkBudget - excess - 16);
+        chunk = sliceJsonChunkWithinBytes(raw, start, chunkBudget);
+        nextOffset =
+          start + chunk.length < raw.length ? start + chunk.length : null;
+        response = buildChunkResponse(chunk, nextOffset);
+      }
+      return response;
     }
     case "read_strategy": {
       const { part } = SOKO_BOT_TOOL_INPUT_SCHEMAS.read_strategy.parse(
