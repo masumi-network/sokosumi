@@ -1,5 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { FileSourceKind, FileSourceScope } from "@sokosumi/database";
+import {
+  FileResourceLifecycle,
+  FileSourceKind,
+  FileSourceScope,
+} from "@sokosumi/database";
 import {
   isTranscribableRecording,
   TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
@@ -21,7 +25,7 @@ import {
   unprocessableEntity,
 } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
-import { created } from "@/helpers/response";
+import { created, ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import {
   driveDel,
@@ -49,6 +53,34 @@ const bodySchema = z.object({ pathname: z.string().min(1).max(1_000) });
 const transcriptSchema = z
   .object({ id: z.string(), name: z.string(), pathname: z.string() })
   .openapi("DriveFileTranscript");
+
+const existingSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    pathname: z.string(),
+    sizeBytes: z.number().int().nullable(),
+    contentRevision: z.number().int(),
+  })
+  .openapi("DriveFileExistingTranscript");
+
+const readRoute = withCoworkerContextHeaderParameters(
+  createRoute({
+    method: "get",
+    path: "/transcript",
+    description:
+      "The transcript saved beside an audio or video recording in Drive (`<recording> transcript.md`), found by its exact path. 404 when it has none. Access is reading the recording and the transcript.",
+    tags: ["Drive"],
+    request: { query: bodySchema },
+    responses: {
+      200: jsonSuccessResponse(existingSchema, "The saved transcript"),
+      400: jsonErrorResponse("Bad Request"),
+      401: jsonErrorResponse("Unauthorized"),
+      403: jsonErrorResponse("Forbidden"),
+      404: jsonErrorResponse("Not Found - no transcript beside it"),
+    },
+  }),
+);
 
 const existsErrorSchema = errorResponseWithExtensionsSchema({
   id: z.string().optional(),
@@ -103,7 +135,13 @@ function catalogFile(key: DriveResourceKey) {
         sourceId: key.pathname,
       },
     },
-    select: { id: true, displayName: true },
+    select: {
+      id: true,
+      displayName: true,
+      sizeBytes: true,
+      contentRevision: true,
+      lifecycle: true,
+    },
   });
 }
 
@@ -127,7 +165,51 @@ async function requireNameFree(target: string, key: DriveResourceKey) {
     });
 }
 
+/** The recording's transcript path: `Calls/a.m4a` → `Calls/a transcript.md`. */
+function transcriptPathOf(pathname: string) {
+  const slash = pathname.lastIndexOf("/");
+  const folder = pathname.slice(0, slash);
+  return {
+    folder,
+    target: `${folder}/${transcriptName(pathname.slice(slash + 1))}`,
+  };
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
+  app.openapi(readRoute, async (c) => {
+    const { authContext } = c.var;
+    const userContext = await requireAuthorizedUserContext(authContext);
+    const { pathname } = c.req.valid("query");
+    const { scope, ownerId } = parseDriveFilePathname(
+      pathname,
+      userContext.userId,
+    );
+    const { target } = transcriptPathOf(pathname);
+    await requireDriveFileAccess(authContext, scope, ownerId, {
+      changes: [drivePathOf(pathname), drivePathOf(target)],
+    });
+    const workspace = await resolveDriveTasksWorkspace({
+      userContext,
+      scope: scope === "user" ? "me" : "org",
+      organizationId: scope === "organization" ? ownerId : undefined,
+    });
+    const file = await catalogFile({
+      workspaceId: workspace.workspaceId,
+      scope,
+      ownerId,
+      pathname: target,
+    });
+    if (file?.lifecycle !== FileResourceLifecycle.ACTIVE)
+      throw notFound("This recording has no transcript");
+    return ok(c, {
+      id: file.id,
+      name: file.displayName,
+      pathname: target,
+      sizeBytes: file.sizeBytes,
+      contentRevision: file.contentRevision,
+    });
+  });
+
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
     const userContext = await requireAuthorizedUserContext(authContext);
@@ -136,9 +218,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       pathname,
       userContext.userId,
     );
-    const slash = pathname.lastIndexOf("/");
-    const folder = pathname.slice(0, slash);
-    const target = `${folder}/${transcriptName(pathname.slice(slash + 1))}`;
+    const { folder, target } = transcriptPathOf(pathname);
     await requireDriveFileAccess(authContext, scope, ownerId, {
       changes: [drivePathOf(pathname)],
       into: [drivePathOf(folder), drivePathOf(target)],
@@ -158,7 +238,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const head = await driveHead(pathname);
     if (!head) throw notFound("The recording was not found");
     const recording = await catalogFile(key(pathname));
-    const recordingName = recording?.displayName ?? pathname.slice(slash + 1);
+    const recordingName =
+      recording?.displayName ?? pathname.slice(folder.length + 1);
     if (!isTranscribableRecording(head.contentType, recordingName))
       throw unprocessableEntity("Only audio and video recordings", {
         kind: "not_recording",

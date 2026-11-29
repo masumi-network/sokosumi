@@ -5695,6 +5695,14 @@ export type MoveDriveItemRequest = {
     organizationId?: string;
 };
 
+export type DriveFileExistingTranscript = {
+    id: string;
+    name: string;
+    pathname: string;
+    sizeBytes: number | null;
+    contentRevision: number;
+};
+
 export type DriveFileTranscript = {
     id: string;
     name: string;
@@ -48367,6 +48375,110 @@ export type PostDriveFilesCombinePdfResponses = {
 };
 
 export type PostDriveFilesCombinePdfResponse = PostDriveFilesCombinePdfResponses[keyof PostDriveFilesCombinePdfResponses];
+
+export type GetDriveFilesTranscriptData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+        /**
+         * Optional workspace user id when authenticating as a coworker. Selects which user workspace the request runs in for user-scoped operations. Must be set if X-Context-Organization-Id is present. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-User-Id'?: string;
+        /**
+         * Optional workspace organization id when authenticating as a coworker. Requires X-Context-User-Id; the user must be a member of this organization. Only documented on operations that accept coworker context auth.
+         */
+        'X-Context-Organization-Id'?: string;
+    };
+    path?: never;
+    query: {
+        pathname: string;
+    };
+    url: '/drive/files/transcript';
+};
+
+export type GetDriveFilesTranscriptErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found - no transcript beside it
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetDriveFilesTranscriptError = GetDriveFilesTranscriptErrors[keyof GetDriveFilesTranscriptErrors];
+
+export type GetDriveFilesTranscriptResponses = {
+    /**
+     * The saved transcript
+     */
+    200: {
+        data: DriveFileExistingTranscript;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetDriveFilesTranscriptResponse = GetDriveFilesTranscriptResponses[keyof GetDriveFilesTranscriptResponses];
 
 export type PostDriveFilesTranscriptData = {
     body: {

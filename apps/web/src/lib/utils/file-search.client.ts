@@ -12,6 +12,7 @@ import {
   deleteDriveFilesDelete,
   deleteDriveSharesById,
   getDriveCollections,
+  getDriveFilesTranscript,
   getDriveFolders,
   getDriveLabels,
   getDriveResourcesById,
@@ -141,8 +142,8 @@ export async function fetchFileSearchPage(input: {
 }
 
 /**
- * The file named `name` (any case, or at exactly `pathname`) filed directly
- * in `folder` (the root when empty), or null: a folder's `README.md`, a recording's transcript. Its own
+ * The file named `name` (any case) filed directly in `folder` (the root when
+ * empty), or null: a folder's `README.md`. Its own
  * read, so a file sorted past the first page of a long folder is still found.
  * Cost: Core runs its filename, full-text and metadata retrieval over this
  * one folder's direct files (Postgres only); an explicit name sort is never
@@ -155,8 +156,6 @@ export async function fetchFolderFile(input: {
   store: FileStore;
   folder: string;
   name: string;
-  /** Match this Drive pathname exactly instead of the name in any case. */
-  pathname?: string;
   signal?: AbortSignal;
 }): Promise<FileResource | null> {
   const response = await getDriveSearch({
@@ -176,10 +175,8 @@ export async function fetchFolderFile(input: {
 
   const name = input.name.toLowerCase();
   return (
-    response.data.data.items.find((item) =>
-      input.pathname
-        ? item.pathname === input.pathname
-        : item.displayName.toLowerCase() === name,
+    response.data.data.items.find(
+      (item) => item.displayName.toLowerCase() === name,
     ) ?? null
   );
 }
@@ -593,4 +590,19 @@ export async function transcribeDriveRecording(
     fields.kind ?? null,
     fields.id && fields.name ? { id: fields.id, name: fields.name } : null,
   );
+}
+
+/** The transcript saved beside a Drive recording, by its exact path, or null. */
+export async function fetchDriveTranscript(
+  pathname: string,
+  signal?: AbortSignal,
+) {
+  const { data, response } = await getDriveFilesTranscript({
+    client: getBrowserCoreClient(),
+    query: { pathname },
+    signal,
+  });
+  if (data) return data.data;
+  if (response?.status === 404) return null;
+  throw new DriveTranscriptError(response?.status ?? 0, null);
 }

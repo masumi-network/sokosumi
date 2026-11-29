@@ -41,6 +41,11 @@
       "mcp": false,
       "reason": "Returns PDF bytes as a download, not JSON, like `GET /drive/files/content`; it changes nothing in Drive."
     },
+    "GET /drive/files/transcript": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Viewer lookup for the Files player; agents already get the existing transcript's id and name from the 409 of `drive transcribe` and read it with `drive get`."
+    },
     "POST /drive/files/transcript": {
       "cli": "drive transcribe",
       "mcp": "drive_transcribe"

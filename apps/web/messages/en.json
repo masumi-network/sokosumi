@@ -11395,7 +11395,8 @@
         "tooLong": "This transcript is too long to show here. Open it in Files to read it.",
         "exists": "{name} is already in this folder.",
         "lookupFailed": "Couldn't check for a transcript of this recording.",
-        "retry": "Try again"
+        "retry": "Try again",
+        "pendingHint": "This takes up to a minute. You can keep listening; the text appears here."
       }
     },
     "SokoBot": {

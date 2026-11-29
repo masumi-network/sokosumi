@@ -2,7 +2,6 @@
 
 import {
   isTranscribableRecording,
-  transcriptName,
   VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@sokosumi/utils";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,7 +20,7 @@ import { useDriveFilePreviewText } from "@/hooks/effects/use-drive-file-preview-
 import {
   DriveTranscriptError,
   type FileStore,
-  fetchFolderFile,
+  fetchDriveTranscript,
   transcribeDriveRecording,
 } from "@/lib/utils/file-search.client";
 import {
@@ -64,17 +63,6 @@ function stateFromError(error: unknown): TranscriptState {
   return { status: "error", key: "failed" };
 }
 
-/** `drive/<kind>/<owner>/Calls/a.m4a` → `Calls`, as Drive search takes it. */
-function folderOf(pathname: string): string {
-  return pathname.split("/").slice(3, -1).join("/");
-}
-
-/** Where Core saves the transcript: named from the stored path, as Core does. */
-function transcriptPathOf(pathname: string): string {
-  const slash = pathname.lastIndexOf("/");
-  return `${pathname.slice(0, slash)}/${transcriptName(pathname.slice(slash + 1))}`;
-}
-
 /**
  * Under a recording in the Files viewer: what was said, read from the
  * `<recording> transcript.md` beside it, with Copy and Open in Files. With
@@ -97,31 +85,12 @@ export function DriveMakeTranscript({
   const t = useTranslations("App.Drive.Transcript");
   const [state, setState] = useState<TranscriptState>({ status: "idle" });
   const transcribable = isTranscribableRecording(mimeType, name);
-  const folder = folderOf(pathname);
-  // Matched by Core's exact path: `call.m4a` must never show `Call.m4a`'s.
-  const targetPath = transcriptPathOf(pathname);
+  // Core finds it by the recording's exact stored path, so a shown name
+  // that differs from the stored one (or `Call.m4a` beside `call.m4a`)
+  // never decides which transcript shows.
   const lookup = useScopedQuery({
-    ...splitDriveQueryKey(driveQueryKeys.folderFile(store, folder, targetPath)),
-    // Searched by the name shown and, when it differs, the stored one:
-    // `Kickoff call.wav` may be stored as `Kickoff_call.wav`, and older
-    // transcripts were named from the stored path.
-    queryFn: async ({ signal }) => {
-      const names = new Set([
-        transcriptName(name),
-        targetPath.slice(targetPath.lastIndexOf("/") + 1),
-      ]);
-      for (const candidate of names) {
-        const file = await fetchFolderFile({
-          store,
-          folder,
-          name: candidate,
-          pathname: targetPath,
-          signal,
-        });
-        if (file) return file;
-      }
-      return null;
-    },
+    ...splitDriveQueryKey(driveQueryKeys.transcript(store, pathname)),
+    queryFn: ({ signal }) => fetchDriveTranscript(pathname, signal),
     enabled: transcribable,
   });
   if (!transcribable) return null;
@@ -129,8 +98,8 @@ export function DriveMakeTranscript({
   const found = lookup.data
     ? {
         id: lookup.data.id,
-        name: lookup.data.displayName,
-        sizeBytes: lookup.data.sizeBytes ?? null,
+        name: lookup.data.name,
+        sizeBytes: lookup.data.sizeBytes,
         revision: lookup.data.contentRevision,
       }
     : null;
@@ -207,6 +176,7 @@ function EmptyPanel({
   const hintId = useId();
   const tooLarge =
     sizeBytes !== null && sizeBytes > VOICE_TRANSCRIPTION_MAX_BYTES;
+  const pending = state.status === "pending";
 
   async function handleTranscribe() {
     setState({ status: "pending" });
@@ -226,22 +196,28 @@ function EmptyPanel({
     <Panel heading={t("title")}>
       <div className="flex flex-col items-start gap-3 p-4">
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">{t("empty")}</p>
+          <p className="text-sm font-medium">
+            {pending ? t("pending") : t("empty")}
+          </p>
           <p id={hintId} className="text-muted-foreground text-sm text-pretty">
-            {tooLarge
-              ? t("tooLarge", { max: MAX_MB })
-              : t("hint", { max: MAX_MB })}
+            {pending
+              ? t("pendingHint")
+              : tooLarge
+                ? t("tooLarge", { max: MAX_MB })
+                : t("hint", { max: MAX_MB })}
           </p>
         </div>
         <Button
           type="button"
-          loading={state.status === "pending"}
+          loading={pending}
+          // Loading keeps focus on the button; this makes it look unavailable.
+          className={pending ? "opacity-50" : undefined}
           disabled={tooLarge}
           aria-describedby={hintId}
           onClick={handleTranscribe}
         >
           <Captions className="size-4" aria-hidden />
-          {state.status === "pending" ? t("pending") : t("make")}
+          {t("make")}
         </Button>
         {state.status === "error" ? (
           <p
@@ -326,7 +302,7 @@ function TranscriptPanel({
               type="button"
               variant="outline"
               size="sm"
-              className="h-10 md:h-8"
+              className="h-10 lg:h-8"
               onClick={() => void copy(text.text.trimEnd())}
             >
               {copied ? (
@@ -337,7 +313,7 @@ function TranscriptPanel({
               {t("copy")}
             </Button>
           ) : null}
-          <Button asChild variant="outline" size="sm" className="h-10 md:h-8">
+          <Button asChild variant="outline" size="sm" className="h-10 lg:h-8">
             <Link href={`/drive/files/${file.id}`}>
               <ExternalLink className="size-3.5" aria-hidden />
               {t("openInFiles")}

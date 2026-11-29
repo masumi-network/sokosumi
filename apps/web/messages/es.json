@@ -11395,7 +11395,8 @@
         "tooLong": "Esta transcripción es demasiado larga para mostrarla aquí. Ábrela en Archivos para leerla.",
         "exists": "{name} ya está en esta carpeta.",
         "lookupFailed": "No se pudo comprobar si hay una transcripción de esta grabación.",
-        "retry": "Reintentar"
+        "retry": "Reintentar",
+        "pendingHint": "Tarda hasta un minuto. Puedes seguir escuchando; el texto aparecerá aquí."
       }
     },
     "SokoBot": {

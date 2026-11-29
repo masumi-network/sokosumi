@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { deleteMock, patchLabelMock, searchMock } = vi.hoisted(() => ({
-  deleteMock: vi.fn(),
-  patchLabelMock: vi.fn(),
-  searchMock: vi.fn(),
-}));
+const { deleteMock, patchLabelMock, searchMock, transcriptMock } = vi.hoisted(
+  () => ({
+    transcriptMock: vi.fn(),
+    deleteMock: vi.fn(),
+    patchLabelMock: vi.fn(),
+    searchMock: vi.fn(),
+  }),
+);
 vi.mock("@sokosumi/core-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/core-client")>()),
   deleteDriveFilesDelete: deleteMock,
   patchDriveLabelsById: patchLabelMock,
   getDriveSearch: searchMock,
+  getDriveFilesTranscript: transcriptMock,
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -19,6 +23,7 @@ import {
   countActiveFileFilters,
   deleteDriveUploads,
   EMPTY_FILE_FILTERS,
+  fetchDriveTranscript,
   fetchFolderFile,
   setWorkspaceTagColor,
 } from "@/lib/utils/file-search.client";
@@ -118,36 +123,28 @@ describe("fetchFolderFile", () => {
     ).resolves.toBeNull();
     expect(searchMock.mock.lastCall?.[0].query.folder).toBeUndefined();
   });
+});
 
-  it("matches the exact pathname when given, so Call.m4a never reads call.m4a's transcript", async () => {
-    searchMock.mockResolvedValue({
-      data: {
-        data: {
-          items: [
-            {
-              id: "upper",
-              displayName: "Call transcript.md",
-              pathname: "drive/users/u/Calls/Call transcript.md",
-            },
-          ],
-        },
-      },
-    });
-    await expect(
-      fetchFolderFile({
-        store: { scope: "me" },
-        folder: "Calls",
-        name: "call transcript.md",
-        pathname: "drive/users/u/Calls/call transcript.md",
-      }),
-    ).resolves.toBeNull();
-    await expect(
-      fetchFolderFile({
-        store: { scope: "me" },
-        folder: "Calls",
-        name: "Call transcript.md",
-        pathname: "drive/users/u/Calls/Call transcript.md",
-      }),
-    ).resolves.toMatchObject({ id: "upper" });
+describe("fetchDriveTranscript", () => {
+  const PATH = "drive/users/u/Calls/Kickoff_call.wav";
+
+  it("asks Core for the transcript beside the recording by its path", async () => {
+    const file = {
+      id: "t-1",
+      name: "Kickoff call transcript.md",
+      pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
+      sizeBytes: 40,
+      contentRevision: 2,
+    };
+    transcriptMock.mockResolvedValue({ data: { data: file } });
+    await expect(fetchDriveTranscript(PATH)).resolves.toEqual(file);
+    expect(transcriptMock.mock.lastCall?.[0].query).toEqual({ pathname: PATH });
+  });
+
+  it("answers null when the recording has none, and throws on anything else", async () => {
+    transcriptMock.mockResolvedValue({ response: { status: 404 } });
+    await expect(fetchDriveTranscript(PATH)).resolves.toBeNull();
+    transcriptMock.mockResolvedValue({ response: { status: 500 } });
+    await expect(fetchDriveTranscript(PATH)).rejects.toThrow();
   });
 });

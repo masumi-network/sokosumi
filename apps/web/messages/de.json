@@ -11395,7 +11395,8 @@
         "tooLong": "Dieses Transkript ist zu lang für diese Ansicht. Öffne es in Dateien, um es zu lesen.",
         "exists": "{name} liegt bereits in diesem Ordner.",
         "lookupFailed": "Es konnte nicht geprüft werden, ob es ein Transkript dieser Aufnahme gibt.",
-        "retry": "Erneut versuchen"
+        "retry": "Erneut versuchen",
+        "pendingHint": "Das dauert bis zu einer Minute. Du kannst weiter zuhören; der Text erscheint hier."
       }
     },
     "SokoBot": {

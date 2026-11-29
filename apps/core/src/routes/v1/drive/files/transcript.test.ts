@@ -17,7 +17,16 @@ vi.mock("@/middleware/auth", async (importOriginal) => {
 const state = vi.hoisted(() => ({
   files: new Map<string, { bytes: Uint8Array; contentType: string }>(),
   /** Catalog display names by pathname. */
-  names: new Map<string, { id: string; displayName: string }>(),
+  names: new Map<
+    string,
+    {
+      id: string;
+      displayName: string;
+      sizeBytes?: number | null;
+      contentRevision?: number;
+      lifecycle?: string;
+    }
+  >(),
   member: true,
   rooms: [] as {
     folderPath: string;
@@ -122,6 +131,19 @@ function transcribe(pathname: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ pathname }),
   });
+}
+
+function readTranscript(pathname: string) {
+  const app = new OpenAPIHonoWithAuth();
+  app.onError(errorHandler);
+  app.use("*", async (c, next) => {
+    c.set("isAuthenticated", true);
+    c.set("authContext", MEMBER);
+    c.set("requestId", "req_123");
+    await next();
+  });
+  mountTranscript(app);
+  return app.request(`/transcript?pathname=${encodeURIComponent(pathname)}`);
 }
 
 function addFile(pathname: string, contentType = "audio/m4a", size = 16) {
@@ -315,5 +337,60 @@ describe("POST /drive/files/transcript", () => {
     expect((await transcribe(CALL)).status).toBe(409);
     expect(state.files.has(target)).toBe(false);
     expect(spies.reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /drive/files/transcript", () => {
+  const TARGET = `${DRIVE}/Calls/Kickoff transcript.md`;
+
+  it("finds the transcript beside the recording by its exact path", async () => {
+    addFile(CALL);
+    state.names.set(TARGET, {
+      id: "t_1",
+      displayName: "Kickoff call transcript.md",
+      sizeBytes: 40,
+      contentRevision: 2,
+      lifecycle: "ACTIVE",
+    });
+    const response = await readTranscript(CALL);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({
+      id: "t_1",
+      name: "Kickoff call transcript.md",
+      pathname: TARGET,
+      sizeBytes: 40,
+      contentRevision: 2,
+    });
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when there is no transcript, or only one still being saved", async () => {
+    addFile(CALL);
+    expect((await readTranscript(CALL)).status).toBe(404);
+    state.names.set(TARGET, {
+      id: "t_1",
+      displayName: "Kickoff call transcript.md",
+      lifecycle: "PENDING",
+    });
+    expect((await readTranscript(CALL)).status).toBe(404);
+  });
+
+  it("hides a transcript in a data room the caller is not in", async () => {
+    const inRoom = `${DRIVE}/Room/Pitch.m4a`;
+    addFile(inRoom);
+    state.names.set(`${DRIVE}/Room/Pitch transcript.md`, {
+      id: "t_2",
+      displayName: "Pitch transcript.md",
+      lifecycle: "ACTIVE",
+    });
+    state.rooms = [
+      {
+        folderPath: "Room",
+        storage: "PRIVATE",
+        createdByUserId: "someone_else",
+        colleagues: [],
+      },
+    ];
+    expect((await readTranscript(inRoom)).status).toBe(404);
   });
 });

@@ -24,7 +24,7 @@ vi.mock("@/queries/drive", async (importOriginal) => ({
 vi.mock("@/lib/utils/file-search.client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/utils/file-search.client")>()),
   transcribeDriveRecording: mocks.transcribe,
-  fetchFolderFile: mocks.lookup,
+  fetchDriveTranscript: mocks.lookup,
 }));
 
 const store = { scope: "me" } as const;
@@ -82,21 +82,14 @@ describe("DriveMakeTranscript", () => {
   it("shows the transcript beside the recording, with Copy and Open in Files", async () => {
     mocks.lookup.mockResolvedValue({
       id: "t-1",
-      displayName: "Kickoff call transcript.md",
+      name: "Kickoff call transcript.md",
       sizeBytes: 60,
     });
     renderPanel();
     expect(
       await screen.findByRole("region", { name: "text" }),
     ).toHaveTextContent("We agreed to ship on Friday.");
-    expect(mocks.lookup).toHaveBeenCalledWith(
-      expect.objectContaining({
-        store,
-        folder: "Calls",
-        name: "Kickoff call transcript.md",
-        pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
-      }),
-    );
+    expect(mocks.lookup).toHaveBeenCalledWith(PATH, expect.anything());
     expect(fetch).toHaveBeenCalledWith(
       "/api/drive/files/t-1/content?scope=me",
       expect.anything(),
@@ -110,25 +103,6 @@ describe("DriveMakeTranscript", () => {
     expect(mocks.copy).toHaveBeenCalledWith(TEXT);
   });
 
-  it("also looks the transcript up by its stored name when the shown name differs", async () => {
-    mocks.lookup.mockImplementation(async ({ name }: { name: string }) =>
-      name === "Kickoff_call transcript.md"
-        ? { id: "t-2", displayName: name, sizeBytes: 60, contentRevision: 1 }
-        : null,
-    );
-    renderPanel();
-    expect(
-      await screen.findByRole("region", { name: "text" }),
-    ).toHaveTextContent("We agreed to ship on Friday.");
-    expect(mocks.lookup).toHaveBeenCalledTimes(2);
-    expect(mocks.lookup).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        name: "Kickoff_call transcript.md",
-        pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
-      }),
-    );
-  });
-
   it("transcribes by keyboard and shows the text in place", async () => {
     const user = userEvent.setup();
     const done = Promise.withResolvers<{ id: string; name: string }>();
@@ -137,10 +111,12 @@ describe("DriveMakeTranscript", () => {
     await screen.findByRole("button", { name: "make" });
     await user.tab();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "pending" })).toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
+    // Running: the heading and hint say so, and the button stays busy.
+    expect(screen.getByText("pending")).toBeVisible();
+    expect(screen.queryByText("empty")).toBeNull();
+    const busy = screen.getByRole("button", { name: "make" });
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(busy).toHaveAccessibleDescription("pendingHint");
     done.resolve({ id: "res-9", name: "Kickoff call transcript.md" });
     expect(
       await screen.findByRole("region", { name: "text" }),
@@ -180,7 +156,7 @@ describe("DriveMakeTranscript", () => {
   it("shows the replaced text when the transcript changes while open", async () => {
     mocks.lookup.mockResolvedValue({
       id: "t-1",
-      displayName: "Kickoff call transcript.md",
+      name: "Kickoff call transcript.md",
       sizeBytes: 60,
       contentRevision: 1,
     });
@@ -188,7 +164,7 @@ describe("DriveMakeTranscript", () => {
     await screen.findByText(/ship on Friday/);
     mocks.lookup.mockResolvedValue({
       id: "t-1",
-      displayName: "Kickoff call transcript.md",
+      name: "Kickoff call transcript.md",
       sizeBytes: 60,
       contentRevision: 2,
     });
@@ -222,7 +198,7 @@ describe("DriveMakeTranscript", () => {
     );
     mocks.lookup.mockResolvedValue({
       id: "t-1",
-      displayName: "Kickoff call transcript.md",
+      name: "Kickoff call transcript.md",
       sizeBytes: 60,
     });
     renderPanel();

@@ -241,7 +241,9 @@ export function FileMediaDialog({
         showCloseButton={false}
         className={cn(
           "flex max-h-[92dvh] flex-col gap-0 overflow-hidden overscroll-contain p-0",
-          children ? "sm:max-w-6xl" : "sm:max-w-3xl",
+          // The player keeps a 24px gutter on a 768px tablet; `max-w-3xl`
+          // alone would fill it edge to edge.
+          children ? "sm:max-w-6xl" : "sm:max-w-[min(48rem,calc(100%-3rem))]",
         )}
         data-testid="drive-file-viewer"
       >
