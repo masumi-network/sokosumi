@@ -86,6 +86,7 @@ import {
 import { partitionRoomsForSidebar } from "./partition-rooms-for-sidebar";
 import {
   SokoBotDirectRowContext,
+  SokoBotRowRoleContext,
   useLiveSokoBotStatus,
 } from "./personal-assistant-chrome-store";
 import {
@@ -133,6 +134,11 @@ interface OrganizationChatListProps {
    * chip instead.
    */
   withChatsHeading?: boolean;
+  /**
+   * Your bot's row under Direct messages. Rendered twice: once in the
+   * section to be seen (`view`), once above the list as its one poll
+   * (`publish`, see `SokoBotRowRoleContext`).
+   */
   directFooter?: React.ReactNode;
   afterCatchUp?: React.ReactNode;
 }
@@ -723,17 +729,12 @@ export function OrganizationChatList({
                 ) : null}
               </SidebarMenu>
               <SokoBotDirectRowContext value={directBotId}>
-                {directFooter}
+                <SokoBotRowRoleContext value="view">
+                  {directFooter}
+                </SokoBotRowRoleContext>
               </SokoBotDirectRowContext>
             </SidebarSectionContent>
           </Collapsible>
-        ) : null}
-        {/* The bot row is what keeps your bot's status live for its Directs.
-            Where its section is not drawn (the All unreads filter, a folded
-            Direct messages) it stays mounted out of sight, so a pinned or
-            unread Direct still says "Juno, Active 2h ago", not "Online". */}
-        {directFooter && (unreadOnly || !directOpen) ? (
-          <div hidden>{directFooter}</div>
         ) : null}
       </div>
     </SidebarGroupContent>
@@ -782,6 +783,12 @@ export function OrganizationChatList({
           chatArea
         )}
       </MotionConfig>
+      {/* Your bot's one poll, above everything that remounts or folds (the
+          All unreads filter's keyed list, Direct messages, the Chats
+          heading): the bot rows drawn in there only show its status. */}
+      <SokoBotRowRoleContext value="publish">
+        {directFooter}
+      </SokoBotRowRoleContext>
     </SidebarGroup>
   );
 }

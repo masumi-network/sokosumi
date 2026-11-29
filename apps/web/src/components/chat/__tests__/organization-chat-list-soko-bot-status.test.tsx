@@ -247,29 +247,26 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     expect(face).not.toHaveTextContent("Presence");
   });
 
-  // Each switch of the filter, and each fold of Direct messages, mounts the
-  // bot row afresh. A fresh row must carry on from the status the last poll
-  // published, not fall back to the server's, even while its own first ask
-  // is still out (or fails).
-  it("keeps the polled status, not the server's, across the filter and a fold", async () => {
+  // One poll for your bot, owned by the list above the filter's keyed list
+  // and the folding section: switching the filter or folding Direct messages
+  // starts no new poll and never puts an older status back. The rows only
+  // show what that one poll published.
+  it("keeps one poll for the bot across the filter and a fold, live throughout", async () => {
     const { DirectRoomAvatarStack } = await vi.importActual<
       typeof import("@/components/chat/direct-room-avatar-stack")
     >("@/components/chat/direct-room-avatar-stack");
-    let asks = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        asks++ === 0
-          ? Promise.resolve({
-              ok: true,
-              json: async () => ({
-                activity: { status: SokoBotStatus.RUNNING },
-              }),
-            })
-          : // Held: the remounted row's own ask never answers.
-            new Promise(() => {}),
-      ),
-    );
+    const answers = [SokoBotStatus.RUNNING, SokoBotStatus.ERROR];
+    const fetchMock = vi.fn((_url: string) => {
+      const status = answers.shift();
+      return status
+        ? Promise.resolve({
+            ok: true,
+            json: async () => ({ activity: { status } }),
+          })
+        : // No further answers: an extra poll would hang here, and count.
+          new Promise(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
     const unreadBotDirect = makeRoom({
       ...botDirect,
       starredAt: new Date("2026-08-01T00:00:00.000Z"),
@@ -282,26 +279,46 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       screen
         .getAllByTestId("room-row")
         .find((row) => row.textContent?.includes("SokoBot.")) as HTMLElement;
-    const WORKING = "App.Sidebar.Content.SokoBot.workingNow";
-    await waitFor(() => expect(botRow()).toHaveTextContent(WORKING));
     const face = () =>
       render(
         <DirectRoomAvatarStack room={unreadBotDirect} currentUserId="user-1" />,
       ).container.querySelector('[data-testid="dm-sidebar-bot-status"]');
+    const toggle = (name: string) =>
+      act(async () => screen.getByRole("button", { name }).click());
+    const WORKING = "App.Sidebar.Content.SokoBot.workingNow";
+    const FAILED = "Components.SokoBot.BotStatus.ERROR";
 
-    for (const toggle of [
-      "All unreads", // on: the bot row moves out of sight
+    await waitFor(() => expect(botRow()).toHaveTextContent(WORKING));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    for (const name of [
+      "All unreads", // on: the bot row is not drawn
       "All unreads", // off: back in its section
       "App.Channels.directMessages", // folded
     ]) {
-      await act(async () =>
-        screen.getByRole("button", { name: toggle }).click(),
-      );
+      await toggle(name);
       expect(botRow()).toHaveTextContent(WORKING);
       expect(botRow()).not.toHaveTextContent("SokoBot.ready");
       expect(face()).toHaveClass("bg-status-working");
     }
-    expect(asks).toBeGreaterThan(1);
+    // Still the first poll: no toggle started another.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // The same poll asks again and the bot has failed: every view follows,
+    // folded and filtered alike.
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(botRow()).toHaveTextContent(FAILED));
+    expect(face()).toHaveClass("bg-semantic-destructive");
+    for (const name of [
+      "App.Channels.directMessages", // unfolded
+      "All unreads", // on
+    ]) {
+      await toggle(name);
+      expect(botRow()).toHaveTextContent(FAILED);
+      expect(face()).toHaveClass("bg-semantic-destructive");
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("shows the bot once: its Direct, with status and the team at its end", async () => {
@@ -348,7 +365,10 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
       }),
     );
 
-    expect(screen.getByTestId("probe")).toHaveTextContent(sokoBot.id);
+    // The copy in the section (the list's poll copy sits outside it).
+    expect(
+      screen.getAllByTestId("probe").map((probe) => probe.textContent),
+    ).toContain(sokoBot.id);
     expect(links("/agents")).toHaveLength(1);
   });
 
