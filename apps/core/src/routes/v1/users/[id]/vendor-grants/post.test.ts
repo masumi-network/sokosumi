@@ -102,6 +102,7 @@ function baseGrant(overrides: Record<string, unknown> = {}) {
     permission: VendorPermission.workspace,
     status: VendorGrantStatus.GRANTED,
     requestedByUserId: null,
+    grantedOnWorkspaceCreate: false,
     resolvedAt: new Date("2026-07-02T00:00:00.000Z"),
     resolvedById: "user_123",
     createdAt: new Date("2026-07-01T00:00:00.000Z"),

@@ -38,6 +38,10 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/preprod/agents",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/image-jobs",
       "schedule": "*/5 * * * *"
     },
@@ -62,7 +66,15 @@
       "schedule": "*/5 * * * *"
     },
     {
+      "path": "/sync/preprod/agents-summary",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/sync/source-import",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/sync/preprod/source-import",
       "schedule": "*/5 * * * *"
     },
     {
@@ -123,6 +135,10 @@
     },
     {
       "path": "/sync/task-x402-payment-headers-purge",
+      "schedule": "30 * * * *"
+    },
+    {
+      "path": "/sync/preprod/task-x402-payment-headers-purge",
       "schedule": "30 * * * *"
     },
     {

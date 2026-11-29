@@ -71,20 +71,33 @@ describe("autoResultCards (E14)", () => {
     }
   });
 
-  it("recognizes result-cards-send-message in versionShowsResultCards", () => {
+  it("recognizes result-cards-messaging in versionShowsResultCards", () => {
     expect(
-      versionShowsResultCards({ skills: ["result-cards-send-message"] }),
+      versionShowsResultCards({ skills: ["result-cards-messaging"] }),
     ).toBe(true);
   });
 
   it("preserves skills and tool descriptions unchanged when autoResultCards is omitted", () => {
     const v36 = getSokoBotVersion("v36");
+    const v34 = getSokoBotVersion("v34");
     const resultCards = getSokoBotSkill("result-cards");
     const social = getSokoBotSkill("social-posting-instructions");
     expect(applyAutoResultCardsSkill(resultCards, v36)).toBe(resultCards);
     expect(applyAutoResultCardsSkill(social, v36)).toBe(social);
     for (const capability of [
       "preview_result",
+      "create_social_post",
+      "schedule_social_post",
+      "publish_social_post",
+    ] as const) {
+      expect(sokoBotToolDescription(capability, v34)).toBe(
+        SOKO_BOT_TOOL_DESCRIPTIONS[capability],
+      );
+    }
+    expect(sokoBotToolDescription("preview_result", v36)).toContain(
+      "Use send_message resultReferences for another authorized chat.",
+    );
+    for (const capability of [
       "create_social_post",
       "schedule_social_post",
       "publish_social_post",

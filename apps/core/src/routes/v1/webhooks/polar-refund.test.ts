@@ -111,7 +111,8 @@ describe("POST /v1/webhooks/polar on order.refunded", () => {
 
     expect(m.prisma.creditBucket.findMany).toHaveBeenCalledExactlyOnceWith({
       where: {
-        referenceId: { startsWith: "order_1:" },
+        // The underscore is escaped, so it matches only itself.
+        referenceId: { startsWith: "order\\_1:" },
         referenceType: { in: ["POLAR_SUBSCRIPTION_MONTH", "PROJECT_TOP_UP"] },
       },
       select: { id: true },

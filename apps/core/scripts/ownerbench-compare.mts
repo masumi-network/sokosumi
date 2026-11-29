@@ -15,7 +15,10 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { holdoutJourneys } from "../src/services/evals/ownerbench/holdout";
 import { OWNER_JOURNEYS } from "../src/services/evals/ownerbench/journeys";
-import type { ParityReport } from "../src/services/evals/ownerbench/parity";
+import {
+  invalidRunReason,
+  type ParityReport,
+} from "../src/services/evals/ownerbench/parity";
 import {
   tokenCoverage,
   type VersionDelta,
@@ -33,8 +36,15 @@ if (!baselinePath || !candidatePath) {
   );
   process.exit(1);
 }
-const read = async (path: string) =>
-  JSON.parse(await readFile(path, "utf8")) as ParityReport;
+const read = async (path: string) => {
+  const report = JSON.parse(await readFile(path, "utf8")) as ParityReport;
+  const invalid = invalidRunReason(report);
+  if (invalid) {
+    console.error(`${path} is not a valid run (${invalid}); not compared.`);
+    process.exit(2);
+  }
+  return report;
+};
 const sets = versionDeltaBySet(
   await read(baselinePath),
   await read(candidatePath),
@@ -46,8 +56,12 @@ const percent = (share: number | null) =>
   share === null ? "?" : `${Math.round(share * 100)}%`;
 
 function totalsLine(label: string, totals: VersionDelta["baseline"]) {
-  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn`;
+  return `${label}: ${totals.passed} passed every repeat (pass^k), ${totals.incomplete} incomplete (${totals.standIn} stand-in Jev repeat(s) excluded), pass^1 ${percent(totals.passRate)}, ${Number(totals.stepsPassed.toFixed(1))} steps right, ${totals.inputTokensPerTurn ?? "?"} input tokens per turn, ${usd(totals.pricedUsdPerTurn)} per turn at list price (the bar's cost, B6)`;
 }
+
+/** List-price cost per turn, in micro-dollars for readability. */
+const usd = (value: number | null) =>
+  value === null ? "$?" : `$${(value * 1_000_000).toFixed(0)}µ`;
 
 function summary(delta: VersionDelta) {
   const coverage = tokenCoverage(delta);
@@ -64,7 +78,7 @@ function summary(delta: VersionDelta) {
 console.log("## Dev journeys");
 const cell = (side: VersionDelta["rows"][number]["baseline"]) =>
   side
-    ? `${side.status} ${side.stepsPassed} steps, ${side.inputTokensPerTurn ?? "?"} tok/turn`
+    ? `${side.status} ${side.stepsPassed} steps, ${side.inputTokensPerTurn ?? "?"} tok/turn, ${usd(side.pricedUsdPerTurn)}/turn`
     : "-";
 for (const row of sets.dev.rows)
   console.log(

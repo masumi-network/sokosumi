@@ -84,15 +84,16 @@ describe("read_skill", () => {
     const v36 = getSokoBotVersion("v36");
     resolveSokoBotVersion.mockResolvedValue(v36);
     const flagOff = await readSkill(authorized("v36"), {
-      skill: "result-cards",
+      skill: "result-cards-messaging",
     });
     expect(flagOff.content).toBe(
-      SOKO_BOT_SKILLS.find((skill) => skill.id === "result-cards")?.content,
+      SOKO_BOT_SKILLS.find((skill) => skill.id === "result-cards-messaging")
+        ?.content,
     );
 
     resolveSokoBotVersion.mockResolvedValue({ ...v36, autoResultCards: true });
     const flagOn = await readSkill(authorized("v36"), {
-      skill: "result-cards",
+      skill: "result-cards-messaging",
     });
     expect(flagOn.content).toContain(
       "Core attaches result cards automatically from your committed writes",

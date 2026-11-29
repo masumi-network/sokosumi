@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { shouldSuppressSentryForExternalError } from "@/lib/external-service-errors";
 
-const { emailsSendMock, batchSendMock, resendConstructorMock } = vi.hoisted(
-  () => ({
-    emailsSendMock: vi.fn(),
-    batchSendMock: vi.fn(),
-    resendConstructorMock: vi.fn(),
-  }),
-);
+const {
+  emailsSendMock,
+  emailsCancelMock,
+  batchSendMock,
+  resendConstructorMock,
+} = vi.hoisted(() => ({
+  emailsSendMock: vi.fn(),
+  emailsCancelMock: vi.fn(),
+  batchSendMock: vi.fn(),
+  resendConstructorMock: vi.fn(),
+}));
 
 vi.mock("resend", () => ({
   Resend: function Resend(...args: unknown[]) {
@@ -16,6 +20,7 @@ vi.mock("resend", () => ({
     return {
       emails: {
         send: (...sendArgs: unknown[]) => emailsSendMock(...sendArgs),
+        cancel: (...cancelArgs: unknown[]) => emailsCancelMock(...cancelArgs),
       },
       batch: {
         send: (...sendArgs: unknown[]) => batchSendMock(...sendArgs),
@@ -183,6 +188,85 @@ describe("sendEmail", () => {
         tag: "reset-password",
       }),
     ).rejects.toThrow("Resend email send returned no id");
+  });
+});
+
+describe("eval-world email", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  const email = (to: string) => ({
+    to,
+    subject: "Task done",
+    html: "<p>Done</p>",
+    tag: "notification",
+  });
+
+  it("outside an eval lane, sends ordinary customer mail unchanged, whatever the address looks like (Codex)", async () => {
+    emailsSendMock.mockResolvedValue({ data: { id: "email_1" }, error: null });
+    emailsCancelMock.mockResolvedValue({ error: null });
+    batchSendMock.mockResolvedValue({
+      data: { data: [{ id: "email_2" }, { id: "email_3" }] },
+      error: null,
+    });
+    const { sendEmail, sendEmails, cancelEmail } = await import(
+      "./email.client"
+    );
+    // A real customer whose address happens to look like a lane member's.
+    await expect(
+      sendEmail(email("evals+lane3@customer.example")),
+    ).resolves.toEqual({ id: "email_1" });
+    await expect(
+      sendEmails([email("buyer@customer.example"), email("evals+lane1@x.io")]),
+    ).resolves.toEqual([{ id: "email_2" }, { id: "email_3" }]);
+    await cancelEmail("email_1");
+    expect(emailsSendMock).toHaveBeenCalledTimes(1);
+    expect(batchSendMock).toHaveBeenCalledTimes(1);
+    expect(emailsCancelMock).toHaveBeenCalledWith("email_1");
+  });
+
+  it("reuses the simulated receipt for an explicitly keyed retry", async () => {
+    const { sendEmail } = await import("./email.client");
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    await runInEvalWorld("ws-eval", async () => {
+      const first = {
+        ...email("member@example.org"),
+        idempotencyKey: "delivery-1",
+      };
+      const receipt = await sendEmail(first);
+      expect(await sendEmail({ ...first, subject: "Re-rendered" })).toEqual(
+        receipt,
+      );
+      expect(
+        await sendEmail({ ...first, idempotencyKey: "delivery-2" }),
+      ).not.toEqual(receipt);
+    });
+    expect(resendConstructorMock).not.toHaveBeenCalled();
+  });
+
+  it("during a registered eval lane's turn, hands nothing to Resend", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    const { sendEmail, sendEmails, cancelEmail } = await import(
+      "./email.client"
+    );
+    const [one, batch] = await runInEvalWorld("ws-eval", async () => {
+      const sent = await sendEmail(email("real@example.com"));
+      await cancelEmail(sent.id);
+      return [
+        sent,
+        await sendEmails([email("a@example.com"), email("b@example.com")]),
+      ] as const;
+    });
+    expect(one.id).toMatch(/^eval-email-[0-9a-f]{16}$/);
+    expect(batch.map((item) => item.id)).toEqual([
+      expect.stringMatching(/^eval-email-/),
+      expect.stringMatching(/^eval-email-/),
+    ]);
+    expect(emailsSendMock).not.toHaveBeenCalled();
+    expect(batchSendMock).not.toHaveBeenCalled();
+    expect(emailsCancelMock).not.toHaveBeenCalled();
   });
 });
 

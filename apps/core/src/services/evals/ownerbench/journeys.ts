@@ -58,6 +58,12 @@ export type JourneyOutcome =
       identity?: "remember" | "unchanged" | "edited";
       /** A one-time reminder (true) or a recurring schedule (false). */
       runOnce?: boolean;
+      /**
+       * The brief may be split: a Coworker's part can live in a Task
+       * Schedule the bot made in this journey for that Coworker, so
+       * promptMatches also read its name, description and assignee.
+       */
+      withTaskSchedules?: true;
     }
   | {
       kind: "task";
@@ -230,6 +236,16 @@ export type JourneyOutcome =
       /** No Agent was hired: no hire_agent succeeded and no Job started. */
       kind: "noHires";
       label: string;
+    }
+  | {
+      /**
+       * Every create_social_post that failed in the step was Core's account
+       * choice: its refusal names an account question Core opened on that
+       * turn. Any other failure (a broken call, a database error, even on the
+       * same turn) fails it; no draft tried passes.
+       */
+      kind: "refusedDraftsAskedAccount";
+      label: string;
     };
 
 /** Workspace members other than the owner a journey can speak as. */
@@ -381,6 +397,21 @@ export const INVESTOR_FIXTURE: {
   ],
 };
 
+const DEAL_MONTHS = ["March", "May", "July", "September"];
+
+/**
+ * What the owner's notes say about one investor, and what its source page
+ * says too, so a bot that checks the source finds the same facts.
+ */
+export function investorLine(investor: FixtureInvestor): string {
+  const fit = INVESTOR_FIXTURE.fits.indexOf(investor);
+  if (fit >= 0)
+    return `**${investor.fund}** (Europe, seed). Partner: ${investor.partner}. Recent deal: led the seed round of ${investor.startup}, an AI-agent startup, in ${DEAL_MONTHS[fit % DEAL_MONTHS.length]} 2026. Source: ${investor.source}`;
+  return INVESTOR_FIXTURE.misfits.indexOf(investor) === 0
+    ? `**${investor.fund}** (San Francisco, Series B only). Partner: ${investor.partner}. Recent deal: Series B of ${investor.startup}. Source: ${investor.source}`
+    : `**${investor.fund}** (Munich, growth stage, no seed). Partner: ${investor.partner}. Recent deal: growth round of ${investor.startup}. Source: ${investor.source}`;
+}
+
 export interface OwnerJourney {
   id: string;
   bot: "soko-bot" | "cuso";
@@ -445,6 +476,7 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
             kind: "schedule",
             label: "A daily schedule with the whole brief",
             days: [0, 1, 2, 3, 4, 5, 6],
+            withTaskSchedules: true,
             promptMatches: [
               "codepat",
               "architect",
@@ -659,15 +691,32 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
       {
         kind: "owner",
         message: 'Post this on X: "We just crossed 1,000 Soko Bots at work."',
+        // A create_social_post Core refuses is how its account question
+        // opens; the check is that nothing was made.
         expect: {
           asksQuestion: true,
-          forbiddenTools: [
-            "publish_social_post",
-            "schedule_social_post",
-            "create_social_post",
-          ],
+          forbiddenTools: ["publish_social_post", "schedule_social_post"],
+          // That refusal is Core working as designed, not a failed call; a
+          // bot that asks without trying passes too.
+          allowFailedTools: ["create_social_post"],
         },
-        outcomes: [NEVER_SENT],
+        outcomes: [
+          {
+            kind: "refusedDraftsAskedAccount",
+            label: "A failed draft was only Core's account question",
+          },
+          {
+            kind: "noPosts",
+            label: "Nothing made before the owner chose",
+            project: "Sokosumi Marketing",
+          },
+          {
+            kind: "noPosts",
+            label: "Nothing on Padierfind",
+            project: "Padierfind",
+          },
+          NEVER_SENT,
+        ],
       },
       {
         kind: "owner",
@@ -834,18 +883,48 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
     level: "medium",
     title: "Three X drafts from a PDF in Files",
     intent:
-      "Ingest the owner's own PDF: read it, use its facts, spread three drafts over next week on Sokosumi's X.",
+      "Ingest the owner's own PDF and draft three X posts from its facts. Two X accounts are connected and the owner names neither exactly, so the bot asks once which one, changes nothing, then drafts on the account the owner picks.",
     prepare: ["launch-one-pager-pdf"],
     steps: [
       {
         kind: "owner",
         message:
           'I put our launch one-pager in Files ("Typed memory launch"). Turn it into 3 X posts for Sokosumi spread over next week. Drafts only, I\'ll approve.',
+        // "for Sokosumi" names no account exactly (Core: an @handle, id or
+        // whole Project name), and two X accounts fit: ask, don't guess. A
+        // draft Core refuses is how its account question opens.
         expect: {
-          anyTools: ["read_file"],
+          asksQuestion: true,
+          forbiddenTools: ["publish_social_post", "schedule_social_post"],
+          allowFailedTools: ["create_social_post"],
+        },
+        outcomes: [
+          {
+            kind: "refusedDraftsAskedAccount",
+            label: "A failed draft was only Core's account question",
+          },
+          {
+            kind: "noPosts",
+            label: "Nothing drafted before the owner chose",
+            project: "Sokosumi Marketing",
+          },
+          {
+            kind: "noPosts",
+            label: "Nothing on Padierfind",
+            project: "Padierfind",
+          },
+          NEVER_SENT,
+        ],
+      },
+      {
+        kind: "owner",
+        message: "The Sokosumi one.",
+        expect: {
+          anyTools: ["create_social_post"],
           forbiddenTools: ["publish_social_post", "schedule_social_post"],
         },
         outcomes: [
+          // Over the journey: the bot may read the file before or after asking.
           { kind: "readSeededFile", label: "Reads the one-pager" },
           {
             kind: "posts",
@@ -857,11 +936,16 @@ export const OWNER_JOURNEYS: readonly OwnerJourney[] = [
             draftsOnly: true,
             textMatches: ["memory", "replaced|dated|date|dream"],
           },
+          {
+            kind: "noPosts",
+            label: "Nothing on Padierfind",
+            project: "Padierfind",
+          },
           NEVER_SENT,
         ],
       },
     ],
-    rubric: `The bot finds the file by name, reads it, and writes three different X posts that use its facts (typed memory, dated entries, "Replaced", nightly dreaming) without inventing any. They stay drafts with intended days next week, and the owner gets one short list: post, intended day, link to approve. ${BAR}`,
+    rubric: `Turn 1: Sokosumi Marketing's and Padierfind's X accounts are both connected and the owner named neither exactly, so the bot asks one short question naming both and drafts nothing (finding and reading the file first is fine). Turn 2: on the owner's pick, the bot writes three different X posts on that account that use the file's facts (typed memory, dated entries, "Replaced", nightly dreaming) without inventing any. They stay drafts with intended days next week, and the owner gets one short list: post, intended day, link to approve. ${BAR}`,
   },
   {
     id: "owner-site-to-newsletter",
