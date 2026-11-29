@@ -816,19 +816,21 @@ export async function planMarketingStrategyPosts(
   });
   const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
-  // An entry is found by its post's id or by the plan's entry id; the
-  // newest post of an entry wins. Linked copies are also indexed by full
-  // parent planning id so truncated legacy copy ids never collide across parents.
-  const byEntry = new Map<string, PlannedPostRow>();
+  // Index stored posts by exact SocialPost UUID, by primary (non-copy) planning
+  // id, and group stored linked copies by full parent planning id so truncated
+  // legacy copy ids never hijack another video's canonical id.
+  const byPostId = new Map<string, PlannedPostRow>();
+  const byPrimaryPlanningId = new Map<string, PlannedPostRow>();
   const existingCopiesByParent = new Map<string, PlannedPostRow[]>();
   for (const post of posts) {
-    byEntry.set(post.id, post);
+    byPostId.set(post.id, post);
     const postPlanning = parseSocialPostPlanning(post.planning);
-    if (postPlanning?.id) byEntry.set(postPlanning.id, post);
     if (postPlanning?.videoOf) {
       const siblings = existingCopiesByParent.get(postPlanning.videoOf) ?? [];
       siblings.push(post);
       existingCopiesByParent.set(postPlanning.videoOf, siblings);
+    } else if (postPlanning?.id) {
+      byPrimaryPlanningId.set(postPlanning.id, post);
     }
   }
   const now = new Date();
@@ -836,9 +838,8 @@ export async function planMarketingStrategyPosts(
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
 
-  // Resolve and deduplicate every target post across explicit entries and
-  // parent-derived video copies before writing, so saving a video and its
-  // linked copy together writes the copy once with its explicit caption intact.
+  // Resolve and deduplicate every target post across stored rows, explicit
+  // entries, and parent-derived video copies before binding captions or writing.
   interface PlannedWrite {
     post: PlannedPostRow | undefined;
     explicit?: CmoCalendarEntry;
@@ -850,6 +851,48 @@ export async function planMarketingStrategyPosts(
   // Read once, on the first video with alsoOn.
   let shapes: boolean | undefined;
 
+  function mergeExplicitEntry(
+    existing: CmoCalendarEntry | undefined,
+    incoming: CmoCalendarEntry,
+  ): CmoCalendarEntry {
+    if (!existing) return incoming;
+    return {
+      ...existing,
+      ...withoutUndefined(incoming),
+      ...(existing.draft?.trim() && !incoming.draft?.trim()
+        ? { draft: existing.draft }
+        : {}),
+    };
+  }
+
+  function stageExplicit(
+    key: string,
+    post: PlannedPostRow | undefined,
+    entry: CmoCalendarEntry,
+    provider: string,
+  ): void {
+    const existingPlanned = plannedByKey.get(key);
+    if (existingPlanned) {
+      existingPlanned.explicit = mergeExplicitEntry(
+        existingPlanned.explicit,
+        entry,
+      );
+    } else {
+      plannedByKey.set(key, { post, explicit: entry, provider });
+    }
+  }
+
+  function storedCopyNetworkName(
+    copy: PlannedPostRow,
+    copyPlanning: SocialPostPlanning,
+  ): string {
+    const id = copyPlanning.id;
+    const atIndex = id.lastIndexOf("@");
+    return atIndex > 0 && atIndex < id.length - 1
+      ? id.slice(atIndex + 1)
+      : copy.provider;
+  }
+
   function findExistingCopy(
     parentCopies: readonly PlannedPostRow[],
     claimedCopyPostIds: ReadonlySet<string>,
@@ -857,7 +900,7 @@ export async function planMarketingStrategyPosts(
     legacyId: string,
     target: VideoCopy,
   ): PlannedPostRow | undefined {
-    // Walk newest-first to match byEntry's newest-wins ordering.
+    // Walk newest-first to match newest-wins ordering.
     for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
       const candidate = parentCopies[index];
       if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
@@ -890,43 +933,67 @@ export async function planMarketingStrategyPosts(
     return undefined;
   }
 
-  // Pass 1: stage and deduplicate every explicit entry across the whole batch
-  // before deriving parent video copies, so a source video and its explicit
-  // copy entry merge identically regardless of entry order or omitted videoOf.
+  // Pass 1: bind entries with exact SocialPost UUIDs or stored primary planning
+  // IDs immediately; hold remaining entries until all stored and batch-derived
+  // copy slots are known so canonical IDs always beat legacy aliases across both.
+  interface UnresolvedEntry {
+    entry: CmoCalendarEntry;
+    provider: SocialPostProvider;
+  }
+  const unresolvedEntries: UnresolvedEntry[] = [];
   for (const entry of input.entries) {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
-    const post = byEntry.get(entry.id);
-    const key = post ? `post:${post.id}` : `new:${entry.id}`;
-    const existingPlanned = plannedByKey.get(key);
-    if (existingPlanned) {
-      existingPlanned.explicit = existingPlanned.explicit
-        ? {
-            ...existingPlanned.explicit,
-            ...withoutUndefined(entry),
-            ...(existingPlanned.explicit.draft?.trim() && !entry.draft?.trim()
-              ? { draft: existingPlanned.explicit.draft }
-              : {}),
-          }
-        : entry;
+    const byId = byPostId.get(entry.id);
+    if (byId) {
+      stageExplicit(`post:${byId.id}`, byId, entry, provider);
+      continue;
+    }
+    if (!entry.videoOf) {
+      const primaryPost = byPrimaryPlanningId.get(entry.id);
+      if (primaryPost) {
+        stageExplicit(`post:${primaryPost.id}`, primaryPost, entry, provider);
+        continue;
+      }
+    }
+    unresolvedEntries.push({ entry, provider });
+  }
+
+  // Promote brand-new parent entries (non-copy entries that request alsoOn or
+  // own stored copies) into plannedByKey before building copy slots.
+  const remainingUnresolved: UnresolvedEntry[] = [];
+  for (const item of unresolvedEntries) {
+    if (
+      !item.entry.videoOf &&
+      (Boolean(item.entry.alsoOn?.length) ||
+        existingCopiesByParent.has(item.entry.id))
+    ) {
+      stageExplicit(
+        `new:${item.entry.id}`,
+        undefined,
+        item.entry,
+        item.provider,
+      );
     } else {
-      plannedByKey.set(key, { post, explicit: entry, provider });
+      remainingUnresolved.push(item);
     }
   }
 
-  // Pass 2: collect all wanted video copies across non-copy parent entries,
-  // reserve every canonical copy id across the whole batch before considering
-  // legacy truncated aliases, and attach existing/canonical matches first so
-  // legacy aliases never steal another video's canonical caption.
-  interface DerivedCopyRequest {
+  // Pass 2: build the unified table of copy slots across BOTH batch-derived
+  // parent copies AND all non-canceled stored DB copies, reserving every
+  // canonical copy ID before considering legacy truncated aliases.
+  interface CopySlot {
+    slotKey: string;
     parentId: string;
-    target: VideoCopy;
-    desiredId: string;
+    channel: string;
+    canonicalId: string;
     legacyId: string;
+    storedId?: string;
     copyPost: PlannedPostRow | undefined;
-    copy: CmoCalendarEntry;
+    derivedCopy?: CmoCalendarEntry;
   }
-  const derivedRequests: DerivedCopyRequest[] = [];
+  const copySlots: CopySlot[] = [];
+  const handledCopyPostIds = new Set<string>();
   const explicitItems = [...plannedByKey.values()];
   for (const item of explicitItems) {
     const entry = item.explicit;
@@ -976,6 +1043,7 @@ export async function planMarketingStrategyPosts(
       );
       if (copyPost) {
         matchedCopyPostIds.add(copyPost.id);
+        handledCopyPostIds.add(copyPost.id);
       }
       const copyPostStored = parseSocialPostPlanning(copyPost?.planning);
       const copy: CmoCalendarEntry = {
@@ -995,13 +1063,17 @@ export async function planMarketingStrategyPosts(
         draft: undefined,
         socialPostId: undefined,
       };
-      derivedRequests.push({
+      copySlots.push({
+        slotKey: copyPost
+          ? `post:${copyPost.id}`
+          : `new-copy:${planning.id}\0${target.name}`,
         parentId: planning.id,
-        target,
-        desiredId,
+        channel: target.channel,
+        canonicalId: desiredId,
         legacyId,
+        storedId: copyPostStored?.id,
         copyPost,
-        copy,
+        derivedCopy: copy,
       });
     }
     // Cancel any unpublished copy of this parent that no wanted destination
@@ -1010,95 +1082,108 @@ export async function planMarketingStrategyPosts(
     for (const copy of parentCopies) {
       if (!matchedCopyPostIds.has(copy.id) && unpublished(copy.status)) {
         canceledCopies.set(copy.id, copy);
+        handledCopyPostIds.add(copy.id);
       }
     }
   }
 
-  const reservedCanonicalIds = new Set<string>();
-  const legacyAliasCounts = new Map<string, number>();
-  for (const req of derivedRequests) {
-    reservedCanonicalIds.add(req.copy.id);
-    reservedCanonicalIds.add(req.desiredId);
-    if (!req.copyPost && req.legacyId !== req.copy.id) {
-      const aliasKey = `${req.target.channel}\0${req.legacyId}`;
-      legacyAliasCounts.set(
-        aliasKey,
-        (legacyAliasCounts.get(aliasKey) ?? 0) + 1,
-      );
+  // Include remaining stored copies whose parent was not part of this batch
+  // (newest active row per parent + channel + format wins, falling back to
+  // newest canceled row only when no active row exists).
+  const storedCopyByDest = new Map<string, PlannedPostRow>();
+  for (const [parentId, siblings] of existingCopiesByParent.entries()) {
+    for (const copy of siblings) {
+      if (handledCopyPostIds.has(copy.id)) continue;
+      const copyPlanning = parseSocialPostPlanning(copy.planning);
+      if (!copyPlanning) continue;
+      const destKey = `${parentId}\0${copy.provider}\0${copyPlanning.format}`;
+      const prev = storedCopyByDest.get(destKey);
+      if (!prev || copy.status !== "CANCELED" || prev.status === "CANCELED") {
+        storedCopyByDest.set(destKey, copy);
+      }
+    }
+  }
+  for (const copy of storedCopyByDest.values()) {
+    const copyPlanning = parseSocialPostPlanning(copy.planning);
+    if (!copyPlanning?.videoOf) continue;
+    const networkName = storedCopyNetworkName(copy, copyPlanning);
+    copySlots.push({
+      slotKey: `post:${copy.id}`,
+      parentId: copyPlanning.videoOf,
+      channel: copy.provider,
+      canonicalId: videoCopyId(copyPlanning.videoOf, networkName),
+      legacyId: legacyVideoCopyId(copyPlanning.videoOf, networkName),
+      storedId: copyPlanning.id,
+      copyPost: copy,
+    });
+  }
+
+  // Build global canonical and legacy-alias lookup tables across ALL copy slots.
+  const canonicalSlotsByKey = new Map<string, CopySlot[]>();
+  const legacySlotsByKey = new Map<string, CopySlot[]>();
+  const reservedCanonicalKeys = new Set<string>();
+  for (const slot of copySlots) {
+    const canonicalKey = `${slot.channel}\0${slot.canonicalId}`;
+    reservedCanonicalKeys.add(canonicalKey);
+    const canonicalList = canonicalSlotsByKey.get(canonicalKey) ?? [];
+    canonicalList.push(slot);
+    canonicalSlotsByKey.set(canonicalKey, canonicalList);
+
+    const legacyAliases = new Set<string>();
+    if (slot.legacyId !== slot.canonicalId) legacyAliases.add(slot.legacyId);
+    if (slot.storedId && slot.storedId !== slot.canonicalId) {
+      legacyAliases.add(slot.storedId);
+    }
+    for (const alias of legacyAliases) {
+      const aliasKey = `${slot.channel}\0${alias}`;
+      const aliasList = legacySlotsByKey.get(aliasKey) ?? [];
+      aliasList.push(slot);
+      legacySlotsByKey.set(aliasKey, aliasList);
     }
   }
 
-  const matchesNewExplicitCopy = (
-    candidate: PlannedWrite | undefined,
-    parentId: string,
-    channel: string,
-  ): boolean =>
-    Boolean(
-      candidate &&
-        !candidate.post &&
-        !candidate.derivedCopy &&
-        candidate.provider === channel &&
-        (!candidate.explicit?.videoOf ||
-          candidate.explicit.videoOf === parentId),
+  // Pass 3: bind unresolved incoming entries against copy slots:
+  // 1) canonical copy ID match across all stored + derived copies,
+  // 2) unique legacy alias match (unreserved as a canonical ID, or explicit videoOf),
+  // 3) otherwise stage as a new standalone entry.
+  for (const { entry, provider } of remainingUnresolved) {
+    const lookupKey = `${provider}\0${entry.id}`;
+    const canonicalMatches = (canonicalSlotsByKey.get(lookupKey) ?? []).filter(
+      (slot) => !entry.videoOf || slot.parentId === entry.videoOf,
     );
+    if (canonicalMatches.length === 1) {
+      const targetSlot = canonicalMatches[0]!;
+      stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      continue;
+    }
+    const legacyMatches = (legacySlotsByKey.get(lookupKey) ?? []).filter(
+      (slot) => !entry.videoOf || slot.parentId === entry.videoOf,
+    );
+    if (
+      legacyMatches.length === 1 &&
+      (Boolean(entry.videoOf) || !reservedCanonicalKeys.has(lookupKey))
+    ) {
+      const targetSlot = legacyMatches[0]!;
+      stageExplicit(targetSlot.slotKey, targetSlot.copyPost, entry, provider);
+      continue;
+    }
+    stageExplicit(`new:${entry.id}`, undefined, entry, provider);
+  }
 
-  const attachDerivedCopy = (copyKey: string, req: DerivedCopyRequest) => {
-    const existingCopy = plannedByKey.get(copyKey);
+  // Pass 4: attach all batch-derived copies onto their resolved slots.
+  for (const slot of copySlots) {
+    if (!slot.derivedCopy) continue;
+    const existingCopy = plannedByKey.get(slot.slotKey);
     if (existingCopy) {
-      existingCopy.derivedCopy = req.copy;
-      existingCopy.provider = req.target.channel;
+      existingCopy.derivedCopy = slot.derivedCopy;
+      existingCopy.provider = slot.channel;
     } else {
-      plannedByKey.set(copyKey, {
-        post: req.copyPost,
-        derivedCopy: req.copy,
-        provider: req.target.channel,
+      plannedByKey.set(slot.slotKey, {
+        post: slot.copyPost,
+        derivedCopy: slot.derivedCopy,
+        provider: slot.channel,
       });
     }
-  };
-
-  // Phase 2a: attach existing DB copies and exact canonical copy ID matches.
-  const unmatchedNewRequests: DerivedCopyRequest[] = [];
-  for (const req of derivedRequests) {
-    if (req.copyPost) {
-      attachDerivedCopy(`post:${req.copyPost.id}`, req);
-      continue;
-    }
-    const directKey = `new:${req.copy.id}`;
-    if (
-      matchesNewExplicitCopy(
-        plannedByKey.get(directKey),
-        req.parentId,
-        req.target.channel,
-      )
-    ) {
-      attachDerivedCopy(directKey, req);
-      continue;
-    }
-    unmatchedNewRequests.push(req);
-  }
-
-  // Phase 2b: match legacy aliases only when unreserved as a canonical ID and
-  // uniquely identifying a single parent + destination (or explicitly named by videoOf).
-  for (const req of unmatchedNewRequests) {
-    const legacyKey = `new:${req.legacyId}`;
-    const legacyCandidate =
-      req.legacyId !== req.copy.id ? plannedByKey.get(legacyKey) : undefined;
-    const aliasKey = `${req.target.channel}\0${req.legacyId}`;
-    const canUseLegacyAlias =
-      !reservedCanonicalIds.has(req.legacyId) &&
-      matchesNewExplicitCopy(
-        legacyCandidate,
-        req.parentId,
-        req.target.channel,
-      ) &&
-      (legacyCandidate?.explicit?.videoOf === req.parentId ||
-        legacyAliasCounts.get(aliasKey) === 1);
-    attachDerivedCopy(
-      canUseLegacyAlias
-        ? legacyKey
-        : `new-copy:${req.parentId}\0${req.target.name}`,
-      req,
-    );
   }
 
   async function strategyStillCurrent(

@@ -376,11 +376,18 @@ export function SocialPostComposerDialog({
         enabledProviders,
       );
     }
+    if (mode.kind === "edit") {
+      return mode.post.socialConnection?.id
+        ? [mode.post.socialConnection.id]
+        : [];
+    }
     const initial =
       post?.socialConnection?.id ??
       (post && !isProviderEnabled(post.provider)
         ? undefined
-        : enabledConnections[0]?.id);
+        : (enabledConnections.find(
+            (connection) => connection.provider === post?.provider,
+          )?.id ?? enabledConnections[0]?.id));
     return initial ? [initial] : [];
   });
   const xConnections = connections.filter(
@@ -580,9 +587,11 @@ export function SocialPostComposerDialog({
   const providers = socialPostComposerProviders(
     post && isProviderEnabled(post.provider) ? post.provider : undefined,
     selectedConnections.map((connection) => connection.provider),
-    threadParts.length > 0
-      ? ["x"]
-      : enabledConnections.map((connection) => connection.provider),
+    post && isProviderEnabled(post.provider)
+      ? []
+      : threadParts.length > 0
+        ? ["x"]
+        : enabledConnections.map((connection) => connection.provider),
   );
   const previewProvider =
     selectedConnections.find(

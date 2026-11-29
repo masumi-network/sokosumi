@@ -4754,4 +4754,216 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(savedOmitted.provider).toBe("linkedin");
     expect(savedOmitted.text).toBe(han141);
   });
+
+  it("resolves stored copies and incoming entries together across canonical IDs and unique legacy aliases, and prepares media without 409 on accountless LinkedIn null-connection updates (C17)", async () => {
+    const world = await seed();
+
+    // 1A: Seeded historical copy whose truncated planning ID matches a new 57-char video's
+    //     canonical copy ID keeps its authored caption while the new video's copy gets the new caption.
+    const shortId = "m".repeat(57);
+    const longId = `${shortId}older`;
+    await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "instagram",
+        text: "Older parent brief",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: longId,
+          title: "Older parent",
+          format: "reel",
+          shortFormat: "voiceover",
+          script: "Older reel voiceover script with clear hook.",
+          brief: "Older parent brief",
+          alsoOn: ["tiktok"],
+        }),
+      },
+    });
+    const historicalCopy = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+        text: "Older video authored caption.",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(4)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: `${shortId}@tiktok`,
+          title: "Older parent",
+          format: "video",
+          shortFormat: "voiceover",
+          script: "Older reel voiceover script with clear hook.",
+          brief: "Older parent brief",
+          videoOf: longId,
+          textAuthored: true,
+        }),
+      },
+      select: { id: true },
+    });
+
+    const olderReelEntry: CmoCalendarEntry = {
+      ...entry(longId, 4, "instagram", "Older parent brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Older reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const newShortReelEntry: CmoCalendarEntry = {
+      ...entry(shortId, 5, "instagram", "New short parent brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "New short reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    const newShortCopyEntry: CmoCalendarEntry = {
+      ...entry(`${shortId}@tiktok`, 5, "tiktok", "New short parent brief"),
+      format: "video",
+      draft: "Authored caption strictly for the new 57-char reel.",
+      status: "draft",
+    };
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [olderReelEntry, newShortReelEntry, newShortCopyEntry],
+      creator: { userId: world.ownerId },
+    });
+
+    const allTikToksA = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    expect(allTikToksA).toHaveLength(2);
+    const oldAfter = allTikToksA.find((row) => row.id === historicalCopy.id);
+    const newAfter = allTikToksA.find((row) => row.id !== historicalCopy.id);
+    expect(oldAfter?.text).toBe("Older video authored caption.");
+    expect(oldAfter?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: longId,
+      textAuthored: true,
+    });
+    expect(newAfter?.text).toBe(
+      "Authored caption strictly for the new 57-char reel.",
+    );
+    expect(newAfter?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: shortId,
+      textAuthored: true,
+    });
+
+    // 1B: With a single 62-char parent and an existing hashed TikTok copy,
+    //     addressing that copy by its unique legacy alias updates the existing row in place
+    //     with zero duplicate drafts created.
+    const solePrefix = "z".repeat(57);
+    const soleLongId = `${solePrefix}only1`;
+    const soleReel: CmoCalendarEntry = {
+      ...entry(soleLongId, 6, "instagram", "Sole long reel brief"),
+      format: "reel",
+      shortFormat: "voiceover",
+      script: "Sole long reel voiceover script with clear hook.",
+      alsoOn: ["tiktok"],
+    };
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [soleReel],
+      creator: { userId: world.ownerId },
+    });
+    const soleCopyBefore = await prisma.socialPost.findFirstOrThrow({
+      where: {
+        marketingStrategyId: world.baseId,
+        provider: "tiktok",
+        planning: { path: ["videoOf"], equals: soleLongId },
+      },
+      select: { id: true, planning: true },
+    });
+    const soleHashedId = (soleCopyBefore.planning as { id: string }).id;
+    expect(soleHashedId).not.toBe(`${solePrefix}@tiktok`);
+
+    await planMarketingStrategyPosts(prisma, {
+      version: { id: world.baseId, projectId: world.projectId },
+      workspaceId: world.workspaceId,
+      entries: [
+        soleReel,
+        {
+          ...entry(`${solePrefix}@tiktok`, 6, "tiktok", "Sole long reel brief"),
+          format: "video",
+          draft: "Updated caption via unique legacy alias.",
+          status: "draft",
+        },
+      ],
+      creator: { userId: world.ownerId },
+    });
+    const allTikToksB = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: world.baseId, provider: "tiktok" },
+      select: { id: true, text: true, planning: true },
+    });
+    // Still exactly 3 TikTok posts total (2 from 1A + 1 from 1B — zero duplicates).
+    expect(allTikToksB).toHaveLength(3);
+    const soleCopyAfter = allTikToksB.find(
+      (row) => row.id === soleCopyBefore.id,
+    );
+    expect(soleCopyAfter?.text).toBe(
+      "Updated caption via unique legacy alias.",
+    );
+    expect(soleCopyAfter?.planning).toMatchObject({
+      id: soleHashedId,
+      videoOf: soleLongId,
+      textAuthored: true,
+    });
+
+    // 3: updateSocialPost({ socialConnectionId: null, media: [] }) on an already-accountless
+    //    LinkedIn draft runs media preparation + tx update with matching provider "linkedin" (no 409).
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLi = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        marketingStrategyId: world.baseId,
+        socialConnectionId: null,
+        provider: "linkedin",
+        text: han141,
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(7)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        planning: jsonInput({
+          id: "c17-accountless-li-media",
+          title: "Accountless LinkedIn media empty",
+          format: "post",
+          brief: han141,
+        }),
+      },
+      select: { id: true, revision: true },
+    });
+    const updatedAccountless = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: accountlessLi.id,
+      revision: accountlessLi.revision,
+      socialConnectionId: null,
+      media: [],
+    });
+    expect(updatedAccountless.provider).toBe("linkedin");
+    expect(updatedAccountless.text).toBe(han141);
+    const afterAccountless = await prisma.socialPost.findUniqueOrThrow({
+      where: { id: accountlessLi.id },
+      select: { provider: true, text: true, planning: true },
+    });
+    expect(afterAccountless.provider).toBe("linkedin");
+    expect(afterAccountless.text).toBe(han141);
+    expect(
+      postWritten(afterAccountless, planningMetaOf(afterAccountless.planning)),
+    ).toBe(false);
+  });
 });

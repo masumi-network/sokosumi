@@ -4076,6 +4076,64 @@ describe("social posts service", () => {
     expect(post).toMatchObject({ text: "Edited", revision: 1 });
   });
 
+  it("keeps provider linkedin and avoids 409 when updating an already-accountless LinkedIn draft with socialConnectionId: null and media: []", async () => {
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLinkedInDraft = {
+      ...draftPost,
+      provider: "linkedin",
+      socialConnectionId: null,
+      socialConnection: null,
+      text: han141,
+      planning: {
+        id: "li-unassigned",
+        title: "Unassigned LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    };
+    socialPostFindUniqueMock.mockResolvedValueOnce({
+      id: POST_ID,
+      provider: "linkedin",
+      media: [],
+      socialConnectionId: null,
+    });
+    socialPostFindFirstMock
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce(accountlessLinkedInDraft)
+      .mockResolvedValueOnce({ ...accountlessLinkedInDraft, revision: 1 });
+    const { updateSocialPost } = await loadService();
+
+    const post = await updateSocialPost({
+      projectId: PROJECT_ID,
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      organizationId: null,
+      postId: POST_ID,
+      socialConnectionId: null,
+      media: [],
+      revision: 0,
+    });
+
+    expect(post).toMatchObject({
+      provider: "linkedin",
+      text: han141,
+      revision: 1,
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.objectContaining({
+        socialConnectionId: null,
+        text: han141,
+        media: [],
+        revision: { increment: 1 },
+      }),
+    });
+    expect(socialPostUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: POST_ID, revision: 0 },
+      data: expect.not.objectContaining({ provider: "x" }),
+    });
+  });
+
   it("refuses a Soko Bot's edit that adds Markdown", async () => {
     socialPostFindFirstMock.mockResolvedValueOnce(draftPost);
     const { updateSocialPost } = await loadService();

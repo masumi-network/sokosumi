@@ -1619,4 +1619,281 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     expect(linkedA?.text).toBe("Brief A");
     expect(linkedB?.text).toBe("Brief B");
   });
+
+  it("keeps a stored historical copy's caption intact when a new video's canonical copy ID matches the historical truncated ID", async () => {
+    const shortId = "h".repeat(57);
+    const longId = `${shortId}older`;
+    const updatedWrites: {
+      id: string;
+      text?: string;
+      planning?: { id?: string; videoOf?: string; textAuthored?: boolean };
+    }[] = [];
+    const created: {
+      provider: string;
+      text: string;
+      planning: { id: string; videoOf?: string; textAuthored?: boolean };
+    }[] = [];
+
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-long-parent",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "instagram",
+            text: "Older parent brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: longId,
+              title: "Older parent",
+              format: "reel",
+              brief: "Older parent brief",
+              alsoOn: ["tiktok"],
+            },
+          },
+          {
+            id: "post-old-tt",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "tiktok",
+            text: "Older video authored caption",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: `${shortId}@tiktok`,
+              title: "Older parent",
+              format: "video",
+              brief: "Older parent brief",
+              videoOf: longId,
+              textAuthored: true,
+            },
+          },
+        ],
+        updateMany: async (input: {
+          where: { id: string };
+          data: {
+            text?: string;
+            planning?: {
+              id?: string;
+              videoOf?: string;
+              textAuthored?: boolean;
+            };
+          };
+        }) => {
+          updatedWrites.push({ id: input.where.id, ...input.data });
+          return { count: 1 };
+        },
+        createMany: async ({
+          data,
+        }: {
+          data: {
+            provider: string;
+            text: string;
+            planning: { id: string; videoOf?: string; textAuthored?: boolean };
+          }[];
+        }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: longId,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Older parent",
+          brief: "Older parent brief",
+          alsoOn: ["tiktok"],
+          status: "idea",
+        },
+        {
+          id: shortId,
+          date: "2026-12-01",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "New short parent",
+          brief: "New short parent brief",
+          alsoOn: ["tiktok"],
+          status: "idea",
+        },
+        {
+          id: `${shortId}@tiktok`,
+          date: "2026-12-01",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "New short parent",
+          draft: "Authored caption for new 57-char video",
+          status: "draft",
+        },
+      ] as never[],
+    });
+
+    const oldCopyWrite = updatedWrites.find((row) => row.id === "post-old-tt");
+    expect(oldCopyWrite).toBeDefined();
+    expect(oldCopyWrite?.text).toBeUndefined();
+    expect(oldCopyWrite?.planning).toMatchObject({
+      id: `${shortId}@tiktok`,
+      videoOf: longId,
+      textAuthored: true,
+    });
+
+    const newTikTokDrafts = created.filter((row) => row.provider === "tiktok");
+    expect(newTikTokDrafts).toHaveLength(1);
+    expect(newTikTokDrafts[0]).toMatchObject({
+      text: "Authored caption for new 57-char video",
+      planning: expect.objectContaining({
+        id: `${shortId}@tiktok`,
+        videoOf: shortId,
+        textAuthored: true,
+      }),
+    });
+  });
+
+  it("updates an existing hashed TikTok copy in place when addressed by its unique legacy alias without creating a duplicate", async () => {
+    const prefix = "u".repeat(57);
+    const longId = `${prefix}only1`;
+    const hashedId = `${"u".repeat(48)}-12345678@tiktok`;
+
+    const run = async (includeParent: boolean) => {
+      const updatedWrites: {
+        id: string;
+        text?: string;
+        planning?: { id?: string; videoOf?: string; textAuthored?: boolean };
+      }[] = [];
+      const created: unknown[] = [];
+
+      const tx = {
+        socialPost: {
+          findMany: async () => [
+            {
+              id: "post-long-only",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "instagram",
+              text: "Long parent brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: longId,
+                title: "Long parent",
+                format: "reel",
+                brief: "Long parent brief",
+                alsoOn: ["tiktok"],
+              },
+            },
+            {
+              id: "post-hashed-tt",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "tiktok",
+              text: "Long parent brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: hashedId,
+                title: "Long parent",
+                format: "video",
+                brief: "Long parent brief",
+                videoOf: longId,
+              },
+            },
+          ],
+          updateMany: async (input: {
+            where: { id: string };
+            data: {
+              text?: string;
+              planning?: {
+                id?: string;
+                videoOf?: string;
+                textAuthored?: boolean;
+              };
+            };
+          }) => {
+            updatedWrites.push({ id: input.where.id, ...input.data });
+            return { count: 1 };
+          },
+          createMany: async ({ data }: { data: unknown[] }) => {
+            created.push(...data);
+          },
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+
+      const entries = [
+        ...(includeParent
+          ? [
+              {
+                id: longId,
+                date: "2026-11-30",
+                time: "11:00",
+                channel: "instagram",
+                format: "reel",
+                title: "Long parent",
+                brief: "Long parent brief",
+                alsoOn: ["tiktok"],
+                status: "idea",
+              },
+            ]
+          : []),
+        {
+          id: `${prefix}@tiktok`,
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Long parent",
+          draft: "Updated via unique legacy alias",
+          status: "draft",
+        },
+      ];
+
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: entries as never[],
+      });
+
+      expect(created).toHaveLength(0);
+      const copyWrite = updatedWrites.find(
+        (row) => row.id === "post-hashed-tt",
+      );
+      expect(copyWrite).toMatchObject({
+        id: "post-hashed-tt",
+        text: "Updated via unique legacy alias",
+        planning: expect.objectContaining({
+          id: hashedId,
+          videoOf: longId,
+          textAuthored: true,
+        }),
+      });
+    };
+
+    await run(true);
+    await run(false);
+  });
 });

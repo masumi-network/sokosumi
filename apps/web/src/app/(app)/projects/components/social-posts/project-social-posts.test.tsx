@@ -5816,7 +5816,6 @@ describe("ProjectSocialPosts", () => {
         text: "Edited",
         firstComment: "",
         media: [],
-        socialConnectionId: "connection-1",
         revision: 4,
       });
     });
@@ -9070,6 +9069,7 @@ describe("ProjectSocialPosts", () => {
       const post = buildThread({
         status,
         scheduledAt: status === "SCHEDULED" ? IN_AN_HOUR : null,
+        socialConnection: status === "SCHEDULED" ? buildConnection() : null,
       });
       render(
         <ProjectSocialPosts
@@ -10445,6 +10445,78 @@ describe("ProjectSocialPosts", () => {
       projectId: PROJECT_ID,
       postId: accountlessLinkedInDraft.id,
       revision: 2,
+    });
+    expect(payload).not.toHaveProperty("socialConnectionId");
+    expect(payload).not.toHaveProperty("text");
+  });
+
+  it("keeps an unassigned LinkedIn draft unassigned during a comment-only edit even when X is connected", async () => {
+    const user = userEvent.setup();
+    const han141 = `${"汉".repeat(140)}尾`;
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const unassignedLinkedInDraft = buildPost({
+      id: "post-li-unassigned-with-x",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 3,
+      socialConnection: null,
+      canEdit: true,
+      planning: {
+        id: "entry-li-unassigned-with-x",
+        title: "Unassigned LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...unassignedLinkedInDraft,
+        firstComment: "Link in comments.",
+        revision: 4,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX]}
+        posts={[unassignedLinkedInDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, unassignedLinkedInDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "X @sokosumi_x" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+
+    fireEvent.change(within(dialog).getByLabelText("First comment"), {
+      target: { value: "Link in comments." },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: unassignedLinkedInDraft.id,
+      firstComment: "Link in comments.",
+      revision: 3,
     });
     expect(payload).not.toHaveProperty("socialConnectionId");
     expect(payload).not.toHaveProperty("text");

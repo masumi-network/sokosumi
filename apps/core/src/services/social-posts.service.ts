@@ -803,9 +803,7 @@ export async function botSocialPostUpdateProblems(input: {
 
   let providerRaw = post.provider;
   if (input.socialConnectionId === null) {
-    if (post.socialConnectionId !== null) {
-      providerRaw = "x";
-    }
+    providerRaw = post.socialConnectionId === null ? post.provider : "x";
   } else if (input.socialConnectionId !== undefined) {
     const connection = await prisma.projectSocialConnection.findFirst({
       where: { id: input.socialConnectionId, projectId: input.projectId },
@@ -1627,6 +1625,21 @@ interface SocialPostMediaMutationInput {
   threadParts?: SocialPostThreadPartInput[];
 }
 
+function providerWithoutSocialConnection(
+  post: { provider: string; socialConnectionId: string | null } | null,
+  inputSocialConnectionId: string | null | undefined,
+): SocialPostProvider {
+  if (!post) return "x";
+  // Keep the post's network unless an attached account is explicitly detached.
+  if (
+    inputSocialConnectionId === undefined ||
+    (inputSocialConnectionId === null && post.socialConnectionId === null)
+  ) {
+    return requireProvider(post.provider);
+  }
+  return "x";
+}
+
 /** Resolves image adaptations before opening the mutation's database transaction. */
 export async function prepareSocialPostMutationMedia<
   T extends SocialPostMediaMutationInput,
@@ -1663,9 +1676,7 @@ export async function prepareSocialPostMutationMedia<
         (await requireProjectConnection(input.projectId, connectionId, prisma))
           .provider,
       )
-    : post && input.socialConnectionId === undefined
-      ? requireProvider(post.provider)
-      : "x";
+    : providerWithoutSocialConnection(post, input.socialConnectionId);
   const media =
     input.media ?? (post ? parseSocialPostMedia(post.media, post.id) : []);
   if (
@@ -1953,9 +1964,7 @@ export async function updateSocialPost(
       throw badRequest("A scheduled post must keep a social connection");
     }
     data.socialConnectionId = null;
-    if (post.socialConnectionId !== null) {
-      provider = "x";
-    }
+    provider = providerWithoutSocialConnection(post, null);
     subscriptionType = null;
   } else if (input.socialConnectionId !== undefined) {
     const connection =
