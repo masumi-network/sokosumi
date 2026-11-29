@@ -6,11 +6,14 @@ import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import type { EnvVariables, OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireUserAuthContext } from "@/middleware/auth";
+import { resolveCallerNetwork } from "@/middleware/network-scope";
 import { requireWorkspaceContext } from "@/middleware/workspace";
 import { chatResultPreviewSchema } from "@/schemas/chat-result-preview.schema";
 import {
   collectTurnResultSnapshots,
   hydrateChatResultSnapshots,
+  preloadChatResultHydration,
+  turnResultSnapshots,
 } from "@/services/chat-result-preview.service";
 import {
   requireReachableSokoBot,
@@ -67,14 +70,31 @@ async function handle(
       { requestedByUserId: auth.userId, sokoBot: { userId: auth.userId } };
   const turn = await prisma.sokoBotTurn.findFirst({
     where: { id: turnId, ...owner, status: "COMPLETED" },
-    select: { id: true },
+    select: { id: true, network: true },
   });
   if (!turn) throw notFound("Result unavailable");
+  // The stored turn's Network decides, never its cards' tags: on the other
+  // Network the turn is one this caller cannot see (null is a Mainnet turn).
+  if (
+    (turn.network === "preprod" ? "preprod" : "mainnet") !==
+    resolveCallerNetwork(c).network
+  )
+    throw notFound("Result unavailable");
+  const snapshots = turnResultSnapshots(
+    await collectTurnResultSnapshots(turn.id),
+    turn.network,
+  );
   return ok(
     c,
     await hydrateChatResultSnapshots(
-      await collectTurnResultSnapshots(turn.id),
+      snapshots,
       auth.userId,
+      await preloadChatResultHydration(
+        snapshots,
+        auth.userId,
+        prisma,
+        snapshots,
+      ),
     ),
   );
 }

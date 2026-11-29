@@ -24,7 +24,11 @@ import {
   requireJobRead,
   requireTaskReadForWorkspace,
 } from "@/helpers/access-control";
-import { readPreparedResultSnapshots } from "@/helpers/chat-result-metadata";
+import {
+  readMessageResultSnapshots,
+  readMessageSourceTurnId,
+  readPreparedResultSnapshots,
+} from "@/helpers/chat-result-metadata";
 import {
   CMO_REPORT_MESSAGE_PREFIX,
   cmoReportCard,
@@ -222,10 +226,17 @@ export interface ChatResultHydrationScope {
   workspaces: Map<string, ResolvedWorkspace>;
   social: Map<string, SocialHydration>;
   studio: Map<string, StudioHydration>;
+  /** The Preprod snapshots this viewer reads live; every other one shows as saved. */
+  preprodLive: Set<ChatResultSnapshot>;
 }
 
 function emptyHydrationScope(): ChatResultHydrationScope {
-  return { workspaces: new Map(), social: new Map(), studio: new Map() };
+  return {
+    workspaces: new Map(),
+    social: new Map(),
+    studio: new Map(),
+    preprodLive: new Set(),
+  };
 }
 
 /** Org membership is already proven by the workspace query's `members.some`. */
@@ -238,11 +249,16 @@ function canReadProject(workspace: ResolvedWorkspace, viewerUserId: string) {
  * One read per resource kind for a whole result page.
  *
  * An empty id list is not a query: Prisma renders it as `AND 1=0`.
+ *
+ * `preprod` are the page's Preprod snapshots whose turn is Preprod's and whose
+ * request may read Preprod; the viewer's access to their Workspaces is read
+ * once for the page. Without them every Preprod card shows as saved.
  */
 export async function preloadChatResultHydration(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   client: Prisma.TransactionClient = prisma,
+  preprod: ChatResultSnapshot[] = [],
 ): Promise<ChatResultHydrationScope> {
   if (snapshots.length === 0) return emptyHydrationScope();
 
@@ -507,7 +523,15 @@ export async function preloadChatResultHydration(
     }
   }
 
-  return { workspaces, social, studio };
+  return {
+    workspaces,
+    social,
+    studio,
+    preprodLive:
+      preprod.length > 0
+        ? await viewerPreprodSnapshots(preprod, viewerUserId, client)
+        : new Set(),
+  };
 }
 
 /** Membership is checked afresh; a stored workspace id is never an access grant. */
@@ -1146,28 +1170,24 @@ export async function resolveChatResultReference(
 }
 
 /**
- * The Workspaces of these Preprod snapshots in which the viewer may use
- * Preprod. Reads nothing when no snapshot is Preprod's, so a Mainnet card
- * costs no statement.
+ * The Preprod snapshots in whose Workspaces the viewer may use Preprod: one
+ * user and one Workspace read for a whole page. Reads nothing while Preprod is
+ * off or for a page without a Preprod snapshot.
  */
-async function viewerPreprodWorkspaces(
+async function viewerPreprodSnapshots(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
-): Promise<Set<string>> {
-  const ids = [
-    ...new Set(
-      snapshots
-        .filter((snapshot) => snapshot.network === "preprod")
-        .map((snapshot) => snapshot.workspaceId),
-    ),
-  ];
+  client: Prisma.TransactionClient,
+): Promise<Set<ChatResultSnapshot>> {
+  const tagged = snapshots.filter((snapshot) => snapshot.network === "preprod");
+  const ids = [...new Set(tagged.map((snapshot) => snapshot.workspaceId))];
   if (ids.length === 0 || !isPreprodOn()) return new Set();
   const [user, workspaces] = await Promise.all([
-    prisma.user.findUnique({
+    client.user.findUnique({
       where: { id: viewerUserId },
       select: { role: true, preprodEnabled: true },
     }),
-    prisma.workspace.findMany({
+    client.workspace.findMany({
       where: {
         id: { in: ids },
         OR: [
@@ -1181,13 +1201,97 @@ async function viewerPreprodWorkspaces(
       },
     }),
   ]);
-  return new Set(
+  const allowed = new Set(
     workspaces
       .filter((workspace) =>
         canUsePreprodInWorkspace(user ?? {}, user?.role, workspace),
       )
       .map((workspace) => workspace.id),
   );
+  return new Set(
+    tagged.filter((snapshot) => allowed.has(snapshot.workspaceId)),
+  );
+}
+
+/**
+ * A snapshot as the turn that recorded it says: its JSON tag is never the
+ * authority. A Preprod turn's card is Preprod's, any other turn's Mainnet's.
+ */
+function onTurnNetwork(
+  snapshot: ChatResultSnapshot,
+  network: string | null,
+): ChatResultSnapshot {
+  if (network === "preprod")
+    return snapshot.network === "preprod"
+      ? snapshot
+      : { ...snapshot, network: "preprod" };
+  if (snapshot.network === undefined) return snapshot;
+  const { network: _tag, ...mainnet } = snapshot;
+  return mainnet;
+}
+
+/** A turn's result cards on that turn's Network. */
+export function turnResultSnapshots(
+  snapshots: ChatResultSnapshot[],
+  network: string | null,
+): ChatResultSnapshot[] {
+  return snapshots.map((snapshot) => onTurnNetwork(snapshot, network));
+}
+
+/**
+ * Room messages' result cards, each Preprod tag checked against the turn that
+ * posted the message: a Mainnet turn's card is Mainnet's, and a tag no turn
+ * backs shows only its saved card. `preprod` are the cards a viewer with
+ * Preprod access reads live; none for a request that names Mainnet. A page
+ * without a Preprod tag reads no turn.
+ */
+export async function readRoomMessageResults(
+  messages: { id: string; metadata: unknown }[],
+  namesMainnet: boolean,
+): Promise<{
+  messages: { messageId: string; snapshots: ChatResultSnapshot[] }[];
+  preprod: ChatResultSnapshot[];
+}> {
+  const read = messages.map((message) => ({
+    messageId: message.id,
+    turnId: readMessageSourceTurnId(message.metadata),
+    snapshots: readMessageResultSnapshots(message.metadata),
+  }));
+  const turnIds = [
+    ...new Set(
+      read.flatMap(({ turnId, snapshots }) =>
+        turnId && snapshots.some((snapshot) => snapshot.network === "preprod")
+          ? [turnId]
+          : [],
+      ),
+    ),
+  ];
+  const turns = new Map(
+    turnIds.length === 0
+      ? []
+      : (
+          await prisma.sokoBotTurn.findMany({
+            where: { id: { in: turnIds } },
+            select: { id: true, network: true },
+          })
+        ).map((turn) => [turn.id, turn.network]),
+  );
+  const preprod: ChatResultSnapshot[] = [];
+  return {
+    messages: read.map(({ messageId, turnId, snapshots }) => ({
+      messageId,
+      snapshots: snapshots.map((snapshot) => {
+        if (snapshot.network !== "preprod") return snapshot;
+        const network = turnId ? turns.get(turnId) : undefined;
+        if (network === undefined) return snapshot;
+        const checked = onTurnNetwork(snapshot, network);
+        if (checked.network === "preprod" && !namesMainnet)
+          preprod.push(checked);
+        return checked;
+      }),
+    })),
+    preprod,
+  };
 }
 
 export async function hydrateChatResultSnapshots(
@@ -1197,11 +1301,9 @@ export async function hydrateChatResultSnapshots(
   turnScope?: NetworkScope,
 ): Promise<ChatResultPreview[]> {
   const mainnet = createNetworkScope("mainnet");
+  // Without a page's scope every Preprod card shows as saved.
   const resolved =
     scope ?? (await preloadChatResultHydration(snapshots, viewerUserId));
-  const preprodViewer = turnScope
-    ? new Set<string>()
-    : await viewerPreprodWorkspaces(snapshots, viewerUserId);
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
       // A snapshot reads only the Network that recorded it; untagged is Mainnet.
@@ -1218,7 +1320,7 @@ export async function hydrateChatResultSnapshots(
       if (
         !turnScope &&
         snapshot.network === "preprod" &&
-        !preprodViewer.has(snapshot.workspaceId)
+        !resolved.preprodLive.has(snapshot)
       )
         return snapshot.data;
       if (snapshot.data.state === "unavailable") {

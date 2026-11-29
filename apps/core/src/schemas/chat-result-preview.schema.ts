@@ -159,11 +159,8 @@ const chatResultRemovedRecordSchema = z.object({
   kind: chatResultAvailableSchema.shape.kind,
 });
 
-/** Private persisted JSON. Only the protected result endpoints expose its data. */
-export const chatResultSnapshotSchema = z.object({
+const chatResultSnapshotFields = z.object({
   workspaceId: z.string(),
-  /** Set by a Preprod turn only; a snapshot without it is Mainnet's. */
-  network: z.literal("preprod").optional(),
   reference: chatResultReferenceSchema,
   data: z.discriminatedUnion("state", [
     chatResultAvailableSchema,
@@ -171,6 +168,22 @@ export const chatResultSnapshotSchema = z.object({
   ]),
 });
 
-export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotSchema>;
+/** Private persisted JSON. Only the protected result endpoints expose its data. */
+export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotFields> & {
+  /** Set by a Preprod turn only; a snapshot without it is Mainnet's. */
+  network?: "preprod";
+};
+
+/**
+ * Only the exact Preprod marker is kept. Any other `network` value is dropped,
+ * as before the tag existed, so a snapshot that read before still reads.
+ */
+export const chatResultSnapshotSchema = chatResultSnapshotFields
+  .extend({ network: z.unknown().optional() })
+  .transform(
+    ({ network, ...snapshot }): ChatResultSnapshot =>
+      network === "preprod" ? { ...snapshot, network } : snapshot,
+  );
+
 export type ChatResultAvailable = z.infer<typeof chatResultAvailableSchema>;
 export type ChatResultPreview = z.infer<typeof chatResultPreviewSchema>;
