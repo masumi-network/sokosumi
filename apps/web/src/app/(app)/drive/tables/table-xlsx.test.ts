@@ -134,5 +134,7 @@ describe("encodeTableXlsx", () => {
     expect(await sheetName("History")).toBe("Sheet1");
     expect(await sheetName(" history ")).toBe("Sheet1");
     expect(await sheetName("''")).toBe("Sheet1");
+    expect(await sheetName("' 'Q4' '")).toBe("Q4");
+    expect(await sheetName("His\u0007tory")).toBe("Sheet1");
   });
 });

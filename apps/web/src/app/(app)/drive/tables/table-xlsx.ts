@@ -13,16 +13,16 @@ const XLSX_TYPE =
 /** Style ids in `STYLES`: 1 bold header, 2 date, 3 date and time. */
 const STYLES = `${XML}<styleSheet xmlns="${MAIN}"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
+/** Characters XML 1.0 has no place for. */
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
 function escape(text: string): string {
-  return (
-    text
-      // XML 1.0 has no place for most control characters.
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-  );
+  return text
+    .replace(XML_INVALID, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function columnName(index: number): string {
@@ -74,12 +74,13 @@ function cell(ref: string, column: TableColumn, value: unknown): string {
  * apostrophe at either end, and never its reserved `History`.
  */
 function sheetName(title: string): string {
+  // Drop what escape() would drop first, so it cannot uncover History later.
   const name = title
+    .replace(XML_INVALID, "")
     .replace(/[[\]:*?/\\]/g, "")
     .trim()
     .slice(0, 31)
-    .replace(/^'+|'+$/g, "")
-    .trim();
+    .replace(/^[\s']+|[\s']+$/g, "");
   return name && name.toLowerCase() !== "history" ? name : "Sheet1";
 }
 
