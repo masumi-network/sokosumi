@@ -160,8 +160,9 @@ vi.mock("@/helpers/job-purchase-registration", async (load) => {
   return {
     registerJobPurchase: async (
       input: Parameters<typeof actual.registerJobPurchase>[0],
+      scope: Parameters<typeof actual.registerJobPurchase>[1],
     ) => {
-      if (state.useNode) return actual.registerJobPurchase(input);
+      if (state.useNode) return actual.registerJobPurchase(input, scope);
       state.calls.push({ call: "registerJobPurchase", with: input });
     },
   };
@@ -547,6 +548,7 @@ async function observeHire(hire: Hire) {
   try {
     observed = await observing(() =>
       createAgentJobForUser({
+        scope: createNetworkScope("mainnet"),
         owner: { ownerId: USER, organizationId: null, workspaceId: WORKSPACE },
         creator: { kind: "user", userId: USER },
         agentInput: {
@@ -817,23 +819,27 @@ it.skipIf(!enabled)(
           }),
         });
       if (onSplitLayout) {
-        expectCoreLog(
-          "error",
-          "Kept a database schema mismatch out of Sentry",
-          3,
+        // The hire commits on this layout (ticket 25) and posts the same
+        // purchase as today's; the refund is the Job sync's slice (25-5).
+        expect((await hire("hire-free")).status).toBe(201);
+        expect(node.requests).toHaveLength(0);
+        const paid = await hire("hire-v1");
+        expect(paid.status).toBe(201);
+        const today = JSON.parse(
+          readFileSync(
+            new URL("./masumi-mainnet-jobs.http.json", import.meta.url),
+            "utf8",
+          ),
+        ) as unknown[];
+        expect(JSON.parse(JSON.stringify(node.requests))).toEqual(
+          today.slice(0, 1),
         );
-        const statuses = [
-          (await hire("hire-free")).status,
-          (await hire("hire-v1")).status,
-          (
-            await app.request(
-              "https://example.com/v1/jobs/fixture-paid-job/refund",
-              { method: "POST", headers },
-            )
-          ).status,
-        ];
-        expect(statuses).toEqual([500, 500, 500]);
-        expect(node.requests).toEqual([]);
+        const job = (await paid.json()).data;
+        const { createNetworkScope } = await import("@/lib/db/network-scope");
+        const purchase = await createNetworkScope(
+          "mainnet",
+        ).networkDb.jobPurchase.findUnique({ where: { jobId: job.id } });
+        expect(purchase?.jobId).toBe(job.id);
         return;
       }
       expect((await hire("hire-free")).status).toBe(201);

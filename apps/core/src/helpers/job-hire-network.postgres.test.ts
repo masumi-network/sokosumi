@@ -1,0 +1,1347 @@
+/**
+ * The hire on the request's Network (ticket 25), through the real routes
+ * `POST /v1/agents/{id}/jobs` and `POST /v1/tasks/{id}/jobs`, on a private
+ * copy of a real PostgreSQL with a fixed clock: the status and body, the
+ * seller, low-balance and payment-node calls in their order, every statement
+ * Core's pool sent with its bound values, connection and transaction
+ * boundaries, and every row the hire left.
+ *
+ * Today's layout is compared with `job-hire-network.base.json`, which this
+ * file wrote while it ran on `origin/main`'s code (`createAgentJobForUser`,
+ * `registerJobPurchase`, both routes and the bot caller as on `origin/main`):
+ * RECORD_JOB_HIRE_BASE=true RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… pnpm --filter core test src/helpers/job-hire-network.postgres.test.ts
+ * Times and bound values are compared as sent: the clock is fixed, so only
+ * the run's random ids are named, by first appearance.
+ *
+ * On the split layout the same cases are compared with that recording
+ * without their statements (the Job is written in raw SQL there), and the
+ * Preprod hire is proven against the Mainnet one with equal Agent ids.
+ *
+ * Only what leaves Core is stubbed: the seller, the low-balance notice, and
+ * the payment node behind the real Masumi client.
+ */
+import "@hono/zod-openapi";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import * as Sentry from "@sentry/node";
+import { Client, type Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { expectCoreLog } from "@/test/core-log";
+import { copyPostgresTestDatabase } from "@/test/postgres-database-copy";
+import { observing } from "@/test/spend-comparison";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+
+const outside = vi.hoisted(() => ({
+  pools: [] as Pool[],
+  calls: [] as Array<{ call: string; with: unknown }>,
+  seller: {
+    failure: undefined as
+      | undefined
+      | "unreachable"
+      | "ambiguous"
+      | "invalid-response",
+    /** Runs inside the seller's call, before it answers. */
+    during: undefined as undefined | (() => Promise<void>),
+  },
+}));
+
+vi.unmock("@/lib/db/prisma");
+vi.mock("@vercel/functions", async (load) => {
+  const actual = await load<typeof import("@vercel/functions")>();
+  const { observePool } = await import("@/test/spend-comparison");
+  return {
+    ...actual,
+    attachDatabasePool: (pool: Pool) => {
+      outside.pools.push(pool);
+      observePool(pool);
+    },
+  };
+});
+vi.mock("@sokosumi/masumi", async (load) => {
+  const actual = await load<typeof import("@sokosumi/masumi")>();
+  const { ok, err } = await import("neverthrow");
+  const answer = async <T>(value: T) => {
+    await outside.seller.during?.();
+    const kind = outside.seller.failure;
+    return kind ? err({ kind, message: `seller ${kind}` }) : ok(value);
+  };
+  return {
+    ...actual,
+    createAgentClient: () => ({
+      startPaidAgentJob: async (
+        agent: { blockchainIdentifier: string; apiBaseUrl: string },
+        identifierFromPurchaser: string,
+        inputData: unknown,
+      ) => {
+        outside.calls.push({
+          call: "startPaidAgentJob",
+          with: {
+            apiBaseUrl: agent.apiBaseUrl,
+            identifierFromPurchaser,
+            inputData,
+          },
+        });
+        return answer({
+          id: `seller-job-${identifierFromPurchaser}`,
+          input_hash: "input-hash",
+          identifierFromPurchaser,
+          blockchainIdentifier: `purchase-${identifierFromPurchaser}`,
+          payByTime: 1_775_737_949_000,
+          submitResultTime: 1_775_755_949_000,
+          unlockTime: 1_775_773_949_000,
+          externalDisputeUnlockTime: 1_775_784_749_000,
+          agentIdentifier: agent.blockchainIdentifier,
+          sellerVKey: "seller-vkey",
+        });
+      },
+      startFreeAgentJob: async (
+        agent: { apiBaseUrl: string },
+        inputData: unknown,
+      ) => {
+        outside.calls.push({
+          call: "startFreeAgentJob",
+          with: { apiBaseUrl: agent.apiBaseUrl, inputData },
+        });
+        return answer({ id: "free-seller-job" });
+      },
+    }),
+  };
+});
+vi.mock("@/helpers/billing-notifications", async (load) => ({
+  ...(await load<typeof import("@/helpers/billing-notifications")>()),
+  notifyLowBalanceAfterCharge: async (
+    wallet: unknown,
+    scope: { network: string },
+  ) => {
+    outside.calls.push({
+      call: "notifyLowBalanceAfterCharge",
+      with: { wallet, network: scope.network },
+    });
+  },
+}));
+
+const enabled = process.env.RUN_DATABASE_INTEGRATION_TESTS === "true";
+const recording = process.env.RECORD_JOB_HIRE_BASE === "true";
+const basePath = new URL("./job-hire-network.base.json", import.meta.url);
+/** Each layout's Mainnet base: split compares with today's, statements aside. */
+const SETUP_TIMEOUT = 120_000;
+const CASE_TIMEOUT = 60_000;
+
+const clock = new Date("2026-11-29T00:00:00.000Z");
+const CREDIT = 10n ** 10n;
+const CENTS_PER_LOVELACE = 10n ** 4n;
+const ADA = 1_000_000n;
+const ids = {
+  owner: "hire-owner",
+  short: "hire-short",
+  member: "hire-member",
+  seated: "hire-seated",
+  seatless: "hire-seatless",
+  unopted: "hire-unopted",
+  deleted: "hire-deleted",
+  organization: "hire-org",
+  ownerWorkspace: "25400000-0000-4000-8000-000000000001",
+  shortWorkspace: "25400000-0000-4000-8000-000000000002",
+  organizationWorkspace: "25400000-0000-4000-8000-000000000003",
+  unoptedWorkspace: "25400000-0000-4000-8000-000000000004",
+  deletedWorkspace: "25400000-0000-4000-8000-000000000005",
+  bot: "25400000-0000-4000-8000-000000000006",
+  botTask: "hire-bot-task",
+  free: "hire-free",
+  paid: "hire-paid",
+};
+const botToken = "sokoBot_hire_network_personal";
+const MAINNET_AGENT = "https://mainnet-agent.example.test";
+const PREPROD_AGENT = "https://preprod-agent.example.test";
+/** Equal Agent ids, another endpoint and price on Preprod. */
+const PRICE = { mainnet: 3n * ADA, preprod: 5n * ADA };
+
+const body = (prompt = "hello") =>
+  JSON.stringify({
+    inputSchema: {
+      input_data: [{ id: "prompt", type: "string", name: "prompt" }],
+    },
+    inputData: { prompt },
+    name: "Hire network fixture",
+  });
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const PREPROD_KEY = "soko_preprod_";
+/** The user's Preprod key, and the header that names Preprod. */
+const onPreprod = (userId: string) => ({
+  ...bearer(`${PREPROD_KEY}${userId}`),
+  "X-Sokosumi-Network": "preprod",
+});
+const json = { "content-type": "application/json" };
+
+let database: Awaited<ReturnType<typeof copyPostgresTestDatabase>> | undefined;
+let app: ReturnType<
+  typeof import("@/test-fixtures/core-session").createCoreApp
+>;
+let node: { requests: unknown[] };
+const names = testSchemaNames();
+const mainnetSchema = names.DATABASE_SCHEMA_MAINNET || "public";
+const preprodSchema = names.DATABASE_SCHEMA_PREPROD || "public";
+const sharedSchema = names.DATABASE_SCHEMA_SHARED || "public";
+
+async function seedNetwork(network: "mainnet" | "preprod") {
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const { networkDb } = createNetworkScope(network);
+  const apiBaseUrl = network === "mainnet" ? MAINNET_AGENT : PREPROD_AGENT;
+  await networkDb.creditCost.create({
+    data: {
+      id: `hire-cost-${network}`,
+      unit: "lovelace",
+      centsPerUnit: CENTS_PER_LOVELACE,
+      createdAt: clock,
+      updatedAt: clock,
+    },
+  });
+  for (const kind of ["free", "paid"] as const) {
+    await networkDb.agent.create({
+      data: {
+        id: ids[kind],
+        name: `Hire ${kind} Agent on ${network}`,
+        blockchainIdentifier: `${kind}-agent-identifier`,
+        paymentType: kind === "paid" ? "WEB3_CARDANO_V1" : "NONE",
+        isShown: true,
+        uptimeCount: 1,
+        uptimeCheckCount: 1,
+        lastUptimeCheck: clock,
+        apiBaseUrl,
+        description: "Hire network fixture",
+        createdAt: clock,
+        updatedAt: clock,
+        pricing: {
+          create:
+            kind === "paid"
+              ? {
+                  id: `hire-pricing-${network}`,
+                  pricingType: "FIXED",
+                  fixedPricing: {
+                    create: {
+                      id: `hire-fixed-${network}`,
+                      amounts: {
+                        create: {
+                          id: `hire-amount-${network}`,
+                          unit: "lovelace",
+                          amount: PRICE[network],
+                        },
+                      },
+                    },
+                  },
+                }
+              : { id: `hire-free-pricing-${network}`, pricingType: "FREE" },
+        },
+      },
+    });
+  }
+}
+
+async function seed() {
+  const { default: shared } = await import("@/lib/db/prisma");
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  const { hashApiKey } = await import("@/lib/coworker-api-key");
+  for (const [id, workspace, preprodEnabled] of [
+    [ids.owner, ids.ownerWorkspace, true],
+    [ids.short, ids.shortWorkspace, true],
+    [ids.member, null, false],
+    [ids.seated, null, false],
+    [ids.seatless, null, false],
+    [ids.unopted, ids.unoptedWorkspace, false],
+    [ids.deleted, ids.deletedWorkspace, true],
+  ] as const) {
+    await shared.user.create({
+      data: {
+        id,
+        name: id,
+        email: `${id}@example.test`,
+        emailVerified: true,
+        termsAccepted: true,
+        preprodEnabled,
+        createdAt: clock,
+        updatedAt: clock,
+        ...(workspace && { workspace: { create: { id: workspace } } }),
+      },
+    });
+    await shared.apikey.create({
+      data: {
+        id,
+        referenceId: id,
+        key: createHash("sha256").update(id).digest("base64url"),
+        enabled: true,
+        rateLimitEnabled: false,
+        createdAt: clock,
+        updatedAt: clock,
+      },
+    });
+    // A Preprod key of the same user: a key names its Network.
+    if (onSplitLayout) {
+      await shared.apikey.create({
+        data: {
+          id: `${id}-preprod`,
+          referenceId: id,
+          prefix: PREPROD_KEY,
+          key: createHash("sha256")
+            .update(`${PREPROD_KEY}${id}`)
+            .digest("base64url"),
+          enabled: true,
+          rateLimitEnabled: false,
+          createdAt: clock,
+          updatedAt: clock,
+        },
+      });
+    }
+  }
+  await shared.organization.create({
+    data: {
+      id: ids.organization,
+      name: "Hire network",
+      slug: ids.organization,
+      preprodEnabled: true,
+      createdAt: clock,
+      workspace: { create: { id: ids.organizationWorkspace } },
+      members: {
+        create: [
+          {
+            id: "hire-member-membership",
+            userId: ids.member,
+            role: "owner",
+            seatAssignedAt: clock,
+          },
+          {
+            id: "hire-seated-membership",
+            userId: ids.seated,
+            role: "member",
+            seatAssignedAt: clock,
+          },
+          {
+            id: "hire-seatless-membership",
+            userId: ids.seatless,
+            role: "member",
+          },
+        ],
+      },
+    },
+  });
+  await shared.subscription.create({
+    data: {
+      id: "hire-subscription",
+      plan: "standard",
+      referenceId: ids.organization,
+      status: "active",
+      seats: 3,
+      periodStart: new Date(clock.getTime() - 86_400_000),
+      periodEnd: new Date(clock.getTime() + 30 * 86_400_000),
+    },
+  });
+  await shared.sokoBot.create({
+    data: { id: ids.bot, userId: ids.owner, workspaceId: ids.ownerWorkspace },
+  });
+  await shared.coworkerApiKey.create({
+    data: {
+      id: "hire-bot-key",
+      sokoBotId: ids.bot,
+      keyHash: await hashApiKey(botToken),
+      keyStart: botToken.slice(0, 12),
+      lastUsedAt: clock,
+    },
+  });
+  await shared.task.create({
+    data: {
+      id: ids.botTask,
+      name: "Hire network Task",
+      ownerId: ids.owner,
+      workspaceId: ids.ownerWorkspace,
+      assigneeSokoBotId: ids.bot,
+      status: "READY",
+      createdAt: clock,
+      updatedAt: clock,
+    },
+  });
+  await seedNetwork("mainnet");
+  if (onSplitLayout) await seedNetwork("preprod");
+  // Mainnet credits only: the member has none, as on Preprod no one has.
+  const { networkDb } = createNetworkScope("mainnet");
+  for (const [userId, cents] of [
+    [ids.owner, 50n * CREDIT],
+    [ids.short, CREDIT],
+    [ids.deleted, 50n * CREDIT],
+  ] as const) {
+    await networkDb.transaction.create({
+      data: {
+        id: `hire-grant-${userId}`,
+        amount: cents,
+        userId,
+        createdAt: clock,
+        updatedAt: clock,
+        sourceCreditBucket: {
+          create: {
+            id: `hire-bucket-${userId}`,
+            amount: cents,
+            userId,
+            createdAt: clock,
+            updatedAt: clock,
+            expiresAt: new Date(clock.getTime() + 20 * 86_400_000),
+          },
+        },
+      },
+    });
+  }
+}
+
+if (enabled) {
+  beforeAll(async () => {
+    const source =
+      process.env.POSTGRES_TEST_TEMPLATE_URL ?? process.env.DATABASE_URL;
+    if (!source) throw new Error("The hire comparison needs PostgreSQL");
+    database = await copyPostgresTestDatabase(source, "job_hire_test");
+    vi.stubEnv("DATABASE_URL", database.url);
+    vi.stubEnv("DATABASE_URL_UNPOOLED", database.url);
+    vi.stubEnv("NETWORK", "Mainnet");
+    vi.stubEnv("NETWORK_PREPROD_ENABLED", onSplitLayout ? "true" : "false");
+    await seed();
+    const { createCoreApp } = await import("@/test-fixtures/core-session");
+    const { stubMasumiSyncHttp } = await import("@/test/masumi-sync-http");
+    app = createCoreApp();
+    node = stubMasumiSyncHttp();
+  }, SETUP_TIMEOUT);
+  afterAll(async () => {
+    try {
+      vi.unstubAllGlobals();
+      await Promise.all(outside.pools.map((pool) => pool.end()));
+    } finally {
+      vi.unstubAllEnvs();
+      await database?.drop();
+    }
+  }, SETUP_TIMEOUT);
+}
+
+/** A connection of its own, outside Core's pool: adds no statement. */
+async function direct<T>(work: (client: Client) => Promise<T>): Promise<T> {
+  if (!database) throw new Error("No database copy");
+  const client = new Client({ connectionString: database.url });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Every row a hire can write, on one Network's schema. */
+async function networkRows(client: Client, schema: string) {
+  const all = async (table: string, order = `"createdAt", id`) =>
+    (
+      await client.query(
+        `SELECT * FROM "${schema}"."${table}" ORDER BY ${order}`,
+      )
+    ).rows;
+  return {
+    jobs: await all("Job"),
+    events: await all("jobEvent"),
+    inputs: await all("jobInput"),
+    purchases: await all("jobPurchase"),
+    transactions: await all("Transaction"),
+    consumptions: await all("credit_consumption"),
+    buckets: (
+      await client.query(
+        `SELECT id, amount FROM "${schema}"."credit_bucket" ORDER BY id`,
+      )
+    ).rows,
+    agents: (
+      await client.query(
+        `SELECT id, "jobCount", "updatedAt" FROM "${schema}"."Agent" ORDER BY id`,
+      )
+    ).rows,
+  };
+}
+
+async function rowsLeft() {
+  return direct(async (client) => ({
+    mainnet: await networkRows(client, mainnetSchema),
+    ...(onSplitLayout && {
+      preprod: await networkRows(client, preprodSchema),
+    }),
+    users: (
+      await client.query(`SELECT id FROM "${sharedSchema}"."user" ORDER BY id`)
+    ).rows,
+  }));
+}
+
+/** The purchaser identifiers the file's hires drew, in that order. */
+const purchasers: string[] = [];
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+
+/**
+ * Plain data with the run's random values named: the purchaser identifier
+ * the hire drew (from the seller's call), then every UUID by first
+ * appearance. Times stay as they were: the clock is fixed.
+ */
+function named(value: unknown): unknown {
+  let text = JSON.stringify(value, (_key, item) =>
+    typeof item === "bigint" ? `${item}n` : item,
+  );
+  for (const call of outside.calls) {
+    const identifier = (call.with as { identifierFromPurchaser?: string })
+      .identifierFromPurchaser;
+    if (identifier && !purchasers.includes(identifier))
+      purchasers.push(identifier);
+  }
+  for (const [index, identifier] of purchasers.entries())
+    text = text.replaceAll(identifier, `<purchaser ${index + 1}>`);
+  const made = new Map<string, string>();
+  text = text.replace(UUID, (id) => {
+    if (!made.has(id)) made.set(id, `<id ${made.size + 1}>`);
+    return made.get(id) ?? id;
+  });
+  return JSON.parse(text);
+}
+
+/**
+ * The statements in the order sent, in phases: each transaction whole, in
+ * its own order from BEGIN to COMMIT or ROLLBACK, and the autocommit
+ * statements sent between two transactions as one group, sorted, because
+ * the catalog's reads go out at once on several connections and arrive in
+ * any order. Text and bound values as sent.
+ */
+function sent(log: Awaited<ReturnType<typeof observing>>["log"]) {
+  type One = { sql: string; values: unknown[] };
+  const phases: Array<{ transaction: One[] } | { autocommit: One[] }> = [];
+  const open = new Map<number, One[]>();
+  let group: One[] = [];
+  const flush = () => {
+    if (group.length === 0) return;
+    const key = (one: One) => JSON.stringify(one);
+    phases.push({
+      autocommit: group.sort((a, b) =>
+        key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0,
+      ),
+    });
+    group = [];
+  };
+  for (const { connection, text, values } of log) {
+    const one = { sql: text.replace(/\s+/g, " ").trim(), values };
+    const transaction = open.get(connection);
+    if (/^BEGIN\b/i.test(one.sql)) {
+      flush();
+      const started = [one];
+      open.set(connection, started);
+      phases.push({ transaction: started });
+    } else if (transaction) {
+      transaction.push(one);
+      if (/^(COMMIT|ROLLBACK)\b/i.test(one.sql)) open.delete(connection);
+    } else {
+      group.push(one);
+    }
+  }
+  flush();
+  return phases;
+}
+
+interface Observed {
+  status: number;
+  body: unknown;
+  outside: unknown;
+  node: unknown;
+  rows: unknown;
+  statements?: unknown;
+  [more: string]: unknown;
+}
+
+/** One request, observed: its answer, calls, statements and rows. */
+async function observe(
+  request: () => Promise<Response> | Response,
+  { fixedClock = true }: { fixedClock?: boolean } = {},
+): Promise<Observed> {
+  outside.calls = [];
+  node.requests.length = 0;
+  vi.mocked(Sentry.captureException).mockClear();
+  if (fixedClock) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clock);
+  }
+  try {
+    const { outcome, log } = await observing(async () => {
+      const response = await request();
+      return { status: response.status, body: await response.json() };
+    });
+    const sentry = vi
+      .mocked(Sentry.captureException)
+      .mock.calls.map(([error]) => {
+        const { name, message, code } = error as {
+          name?: string;
+          message?: string;
+          code?: string;
+        };
+        return { name, code, message: message?.split("\n").at(-1) };
+      });
+    return named({
+      ...outcome,
+      outside: outside.calls,
+      node: node.requests,
+      sentry,
+      statements: sent(log),
+      rows: await rowsLeft(),
+    }) as Observed;
+  } finally {
+    if (fixedClock) vi.useRealTimers();
+  }
+}
+
+function recorded(): Record<string, Observed> {
+  return existsSync(basePath)
+    ? (JSON.parse(readFileSync(basePath, "utf8")) as Record<string, Observed>)
+    : {};
+}
+
+/**
+ * Today's layout: equal to `origin/main`'s recording, statement for
+ * statement. The split layout: equal to it without the statements.
+ */
+function expectAsOnMain(
+  name: string,
+  observed: Observed,
+  /** What the split layout reports to Sentry where it differs from today's. */
+  split?: { sentry: unknown },
+) {
+  if (recording) {
+    if (onSplitLayout) throw new Error("Record on today's layout only");
+    writeFileSync(
+      basePath,
+      `${JSON.stringify({ ...recorded(), [name]: observed }, null, 2)}\n`,
+    );
+    return;
+  }
+  const base = recorded()[name];
+  if (!base) throw new Error(`The base file has no case "${name}"`);
+  if (!onSplitLayout) {
+    expect(observed).toEqual(base);
+    return;
+  }
+  const { statements: _here, rows: hereRows, ...here } = observed;
+  const { statements: _there, rows: thereRows, ...there } = base;
+  if (split) {
+    expect(here.sentry).toEqual(split.sentry);
+    here.sentry = there.sentry;
+  }
+  expect(renamed(here)).toEqual(renamed(there));
+  const { preprod, ...mainnetRows } = hereRows as Record<string, unknown>;
+  expect(renamed(mainnetRows)).toEqual(renamed(thereRows));
+  // A Mainnet hire leaves Preprod's tables as the fixture made them.
+  expect(preprod).toEqual(preprodAtStart);
+}
+
+/** Ids renumbered by first appearance, for a comparison without statements. */
+function renamed(value: unknown): unknown {
+  const made = new Map<string, string>();
+  return JSON.parse(
+    JSON.stringify(value).replace(/<id \d+>/g, (id) => {
+      if (!made.has(id)) made.set(id, `<id ${made.size + 1}>`);
+      return made.get(id) ?? id;
+    }),
+  );
+}
+
+let preprodAtStart: unknown;
+
+const hire = (
+  agent: string,
+  headers: Record<string, string>,
+  prompt?: string,
+) =>
+  app.request(`https://example.com/v1/agents/${agent}/jobs`, {
+    method: "POST",
+    headers: { ...json, ...headers },
+    body: body(prompt),
+  });
+
+describe.skipIf(!enabled)("the hire on the request's Network", () => {
+  beforeAll(async () => {
+    if (onSplitLayout) preprodAtStart = named((await rowsLeft()).preprod);
+  });
+
+  it(
+    "hires a free Agent without the Network header",
+    async () => {
+      expectAsOnMain(
+        "free hire, no header",
+        await observe(() => hire(ids.free, bearer(ids.owner))),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires a free Agent with the Mainnet header",
+    async () => {
+      expectAsOnMain(
+        "free hire, Mainnet header",
+        await observe(() =>
+          hire(ids.free, {
+            ...bearer(ids.owner),
+            "X-Sokosumi-Network": "mainnet",
+          }),
+        ),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires a paid Agent without the Network header",
+    async () => {
+      expectAsOnMain(
+        "paid hire, no header",
+        await observe(() => hire(ids.paid, bearer(ids.owner))),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires a paid Agent with the Mainnet header",
+    async () => {
+      expectAsOnMain(
+        "paid hire, Mainnet header",
+        await observe(() =>
+          hire(ids.paid, {
+            ...bearer(ids.owner),
+            "X-Sokosumi-Network": "mainnet",
+          }),
+        ),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "hires for a Task as its Soko Bot",
+    async () => {
+      expectAsOnMain(
+        "Task hire by its Soko Bot",
+        await observe(() =>
+          app.request(`https://example.com/v1/tasks/${ids.botTask}/jobs`, {
+            method: "POST",
+            headers: { ...json, ...bearer(botToken) },
+            body: JSON.stringify({
+              ...JSON.parse(body()),
+              agentId: ids.paid,
+            }),
+          }),
+        ),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses a paid hire the credits cannot cover, before the seller",
+    async () => {
+      expectAsOnMain(
+        "too few credits",
+        await observe(() => hire(ids.paid, bearer(ids.short))),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses a paid hire of a paid Organization's member without credits",
+    async () => {
+      expectAsOnMain(
+        "member without credits",
+        await observe(() =>
+          hire(ids.paid, {
+            ...bearer(ids.member),
+            "X-Organization-Slug": ids.organization,
+          }),
+        ),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses a hire of a paid Organization's member without a Seat, before the seller",
+    async () => {
+      expectAsOnMain(
+        "member without a Seat",
+        await observe(() =>
+          hire(ids.free, {
+            ...bearer(ids.seatless),
+            "X-Organization-Slug": ids.organization,
+          }),
+        ),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "refuses a hire whose Seat is revoked during the seller's call, at commit",
+    async () => {
+      outside.seller.during = () =>
+        direct(async (client) => {
+          await client.query(
+            `UPDATE "${sharedSchema}"."member" SET "seatAssignedAt" = NULL WHERE id = $1`,
+            ["hire-seated-membership"],
+          );
+        });
+      try {
+        expectAsOnMain(
+          "Seat revoked during the seller's call",
+          await observe(() =>
+            hire(ids.free, {
+              ...bearer(ids.seated),
+              "X-Organization-Slug": ids.organization,
+            }),
+          ),
+        );
+      } finally {
+        outside.seller.during = undefined;
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  for (const failure of [
+    "unreachable",
+    "ambiguous",
+    "invalid-response",
+  ] as const) {
+    it(
+      `answers a paid hire whose seller is ${failure}`,
+      async () => {
+        outside.seller.failure = failure;
+        const logged =
+          failure === "invalid-response"
+            ? expectCoreLog(
+                "error",
+                "A seller started a job that Sokosumi will not track",
+              )
+            : expectCoreLog("warn", "A seller's start_job call failed");
+        try {
+          const observed = await observe(() =>
+            hire(ids.paid, bearer(ids.owner)),
+          );
+          expectAsOnMain(`seller ${failure}`, {
+            ...observed,
+            logged: logged.map(({ why, fix }) => ({ why, fix })),
+          });
+        } finally {
+          outside.seller.failure = undefined;
+        }
+      },
+      CASE_TIMEOUT,
+    );
+  }
+
+  it(
+    "answers a hire whose hirer is deleted during the seller's call",
+    async () => {
+      outside.seller.during = () =>
+        direct(async (client) => {
+          await client.query(
+            `DELETE FROM "${sharedSchema}"."user" WHERE id = $1`,
+            [ids.deleted],
+          );
+        });
+      try {
+        expectAsOnMain(
+          "hirer deleted during the seller's call",
+          await observe(() => hire(ids.paid, bearer(ids.deleted))),
+        );
+      } finally {
+        outside.seller.during = undefined;
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "waits behind a 6.25 s lock on the Job's Agent, as on origin/main",
+    async () => {
+      let waited = false;
+      let held: Promise<void> | undefined;
+      outside.seller.during = async () => {
+        // Taken before the seller answers, held 6.25 s, then released.
+        let locked!: () => void;
+        const lockTaken = new Promise<void>((resolve) => {
+          locked = resolve;
+        });
+        held = direct(async (client) => {
+          await client.query("BEGIN");
+          await client.query(
+            `SELECT id FROM "${mainnetSchema}"."Agent" WHERE id = $1 FOR UPDATE`,
+            [ids.paid],
+          );
+          locked();
+          const until = performance.now() + 6_250;
+          while (performance.now() < until) {
+            const waiting = await client.query(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+               WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+                 AND datname = current_database()`,
+            );
+            if ((waiting.rows[0] as { n: number }).n > 0) waited = true;
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+          await client.query("ROLLBACK");
+        });
+        await lockTaken;
+      };
+      // The split layout's raw write meets the expired transaction as P2028,
+      // a transient failure kept out of Sentry; origin/main's nested create
+      // met it as P2003 on its event insert, which Sentry gets. Same answer
+      // and rows.
+      const logged = onSplitLayout
+        ? expectCoreLog(
+            "warn",
+            "Kept a transient external failure out of Sentry",
+          )
+        : [];
+      try {
+        const started = performance.now();
+        const observed = await observe(() => hire(ids.paid, bearer(ids.owner)));
+        const elapsed = performance.now() - started;
+        await held;
+        expectAsOnMain(
+          "6.25 s lock on the Agent",
+          {
+            ...observed,
+            // The blocker and its waiter were both seen.
+            waited,
+            endedBeforeTheRelease: elapsed < 6_250,
+          },
+          onSplitLayout ? { sentry: [] } : undefined,
+        );
+        expect(logged).toHaveLength(onSplitLayout ? 1 : 0);
+      } finally {
+        outside.seller.during = undefined;
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  for (const [name, request] of [
+    ["OPTIONS", { method: "OPTIONS" }],
+    ["PUT", { method: "PUT", headers: { ...json, ...bearer(ids.owner) } }],
+    [
+      "an unknown Network header",
+      {
+        method: "POST",
+        headers: {
+          ...json,
+          ...bearer(ids.owner),
+          "X-Sokosumi-Network": "testnet",
+        },
+        body: body(),
+      },
+    ],
+  ] as const) {
+    it(
+      `answers ${name} on the hire route`,
+      async () => {
+        expectAsOnMain(
+          `route answers ${name}`,
+          await observe(async () => {
+            const response = await app.request(
+              `https://example.com/v1/agents/${ids.paid}/jobs`,
+              request as RequestInit,
+            );
+            // OPTIONS and a refused method may answer without a body.
+            const text = await response.text();
+            return Response.json({ status: response.status, text });
+          }),
+        );
+      },
+      CASE_TIMEOUT,
+    );
+  }
+
+  // Ticket 25's one change on today's layout: the route hands the hire the
+  // request's scope, which refuses Preprod while Preprod is off (as every Job
+  // route since #8598). origin/main hired on Mainnet here (its recording).
+  it.skipIf(onSplitLayout)(
+    "refuses an explicit Preprod header while Preprod is off, before any Network read",
+    async () => {
+      const observed = await observe(() =>
+        hire(ids.paid, {
+          ...bearer(ids.owner),
+          "X-Sokosumi-Network": "preprod",
+        }),
+      );
+      if (recording) {
+        expectAsOnMain(
+          "main only: Preprod header while Preprod is off",
+          observed,
+        );
+        return;
+      }
+      expect(observed.status).toBe(403);
+      expect(observed.body).toEqual(
+        expect.objectContaining({ error: "Forbidden", kind: "preprod_off" }),
+      );
+      expect(observed.outside).toEqual([]);
+      expect(observed.node).toEqual([]);
+      const before = recorded()["route answers an unknown Network header"];
+      expect(observed.rows).toEqual(before?.rows);
+    },
+    CASE_TIMEOUT,
+  );
+});
+
+/** Both Networks' rows as stored, for a before-and-after comparison. */
+const bothNetworks = () =>
+  direct(async (client) => ({
+    mainnet: await networkRows(client, mainnetSchema),
+    preprod: await networkRows(client, preprodSchema),
+  }));
+
+/** A CHECK PostgreSQL applies to new rows only, for the length of `work`. */
+async function refusing<T>(
+  table: string,
+  check: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const name = "hire_refuses_the_row";
+  await direct((client) =>
+    client.query(
+      `ALTER TABLE ${table} ADD CONSTRAINT "${name}" CHECK (${check}) NOT VALID`,
+    ),
+  );
+  try {
+    return await work();
+  } finally {
+    await direct((client) =>
+      client.query(`ALTER TABLE ${table} DROP CONSTRAINT "${name}"`),
+    );
+  }
+}
+
+describe.runIf(enabled && onSplitLayout)(
+  "a hire on Preprod beside Mainnet's, on the split layout",
+  () => {
+    const organization = { "X-Organization-Slug": ids.organization };
+    const member = { ...bearer(ids.member), ...organization };
+    const preprodMember = { ...onPreprod(ids.member), ...organization };
+
+    it(
+      "hires the Preprod Agent of an equal id, at its endpoint and price, for a member without credits",
+      async () => {
+        const before = await bothNetworks();
+        const observed = await observe(() => hire(ids.paid, preprodMember));
+        const after = await bothNetworks();
+        expect(observed.status).toBe(201);
+        const job = (observed.body as { data: Record<string, unknown> }).data;
+        // The quoted price of the Preprod Agent, which took no credits.
+        expect({ credits: job.credits, ownerId: job.ownerId }).toEqual({
+          credits: 5,
+          ownerId: ids.member,
+        });
+        expect(
+          (observed.outside as Array<{ call: string; with: unknown }>).map(
+            ({ call, with: input }) => [
+              call,
+              (input as { apiBaseUrl?: string }).apiBaseUrl,
+            ],
+          ),
+        ).toEqual([["startPaidAgentJob", PREPROD_AGENT]]);
+        expect(
+          (observed.node as Array<{ url: string; credential: string }>).map(
+            ({ url, credential }) => [url, credential],
+          ),
+        ).toEqual([
+          ["https://preprod.example.com/payment/purchase", "preprod payment"],
+        ]);
+        // The hire's and the purchase's transactions: no balance preflight
+        // where no credits are charged.
+        expect(
+          (observed.statements as Array<Record<string, unknown>>).filter(
+            (phase) => "transaction" in phase,
+          ),
+        ).toHaveLength(2);
+        expect(after.mainnet).toEqual(before.mainnet);
+        const [debit, ...moreDebits] = after.preprod.transactions;
+        const [created, ...moreJobs] = after.preprod.jobs;
+        expect({ moreDebits, moreJobs }).toEqual({
+          moreDebits: before.preprod.transactions,
+          moreJobs: before.preprod.jobs,
+        });
+        expect(debit?.amount).toBe(String(-PRICE.preprod * CENTS_PER_LOVELACE));
+        expect(created).toMatchObject({
+          transactionId: debit?.id,
+          ownerId: ids.member,
+          organizationId: ids.organization,
+          agentApiBaseUrl: PREPROD_AGENT,
+        });
+        expect(after.preprod.consumptions).toEqual([]);
+        expect(after.preprod.buckets).toEqual([]);
+        expect(
+          after.preprod.purchases.map(({ jobId }) => jobId as string),
+        ).toEqual([created?.id]);
+        expect(
+          after.preprod.events.map(({ jobId, status }) => [jobId, status]),
+        ).toEqual([[created?.id, "INITIATED"]]);
+        expect(
+          after.preprod.agents.map(({ id, jobCount }) => [id, jobCount]),
+        ).toEqual([
+          [ids.free, 0],
+          [ids.paid, 1],
+        ]);
+
+        // Read back through Job detail and events on its Network only.
+        const read = (path: string, headers: Record<string, string>) =>
+          app.request(`https://example.com/v1/jobs/${created?.id}${path}`, {
+            headers,
+          });
+        const detail = await read("", preprodMember);
+        expect(detail.status).toBe(200);
+        expect((await detail.json()).data.id).toBe(created?.id);
+        const events = await read("/events", preprodMember);
+        expect(events.status).toBe(200);
+        expect((await read("", member)).status).toBe(404);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "hires a free Preprod Agent with no debit",
+      async () => {
+        const before = await bothNetworks();
+        const observed = await observe(() =>
+          hire(ids.free, onPreprod(ids.owner)),
+        );
+        const after = await bothNetworks();
+        expect(observed.status).toBe(201);
+        expect(observed.outside).toEqual([
+          {
+            call: "startFreeAgentJob",
+            with: { apiBaseUrl: PREPROD_AGENT, inputData: { prompt: "hello" } },
+          },
+        ]);
+        expect(after.mainnet).toEqual(before.mainnet);
+        expect(after.preprod.transactions).toEqual(before.preprod.transactions);
+        expect(after.preprod.jobs).toHaveLength(before.preprod.jobs.length + 1);
+        expect(after.preprod.jobs.at(-1)).toMatchObject({
+          jobType: "FREE",
+          transactionId: null,
+          ownerId: ids.owner,
+        });
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "refuses a Preprod hire without access before the seller and any Network row",
+      async () => {
+        const before = await bothNetworks();
+        const observed = await observe(() =>
+          hire(ids.paid, onPreprod(ids.unopted)),
+        );
+        expect(observed.status).toBe(403);
+        expect(observed.body).toEqual(
+          expect.objectContaining({ kind: "preprod_access_required" }),
+        );
+        expect({ outside: observed.outside, node: observed.node }).toEqual({
+          outside: [],
+          node: [],
+        });
+        expect(await bothNetworks()).toEqual(before);
+      },
+      CASE_TIMEOUT,
+    );
+
+    for (const [network, failingAt, table, check] of [
+      ["mainnet", "the Job, after the debit", "Job", "false"],
+      [
+        "mainnet",
+        "the Agent's counter, after the Job's event and input",
+        "Agent",
+        `"jobCount" < 0`,
+      ],
+      ["preprod", "the Job, after the recorded price", "Job", "false"],
+      [
+        "preprod",
+        "the Agent's counter, after the Job's event and input",
+        "Agent",
+        `"jobCount" < 0`,
+      ],
+    ] as const) {
+      it(
+        `rolls a ${network} hire back whole when ${failingAt} fails`,
+        async () => {
+          const schema = network === "mainnet" ? mainnetSchema : preprodSchema;
+          const before = await bothNetworks();
+          const observed = await refusing(`"${schema}"."${table}"`, check, () =>
+            observe(() =>
+              hire(
+                ids.paid,
+                network === "preprod"
+                  ? onPreprod(ids.owner)
+                  : bearer(ids.owner),
+              ),
+            ),
+          );
+          expect(observed.status).toBe(500);
+          // The seller's job is the one side effect that survives: it was
+          // started before the local transaction, as on today's layout.
+          expect(
+            (observed.outside as Array<{ call: string }>).map(
+              ({ call }) => call,
+            ),
+          ).toEqual(["startPaidAgentJob"]);
+          expect(observed.node).toEqual([]);
+          expect(await bothNetworks()).toEqual(before);
+        },
+        CASE_TIMEOUT,
+      );
+    }
+  },
+);
+
+const HIRES = 1_000;
+
+/**
+ * What 1,000 hires leave in their ids and times, on both layouts, compared
+ * with origin/main's (today's layout): each id's time against its row's
+ * creation time, the order of ids against the order of the hires, the Job's,
+ * event's and input's ids and times against each other, and a page walk by
+ * (createdAt, id) across rows of one millisecond.
+ */
+async function idsOfHires(fixed: boolean) {
+  const { createAgentJobForUser } = await import("@/helpers/job");
+  const { createNetworkScope } = await import("@/lib/db/network-scope");
+  if (fixed) {
+    // Ahead of every id this process took: the uuid package's v7 keeps the
+    // latest millisecond it saw, so a clock set back would date ids later.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.now() + 86_400_000));
+  }
+  const hired: string[] = [];
+  try {
+    for (let index = 0; index < HIRES; index += 1) {
+      const job = await createAgentJobForUser({
+        scope: createNetworkScope("mainnet"),
+        owner: {
+          ownerId: ids.owner,
+          organizationId: null,
+          workspaceId: ids.ownerWorkspace,
+        },
+        creator: { kind: "user", userId: ids.owner },
+        agentInput: {
+          agentId: ids.free,
+          inputData: { prompt: `hire ${index}` },
+          inputSchema: {
+            input_data: [{ id: "prompt", type: "string", name: "prompt" }],
+          },
+          name: `Id order ${fixed}`,
+        },
+      });
+      hired.push(job.id);
+    }
+  } finally {
+    if (fixed) vi.useRealTimers();
+  }
+  const time = (id: string) =>
+    Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
+  return direct(async (client) => {
+    const rows = (
+      await client.query(
+        `SELECT j.id, j."createdAt" AS "jobAt", j."updatedAt" AS "jobUpdatedAt",
+                e.id AS "eventId", e."createdAt" AS "eventAt", e."updatedAt" AS "eventUpdatedAt",
+                i.id AS "inputId", i."createdAt" AS "inputAt", i."updatedAt" AS "inputUpdatedAt"
+         FROM "${mainnetSchema}"."Job" j
+         JOIN "${mainnetSchema}"."jobEvent" e ON e."jobId" = j.id
+         JOIN "${mainnetSchema}"."jobInput" i ON i."eventId" = e.id
+         WHERE j.id = ANY($1::text[])`,
+        [hired],
+      )
+    ).rows as Array<Record<string, string>>;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const inOrder = hired.map((id) => byId.get(id) ?? { id: "" });
+    const pages: string[] = [];
+    let cursor: { at: Date; id: string } | undefined;
+    for (;;) {
+      const page = (
+        await client.query(
+          `SELECT id, "createdAt" FROM "${mainnetSchema}"."Job"
+           WHERE id = ANY($1::text[])
+             AND ($2::timestamp IS NULL OR ("createdAt", id) < ($2::timestamp, $3::text))
+           ORDER BY "createdAt" DESC, id DESC LIMIT 37`,
+          [hired, cursor?.at ?? null, cursor?.id ?? null],
+        )
+      ).rows as Array<{ id: string; createdAt: Date }>;
+      if (page.length === 0) break;
+      pages.push(...page.map(({ id }) => id));
+      const last = page.at(-1);
+      cursor = last && { at: last.createdAt, id: last.id };
+    }
+    const ms = (value: unknown) => (value as Date).getTime();
+    return {
+      rows: rows.length,
+      // Rows whose id carries a later time than their creation time.
+      idTimeAfterCreation: inOrder.filter(
+        (row) =>
+          time(row.id) > ms(row.jobAt) ||
+          time(row.eventId) > ms(row.eventAt) ||
+          time(row.inputId) > ms(row.inputAt),
+      ).length,
+      idsInHireOrder: [...hired].sort().join() === hired.join(),
+      jobBeforeEventBeforeInput: inOrder.every(
+        (row) => row.id < row.eventId && row.eventId < row.inputId,
+      ),
+      oneInstantPerHire: inOrder.every((row) =>
+        [
+          row.jobUpdatedAt,
+          row.eventAt,
+          row.eventUpdatedAt,
+          row.inputAt,
+          row.inputUpdatedAt,
+        ].every((at) => ms(at) === ms(row.jobAt)),
+      ),
+      allInOneMillisecond:
+        new Set(inOrder.map((row) => ms(row.jobAt))).size === 1,
+      pagesWalkTheHiresBackwards: pages.join() === [...hired].reverse().join(),
+    };
+  });
+}
+
+describe.skipIf(!enabled)("the ids and times of 1,000 hires", () => {
+  for (const fixed of [false, true]) {
+    it(
+      `are as on origin/main with a ${fixed ? "fixed" : "running"} clock`,
+      async () => {
+        const seen = await idsOfHires(fixed);
+        if (recording) {
+          if (onSplitLayout) throw new Error("Record on today's layout only");
+          writeFileSync(
+            basePath,
+            `${JSON.stringify({ ...recorded(), [`ids, ${fixed ? "fixed" : "running"} clock`]: seen }, null, 2)}\n`,
+          );
+          return;
+        }
+        const base = recorded()[`ids, ${fixed ? "fixed" : "running"} clock`];
+        // A running clock puts the hires in several milliseconds, or one.
+        // origin/main's Prisma ids can carry a later time than the row
+        // (`idTimeAfterCreation` in the base, a count that varies by run);
+        // the split layout's ids are taken before the row time: none.
+        const {
+          allInOneMillisecond: _here,
+          idTimeAfterCreation,
+          ...here
+        } = seen;
+        const {
+          allInOneMillisecond: _there,
+          idTimeAfterCreation: _onMain,
+          ...there
+        } = base as unknown as typeof seen;
+        expect(here).toEqual(there);
+        if (fixed) expect(seen.allInOneMillisecond).toBe(true);
+        if (onSplitLayout) expect(idTimeAfterCreation).toBe(0);
+      },
+      HIRES * 200,
+    );
+  }
+});

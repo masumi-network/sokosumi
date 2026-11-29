@@ -7,6 +7,10 @@ import type {
 } from "@sokosumi/masumi/schemas";
 import { masumiClients } from "@/clients/masumi";
 import { transformPurchaseToJobUpdate } from "@/helpers/purchase";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning } from "@/lib/evlog";
 
@@ -67,9 +71,13 @@ export interface RegisterJobPurchaseOptions {
  *
  * The job survives a failure here. It carries no purchase, so it follows the
  * payment-failed credit-refund path.
+ *
+ * `scope` is the Job's Network: its payment node takes the purchase, and its
+ * tables keep the answer.
  */
 export async function registerJobPurchase(
   params: RegisterJobPurchaseParams,
+  scope: NetworkScope,
   options: RegisterJobPurchaseOptions = {},
 ): Promise<void> {
   const sleep = options.sleep ?? sleepMs;
@@ -83,7 +91,7 @@ export async function registerJobPurchase(
     attempt += 1
   ) {
     attemptsMade = attempt;
-    const result = await masumiClients("mainnet").payment.createPurchase(
+    const result = await masumiClients(scope.network).payment.createPurchase(
       params.agentBlockchainIdentifier,
       params.startJobResponse,
       params.inputData,
@@ -94,7 +102,11 @@ export async function registerJobPurchase(
     if (result.isOk()) {
       const purchaseData = transformPurchaseToJobUpdate(result.value);
       await jobPurchaseRepository
-        .createJobPurchase({ jobId: params.jobId, ...purchaseData }, prisma)
+        .createJobPurchase(
+          { jobId: params.jobId, ...purchaseData },
+          // Today's layout keeps origin/main's client.
+          networkUsesSharedSchema() ? prisma : scope.networkDb,
+        )
         .catch((error) => {
           Sentry.captureException(error);
         });

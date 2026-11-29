@@ -639,8 +639,13 @@ function spent(answer: Sent, network: NetworkName): string[] {
 const ONE_CREDIT = `-${convertCreditsToCents(1)}`;
 
 /** A credit cost of 1 credit per unit, removed with the fixture. */
-async function creditCost(loaded: Loaded, world: World, unit: string) {
-  const scope = loaded.createNetworkScope("mainnet");
+async function creditCost(
+  loaded: Loaded,
+  world: World,
+  unit: string,
+  network: "mainnet" | "preprod" = "mainnet",
+) {
+  const scope = loaded.createNetworkScope(network);
   const existing = await scope.networkDb.creditCost.findFirst({
     where: { unit },
   });
@@ -1396,8 +1401,24 @@ describe.runIf(enabled && onSplitLayout)(
             expect(node.requests).toHaveLength(2);
             const before = await world.ledger();
             const id = randomUUID();
+            // Ticket 25: the hire is on the request's Network, no longer
+            // refused by it. An Agent Preprod's catalog does not hold is not
+            // found there, before any booking or send.
+            await creditCost(loaded, world, "lovelace", "preprod");
+            const hired = await loaded.app.request(
+              `${ORIGIN}/v1/agents/${id}/jobs`,
+              {
+                method: "POST",
+                headers: {
+                  ...preprod,
+                  authorization: `Bearer ${keys.preprod}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify(job),
+              },
+            );
+            expect(hired.status).toBe(404);
             for (const [path, body, token, kind] of [
-              [`/v1/agents/${id}/jobs`, job, keys.preprod, "network_mismatch"],
               [
                 `/v1/jobs/${id}/refund`,
                 undefined,
