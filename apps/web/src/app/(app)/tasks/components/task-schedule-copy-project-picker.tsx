@@ -202,7 +202,10 @@ export function TaskScheduleCopyProjectPicker({
       }}
       title={t("copyToProjectTitle")}
       description={t("copyToProjectDescription")}
-      commandProps={{ shouldFilter: false }}
+      commandProps={{
+        shouldFilter: false,
+        label: tNewTask("projectSearchPlaceholder"),
+      }}
     >
       <CommandInput
         placeholder={tNewTask("projectSearchPlaceholder")}

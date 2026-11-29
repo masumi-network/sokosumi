@@ -1,9 +1,11 @@
 import { capabilitiesForClassification } from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
+import * as envConfig from "@/config/env";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import { databaseNow } from "@/lib/db/database-now";
 import {
   type ClassifierContextSummary,
+  CMO_CLASSIFIER_VERSION,
   classifierAttemptTimeoutMs,
   JevTurnClassifier,
   type RouteEvaluator,
@@ -11,6 +13,7 @@ import {
   SOKO_BOT_ROUTE_MODEL,
   unwrapTitleTags,
 } from "@/lib/soko-bot/classifier";
+import { evaluationClassifierContext } from "@/lib/soko-bot/evaluation-dispatch";
 import { expectCoreLogWhys } from "@/test/core-log";
 import { jevRoute } from "@/test/jev-routes";
 
@@ -678,5 +681,170 @@ describe("failing closed", () => {
     expect(result.failed).toBe(false);
     expect(result.classification.route).toBe("CLARIFY");
     expect(result.classification.unsureRoute).toBeUndefined();
+  });
+});
+
+describe("R11-A opt-in CMO routing (cmoRouting)", () => {
+  it("keeps personal-assistant v3 questions and version when cmoRouting is omitted or false", async () => {
+    const defaultQ = routeQuestions(false);
+    const explicitOffQ = routeQuestions(false, { cmoRouting: false });
+    expect(explicitOffQ).toEqual(defaultQ);
+    expect(defaultQ.route.instructions).toContain(
+      "personal project-manager assistant",
+    );
+
+    const evaluate = answering(jevRoute("MANAGE_WORK"));
+    const result = await new JevTurnClassifier(evaluate).classify(
+      "Push the launch posts to Thursday.",
+      EMPTY_CONTEXT,
+    );
+    expect(result.version).toBe("soko-bot-classifier-jev-seo-v3");
+    expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBeUndefined();
+  });
+
+  it("uses CMO-aware route, writeScope, and complexity criteria when cmoRouting is true", () => {
+    const baseQ = routeQuestions(false);
+    const cmoQ = routeQuestions(false, { cmoRouting: true });
+    const cmoPendingQ = routeQuestions(true, { cmoRouting: true });
+
+    expect(Object.keys(cmoQ.route.criteria)).toEqual(
+      Object.keys(baseQ.route.criteria),
+    );
+    expect(cmoQ.route.instructions).toContain("Chief Marketing Officer");
+    expect(cmoQ.route.instructions).not.toContain(
+      "personal project-manager assistant",
+    );
+    expect(cmoQ.route.criteria.MANAGE_WORK).toMatch(/Brand Brain/i);
+    expect(cmoQ.route.criteria.MANAGE_WORK).toMatch(/strategy/i);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/brainstorming/i);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/refuses or postpones/i);
+    expect(cmoQ.route.instructions).toMatch(/declining an audit/i);
+    expect(cmoQ.route.instructions).toMatch(/withholding publication/i);
+    // Partial refusals classify remaining work by its own route (e.g. DELEGATE_TASK), not hardcoded MANAGE_WORK.
+    expect(cmoQ.route.instructions).toMatch(/DELEGATE_TASK/);
+    expect(cmoQ.route.criteria.CLARIFY).toMatch(/own route/i);
+    expect(cmoQ.route.criteria.DELEGATE_TASK).toMatch(/declines or holds/i);
+    // Jev only sees message, previousReply, and pendingProposals — never claim it can inspect saved Project state.
+    expect(cmoQ.route.instructions).toMatch(/only see the message/i);
+    expect(cmoQ.route.instructions).not.toMatch(
+      /existing strategy and calendar context|existing business context/i,
+    );
+    expect(cmoQ.route.criteria.CLARIFY).not.toMatch(
+      /existing strategy and calendar context|existing business context/i,
+    );
+    expect(cmoQ.complexity.criteria.COMPLEX).toMatch(/content calendar/i);
+    expect(cmoPendingQ).toHaveProperty("confirmsPending");
+    expect(cmoPendingQ).toHaveProperty("withdrawsPending");
+
+    // General marketing concepts only — never benchmark journey, brand, or dev utterance phrasing.
+    const serialized = JSON.stringify(cmoPendingQ).toLowerCase();
+    for (const forbidden of [
+      "owner-cuso",
+      "ownerbench",
+      "codepat",
+      "hiltl",
+      "instagram",
+      "youtube",
+      "tiktok",
+      "linkedin",
+      "use it",
+      "fit it in",
+      "do more on a channel",
+      "what is working",
+      "ok do that",
+      "fix that thing",
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("preserves cmoRouting through preview evaluation filtering while keeping record restrictions", async () => {
+    const allowedTaskId = "11111111-1111-4111-8111-111111111111";
+    const otherTaskId = "22222222-2222-4222-8222-222222222222";
+    const sha = "a".repeat(40);
+    const branch = "exp/neon4-r11a-cmo-routing";
+    const allowance = JSON.stringify({
+      reservationId: "33333333-3333-4333-8333-333333333333",
+      userId: "user_1",
+      botId: "44444444-4444-4444-8444-444444444444",
+      branch,
+      sourceSha: sha,
+      taskIds: [allowedTaskId],
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+
+    const baseEnv = envConfig.getEnv();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("VERCEL_GIT_COMMIT_SHA", sha);
+    vi.stubEnv("VERCEL_GIT_COMMIT_REF", branch);
+    const envSpy = vi.spyOn(envConfig, "getEnv").mockReturnValue({
+      ...baseEnv,
+      NETWORK: "Preprod",
+      SOKO_BOT_EVALUATION_ALLOWANCE: allowance,
+      SOKO_BOT_PROACTIVE_PAUSED: true,
+    });
+    try {
+      const filtered = evaluationClassifierContext({
+        ...EMPTY_CONTEXT,
+        cmoRouting: true,
+        projectIds: ["proj_1"],
+        taskIds: [allowedTaskId, otherTaskId],
+      });
+      expect(filtered.cmoRouting).toBe(true);
+      expect(filtered.projectIds).toEqual([]);
+      expect(filtered.taskIds).toEqual([allowedTaskId]);
+
+      const evaluate = answering(jevRoute("MANAGE_WORK"));
+      const result = await new JevTurnClassifier(evaluate).classify(
+        "Update our pricing facts across upcoming drafts",
+        {
+          ...EMPTY_CONTEXT,
+          cmoRouting: true,
+          projectIds: ["proj_1"],
+          taskIds: [allowedTaskId, otherTaskId],
+        },
+      );
+      expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe(true);
+      expect(result.version).toBe(CMO_CLASSIFIER_VERSION);
+    } finally {
+      envSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    expect(process.env.VERCEL_ENV).not.toBe("undefined");
+    expect(process.env.VERCEL_GIT_COMMIT_SHA).not.toBe("undefined");
+    expect(process.env.VERCEL_GIT_COMMIT_REF).not.toBe("undefined");
+  });
+
+  it("forwards cmoRouting and stamps CMO_CLASSIFIER_VERSION across success, empty, and error paths", async () => {
+    const evaluate = answering(jevRoute("MANAGE_WORK"));
+    const ok = await new JevTurnClassifier(evaluate).classify(
+      "I made a video, use it: https://example.com/demo",
+      { ...EMPTY_CONTEXT, cmoRouting: true },
+    );
+    expect(evaluate.mock.calls[0]?.[0].cmoRouting).toBe(true);
+    expect(ok.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(ok.classification.route).toBe("MANAGE_WORK");
+
+    const empty = await new JevTurnClassifier(evaluate).classify("   ", {
+      ...EMPTY_CONTEXT,
+      cmoRouting: true,
+    });
+    expect(empty.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(empty.classification.route).toBe("CLARIFY");
+
+    expectCoreLogWhys(
+      "warn",
+      "The Soko Bot classifier failed, so the request became a clarification",
+      ["The routing model call failed, or its answer did not parse"],
+    );
+    const failed = await new JevTurnClassifier(async () => {
+      throw new Error("timeout");
+    }).classify("Update our Brand Brain voice", {
+      ...EMPTY_CONTEXT,
+      cmoRouting: true,
+    });
+    expect(failed.failed).toBe(true);
+    expect(failed.version).toBe(CMO_CLASSIFIER_VERSION);
+    expect(failed.classification.route).toBe("CLARIFY");
   });
 });

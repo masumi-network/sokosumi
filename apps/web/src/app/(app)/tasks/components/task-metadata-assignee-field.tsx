@@ -134,8 +134,15 @@ export function TaskMetadataAssigneeField({
         </TooltipTrigger>
         <TooltipContent side="left">{ariaLabel}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="start" className="w-72 p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        className="w-72 p-0"
+        aria-label={labels.assignee}
+      >
+        <Command
+          label={t("change")}
+          defaultValue={selected?.id ?? UNASSIGNED_VALUE}
+        >
           <CommandInput
             autoFocus
             hideIcon

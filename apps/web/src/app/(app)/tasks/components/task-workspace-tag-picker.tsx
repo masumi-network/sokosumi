@@ -24,7 +24,6 @@ import {
   workspaceTagsQueryKey,
 } from "@/queries/workspace-tags";
 import { COMPOSER_PILL_CLASS } from "./task-composer-pill";
-import { JevTagIndicator } from "./task-draft-tags";
 import { TaskTagCatalogProvider } from "./task-tag-catalog";
 import { TaskTagColorSelect } from "./task-tag-color-select";
 import {
@@ -41,7 +40,6 @@ import { WorkspaceTagSuggestions } from "./task-workspace-tag-suggestions";
 
 interface TaskWorkspaceTagPickerProps {
   children?: ReactNode;
-  liveAutomaticIds?: ReadonlySet<string>;
   activeOrganizationId: string | null;
   selected: TaskWorkspaceTag[];
   onChange: (tags: TaskWorkspaceTag[]) => void;
@@ -124,7 +122,6 @@ function TagPicker(props: TaskWorkspaceTagPickerProps) {
             key={tag.id}
             className="gap-1"
           >
-            {props.liveAutomaticIds?.has(tag.id) && <JevTagIndicator />}
             <span className="truncate">{tag.displayName}</span>
             <TaskTagRemoveButton
               name={tag.displayName}
@@ -175,6 +172,7 @@ function TagPicker(props: TaskWorkspaceTagPickerProps) {
               data-task-form-portal=""
               align="start"
               className="w-72 space-y-2"
+              aria-label={t("label")}
             >
               {open && (
                 <TagChoices

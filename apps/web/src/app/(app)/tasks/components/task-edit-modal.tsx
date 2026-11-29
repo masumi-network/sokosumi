@@ -67,6 +67,16 @@ export function TaskEditModal({
       title={title}
       cancelLabel={labels.cancel}
       isDismissDisabled={isDismissDisabled}
+      // Radix focuses the first button, Cancel, so Enter or Space right after
+      // opening closed the dialog. Start in the title instead.
+      onOpenAutoFocus={(event) => {
+        const title = (
+          event.currentTarget as HTMLElement | null
+        )?.querySelector<HTMLElement>("#task-name");
+        if (!title) return;
+        event.preventDefault();
+        title.focus();
+      }}
     >
       <TaskForm
         // Next keeps a closed edit route mounted but hidden, with the draft

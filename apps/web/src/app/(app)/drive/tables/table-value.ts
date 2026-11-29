@@ -1,4 +1,5 @@
 import type { TableColumn, TableRow } from "@sokosumi/core-client";
+import { XLSX_CELL_ERROR } from "./table-xlsx";
 
 const INPUT_ERRORS = {
   "A row is limited to 64 KB of values and sources": "errors.rowSize",
@@ -8,6 +9,7 @@ const INPUT_ERRORS = {
   "CSV exceeds 5 MB": "errors.csvLimit",
   "CSV exceeds 100 columns": "errors.csvColumns",
   "CSV exceeds 10,000 rows": "errors.csvRows",
+  [XLSX_CELL_ERROR]: "errors.xlsxCell",
   "Unexpected CSV quote": "errors.csv",
   "Unexpected text after CSV quote": "errors.csv",
   "Unclosed CSV quote": "errors.csv",

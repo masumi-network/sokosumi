@@ -162,8 +162,15 @@ export function TaskMetadataProjectField({
           </TooltipTrigger>
           <TooltipContent side="left">{ariaLabel}</TooltipContent>
         </Tooltip>
-        <PopoverContent align="start" className="w-72 p-0">
-          <Command className="**:data-[slot=command-list]:max-h-72">
+        <PopoverContent
+          align="start"
+          className="w-72 p-0"
+          aria-label={labels.project}
+        >
+          <Command
+            className="**:data-[slot=command-list]:max-h-72"
+            label={t("change")}
+          >
             <CommandInput
               autoFocus
               hideIcon

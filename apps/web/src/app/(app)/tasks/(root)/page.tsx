@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import { calendarUrl } from "@/app/calendar/calendar-url";
+import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
 import { TasksPageSkeletonHost } from "@/app/tasks/components/tasks-page-skeleton-host";
 import { TasksPendingVendorGrantBannerSlot } from "@/app/tasks/components/tasks-pending-vendor-grant-banner-slot";
 import { TasksSearchParamsProvider } from "@/app/tasks/components/tasks-search-params";
@@ -153,6 +154,12 @@ async function TasksPageContent({ searchParams }: TasksPageProps) {
 
   return (
     <div className="w-full">
+      {/* Screen readers land here on arrival; the sidebar already shows where. */}
+      <TaskTitleHeading
+        focusKey="tasks"
+        title={t("Page.title")}
+        className="sr-only"
+      />
       <RefreshPrefetchedPage />
       <Suspense fallback={null}>
         <TasksPendingVendorGrantBannerSlot
