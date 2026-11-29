@@ -11,9 +11,10 @@
  * any row is written or any node is called (29-3b; 29-3c opens Preprod); a
  * payload that names Preprod is never charged on Mainnet.
  *
- * Split layout only. Today's layout keeps `origin/main`'s check against
- * `NETWORK`: `post.test.ts`, `helpers/task-credits-spend.postgres.test.ts`.
- * SPLIT_LAYOUT_RUN=must-pass RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… DATABASE_SCHEMA_*=… pnpm --filter core test src/routes/v1/tasks/[id]/events/post-network-source.postgres.test.ts
+ * Today's layout keeps `origin/main`'s check against `NETWORK`, with Preprod
+ * off (Core refuses to start there with it on): its 27 slots assert the
+ * answers, rows and node calls `origin/main`'s code gives.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-network-source.postgres.test.ts
  */
 // First: schemas built before this module loads have no `.openapi`, and the
 // `/v1` router needs it on the ones `@sokosumi/utils` exports.
@@ -92,14 +93,12 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 
 /**
  * With a directory, every slot's answer, rows and node calls are written
- * there, and the file also runs on today's layout, where it only records:
- * the comparison of a release with `origin/main` (both run this file).
+ * there: the comparison of a release with `origin/main` (both run this file).
  */
 const MATRIX_DIR = process.env.TASK_PAYMENT_MATRIX_DIR;
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
-  Boolean(process.env.DATABASE_URL?.startsWith("postgres")) &&
-  (onSplitLayout || Boolean(MATRIX_DIR));
+  Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
 const observed: Record<string, unknown> = {};
 
 const SETUP_TIMEOUT = 60_000;
@@ -209,6 +208,39 @@ function expected(
   return { status: 201, charged: true };
 }
 
+/**
+ * `origin/main`'s answer on today's layout, Preprod off: a source is checked
+ * against the deployment's `NETWORK`, and a charge is Mainnet's, its claim
+ * tagged with that `NETWORK`.
+ */
+function expectedToday(
+  deployment: "Mainnet" | "Preprod",
+  payload: Payload,
+  header?: Net,
+): { status: number; message?: string } {
+  const named =
+    payload === "V1 Preprod" || payload === "V2 Preprod"
+      ? "Preprod"
+      : payload === "V1 Mainnet" || payload === "V2"
+        ? "Mainnet"
+        : undefined;
+  if (header === "preprod")
+    return { status: 422, message: "Preprod is switched off" };
+  if (named && named !== deployment)
+    return {
+      status: 422,
+      message: `Key: masumiPayment.PaymentSource.network - PaymentSource.network must match server network (${deployment})`,
+    };
+  // Only Mainnet's V2 source is purchase-ready in this fixture.
+  if (payload === "V2 Preprod")
+    return {
+      status: 422,
+      message:
+        "The selected Cardano V2 payment source is not purchase-ready on this deployment",
+    };
+  return { status: 201 };
+}
+
 describe.runIf(enabled).each(
   (["unset", "Mainnet", "Preprod"] as const).flatMap((label) =>
     // Core refuses to start on today's layout while Preprod is on.
@@ -218,7 +250,7 @@ describe.runIf(enabled).each(
     ).map((preprod) => [label, preprod] as const),
   ),
 )(
-  "A Task payment's PaymentSource on the split layout, NETWORK %s, Preprod %s",
+  "A Task payment's PaymentSource, NETWORK %s, Preprod %s",
   (label, preprod) => {
     const deploymentNetwork = label === "unset" ? undefined : label;
     let loaded: Awaited<ReturnType<typeof load>>;
@@ -505,15 +537,36 @@ describe.runIf(enabled).each(
           rows: found,
           node: [...outside.node],
         };
-        if (!onSplitLayout) return;
+        const charged = convertCreditsToCents(-1);
+        const none = { debits: [], claims: [] };
+        const cardano = payload !== "credits";
+        if (!onSplitLayout) {
+          const deployment = deploymentNetwork ?? "Preprod";
+          const want = expectedToday(deployment, payload, header);
+          expect({
+            status: answer.status,
+            kind,
+            message: answer.body.message,
+          }).toEqual({ ...want, kind: undefined });
+          const paid = want.status === 201;
+          expect(found).toEqual({
+            mainnet: paid
+              ? {
+                  debits: [charged],
+                  claims: [{ network: deployment, status: "PURCHASED" }],
+                }
+              : none,
+            events: paid ? ["mainnet"] : [],
+            task: "RUNNING",
+          });
+          expect(outside.node).toEqual(paid ? ["mainnet"] : []);
+          return;
+        }
         const want = expected(preprod, payload, header);
         expect(
           [answer.status, want.kind && kind],
           JSON.stringify(answer.body),
         ).toEqual([want.status, want.kind]);
-        const charged = convertCreditsToCents(-1);
-        const none = { debits: [], claims: [] };
-        const cardano = payload !== "credits";
         expect(found).toEqual(
           want.charged
             ? {
