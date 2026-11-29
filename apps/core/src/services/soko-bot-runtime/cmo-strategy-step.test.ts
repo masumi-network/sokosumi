@@ -589,4 +589,95 @@ describe("fitting an answer to the save's schema", () => {
     expect(issues.length).toBeGreaterThan(0);
     expect(issues[0]).toMatch(/^calendar\.0\./);
   });
+
+  it("repairs unconnected social networks into proposals in the strategy step loop", async () => {
+    const saved: StrategyAnswer[] = [];
+    const seenProblems: string[][] = [];
+    const end = await cmoRepairLoop({
+      part: "all",
+      first: {
+        strategy: {
+          summary: "Daily posts on connected channels.",
+          channels: [
+            { channel: "linkedin", cadence: "1 a day" },
+            { channel: "instagram", cadence: "2 a day" },
+          ],
+          calendar: [
+            entry("li-1", "LinkedIn kickoff"),
+            {
+              ...entry("ig-1", "Instagram reel"),
+              channel: "instagram",
+              format: "reel",
+            },
+          ],
+          proposals: [],
+        },
+        toOwner: "Your plan is ready.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        saved.push(strategy);
+        if (round === 1) {
+          return {
+            versionId: "v-1",
+            problems: [
+              'instagram has no active connection (connected: linkedin), but it is planned in channels and calendar entries (ig-1); posts on an unconnected network cannot go out. Remove instagram from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Instagram to add it" suggestion.',
+            ],
+          };
+        }
+        return { versionId: "v-2", problems: [] };
+      },
+      repair: async (_round, problems) => {
+        seenProblems.push([...problems]);
+        return {
+          strategy: {
+            channels: [{ channel: "linkedin", cadence: "1 a day" }],
+            calendar: [
+              {
+                ...entry("ig-1", "Instagram reel"),
+                channel: "instagram",
+                format: "reel",
+                status: "skipped",
+              },
+            ],
+            proposals: [
+              {
+                channel: "instagram",
+                what: "Product Reels",
+                why: "Connect Instagram to add it.",
+                perMonth: 28,
+              },
+            ],
+          },
+          toOwner:
+            "Your LinkedIn plan is ready; connect Instagram anytime to add it.",
+          issues: [],
+        };
+      },
+      mayRepair: () => true,
+    });
+    expect(seenProblems[0]?.[0]).toContain(
+      "instagram has no active connection",
+    );
+    expect(end).toEqual({
+      state: "saved",
+      versionId: "v-2",
+      toOwner:
+        "Your LinkedIn plan is ready; connect Instagram anytime to add it.",
+      fixed: 1,
+      left: [],
+    });
+    expect(saved[1]?.channels).toEqual([
+      { channel: "linkedin", cadence: "1 a day" },
+    ]);
+    expect(saved[1]?.calendar?.map((item) => item.id)).toEqual(["li-1"]);
+    expect(saved[1]?.proposals).toEqual([
+      {
+        channel: "instagram",
+        what: "Product Reels",
+        why: "Connect Instagram to add it.",
+        perMonth: 28,
+      },
+    ]);
+  });
 });

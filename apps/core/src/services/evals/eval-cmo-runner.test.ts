@@ -106,6 +106,13 @@ describe("strategy eval cases", () => {
       projectId: "project-1",
       siteLanguage: "English",
     });
+    expect(prisma.projectSocialConnection.updateMany).toHaveBeenLastCalledWith({
+      where: {
+        projectId: "project-1",
+        externalAccountId: { startsWith: `eval-${lane.lane}-cuso-` },
+      },
+      data: { status: "disconnected" },
+    });
   });
 
   it("waits for a turn that is still inside its deadline", async () => {

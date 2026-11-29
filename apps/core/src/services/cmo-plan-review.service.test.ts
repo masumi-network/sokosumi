@@ -43,6 +43,7 @@ import {
   cmoSpreadPoints,
   cmoStrategyRules,
   cmoTopVolumeProblems,
+  cmoUnconnectedNetworkProblems,
   cmoWeekGaps,
   cmoWithOwnerPace,
   funnelStageProblems,
@@ -3098,5 +3099,377 @@ describe("cmo-v22's example posts", () => {
     const old = plan({ channels: networks, calendar: good });
     expect(cmoPromiseGaps(old, rules).length).toBeGreaterThan(0);
     expect(cmoPlanRuleProblems(old)[0]).toContain('Rule "16 pieces"');
+  });
+});
+
+describe("cmoUnconnectedNetworkProblems", () => {
+  const example = (
+    id: string,
+    channel: string,
+    format: string,
+    pillar: string,
+    extra: Partial<MarketingStrategyPlan["calendar"][number]> = {},
+  ) => ({
+    ...entry(id, channel, format),
+    title: `Example ${id}`,
+    pillar,
+    approach: "educational" as const,
+    stage: "awareness" as const,
+    brief: "Concrete product workflow walkthrough",
+    why: "Serves the pillar",
+    claim: `Claim ${id}`,
+    ...extra,
+  });
+
+  const connectedV22Plan = (
+    overrides: Partial<MarketingStrategyPlan> = {},
+  ): MarketingStrategyPlan =>
+    plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "6 a day", role: "main" },
+      ],
+      funnel: [
+        {
+          stage: "awareness",
+          goal: "Operations leads find out AcmeFlow exists",
+          channels: ["x", "linkedin"],
+          metric: "Site visits",
+          cusoDoes: "Publishes daily lessons on X and LinkedIn.",
+          plays: [
+            { channel: "x", what: "6 X posts a day", cadence: "6 a day" },
+            {
+              channel: "linkedin",
+              what: "1 LinkedIn post a day",
+              cadence: "1 a day",
+            },
+          ],
+        },
+        {
+          stage: "interest",
+          goal: "Operations leads look at AcmeFlow workflows",
+          channels: ["linkedin"],
+          metric: "Product page visits",
+          cusoDoes: "Publishes workflow breakdowns on LinkedIn.",
+          plays: [
+            {
+              channel: "linkedin",
+              what: "1 LinkedIn workflow post a day",
+              cadence: "1 a day",
+            },
+          ],
+        },
+        {
+          stage: "desire",
+          goal: "Operations leads see teams succeed with AcmeFlow",
+          channels: ["linkedin"],
+          metric: "Demo clicks",
+          cusoDoes: "Publishes customer results on LinkedIn.",
+          plays: [
+            {
+              channel: "linkedin",
+              what: "Customer proof posts",
+              cadence: "1 a day",
+            },
+          ],
+        },
+        {
+          stage: "action",
+          goal: "Operations leads book an AcmeFlow pilot",
+          channels: ["x", "linkedin"],
+          metric: "Booked pilots",
+          cusoDoes:
+            "Publishes offer posts with the booking link on X and LinkedIn.",
+          plays: [
+            {
+              channel: "x",
+              what: "Pilot offer posts with link",
+              cadence: "6 a day",
+            },
+          ],
+        },
+      ],
+      objective: {
+        outcome: "More operations teams starting an AcmeFlow pilot",
+        metric: "Booked pilots",
+      },
+      offer: {
+        what: "AcmeFlow 14-day pilot",
+        why: "Prove time saved on real team workflows",
+        proof: [],
+        action: "Book a pilot",
+      },
+      pace: { level: "all_in", why: "Full daily rhythm", perWeek: 49 },
+      calendar: [
+        example("e1", "linkedin", "image", "Recurring work", {
+          stage: "awareness",
+        }),
+        example("e2", "x", "image", "Pilot results", {
+          stage: "interest",
+          approach: "product-led",
+        }),
+        example("e3", "linkedin", "post", "Setup", {
+          stage: "action",
+          approach: "promotional",
+        }),
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+      proposals: [
+        {
+          channel: "instagram",
+          what: "Daily product Reels and visual carousels",
+          why: "Connect Instagram to add it.",
+          perMonth: 28,
+        },
+        {
+          channel: "youtube",
+          what: "Short workflow walkthroughs",
+          why: "Connect YouTube to add it.",
+          perMonth: 28,
+        },
+      ],
+      ...overrides,
+    });
+
+  it("stays inactive when no social network is connected yet (onboarding)", () => {
+    const onboarding = plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day" },
+        { channel: "instagram", cadence: "2 images, 2 Reels daily" },
+      ],
+      calendar: [entry("ig-1", "instagram", "reel")],
+    });
+    expect(cmoUnconnectedNetworkProblems(onboarding)).toEqual([]);
+    expect(
+      cmoUnconnectedNetworkProblems(onboarding, { connectedNetworks: [] }),
+    ).toEqual([]);
+    // Non-social provider keys do not activate social-network filtering.
+    expect(
+      cmoUnconnectedNetworkProblems(onboarding, {
+        connectedNetworks: ["google_analytics", "newsletter"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("flags unconnected social networks in channels, calendar entries and alsoOn", () => {
+    const strategy = connectedV22Plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "instagram", cadence: "2 a day", role: "side" },
+        { channel: "facebook", cadence: "2 a day", role: "side" },
+      ],
+      calendar: [
+        example("e1", "linkedin", "talking_video", "Recurring work", {
+          alsoOn: ["youtube_video", "facebook_feed", "x"],
+        }),
+        example("e2", "instagram", "reel", "Pilot results", {
+          alsoOn: ["tiktok"],
+        }),
+        example("e3", "x", "image", "Setup"),
+      ],
+    });
+    const problems = cmoUnconnectedNetworkProblems(strategy, {
+      connectedNetworks: ["LinkedIn", "X"],
+    });
+    expect(problems).toEqual([
+      'facebook has no active connection (connected: linkedin, x), but it is planned in channels and alsoOn of e1; posts on an unconnected network cannot go out. Remove facebook from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Facebook to add it" suggestion.',
+      'instagram has no active connection (connected: linkedin, x), but it is planned in channels and calendar entries (e2); posts on an unconnected network cannot go out. Remove instagram from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Instagram to add it" suggestion.',
+      'youtube has no active connection (connected: linkedin, x), but it is planned in alsoOn of e1; posts on an unconnected network cannot go out. Remove youtube from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect YouTube to add it" suggestion.',
+      'tiktok has no active connection (connected: linkedin, x), but it is planned in alsoOn of e2; posts on an unconnected network cannot go out. Remove tiktok from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect TikTok to add it" suggestion.',
+    ]);
+  });
+
+  it("ignores skipped entries and leaves non-social channels alone", () => {
+    const strategy = connectedV22Plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "newsletter", cadence: "1 a week" },
+        { channel: "seo", cadence: "2 a month" },
+      ],
+      calendar: [
+        example("e1", "linkedin", "image", "Recurring work"),
+        example("e2", "x", "image", "Pilot results"),
+        example("e3", "newsletter", "issue", "Setup"),
+        example("ig-skip", "instagram", "reel", "Setup", {
+          status: "skipped",
+          alsoOn: ["youtube"],
+        }),
+      ],
+    });
+    expect(
+      cmoUnconnectedNetworkProblems(strategy, {
+        connectedNetworks: ["linkedin", "x"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("caps long lists of unconnected calendar entry ids", () => {
+    const strategy = connectedV22Plan({
+      calendar: Array.from({ length: 10 }, (_, index) =>
+        example(`ig-${index + 1}`, "instagram", "image", "Setup"),
+      ),
+    });
+    expect(
+      cmoUnconnectedNetworkProblems(strategy, {
+        connectedNetworks: ["linkedin", "x"],
+      }),
+    ).toEqual([
+      expect.stringContaining(
+        "calendar entries (ig-1, ig-2, ig-3, ig-4, ig-5, ig-6, ig-7, ig-8, and 2 more)",
+      ),
+    ]);
+  });
+
+  it("passes cleanly under full cmo-v22 rules once unconnected networks move to proposals", () => {
+    const rules = {
+      ...cmoStrategyRules(["cmo-strategy-v22"]),
+      connectedNetworks: ["linkedin", "x"],
+    };
+    expect(cmoPlanProblems(connectedV22Plan(), rules)).toEqual([]);
+  });
+
+  it("still refuses parking a connected network in proposals or dropping it from channels", () => {
+    const rules = {
+      ...cmoStrategyRules(["cmo-strategy-v22"]),
+      connectedNetworks: ["linkedin", "x"],
+    };
+    const parked = connectedV22Plan({
+      channels: [{ channel: "linkedin", cadence: "1 a day", role: "main" }],
+      proposals: [
+        {
+          channel: "x",
+          what: "Daily X posts",
+          why: "Connect X later",
+          perMonth: 168,
+        },
+      ],
+    });
+    const problems = cmoPlanProblems(parked, rules).join("\n");
+    expect(problems).toContain(
+      "x is connected but in neither channels nor leftOut",
+    );
+    expect(problems).toContain("x is in proposals");
+  });
+
+  it("does not emit contradicting rules while an unconnected network is still being repaired", () => {
+    const rules = {
+      ...cmoStrategyRules(["cmo-strategy-v22"]),
+      connectedNetworks: ["linkedin", "x"],
+    };
+    const roundOne = connectedV22Plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "instagram", cadence: "1 a week", role: "side" },
+      ],
+      leftOut: [{ channel: "youtube", why: "Not connected yet" }],
+      calendar: [
+        example("e1", "linkedin", "image", "Recurring work"),
+        example("e2", "x", "image", "Pilot results"),
+        example("e3", "instagram", "image", "Setup"),
+      ],
+    });
+    const problems = cmoPlanProblems(roundOne, rules);
+    expect(problems).toEqual([
+      expect.stringContaining("instagram has no active connection"),
+    ]);
+    // Never tells Cuso to plan youtube, raise instagram cadence, or add an instagram reel.
+    expect(problems.join("\n")).not.toMatch(
+      /Plan youtube|at the top volume|no example is a short video|in channels but in no funnel stage/,
+    );
+  });
+
+  it("does not ask a single connected short-video network to list unconnected networks in alsoOn", () => {
+    const singleVideo = connectedV22Plan({
+      channels: [{ channel: "instagram", cadence: "2 images, 2 Reels daily" }],
+      calendar: [
+        example("e1", "instagram", "image", "Recurring work"),
+        example("e2", "instagram", "image", "Pilot results"),
+        example("e3", "instagram", "image", "Setup"),
+      ],
+    });
+    expect(
+      cmoExampleProblems(singleVideo, {
+        stageSpread: true,
+        claims: true,
+        connectedNetworks: ["instagram"],
+      }),
+    ).toEqual(["no example is a short video; make one a instagram reel."]);
+  });
+
+  it("tells funnel stages naming an unconnected network to remove it, not plan it", () => {
+    const base = connectedV22Plan();
+    const withFunnelLeak = connectedV22Plan({
+      funnel: base.funnel.map((stage, index) =>
+        index === 0
+          ? {
+              ...stage,
+              channels: [...stage.channels, "youtube"],
+            }
+          : stage,
+      ),
+    });
+    expect(
+      cmoFunnelPlanProblems(withFunnelLeak, {
+        everyNetwork: true,
+        connectedNetworks: ["linkedin", "x"],
+      }),
+    ).toEqual([
+      "the funnel's awareness stage names youtube, which has no active connection; take it out of the funnel and put it in proposals to connect later.",
+    ]);
+  });
+
+  it("enforces connected networks on fresh strategies and newly added entries, not unrelated edits", () => {
+    const rules = {
+      ...cmoStrategyRules(["cmo-strategy-v22"]),
+      connectedNetworks: ["linkedin", "x"],
+    };
+    const oldWithInstagram = connectedV22Plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "instagram", cadence: "2 a day", role: "side" },
+      ],
+      calendar: [
+        example("e1", "linkedin", "image", "Recurring work"),
+        example("e2", "x", "image", "Pilot results"),
+        example("e3", "instagram", "reel", "Setup"),
+      ],
+    });
+    // Unrelated edit on a pre-existing strategy does not re-raise old unconnected entries.
+    expect(
+      cmoPlanProblemsSince(
+        { ...oldWithInstagram, summary: "Sharp updated summary." },
+        oldWithInstagram,
+        rules,
+      ),
+    ).toEqual([]);
+    // Adding a brand-new unconnected entry in a patch IS caught.
+    expect(
+      cmoPlanProblemsSince(
+        {
+          ...oldWithInstagram,
+          calendar: [
+            ...oldWithInstagram.calendar,
+            example("e4", "facebook", "image", "Setup"),
+          ],
+        },
+        oldWithInstagram,
+        rules,
+      ),
+    ).toContainEqual(
+      expect.stringContaining("facebook has no active connection"),
+    );
+    // A fresh new strategy never grandfathers the earlier strategy's unconnected network.
+    expect(
+      cmoPlanProblemsSince(oldWithInstagram, oldWithInstagram, {
+        ...rules,
+        fresh: true,
+      }),
+    ).toContainEqual(
+      expect.stringContaining("instagram has no active connection"),
+    );
   });
 });

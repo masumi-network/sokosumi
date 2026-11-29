@@ -189,10 +189,15 @@ export function cmoExampleProblems(
     problems.push(
       `the examples cover ${pillars.size} of the ${strategy.pillars.length} pillars; give each example another pillar, so the owner sees what each pillar makes.`,
     );
+  const connected = activeConnectedNetworks(options);
   const social = new Set(
     strategy.channels
       .map((channel) => channel.channel.toLowerCase())
-      .filter((key) => CMO_LIVE_NETWORKS.includes(key)),
+      .filter(
+        (key) =>
+          CMO_LIVE_NETWORKS.includes(key) &&
+          (connected.size === 0 || connected.has(key)),
+      ),
   );
   const networks = new Set(
     examples
@@ -213,7 +218,9 @@ export function cmoExampleProblems(
     )
   )
     problems.push(
-      `no example is a short video; make one a ${shortNetworks.map((key) => `${key} ${cmoShortVideoFormat(key)}`).join(" or ")} with the other short-video networks in alsoOn.`,
+      shortNetworks.length > 1
+        ? `no example is a short video; make one a ${shortNetworks.map((key) => `${key} ${cmoShortVideoFormat(key)}`).join(" or ")} with the other short-video networks in alsoOn.`
+        : `no example is a short video; make one a ${shortNetworks.map((key) => `${key} ${cmoShortVideoFormat(key)}`).join(" or ")}.`,
     );
   const thin = examples.filter(
     (entry) =>
@@ -293,13 +300,15 @@ export function cmoPlanProblems(
   options: PlanReviewOptions = {},
 ): string[] {
   const problems: string[] = [];
+  const connected = activeConnectedNetworks(options);
   if (strategy.mix.length === 0)
     problems.push("mix is empty; give two to four approaches.");
   problems.push(...pillarListProblems(strategy.pillars));
   problems.push(...funnelProblems(strategy.funnel, options));
+  problems.push(...cmoUnconnectedNetworkProblems(strategy, options));
   if (options.everyNetwork)
     problems.push(
-      ...networkProblems(strategy),
+      ...networkProblems(strategy, connected),
       ...cmoLeftOutProblems(strategy, options),
       ...cmoTopVolumeProblems(strategy, options),
       ...cmoFunnelPlanProblems(strategy, options),
@@ -376,15 +385,24 @@ export function cmoPlanProblems(
         `${hedged.length} calendar titles only tell people to check details ("${hedged[0]?.title}"); make each title say the point itself.`,
       );
     const weeks = options.weekly ? calendarWeeks(pieces) : 4;
+    const activeChannels = strategy.channels.filter(
+      (channel) => !isUnconnectedSocial(channel.channel, connected),
+    );
     problems.push(
-      ...volumeShortfalls(strategy, pieces, weeks, options.channelFit === true),
+      ...volumeShortfalls(
+        strategy,
+        pieces,
+        weeks,
+        options.channelFit === true,
+        connected,
+      ),
     );
     if (weeks >= 4)
-      problems.push(...cadenceProblems(strategy.channels, pieces, "over"));
+      problems.push(...cadenceProblems(activeChannels, pieces, "over"));
     if (options.weekly)
       problems.push(
         ...roleProblems(
-          strategy.channels,
+          activeChannels,
           pieces,
           weeks,
           options.channelFit === true,
@@ -429,7 +447,14 @@ export function cmoPlanProblemsSince(
   const problems = cmoPlanProblems(strategy, options);
   if (!before || before.calendar.length === 0) return problems;
   // A new month is held to the volume it promises, whatever the last had.
-  const fresh = new Set(options.fresh ? cmoPromiseGaps(strategy, options) : []);
+  const fresh = new Set(
+    options.fresh
+      ? [
+          ...cmoPromiseGaps(strategy, options),
+          ...cmoUnconnectedNetworkProblems(strategy, options),
+        ]
+      : [],
+  );
   // A calendar already short of the month's totals stays short by any
   // count: adding one piece must not demand the other twelve.
   const rule = (problem: string) =>
@@ -646,25 +671,120 @@ export function cmoNewNetworkProblems(
     : [];
 }
 
+/** The Project's active connected live social networks, normalized lowercase. */
+function activeConnectedNetworks(
+  options: PlanReviewOptions,
+): ReadonlySet<string> {
+  return new Set(
+    (options.connectedNetworks ?? [])
+      .map((network) => network.trim().toLowerCase())
+      .filter((network) => CMO_LIVE_NETWORKS.includes(network)),
+  );
+}
+
+/** Whether `channel` is a live social network the Project has not connected. */
+function isUnconnectedSocial(
+  channel: string,
+  connected: ReadonlySet<string>,
+): boolean {
+  const key = channel.trim().toLowerCase();
+  return (
+    connected.size > 0 && CMO_LIVE_NETWORKS.includes(key) && !connected.has(key)
+  );
+}
+
+/**
+ * Social networks planned in channels, calendar entries or `alsoOn` when the
+ * Project already has active social connections but none on those networks.
+ * Posts on an unconnected network can never go out, so Core tells Cuso to
+ * remove them and put the network in `proposals` as a connect-later suggestion.
+ * Inactive when no social network is connected yet (first-time onboarding).
+ */
+export function cmoUnconnectedNetworkProblems(
+  strategy: MarketingStrategyPlan,
+  options: PlanReviewOptions = {},
+): string[] {
+  const connected = activeConnectedNetworks(options);
+  if (connected.size === 0) return [];
+  const plannedChannels = new Set(
+    strategy.channels
+      .map((channel) => channel.channel.trim().toLowerCase())
+      .filter((key) => isUnconnectedSocial(key, connected)),
+  );
+  const directByNetwork = new Map<string, string[]>();
+  const alsoOnByNetwork = new Map<string, string[]>();
+  for (const entry of strategy.calendar) {
+    if (entry.status === "skipped") continue;
+    const key = entry.channel.trim().toLowerCase();
+    if (isUnconnectedSocial(key, connected))
+      directByNetwork.set(key, [...(directByNetwork.get(key) ?? []), entry.id]);
+    for (const target of entry.alsoOn ?? []) {
+      const raw = target.trim().toLowerCase();
+      const targetKey = cmoShapedVideoTarget(raw)?.channel ?? raw;
+      if (!isUnconnectedSocial(targetKey, connected)) continue;
+      const seen = alsoOnByNetwork.get(targetKey) ?? [];
+      if (!seen.includes(entry.id))
+        alsoOnByNetwork.set(targetKey, [...seen, entry.id]);
+    }
+  }
+  const names = CMO_CHANNELS as Record<string, { name: string }>;
+  const activeList = CMO_LIVE_NETWORKS.filter((key) => connected.has(key)).join(
+    ", ",
+  );
+  const formatIds = (ids: readonly string[]) =>
+    ids.length <= 8
+      ? ids.join(", ")
+      : `${ids.slice(0, 8).join(", ")}, and ${ids.length - 8} more`;
+  return CMO_LIVE_NETWORKS.flatMap((key) => {
+    const inChannels = plannedChannels.has(key);
+    const direct = directByNetwork.get(key) ?? [];
+    const alsoOn = alsoOnByNetwork.get(key) ?? [];
+    if (!inChannels && direct.length === 0 && alsoOn.length === 0) return [];
+    const where = [
+      inChannels ? "channels" : "",
+      direct.length > 0 ? `calendar entries (${formatIds(direct)})` : "",
+      alsoOn.length > 0 ? `alsoOn of ${formatIds(alsoOn)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    const name = names[key]?.name ?? key;
+    return [
+      `${key} has no active connection (connected: ${activeList}), but it is planned in ${where}; posts on an unconnected network cannot go out. Remove ${key} from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect ${name} to add it" suggestion.`,
+    ];
+  });
+}
+
 /**
  * Every live network is planned or left out with a reason, never parked in
  * proposals: a month once held only LinkedIn, X and Google Ads, because a
  * network without an account was a proposal the owner never saw as posts.
+ * When the Project already has active connected social networks, only those
+ * connected networks are required here, and unconnected ones may sit in
+ * proposals as connect-later suggestions.
  */
-function networkProblems(strategy: MarketingStrategyPlan): string[] {
+function networkProblems(
+  strategy: MarketingStrategyPlan,
+  connected: ReadonlySet<string> = new Set(),
+): string[] {
   const planned = new Set(
     strategy.channels.map((channel) => channel.channel.toLowerCase()),
   );
   const leftOut = new Set(
     (strategy.leftOut ?? []).map((item) => item.channel.toLowerCase()),
   );
+  const required =
+    connected.size > 0
+      ? CMO_LIVE_NETWORKS.filter((network) => connected.has(network))
+      : CMO_LIVE_NETWORKS;
   const problems: string[] = [];
-  const missing = CMO_LIVE_NETWORKS.filter(
+  const missing = required.filter(
     (network) => !planned.has(network) && !leftOut.has(network),
   );
   if (missing.length > 0)
     problems.push(
-      `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.`,
+      connected.size > 0
+        ? `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} connected but in neither channels nor leftOut; plan every connected network, or name it in leftOut if the owner asked to leave it out.`
+        : `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in neither channels nor leftOut; plan every live network (one the business has no account on as a side channel whose why starts with "New:"), or name it in leftOut with why it does not fit this buyer.`,
     );
   const both = CMO_LIVE_NETWORKS.filter(
     (network) => planned.has(network) && leftOut.has(network),
@@ -675,7 +795,7 @@ function networkProblems(strategy: MarketingStrategyPlan): string[] {
     );
   const proposed = strategy.proposals
     .map((proposal) => proposal.channel.toLowerCase())
-    .filter((channel) => CMO_LIVE_NETWORKS.includes(channel));
+    .filter((channel) => required.includes(channel));
   if (proposed.length > 0)
     problems.push(
       `${proposed.join(", ")} ${proposed.length === 1 ? "is" : "are"} in proposals; a social network is planned in channels or named in leftOut, never proposed.`,
@@ -708,9 +828,7 @@ export function cmoLeftOutProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
 ): string[] {
-  const connected = new Set(
-    (options.connectedNetworks ?? []).map((network) => network.toLowerCase()),
-  );
+  const connected = activeConnectedNetworks(options);
   return (strategy.leftOut ?? []).flatMap(({ channel, why }) => {
     const key = channel.toLowerCase();
     // NMKR's connected Facebook Page was once left out as "not local event communities".
@@ -718,6 +836,9 @@ export function cmoLeftOutProblems(
       return [
         `leftOut leaves ${key} out, but the business has connected its ${key} account: its audience is already there. Plan ${key}.`,
       ];
+    // Once the Project has active social connections, leaving an unconnected
+    // social network out is expected rather than a reason to plan it.
+    if (isUnconnectedSocial(key, connected)) return [];
     // cmo-v14 plans every live network at its plan's rate (owner,
     // 2026-11-21); NMKR's Facebook was left out as "leads gather elsewhere".
     if (options.channelFit && !OWNER_LEFT_OUT.test(why))
@@ -758,6 +879,7 @@ export function cmoTopVolumeProblems(
   options: PlanReviewOptions = {},
 ): string[] {
   const channelFit = options.channelFit === true;
+  const connected = activeConnectedNetworks(options);
   const problems: string[] = [];
   if (
     strategy.pace &&
@@ -768,8 +890,9 @@ export function cmoTopVolumeProblems(
       `pace is ${strategy.pace.level}; write every strategy all_in: the plan the owner buys decides how much of it is made. Only the owner lowers the pace or a cadence; never lower one on your own, also not to clear another problem.`,
     );
   for (const channel of strategy.channels) {
-    if (channel.setByOwner || !belowTopVolume(channel, channelFit)) continue;
     const key = channel.channel.toLowerCase();
+    if (isUnconnectedSocial(key, connected)) continue;
+    if (channel.setByOwner || !belowTopVolume(channel, channelFit)) continue;
     problems.push(
       `${key} has the cadence "${channel.cadence}"; at the top volume a ${channel.role === "side" ? "side" : "main"} ${key} takes ${topVolume(channel, channelFit).cadence}. Set it and plan its pieces, unless the owner asked for less.`,
     );
@@ -848,6 +971,7 @@ function volumeShortfalls(
   pieces: MarketingStrategyPlan["calendar"],
   weeks: number,
   channelFit = false,
+  connected: ReadonlySet<string> = new Set(),
 ): string[] {
   const problems: string[] = [];
   if (weeks < 4)
@@ -862,7 +986,14 @@ function volumeShortfalls(
     );
   if (weeks >= 4)
     problems.push(
-      ...cadenceProblems(strategy.channels, pieces, "under", channelFit),
+      ...cadenceProblems(
+        strategy.channels.filter(
+          (channel) => !isUnconnectedSocial(channel.channel, connected),
+        ),
+        pieces,
+        "under",
+        channelFit,
+      ),
     );
   return problems;
 }
@@ -879,6 +1010,7 @@ export function cmoPromiseGaps(
 ): string[] {
   // cmo-v22: Core writes the month to the plan bought, after payment.
   if (cmoMonthByCore(strategy)) return [];
+  const connected = activeConnectedNetworks(options);
   const pieces = strategy.calendar.filter(
     (entry) => entry.status !== "skipped",
   );
@@ -894,6 +1026,7 @@ export function cmoPromiseGaps(
       pieces,
       options.weekly ? cmoCalendarWeeks(pieces) : pieces.length > 0 ? 4 : 0,
       options.channelFit === true,
+      connected,
     ),
   ];
 }
@@ -1142,6 +1275,7 @@ export function cmoFunnelPlanProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
 ): string[] {
+  const connected = activeConnectedNetworks(options);
   const channels = new Map(
     strategy.channels.map((channel) => [
       channel.channel.toLowerCase(),
@@ -1166,9 +1300,11 @@ export function cmoFunnelPlanProblems(
       if (AD_CHANNELS.includes(key) && (strategy.ads?.monthly ?? 0) <= 0)
         continue;
       problems.push(
-        leftOut.has(key)
-          ? `the funnel's ${stage.stage} stage names ${key}, which leftOut leaves out; take it out of the funnel, or plan it.`
-          : `the funnel's ${stage.stage} stage names ${key}, which is not in channels; plan it, or take it out of the funnel.`,
+        isUnconnectedSocial(key, connected)
+          ? `the funnel's ${stage.stage} stage names ${key}, which has no active connection; take it out of the funnel and put it in proposals to connect later.`
+          : leftOut.has(key)
+            ? `the funnel's ${stage.stage} stage names ${key}, which leftOut leaves out; take it out of the funnel, or plan it.`
+            : `the funnel's ${stage.stage} stage names ${key}, which is not in channels; plan it, or take it out of the funnel.`,
       );
     }
     for (const play of stage.plays) {
@@ -1184,7 +1320,10 @@ export function cmoFunnelPlanProblems(
     }
   }
   const unnamed = [...channels.keys()].filter(
-    (key) => CMO_LIVE_NETWORKS.includes(key) && !named.has(key),
+    (key) =>
+      CMO_LIVE_NETWORKS.includes(key) &&
+      !isUnconnectedSocial(key, connected) &&
+      !named.has(key),
   );
   if (strategy.funnel.length > 0 && unnamed.length > 0)
     problems.push(
@@ -1249,11 +1388,14 @@ export function cmoChannelFitProblems(
         `${key} has ${words} of ${posts.length} posts without a picture or video; give most of them a picture, several pictures or a video, at most one in four words only.`,
       );
   }
+  const connected = activeConnectedNetworks(options);
   const channels = new Set(
     strategy.channels.map((channel) => channel.channel.toLowerCase()),
   );
   const social = (key: string) =>
-    channels.has(key) && CMO_LIVE_NETWORKS.includes(key);
+    channels.has(key) &&
+    CMO_LIVE_NETWORKS.includes(key) &&
+    !isUnconnectedSocial(key, connected);
   const stage = (name: string) =>
     strategy.funnel.find((item) => item.stage === name);
   const playsOn = (item: MarketingStrategyPlan["funnel"][number] | undefined) =>
@@ -1409,6 +1551,7 @@ function funnelVideoGaps(
     (entry) => entry.status !== "skipped",
   );
   if (pieces.length === 0 || calendarWeeks(pieces) < 4) return [];
+  const connected = activeConnectedNetworks(options);
   const planned = new Set(
     strategy.channels.map((channel) => channel.channel.toLowerCase()),
   );
@@ -1420,13 +1563,22 @@ function funnelVideoGaps(
   for (const stage of strategy.funnel)
     for (const play of stage.plays) {
       const key = play.channel.toLowerCase();
-      if (planned.has(key) && PROMISES_VIDEO.test(play.what) && !videoOn(key))
+      if (
+        planned.has(key) &&
+        !isUnconnectedSocial(key, connected) &&
+        PROMISES_VIDEO.test(play.what) &&
+        !videoOn(key)
+      )
         problems.push(
           `the funnel's ${stage.stage} play on ${key} promises video ("${play.what}"), but no talking video in the calendar goes out on ${key}; plan one with ${key} in its alsoOn, or take video out of the play.`,
         );
     }
   for (const key of VIDEO_ONLY_NETWORKS)
-    if (planned.has(key) && !videoOn(key))
+    if (
+      planned.has(key) &&
+      !isUnconnectedSocial(key, connected) &&
+      !videoOn(key)
+    )
       problems.push(
         `${key} is in channels, but no talking video in the calendar goes out on it; list ${key} in the talking videos' alsoOn.`,
       );
