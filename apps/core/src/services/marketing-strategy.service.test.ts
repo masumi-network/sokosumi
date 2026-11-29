@@ -1,5 +1,8 @@
 import type { Prisma } from "@sokosumi/database";
-import { parseCmoStrategySave } from "@sokosumi/soko-bot";
+import {
+  marketingStrategyPlanSchema,
+  parseCmoStrategySave,
+} from "@sokosumi/soko-bot";
 import { cmoMonthAtLevel } from "@sokosumi/utils";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,6 +33,7 @@ import {
   listMarketingStrategyPosts,
   planMarketingStrategyPosts,
   socialPostNotSent,
+  withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
 
 const script = "Name the asset, map the buyer path, then pick a mint route.";
@@ -2388,5 +2392,170 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
       ] as never[],
     });
     expect(captionOnlyCreated).toHaveLength(0);
+  });
+
+  it("does not record bare colliding planning IDs for videoOf copies on cancel or update", async () => {
+    const written: Array<{ revisions: Record<string, number> }> = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "reel-uuid",
+            status: "DRAFT",
+            provider: "instagram",
+            revision: 1,
+            updatedAt: new Date("2026-11-29T00:00:00Z"),
+            text: "Reel caption",
+            media: [],
+            planning: {
+              id: "launch",
+              title: "Launch",
+              format: "reel",
+              shortFormat: "voiceover",
+              script: "Most coffee sits for weeks before you drink it.",
+              alsoOn: ["tiktok"],
+            },
+          },
+          {
+            id: "copy-tiktok-uuid",
+            status: "DRAFT",
+            provider: "tiktok",
+            revision: 2,
+            updatedAt: new Date("2026-11-29T00:00:00Z"),
+            text: "Copy caption",
+            media: [],
+            planning: {
+              id: "launch@tiktok",
+              videoOf: "launch",
+              title: "Launch",
+              format: "video",
+              shortFormat: "voiceover",
+              script: "Most coffee sits for weeks before you drink it.",
+            },
+          },
+        ],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async () => undefined,
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    // Removing tiktok cancels copy-tiktok-uuid: only UUID is recorded, not bare "launch@tiktok".
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "launch",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Launch",
+          status: "draft",
+          shortFormat: "voiceover",
+          script: "Most coffee sits for weeks before you drink it.",
+          alsoOn: [],
+        } as never,
+      ],
+      onWrittenPostRevisions: (receipt) => written.push(receipt),
+    });
+    expect(written[0]?.revisions["copy-tiktok-uuid"]).toBe(3);
+    expect(written[0]?.revisions["launch@tiktok"]).toBeUndefined();
+    expect(written[0]?.revisions["launch"]).toBe(2);
+  });
+});
+
+describe("withSocialPostCalendar", () => {
+  it("preserves both distinct UUIDs when a standalone draft and a linked video copy share a planning ID", () => {
+    const plan = marketingStrategyPlanSchema.parse({
+      month: "2026-12",
+      summary: "Launch plan",
+      goals: ["Grow signups"],
+      pillars: ["Product"],
+      channels: [
+        { channel: "instagram", cadence: "2 a week" },
+        { channel: "tiktok", cadence: "2 a week" },
+      ],
+      questions: [],
+      calendar: [
+        {
+          id: "launch",
+          date: "2026-12-05",
+          time: "10:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Launch reel",
+          status: "draft" as const,
+          alsoOn: ["tiktok"],
+        },
+        {
+          id: "launch@tiktok",
+          date: "2026-12-05",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Owner standalone TikTok",
+          status: "draft" as const,
+        },
+      ],
+    });
+    const projected = withSocialPostCalendar(plan, [
+      {
+        entry: {
+          id: "reel-uuid",
+          socialPostId: "reel-uuid",
+          date: "2026-12-05",
+          time: "10:00",
+          channel: "instagram",
+          format: "reel",
+          title: "Launch reel",
+          status: "draft",
+        },
+        entryId: "launch",
+        media: [],
+        revision: 0,
+      },
+      {
+        entry: {
+          id: "standalone-tiktok-uuid",
+          socialPostId: "standalone-tiktok-uuid",
+          date: "2026-12-05",
+          time: "11:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Owner standalone TikTok",
+          status: "draft",
+          draft: "My independent TikTok copy",
+        },
+        entryId: "launch@tiktok",
+        media: [],
+        revision: 0,
+      },
+      {
+        entry: {
+          id: "linked-copy-tiktok-uuid",
+          socialPostId: "linked-copy-tiktok-uuid",
+          videoOf: "reel-uuid",
+          date: "2026-12-05",
+          time: "10:00",
+          channel: "tiktok",
+          format: "video",
+          title: "Launch reel",
+          status: "draft",
+        },
+        entryId: "launch@tiktok",
+        media: [],
+        revision: 0,
+      },
+    ]);
+    const ids = projected.calendar.map((item) => item.id);
+    expect(ids).toContain("reel-uuid");
+    expect(ids).toContain("standalone-tiktok-uuid");
+    expect(ids).toContain("linked-copy-tiktok-uuid");
+    expect(projected.calendar).toHaveLength(3);
   });
 });

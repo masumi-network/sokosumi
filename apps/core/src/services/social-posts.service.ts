@@ -347,6 +347,12 @@ export interface UpdateSocialPostInput
   forbidOverdueScheduledReset?: boolean;
   /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
   allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at write time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -368,6 +374,12 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at schedule time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -381,6 +393,12 @@ export interface CancelSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote flagged/failed. */
   onFlaggedQuotes?: (audits: FlaggedQuoteAudit[]) => void;
+  /** Optional strategy id guard so stale production turns never cancel a post across approvals. */
+  expectedMarketingStrategyId?: string;
+  /** When true, the post's marketing strategy must still be approved at mutation time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approvedAt timestamp (ms) guard for direct production turns without a strategy id. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface ApproveSocialPostInput extends ProjectScope {
@@ -1514,14 +1532,68 @@ function planningWithApplyOpId(
   return stored ? { planning: jsonInput({ ...stored, applyOpId }) } : {};
 }
 
+async function requireExpectedStrategy(
+  tx: Prisma.TransactionClient,
+  post: { marketingStrategyId: string | null },
+  input: {
+    expectedMarketingStrategyId?: string;
+    expectedApprovedStrategy?: boolean;
+    expectedApprovedAtMs?: number;
+  },
+): Promise<string | undefined> {
+  if (
+    input.expectedMarketingStrategyId !== undefined &&
+    post.marketingStrategyId !== input.expectedMarketingStrategyId
+  ) {
+    throw conflict(REVISION_CONFLICT_MESSAGE, {
+      kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+    });
+  }
+  let pinnedStrategyId = input.expectedMarketingStrategyId;
+  if (
+    input.expectedApprovedStrategy ||
+    input.expectedApprovedAtMs !== undefined
+  ) {
+    const strategyId =
+      input.expectedMarketingStrategyId ?? post.marketingStrategyId;
+    if (!strategyId) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    const strategy = await tx.marketingStrategy.findUnique({
+      where: { id: strategyId },
+      select: { approvedAt: true },
+    });
+    if (
+      !strategy?.approvedAt ||
+      (input.expectedApprovedAtMs !== undefined &&
+        strategy.approvedAt.getTime() !== input.expectedApprovedAtMs)
+    ) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    pinnedStrategyId = strategyId;
+  }
+  return pinnedStrategyId;
+}
+
 async function writeWithRevision(
   input: GetSocialPostInput,
   revision: number,
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
+  expectedMarketingStrategyId?: string,
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
-    where: { id: input.postId, revision },
+    where: {
+      id: input.postId,
+      revision,
+      ...(expectedMarketingStrategyId !== undefined
+        ? { marketingStrategyId: expectedMarketingStrategyId }
+        : {}),
+    },
     data: { ...data, revision: { increment: 1 } },
   });
   if (result.count === 0) {
@@ -1939,6 +2011,7 @@ export async function updateSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
   const now = new Date();
@@ -2200,6 +2273,7 @@ export async function updateSocialPost(
       ...planningWithApplyOpId(data.planning ?? post.planning, input.applyOpId),
     },
     tx,
+    pinnedStrategyId,
   );
   if (threadParts !== undefined) {
     return {
@@ -2271,6 +2345,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
     throw conflict(
@@ -2377,6 +2452,7 @@ export async function scheduleSocialPost(
           ),
         },
         tx,
+        pinnedStrategyId,
       ),
     ),
     movedQuotes,
@@ -2459,6 +2535,7 @@ export async function cancelSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
 
   const canceled = await writeWithRevision(
     input,
@@ -2469,6 +2546,7 @@ export async function cancelSocialPost(
       ...planningWithApplyOpId(post.planning, input.applyOpId),
     },
     tx,
+    pinnedStrategyId,
   );
   const flaggedAudits: FlaggedQuoteAudit[] = [];
   await flagSocialPostQuotes(
@@ -2660,6 +2738,31 @@ export interface CreatePlannedSocialPostInput
   text?: string;
   /** The owner's change op that makes it: a retry finds it instead of making another. */
   applyOpId: string;
+  /**
+   * Approved base strategy whose non-canceled main posts must not already hold
+   * `planning.id` (prevents duplicate active drafts if production raced an apply).
+   */
+  baseMarketingStrategyId?: string;
+  /**
+   * Whether `marketingStrategyId` and `baseMarketingStrategyId` belong to the
+   * same plan month. When false, settled/in-flight base rows (`PUBLISHED`,
+   * `PUBLISHING`, `FAILED`, `MISSED`) belong to the outgoing month and never
+   * block creating the new month's post.
+   */
+  baseStrategySameMonth?: boolean;
+}
+
+/**
+ * Thrown when `createPlannedSocialPost` detects that a concurrent writer
+ * already materialized a non-canceled main post for the same entry. Intentionally
+ * carries no HTTP refusal status so `applyCmoChange` rolls back instead of
+ * soft-refusing and committing a stale draft.
+ */
+export class PlannedSocialPostEntryExistsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlannedSocialPostEntryExistsError";
+  }
 }
 
 /**
@@ -2674,6 +2777,9 @@ export async function createPlannedSocialPost(
 ): Promise<SocialPostSummary> {
   return serializableTransaction(async (tx) => {
     await requireScopedProject(input, { client: tx });
+    if (input.baseMarketingStrategyId) {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+    }
     const made = await tx.socialPost.findFirst({
       where: {
         projectId: input.projectId,
@@ -2683,6 +2789,41 @@ export async function createPlannedSocialPost(
       include: socialPostInclude,
     });
     if (made) return mapSocialPost(made);
+    if (input.baseMarketingStrategyId && !input.planning.videoOf) {
+      const sameMonth = input.baseStrategySameMonth ?? true;
+      const existing = await tx.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          marketingStrategyId: {
+            in: [input.marketingStrategyId, input.baseMarketingStrategyId],
+          },
+          status: { not: "CANCELED" },
+          planning: { path: ["id"], equals: input.planning.id },
+        },
+        select: { marketingStrategyId: true, status: true, planning: true },
+      });
+      const hasMain = existing.some((row) => {
+        if (
+          !sameMonth &&
+          row.marketingStrategyId === input.baseMarketingStrategyId &&
+          (row.status === "PUBLISHED" ||
+            row.status === "PUBLISHING" ||
+            row.status === "FAILED" ||
+            row.status === "MISSED")
+        ) {
+          return false;
+        }
+        const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
+        return Boolean(
+          parsed && !parsed.videoOf && parsed.id === input.planning.id,
+        );
+      });
+      if (hasMain) {
+        throw new PlannedSocialPostEntryExistsError(
+          `Entry ${input.planning.id} already has an active post on the approved month`,
+        );
+      }
+    }
     const connection = input.socialConnectionId
       ? await requireProjectConnection(
           input.projectId,

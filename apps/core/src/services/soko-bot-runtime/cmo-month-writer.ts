@@ -86,6 +86,8 @@ import {
   cmoWriterSitePages,
   readCmoSitePages,
 } from "@/services/cmo-site-pages.service";
+import { parseCmoProductionTurnApprovedAtMs } from "@/services/cmo-strategy.service";
+import { listMarketingStrategyPosts } from "@/services/marketing-strategy.service";
 import {
   findStyleReferences,
   infographicSuits,
@@ -95,9 +97,10 @@ import { getSocialPost } from "@/services/social-posts.service";
 import {
   type AuthorizedSokoBotRuntime,
   type ExecuteSokoBotToolInput,
+  SokoBotRuntimeConflictError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
-import { chargeCheck } from "./cmo";
+import { chargeCheck, loadCmoProductionTurnSnapshot } from "./cmo";
 import {
   assignCmoPoints,
   cmoMarksPoints,
@@ -568,16 +571,115 @@ export async function writeCmoMonthPieces(
     throw new SokoBotRuntimeValidationError(
       "write_month_pieces works in a production run only. Write a piece in chat yourself.",
     );
+  const turnApprovedAtMs = parseCmoProductionTurnApprovedAtMs(
+    turn.clientTurnId,
+    authorized.turn.sokoBotId,
+  );
+  const turnSnapshot = await loadCmoProductionTurnSnapshot(authorized.turn.id);
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   if (!cuso) throw new SokoBotRuntimeValidationError("This bot is no Cuso.");
   const connected = await cmoConnectedChannels(cuso.projectId);
   const read = () =>
     readCmoProduction(cuso, { connected, subscribed: true, now: new Date() });
-  const { strategy, pending, failedMedia } = await read();
+  const readResult = await read();
+  const { version, approvedAt, strategy, pending, failedMedia } = readResult;
+  const mockPostRevisions = (
+    readResult as { postRevisions?: ReadonlyMap<string, number> }
+  ).postRevisions;
   if (!strategy)
     throw new SokoBotRuntimeValidationError(
       "No strategy is approved: there is no month to write.",
     );
+  if (
+    turnApprovedAtMs !== undefined &&
+    (!version || approvedAt?.getTime() !== turnApprovedAtMs)
+  ) {
+    throw new SokoBotRuntimeConflictError(
+      "The approved strategy changed before production ran; wait for the new approval's production run.",
+    );
+  }
+  if (turnSnapshot && (!version || version.id !== turnSnapshot.versionId)) {
+    throw new SokoBotRuntimeConflictError(
+      "The approved strategy changed before production ran; wait for the new approval's production run.",
+    );
+  }
+  const sourceVersionId = version?.id;
+  const expectedPostRevisions = new Map<string, number>(
+    mockPostRevisions ?? [],
+  );
+  if (
+    !mockPostRevisions &&
+    version &&
+    typeof prisma.socialPost?.findMany === "function"
+  ) {
+    const strategyPosts = await listMarketingStrategyPosts({
+      id: version.id,
+      projectId: cuso.projectId,
+    });
+    for (const post of strategyPosts) {
+      expectedPostRevisions.set(post.entry.id, post.revision);
+      if (
+        post.entryId &&
+        !post.entry.videoOf &&
+        (!expectedPostRevisions.has(post.entryId) ||
+          post.entry.status !== "skipped")
+      ) {
+        expectedPostRevisions.set(post.entryId, post.revision);
+      }
+    }
+  }
+  const copyIdsOf = new Map<string, string[]>();
+  for (const entry of strategy.calendar) {
+    if (
+      !entry.videoOf ||
+      entry.status === "published" ||
+      entry.status === "skipped"
+    ) {
+      continue;
+    }
+    copyIdsOf.set(entry.videoOf, [
+      ...(copyIdsOf.get(entry.videoOf) ?? []),
+      entry.id,
+    ]);
+  }
+  const saveGuardsFor = (
+    entries: readonly CmoCalendarEntry[],
+  ): Pick<
+    ExecuteSokoBotToolInput,
+    "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+  > => {
+    const revisions: Record<string, number> = {};
+    for (const entry of entries) {
+      const revision = expectedPostRevisions.get(entry.id);
+      if (revision !== undefined) revisions[entry.id] = revision;
+      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+        const copyRevision = expectedPostRevisions.get(copyId);
+        if (copyRevision !== undefined) revisions[copyId] = copyRevision;
+      }
+    }
+    return {
+      ...(sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : {}),
+      ...(Object.keys(revisions).length > 0
+        ? { cmoExpectedPostRevisions: revisions }
+        : {}),
+    };
+  };
+  const advanceSavedRevisions = (
+    entries: readonly CmoCalendarEntry[],
+  ): void => {
+    for (const entry of entries) {
+      const revision = expectedPostRevisions.get(entry.id);
+      if (revision !== undefined) {
+        expectedPostRevisions.set(entry.id, revision + 1);
+      }
+      for (const copyId of copyIdsOf.get(entry.id) ?? []) {
+        const copyRevision = expectedPostRevisions.get(copyId);
+        if (copyRevision !== undefined) {
+          expectedPostRevisions.set(copyId, copyRevision + 1);
+        }
+      }
+    }
+  };
   const batch = cmoWriterPieces(pending).slice(0, PIECES_PER_CALL);
   if (batch.length === 0)
     return {
@@ -705,9 +807,14 @@ export async function writeCmoMonthPieces(
   const child = (
     capability: "save_strategy" | "update_social_post",
     body: unknown,
+    extra?: Pick<
+      ExecuteSokoBotToolInput,
+      "cmoBaseVersionId" | "cmoExpectedPostRevisions"
+    >,
   ) =>
     runtime.executeTool({
       ...input,
+      ...extra,
       capability,
       toolCallId: `${input.toolCallId}:${(saveCall += 1)}`,
       input: body,
@@ -742,17 +849,20 @@ export async function writeCmoMonthPieces(
                 "points",
               ),
             );
+    const pointEntries = open.flatMap((entry) => {
+      const claim = assigned.get(entry.id);
+      return claim ? [{ ...pieceEntry(entry), claim }] : [];
+    });
     const saved =
-      assigned.size > 0 &&
-      (await child("save_strategy", {
-        part: "pieces",
-        strategy: {
-          calendar: open.flatMap((entry) => {
-            const claim = assigned.get(entry.id);
-            return claim ? [{ ...pieceEntry(entry), claim }] : [];
-          }),
+      pointEntries.length > 0 &&
+      (await child(
+        "save_strategy",
+        {
+          part: "pieces",
+          strategy: { calendar: pointEntries },
         },
-      }).then(
+        saveGuardsFor(pointEntries),
+      ).then(
         () => true,
         writerInputFailed(false, authorized.turn.id, "points_save"),
       ));
@@ -878,17 +988,27 @@ export async function writeCmoMonthPieces(
       // One save for the chunk; a refusal there is retried piece by piece,
       // so one piece's problem never holds back the rest.
       try {
-        await child("save_strategy", {
-          part: "pieces",
-          strategy: { calendar: entries },
-        });
+        await child(
+          "save_strategy",
+          {
+            part: "pieces",
+            strategy: { calendar: entries },
+          },
+          saveGuardsFor(entries),
+        );
+        advanceSavedRevisions(entries);
       } catch {
         for (const entry of entries) {
           try {
-            await child("save_strategy", {
-              part: "pieces",
-              strategy: { calendar: [entry] },
-            });
+            await child(
+              "save_strategy",
+              {
+                part: "pieces",
+                strategy: { calendar: [entry] },
+              },
+              saveGuardsFor([entry]),
+            );
+            advanceSavedRevisions([entry]);
           } catch (error) {
             refused.set(entry.id, { draft: null, reason: errorReason(error) });
           }
@@ -907,20 +1027,37 @@ export async function writeCmoMonthPieces(
         continue;
       }
       try {
+        const expectedRev = expectedPostRevisions.get(piece.id);
         const post = await getSocialPost({
           projectId: cuso.projectId,
           postId: piece.id,
           workspaceId: authorized.turn.workspaceId,
         });
-        await child("update_social_post", {
-          projectId: cuso.projectId,
-          postId: piece.id,
-          revision: post.revision,
-          text: written.draft,
-          ...(written.firstComment?.trim()
-            ? { firstComment: written.firstComment }
-            : {}),
-        });
+        if (
+          (sourceVersionId && post.marketingStrategyId !== sourceVersionId) ||
+          (expectedRev !== undefined && post.revision !== expectedRev)
+        ) {
+          throw new SokoBotRuntimeConflictError(
+            `Post ${piece.id} changed while pieces were being written; reread the latest month before writing drafts`,
+          );
+        }
+        const draftRevision = expectedRev ?? post.revision;
+        await child(
+          "update_social_post",
+          {
+            projectId: cuso.projectId,
+            postId: piece.id,
+            revision: draftRevision,
+            text: written.draft,
+            ...(written.firstComment?.trim()
+              ? { firstComment: written.firstComment }
+              : {}),
+          },
+          sourceVersionId ? { cmoBaseVersionId: sourceVersionId } : undefined,
+        );
+        if (expectedRev !== undefined) {
+          expectedPostRevisions.set(piece.id, draftRevision + 1);
+        }
       } catch (error) {
         refused.set(piece.id, {
           draft: written.draft,

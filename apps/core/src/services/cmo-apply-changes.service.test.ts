@@ -10,12 +10,14 @@ import {
   planningMetaOf,
   postWritten,
 } from "@/helpers/cmo-post-plan";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
 const {
   cmoApplyReceipt,
   cmoChangeOps,
+  hasSourceResultTruncation,
   ownerChatAuthorizesCandidate,
   ownerChatRequestsChange,
   summarizeCandidateChanges,
@@ -229,6 +231,79 @@ describe("cmoChangeOps", () => {
     expect(receipt).toContain("(post post-zh-1)");
     expect(receipt).toContain("from Fri, Dec 4, 09:00 AM");
     expect(receipt).toContain("to Mon, Dec 7, 09:00 AM");
+  });
+
+  it("creates drafts for un-skipped, edited unmaterialized, and canceled-post entries without duplicating existing posts or production-only edits", () => {
+    const base = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "skipped" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Original booking brief.",
+      }),
+      entry("unmat-move", "2026-12-08", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Old canceled pitch.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("unmat-prod-only", "2026-12-10", "youtube", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ada",
+      }),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "published",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Published early via Post now.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Failed publish earlier.",
+      }),
+    ];
+    const candidate = [
+      entry("unskip", "2026-12-06", "linkedin", { status: "idea" }),
+      entry("unmat-edit", "2026-12-07", "linkedin", {
+        brief: "Updated booking brief with customer metrics.",
+      }),
+      entry("unmat-move", "2026-12-14", "x"),
+      entry("was-canceled", "2026-12-09", "x", {
+        brief: "Refreshed pitch after feedback.",
+      }),
+      entry("unmat-keep", "2026-12-10", "linkedin"),
+      entry("unmat-prod-only", "2026-12-10", "youtube", {
+        format: "talking_video",
+        script: "Walk through our onboarding flow.",
+        presenter: "Ben",
+      }),
+      entry("already-pub-status", "2026-12-11", "x", {
+        status: "idea",
+        brief: "Changed brief on published entry.",
+      }),
+      entry("already-pub-row", "2026-12-12", "x", {
+        brief: "Changed brief on entry with published SocialPost.",
+      }),
+      entry("already-failed", "2026-12-13", "linkedin", {
+        brief: "Changed brief on entry with FAILED SocialPost.",
+      }),
+    ];
+    const result = cmoChangeOps({
+      base,
+      candidate,
+      posts: [
+        post("p-canceled", "was-canceled", "2026-12-09T09:00:00Z", {
+          provider: "x",
+          status: "CANCELED",
+        }),
+      ],
+      existingEntryIds: new Set(["already-pub-row", "already-failed"]),
+      timeZone: "UTC",
+      now: NOW,
+    });
+    expect(result.map((op) => [op.kind, op.entryId])).toEqual([
+      ["create", "unskip"],
+      ["create", "unmat-edit"],
+      ["create", "unmat-move"],
+      ["create", "was-canceled"],
+    ]);
   });
 });
 
@@ -466,6 +541,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00002,
     }));
@@ -588,6 +667,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       answers: new Map([
         [
           "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+        [
+          "candidateFactsGrounded",
           { type: "boolean" as const, probability: 0.95 },
         ],
       ]),
@@ -746,6 +829,10 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
           "candidateMatchesOwnerRequest",
           { type: "boolean" as const, probability: 0.95 },
         ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
       ]),
       costUsd: 0.00001,
     }));
@@ -890,5 +977,240 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
         }),
       ),
     ).toBe(true);
+  });
+
+  it("instructs candidate verification to ground source-derived values in sourceExcerpts and fails closed on ungrounded, truncated, or oversized excerpts", async () => {
+    let matchInstructions = "";
+    let groundInstructions = "";
+    let capturedState: Record<string, unknown> | undefined;
+    const inspectEval = vi.fn(
+      async (input: {
+        state: Record<string, unknown>;
+        questions: Record<string, { instructions: string }>;
+      }) => {
+        capturedState = input.state;
+        matchInstructions =
+          input.questions.candidateMatchesOwnerRequest?.instructions ?? "";
+        groundInstructions =
+          input.questions.candidateFactsGrounded?.instructions ?? "";
+        return {
+          answers: new Map([
+            [
+              "candidateMatchesOwnerRequest",
+              { type: "boolean" as const, probability: 0.9 },
+            ],
+            [
+              "candidateFactsGrounded",
+              { type: "boolean" as const, probability: 0.93 },
+            ],
+          ]),
+          costUsd: 0.00001,
+        };
+      },
+    );
+    const summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: basePlan,
+      ops: [],
+      timeZone: "UTC",
+    });
+    const sourceExcerpts = [
+      {
+        tool: "read_file",
+        target: "price-list.pdf",
+        content: "Starter plan is $19/month. Pro plan is $49/month.",
+      },
+    ];
+    const result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use the attached price list to update our posts.",
+        sourceExcerpts,
+        candidateSummary: summary,
+      },
+      inspectEval as never,
+    );
+    expect(result.approved).toBe(true);
+    expect(capturedState).toMatchObject({ sourceExcerpts });
+    expect(matchInstructions).toContain("sourceExcerpts");
+    expect(matchInstructions).toContain("cancels, removes, or skips");
+    expect(matchInstructions).toContain("off-topic");
+    expect(matchInstructions).not.toContain(
+      "the source contents are not pasted",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts");
+    expect(groundInstructions).toContain(
+      "contradicts ownerMessage or sourceExcerpts",
+    );
+    expect(groundInstructions).toContain("sourceExcerpts is absent");
+
+    // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
+    const ungroundedEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.9 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.13 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          candidateSummary: summary,
+        },
+        ungroundedEval as never,
+      ),
+    ).toMatchObject({
+      approved: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("facts or prices"),
+    });
+
+    // Truncated or oversized sourceExcerpts fail closed with zero Jev calls.
+    const neverCalled = vi.fn();
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts,
+          sourceExcerptsTruncated: true,
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Use the attached price list to update our posts.",
+          sourceExcerpts: [
+            {
+              tool: "read_file",
+              target: "huge.pdf",
+              content: "x".repeat(24_001),
+            },
+          ],
+          candidateSummary: summary,
+        },
+        neverCalled as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
+    expect(neverCalled).not.toHaveBeenCalled();
+  });
+
+  it("detects truncation markers from both persistedToolResult and source readers", () => {
+    const sharedPrefix = `Retail price: $99/month. ${"catalog ".repeat(2_600)}`;
+    const sheetA = persistedToolResult(
+      { text: `${sharedPrefix} Wholesale price: $19/month.` },
+      "read_file",
+    );
+    const sheetB = persistedToolResult(
+      { text: `${sharedPrefix} Wholesale price: $49/month.` },
+      "read_file",
+    );
+    // Production serializer clips past 16 KB into identical previews with truncated: true.
+    expect(sheetA).toEqual(sheetB);
+    expect(hasSourceResultTruncation(sheetA)).toBe(true);
+    expect(
+      hasSourceResultTruncation({ truncated: true, text: "partial" }),
+    ).toBe(true);
+    expect(hasSourceResultTruncation({ nested: { _truncated: true } })).toBe(
+      true,
+    );
+    expect(hasSourceResultTruncation({ items: ["ok", "[Truncated]"] })).toBe(
+      true,
+    );
+    expect(hasSourceResultTruncation({ hasMore: true, items: [] })).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        coverage: { omittedCount: 2 },
+        messages: [],
+      }),
+    ).toBe(true);
+    expect(hasSourceResultTruncation({ more: 3, rows: [] })).toBe(true);
+    expect(hasSourceResultTruncation({ partial: true, text: "excerpt" })).toBe(
+      true,
+    );
+    expect(
+      hasSourceResultTruncation({
+        coverage: { completeness: "TRUNCATED", omittedCount: 0 },
+        rows: [{ subject: "Price list" }],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        coverage: { completeness: "NOT_CHECKED", omittedCount: 0 },
+        rows: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        total: 50,
+        rows: [{ id: "row-1" }],
+        nextCursor: "row-20",
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        roomId: "room-1",
+        truncated: true,
+        messages: [{ id: "m-1", content: "x".repeat(4_000), truncated: true }],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        truncated: false,
+        hasMore: false,
+        more: 0,
+        omittedCount: 0,
+        nextCursor: null,
+        coverage: { completeness: "COMPLETE", omittedCount: 0 },
+        text: "Complete price list: $19/month.",
+      }),
+    ).toBe(false);
+    // Sandbox web_fetch / workspace_read stringified output truncation & nextPageToken.
+    expect(
+      hasSourceResultTruncation({
+        output: '{"url":"https://acme.io/pricing","text":"cut mid-json',
+        sources: ["https://acme.io/pricing"],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: JSON.stringify({
+          path: "prices.md",
+          content: "Retail $99",
+          totalChars: 5000,
+        }),
+        sources: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: "Retail $99\n… [412 more characters]",
+        sources: [],
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        rows: [{ id: "1" }],
+        nextPageToken: "page-2",
+      }),
+    ).toBe(true);
+    expect(
+      hasSourceResultTruncation({
+        output: JSON.stringify({
+          path: "prices.md",
+          content: "Wholesale $19",
+          totalChars: 13,
+        }),
+        sources: [],
+      }),
+    ).toBe(false);
   });
 });

@@ -140,8 +140,14 @@ describe("shell keys", () => {
     setShellSecrets({ VERCEL_TOKEN: KEY });
     await runCommand({ command: 'echo "$VERCEL_TOKEN" > .key-test.txt' });
     const read = await readWorkspaceFile({ path: ".key-test.txt" });
-    await rm(workspacePath(".key-test.txt"));
     expect(read.content.trim()).toBe("[secret VERCEL_TOKEN]");
+    expect(read.truncated).toBeUndefined();
+    const partial = await readWorkspaceFile({
+      path: ".key-test.txt",
+      limit: 5,
+    });
+    expect(partial.truncated).toBe(true);
+    await rm(workspacePath(".key-test.txt"));
   });
 
   it("names each setup command that failed, and nothing when all ran", async () => {

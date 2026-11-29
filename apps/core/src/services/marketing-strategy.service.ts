@@ -57,7 +57,7 @@ import {
   zonedDateTimeLocalToUtc,
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
-import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import { CmoConflictError, LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import {
   settledTurnStatus,
@@ -676,6 +676,7 @@ const PLAN_POST_SELECT = {
   provider: true,
   text: true,
   revision: true,
+  updatedAt: true,
   socialConnectionId: true,
   socialConnection: { select: { subscriptionType: true } },
   planning: true,
@@ -777,6 +778,37 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Expected post revisions captured when production read the approved month
+     * (keyed by post id or calendar entry id). Checked atomically before and
+     * inside every Social write so late production saves never overwrite
+     * intervening edits or moves.
+     */
+    expectedPostRevisions?: Readonly<Record<string, number>>;
+    /**
+     * When true (full start-of-turn production snapshot), any existing post
+     * absent from `expectedPostRevisions` was created/changed after the snapshot
+     * without being observed by this turn and must conflict.
+     */
+    forbidUnexpectedExistingPosts?: boolean;
+    /**
+     * Fallback timestamp guard for direct production saves that have no explicit
+     * per-post revision snapshot: refuses any existing post modified after the
+     * turn's last observation (`defaultAt`, overridden per post/entry id).
+     */
+    expectedPostUnchangedSince?: {
+      defaultAt: Date;
+      byPostId?: ReadonlyMap<string, Date>;
+    };
+    /**
+     * Called with ONLY the post/entry revisions written, canceled, or created by
+     * this save so direct production turns advance their own written receipts
+     * without ever adopting unread revisions for untouched posts.
+     */
+    onWrittenPostRevisions?: (written: {
+      revisions: Record<string, number>;
+      writtenAt: Date;
+    }) => void;
   },
 ): Promise<void> {
   const { version } = input;
@@ -1315,11 +1347,167 @@ export async function planMarketingStrategyPosts(
     return;
   }
 
+  const hasRevisionGuards = Boolean(
+    input.expectedPostRevisions ||
+      input.expectedPostUnchangedSince ||
+      input.forbidUnexpectedExistingPosts,
+  );
+  const expectedRevisionFor = (
+    entryId: string,
+    post: PlannedPostRow | undefined,
+    stored: SocialPostPlanning | null,
+  ): number | undefined => {
+    if (!input.expectedPostRevisions) return undefined;
+    if (stored?.videoOf) {
+      return post ? input.expectedPostRevisions[post.id] : undefined;
+    }
+    return (
+      (post ? input.expectedPostRevisions[post.id] : undefined) ??
+      input.expectedPostRevisions[entryId] ??
+      (stored?.id ? input.expectedPostRevisions[stored.id] : undefined)
+    );
+  };
+  const unchangedSinceFor = (
+    entryId: string,
+    post: PlannedPostRow | undefined,
+    stored: SocialPostPlanning | null,
+  ): Date | undefined => {
+    if (!input.expectedPostUnchangedSince) return undefined;
+    const byPost = input.expectedPostUnchangedSince.byPostId;
+    if (stored?.videoOf) {
+      return (
+        (post ? byPost?.get(post.id) : undefined) ??
+        input.expectedPostUnchangedSince.defaultAt
+      );
+    }
+    return (
+      (post ? byPost?.get(post.id) : undefined) ??
+      byPost?.get(entryId) ??
+      (stored?.id ? byPost?.get(stored.id) : undefined) ??
+      input.expectedPostUnchangedSince.defaultAt
+    );
+  };
+  const assertPostObserved = (
+    entryId: string,
+    post: PlannedPostRow | undefined,
+    stored: SocialPostPlanning | null,
+  ): { expectedRev?: number; unchangedSince?: Date } => {
+    const expectedRev = expectedRevisionFor(entryId, post, stored);
+    if (expectedRev !== undefined) {
+      if (!post || post.revision !== expectedRev) {
+        throw new CmoConflictError(
+          `Post ${entryId} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+      return { expectedRev };
+    }
+    if (
+      input.forbidUnexpectedExistingPosts &&
+      post &&
+      input.expectedPostRevisions?.[post.id] === undefined
+    ) {
+      throw new CmoConflictError(
+        `Post ${entryId} changed while pieces were being written; reread the latest month before saving pieces`,
+      );
+    }
+    const unchangedSince = unchangedSinceFor(entryId, post, stored);
+    if (
+      unchangedSince &&
+      post?.updatedAt &&
+      post.updatedAt.getTime() > unchangedSince.getTime()
+    ) {
+      throw new CmoConflictError(
+        `Post ${entryId} changed while pieces were being written; reread the latest month before saving pieces`,
+      );
+    }
+    return { unchangedSince };
+  };
+  const writtenRevisions: Record<string, number> = {};
+  const recordWritten = (
+    postId: string,
+    revision: number,
+    isCopy: boolean,
+    ...entryIds: Array<string | undefined>
+  ) => {
+    if (!input.onWrittenPostRevisions) return;
+    writtenRevisions[postId] = revision;
+    if (isCopy) return;
+    for (const id of entryIds) {
+      if (!id) continue;
+      writtenRevisions[id] = revision;
+    }
+  };
+
+  if (hasRevisionGuards) {
+    const touchedParentIds = new Set<string>();
+    for (const copy of canceledCopies.values()) {
+      const stored = parseSocialPostPlanning(copy.planning);
+      assertPostObserved(copy.id, copy, stored);
+    }
+    for (const item of plannedByKey.values()) {
+      if (item.post && canceledCopies.has(item.post.id)) continue;
+      const entry = item.explicit ?? item.derivedCopy;
+      const stored = parseSocialPostPlanning(item.post?.planning);
+      assertPostObserved(
+        entry?.id ?? stored?.id ?? item.post?.id ?? "",
+        item.post,
+        stored,
+      );
+      if (!stored?.videoOf && !entry?.videoOf) {
+        const parentId = stored?.id ?? entry?.id;
+        if (parentId) touchedParentIds.add(parentId);
+      }
+    }
+    for (const post of posts) {
+      const copyPlanning = parseSocialPostPlanning(post.planning);
+      if (
+        !copyPlanning?.videoOf ||
+        !touchedParentIds.has(copyPlanning.videoOf)
+      ) {
+        continue;
+      }
+      assertPostObserved(post.id, post, copyPlanning);
+    }
+  }
+
   let strategyReplaced = false;
 
   for (const copy of canceledCopies.values()) {
     plannedByKey.delete(`post:${copy.id}`);
     if (strategyReplaced) break;
+    const copyStored = parseSocialPostPlanning(copy.planning);
+    const copyEntryId = copyStored?.id ?? copy.id;
+    if (hasRevisionGuards) {
+      if (!unpublished(copy.status)) continue;
+      const { expectedRev, unchangedSince } = assertPostObserved(
+        copyEntryId,
+        copy,
+        copyStored,
+      );
+      const targetRev = expectedRev ?? copy.revision;
+      const written = await db.socialPost.updateMany({
+        where: {
+          id: copy.id,
+          marketingStrategyId: version.id,
+          revision: targetRev,
+          status: { in: [...UNPUBLISHED_POST_STATUSES] },
+          ...(unchangedSince ? { updatedAt: { lte: unchangedSince } } : {}),
+        },
+        data: canceledPost(now),
+      });
+      if (written.count !== 1) {
+        throw new CmoConflictError(
+          `Post ${copyEntryId} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
+      }
+      recordWritten(
+        copy.id,
+        targetRev + 1,
+        Boolean(copyStored?.videoOf),
+        copyStored?.id,
+      );
+      continue;
+    }
     let current: PlannedPostRow = copy;
     let canceled = false;
     for (
@@ -1341,6 +1529,12 @@ export async function planMarketingStrategyPosts(
         data: canceledPost(now),
       });
       if (written.count === 1) {
+        recordWritten(
+          current.id,
+          current.revision + 1,
+          Boolean(copyStored?.videoOf),
+          copyStored?.id,
+        );
         canceled = true;
         break;
       }
@@ -1426,13 +1620,13 @@ export async function planMarketingStrategyPosts(
       initialStored,
     );
     const initialTextAuthored = initialStored?.textAuthored;
+    const guarded = hasRevisionGuards
+      ? assertPostObserved(entry.id, post, initialStored)
+      : undefined;
     let current: PlannedPostRow = post;
     let updated = false;
-    for (
-      let attempt = 0;
-      attempt < MAX_PLAN_POST_UPDATE_RETRIES;
-      attempt += 1
-    ) {
+    const maxAttempts = hasRevisionGuards ? 1 : MAX_PLAN_POST_UPDATE_RETRIES;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       if (!unpublished(current.status)) {
         updated = true;
         break;
@@ -1484,11 +1678,15 @@ export async function planMarketingStrategyPosts(
           current.socialConnection?.subscriptionType ??
           null)
         : null;
+      const targetRevision = guarded?.expectedRev ?? current.revision;
       const written = await db.socialPost.updateMany({
         where: {
           id: current.id,
           marketingStrategyId: version.id,
-          revision: current.revision,
+          revision: targetRevision,
+          ...(guarded?.unchangedSince
+            ? { updatedAt: { lte: guarded.unchangedSince } }
+            : {}),
         },
         data:
           entry.status === "skipped"
@@ -1531,8 +1729,20 @@ export async function planMarketingStrategyPosts(
               },
       });
       if (written.count === 1) {
+        recordWritten(
+          current.id,
+          targetRevision + 1,
+          Boolean(isDerivedCopy || currentStored?.videoOf || planning.videoOf),
+          currentStored?.id,
+          planning.id,
+        );
         updated = true;
         break;
+      }
+      if (hasRevisionGuards) {
+        throw new CmoConflictError(
+          `Post ${entry.id} changed while pieces were being written; reread the latest month before saving pieces`,
+        );
       }
       const fresh = await db.socialPost.findUnique({
         where: { id: current.id },
@@ -1560,6 +1770,7 @@ export async function planMarketingStrategyPosts(
     }
   }
   if (!strategyReplaced && drafts.length > 0) {
+    const existingIds = posts.map((post) => post.id);
     const insertDrafts = async (writeTx: Prisma.TransactionClient) => {
       if (
         typeof (
@@ -1572,6 +1783,34 @@ export async function planMarketingStrategyPosts(
         return;
       }
       await writeTx.socialPost.createMany({ data: drafts });
+      if (input.onWrittenPostRevisions) {
+        const createdRows = await writeTx.socialPost.findMany({
+          where: {
+            marketingStrategyId: version.id,
+            ...(existingIds.length > 0 ? { id: { notIn: existingIds } } : {}),
+          },
+          select: { id: true, revision: true, planning: true },
+        });
+        for (const created of createdRows) {
+          const createdPlanning = parseSocialPostPlanning(created.planning);
+          recordWritten(
+            created.id,
+            created.revision,
+            Boolean(createdPlanning?.videoOf),
+            createdPlanning?.id,
+          );
+        }
+        for (const draft of drafts) {
+          const draftPlanning = parseSocialPostPlanning(draft.planning);
+          if (
+            draftPlanning?.id &&
+            !draftPlanning.videoOf &&
+            writtenRevisions[draftPlanning.id] === undefined
+          ) {
+            writtenRevisions[draftPlanning.id] = 0;
+          }
+        }
+      }
     };
     const runTransaction = (
       db as Partial<{
@@ -1585,6 +1824,15 @@ export async function planMarketingStrategyPosts(
     } else {
       await insertDrafts(db);
     }
+  }
+  if (
+    input.onWrittenPostRevisions &&
+    Object.keys(writtenRevisions).length > 0
+  ) {
+    input.onWrittenPostRevisions({
+      revisions: writtenRevisions,
+      writtenAt: new Date(),
+    });
   }
 }
 
@@ -1676,12 +1924,16 @@ export async function listMarketingStrategyPosts(
   const timeZone = await planTimeZone(version.projectId, db);
   // Entries read under their post's id, so a talking video's copies name
   // its post too: by its plan id they never found it and were never made.
-  const postIds = new Map(
-    posts.flatMap((post) => {
-      const id = parseSocialPostPlanning(post.planning)?.id;
-      return id ? [[id, post.id] as const] : [];
-    }),
-  );
+  // Skip `videoOf` copies so a linked copy sharing a planning id never shadows
+  // an independent standalone post, and prefer active rows over canceled ones.
+  const postIds = new Map<string, string>();
+  for (const post of posts) {
+    const planning = parseSocialPostPlanning(post.planning);
+    if (!planning?.id || planning.videoOf) continue;
+    if (!postIds.has(planning.id) || post.status !== "CANCELED") {
+      postIds.set(planning.id, post.id);
+    }
+  }
   return posts.map((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     const videoOf = planning?.videoOf
@@ -1727,19 +1979,44 @@ export function withSocialPostCalendar(
   posts: MarketingStrategyPost[],
 ): MarketingStrategyPlan {
   if (posts.length === 0) return plan;
-  const made = new Map<string, CmoCalendarEntry>();
-  for (const post of posts) made.set(post.entryId ?? post.entry.id, post.entry);
+  const standalone = new Map<string, CmoCalendarEntry>();
+  const copies = new Map<string, CmoCalendarEntry>();
+  const put = (
+    map: Map<string, CmoCalendarEntry>,
+    key: string,
+    entry: CmoCalendarEntry,
+  ) => {
+    const prev = map.get(key);
+    if (!prev || prev.status === "skipped" || entry.status !== "skipped") {
+      map.set(key, entry);
+    }
+  };
+  for (const post of posts) {
+    if (post.entry.videoOf) {
+      put(
+        copies,
+        `${post.entry.videoOf}\0${post.entryId ?? post.entry.id}`,
+        post.entry,
+      );
+    } else {
+      put(standalone, post.entryId ?? post.entry.id, post.entry);
+    }
+  }
   const planned = plan.calendar.map((entry) => {
-    const post = made.get(entry.id);
-    made.delete(entry.id);
-    return post ?? entry;
+    const post = standalone.get(entry.id);
+    if (post) {
+      standalone.delete(entry.id);
+      return post;
+    }
+    return entry;
   });
   return {
     ...plan,
-    calendar: [...planned, ...made.values()].sort((left, right) =>
-      left.date === right.date
-        ? (left.time ?? "").localeCompare(right.time ?? "")
-        : left.date.localeCompare(right.date),
+    calendar: [...planned, ...standalone.values(), ...copies.values()].sort(
+      (left, right) =>
+        left.date === right.date
+          ? (left.time ?? "").localeCompare(right.time ?? "")
+          : left.date.localeCompare(right.date),
     ),
   };
 }

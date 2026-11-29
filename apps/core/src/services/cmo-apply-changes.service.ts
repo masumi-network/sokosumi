@@ -160,40 +160,67 @@ function worded(left: CmoCalendarEntry, right: CmoCalendarEntry): boolean {
   );
 }
 
+function materiallyChanged(
+  old: CmoCalendarEntry,
+  next: CmoCalendarEntry,
+): boolean {
+  return (
+    old.status === "skipped" ||
+    next.channel !== old.channel ||
+    next.format !== old.format ||
+    next.date !== old.date ||
+    next.time !== old.time ||
+    worded(old, next)
+  );
+}
+
 /**
  * What the new calendar changes on the upcoming posts, entry by entry
  * against the approved calendar: an entry gone or skipped cancels its post
  * (and its video's copies on other networks); another network or format
  * swaps it for a new post; another day or time moves it (copies too);
- * other words rewrite it; a new entry on a social network adds a draft.
+ * other words rewrite it; a new entry, or an un-skipped or materially changed
+ * upcoming entry with no non-canceled post on the approved month, adds a draft.
  * Posts already out, or on no entry of the approved month, are left alone.
  */
 export function cmoChangeOps(input: {
   base: CmoCalendarEntry[];
   candidate: CmoCalendarEntry[];
   posts: CmoApplyPost[];
+  /** Entry IDs that already have any non-canceled main post on the base strategy. */
+  existingEntryIds?: ReadonlySet<string>;
+  /** Whether `base` and `candidate` belong to the same plan month (defaults to true). */
+  sameMonth?: boolean;
   timeZone: string;
   now: Date;
 }): CmoPlannedOp[] {
   const today = input.now.toISOString().slice(0, 10);
+  const sameMonth = input.sameMonth ?? true;
   const before = new Map(input.base.map((entry) => [entry.id, entry]));
   const after = new Map(input.candidate.map((entry) => [entry.id, entry]));
   const copiesOf = new Map<string, CmoApplyPost[]>();
   const mains: CmoApplyPost[] = [];
+  const blockedEntryIds = new Set<string>(input.existingEntryIds);
   for (const post of input.posts) {
+    if (post.status === "CANCELED") continue;
     const planning = planningOf(post);
     if (planning?.videoOf)
       copiesOf.set(planning.videoOf, [
         ...(copiesOf.get(planning.videoOf) ?? []),
         post,
       ]);
-    else mains.push(post);
+    else {
+      if (planning?.id) blockedEntryIds.add(planning.id);
+      mains.push(post);
+    }
   }
   const ops: CmoPlannedOp[] = [];
+  const matchedEntryIds = new Set<string>();
   for (const post of mains) {
     const entryId = planningOf(post)?.id;
     const old = entryId ? before.get(entryId) : undefined;
     if (!entryId || !old || !upcoming(old, today)) continue;
+    matchedEntryIds.add(entryId);
     const copies = copiesOf.get(entryId) ?? [];
     const next = after.get(entryId);
     if (!next || next.status === "skipped") {
@@ -228,7 +255,19 @@ export function cmoChangeOps(input: {
   }
   for (const entry of input.candidate) {
     const provider = socialPostProvider(entry.channel);
-    if (before.has(entry.id) || !provider || !upcoming(entry, today)) continue;
+    if (!provider || !upcoming(entry, today)) continue;
+    if (matchedEntryIds.has(entry.id) || blockedEntryIds.has(entry.id)) {
+      continue;
+    }
+    const old = before.get(entry.id);
+    if (old) {
+      if (
+        sameMonth &&
+        (old.status === "published" || !materiallyChanged(old, entry))
+      ) {
+        continue;
+      }
+    }
     ops.push({ kind: "create", entryId: entry.id, entry, provider });
   }
   return ops;
@@ -403,6 +442,8 @@ async function resolveActiveConnectionId(
 async function runOp(
   scope: ApplyScope,
   candidateId: string,
+  baseStrategyId: string,
+  sameMonth: boolean,
   op: CmoPlannedOp,
   opId: string,
   timeZone: string,
@@ -432,6 +473,7 @@ async function runOp(
     entry: CmoCalendarEntry,
     provider: string,
     socialConnectionId: string | null,
+    guardBaseStrategyId?: string,
   ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
@@ -439,6 +481,12 @@ async function runOp(
       ...base,
       organizationId,
       marketingStrategyId: candidateId,
+      ...(guardBaseStrategyId
+        ? {
+            baseMarketingStrategyId: guardBaseStrategyId,
+            baseStrategySameMonth: sameMonth,
+          }
+        : {}),
       provider,
       socialConnectionId,
       plannedAt: at,
@@ -559,7 +607,12 @@ async function runOp(
         projectId,
         op.provider,
       );
-      const post = await create(op.entry, op.provider, connectionId);
+      const post = await create(
+        op.entry,
+        op.provider,
+        connectionId,
+        baseStrategyId,
+      );
       return {
         revision: null,
         postId: post.id,
@@ -1597,6 +1650,36 @@ async function loadEditableVideoCopies(
   });
 }
 
+async function loadNonCanceledBaseEntryIds(
+  marketingStrategyId: string,
+  sameMonth: boolean,
+): Promise<Set<string>> {
+  const rows = await prisma.socialPost.findMany({
+    where: {
+      marketingStrategyId,
+      status: { not: "CANCELED" },
+    },
+    select: { status: true, planning: true },
+  });
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (
+      !sameMonth &&
+      (row.status === "PUBLISHED" ||
+        row.status === "PUBLISHING" ||
+        row.status === "FAILED" ||
+        row.status === "MISSED")
+    ) {
+      continue;
+    }
+    const planning = socialPostPlanningSchema.safeParse(row.planning).data;
+    if (planning && !planning.videoOf) {
+      ids.add(planning.id);
+    }
+  }
+  return ids;
+}
+
 /**
  * Applies a saved change to the running month and approves it, as the
  * owner's own chat turn asked: the approved version is the base, its
@@ -1621,6 +1704,10 @@ export async function applyCmoChange(input: {
   ownerAuthorization?: {
     ownerMessage: string;
     previousAssistantReply?: string | null;
+    /** Completed source reads from this turn (files, URLs, videos, emails) for grounding candidate values. */
+    sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+    /** True when turn source reads could not be loaded or exceeded the verifier budget; fails closed. */
+    sourceExcerptsTruncated?: boolean;
     verify?: typeof ownerChatAuthorizesCandidate;
   };
   now?: Date;
@@ -1661,6 +1748,8 @@ export async function applyCmoChange(input: {
   if (!base || !basePlan || !nextPlan)
     return { applied: false, reason: "no approved month to change" };
   const timeZone = await planTimeZone(candidate.projectId);
+  const sameMonth =
+    !basePlan.month || !nextPlan.month || basePlan.month === nextPlan.month;
   const candidateDigest = candidatePlanDigest(nextPlan);
   let authorizationCostUsd = 0;
   let authorizedOpKeys: string[] | null = null;
@@ -1680,10 +1769,16 @@ export async function applyCmoChange(input: {
       orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
       select: APPLY_POST_SELECT,
     });
+    const previewExistingEntryIds = await loadNonCanceledBaseEntryIds(
+      base.id,
+      sameMonth,
+    );
     const previewOps = cmoChangeOps({
       base: basePlan.calendar,
       candidate: nextPlan.calendar,
       posts: previewPosts,
+      existingEntryIds: previewExistingEntryIds,
+      sameMonth,
       timeZone,
       now,
     });
@@ -1764,6 +1859,8 @@ export async function applyCmoChange(input: {
     )({
       ownerMessage: input.ownerAuthorization.ownerMessage,
       previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
+      sourceExcerpts: input.ownerAuthorization.sourceExcerpts,
+      sourceExcerptsTruncated: input.ownerAuthorization.sourceExcerptsTruncated,
       candidateSummary: summary,
     });
     authorizationCostUsd = verdict.costUsd;
@@ -1809,10 +1906,16 @@ export async function applyCmoChange(input: {
     orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
     select: APPLY_POST_SELECT,
   });
+  const existingEntryIds = await loadNonCanceledBaseEntryIds(
+    base.id,
+    sameMonth,
+  );
   const ops = cmoChangeOps({
     base: basePlan.calendar,
     candidate: nextPlan.calendar,
     posts,
+    existingEntryIds,
+    sameMonth,
     timeZone,
     now,
   });
@@ -2133,6 +2236,8 @@ export async function applyCmoChange(input: {
         const after = await runOp(
           scope,
           input.candidateId,
+          base.id,
+          sameMonth,
           op,
           logged.opId,
           timeZone,
@@ -2435,17 +2540,54 @@ export async function ownerChatRequestsChange(
   }
 }
 
+const MAX_SOURCE_EXCERPTS = 12;
+const MAX_SOURCE_EXCERPT_CHARS = 24_000;
+const MAX_TOTAL_SOURCE_EXCERPTS_CHARS = 40_000;
+
+const CMO_SOURCE_READ_CAPABILITIES = [
+  "read_file",
+  "web_fetch",
+  "web_search",
+  "search_exa",
+  "read_social_profile",
+  "read_email",
+  "search_inbox",
+  "read_table",
+  "read_chat",
+  "workspace_read",
+  "get_task_status",
+  "preview_result",
+] as const;
+
+export type CmoSourceReadExcerpt = {
+  tool: string;
+  target?: string;
+  content: string;
+};
+
+export type CmoTurnSourceExcerpts = {
+  excerpts: CmoSourceReadExcerpt[];
+  truncated: boolean;
+};
+
 const CANDIDATE_AUTH_QUESTIONS = {
   candidateMatchesOwnerRequest: {
     type: "boolean" as const,
     instructions:
-      "Read the complete ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions, and dependent quote moves), exact calendar field diffs (old -> new values), and exact strategy field diffs Core is about to apply and approve. Answer yes ONLY if EVERY operation AND EVERY concrete changed value (dates, times, prices, offers, hooks, copy, claims, cadences, channels) in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, altered values, or wider changes. Answer no if candidateSummary changes any value differently from what the owner asked, or cancels, modifies, adds, or drops anything the owner did not ask to change.",
+      "Compare ownerMessage (plus previousAssistantReply if confirming an offered option, and sourceExcerpts if sources were read) against candidateSummary, which lists the post operations and calendar/strategy diffs Core will apply. Answer yes if candidateSummary stays within what ownerMessage asked for, with no unrequested removals, contradicted constraints, or off-topic edits. Authorized actions include: updating only the affected strategy fields and upcoming posts (even if the source lists other details or the owner used plural wording); adding drafts or updating posts on active channels with reasonable upcoming dates, times, and copy to fulfill a video, link, launch, or proof request (treat a chosen calendar date as matching a relative day/week unless it contradicts an explicit calendar date); and resetting rewritten posts to draft. Answer no ONLY if candidateSummary: contradicts an explicit number, price, calendar date, channel, or constraint stated in ownerMessage or sourceExcerpts; cancels, removes, or skips an existing post or drops a channel the owner did not ask to remove; changes channel cadences or edits unrelated off-topic posts or fields; or makes major unrequested changes outside the owner's topic.",
+  },
+  candidateFactsGrounded: {
+    type: "boolean" as const,
+    instructions:
+      "Check ONLY concrete factual figures and claims (prices, dollar amounts, percentages, statistics, metrics, quotes) newly added or changed in candidateSummary. Ignore unchanged existing text kept from 'from', old replaced 'from' values, dates, times, schedules, IDs, formats, channels, and normal marketing copy phrasing. When ownerMessage states the changed fact directly without referencing an external URL, video, or file, no sourceExcerpts are needed. Answer yes if every newly added or changed price, percentage, statistic, metric, or factual claim in candidateSummary is stated in ownerMessage, confirmed from previousAssistantReply, or supported in substance by sourceExcerpts (or if candidateSummary introduces no new prices, percentages, metrics, or factual claims). Answer no ONLY if candidateSummary changes or introduces a specific price, percentage, statistic, metric, or factual claim that contradicts ownerMessage or sourceExcerpts, or supplies a specific price, percentage, or metric for a URL, video, or file referenced in ownerMessage when sourceExcerpts is absent or does not contain that value.",
   },
 };
 
 export interface OwnerCandidateAuthInput {
   ownerMessage: string;
   previousAssistantReply?: string | null;
+  sourceExcerpts?: readonly CmoSourceReadExcerpt[];
+  sourceExcerptsTruncated?: boolean;
   candidateSummary: CmoCandidateChangesSummary;
 }
 
@@ -2484,6 +2626,38 @@ export async function ownerChatAuthorizesCandidate(
         "the saved candidate changes are too large to verify automatically; it waits for their approval",
     };
   }
+  if (input.sourceExcerptsTruncated) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the referenced source material is too large to verify automatically; it waits for their approval",
+    };
+  }
+  const sourceExcerpts = input.sourceExcerpts ?? [];
+  if (sourceExcerpts.length > MAX_SOURCE_EXCERPTS) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "the referenced source material is too large to verify automatically; it waits for their approval",
+    };
+  }
+  let totalSourceChars = 0;
+  for (const excerpt of sourceExcerpts) {
+    totalSourceChars += excerpt.content.length;
+    if (
+      excerpt.content.length > MAX_SOURCE_EXCERPT_CHARS ||
+      totalSourceChars > MAX_TOTAL_SOURCE_EXCERPTS_CHARS
+    ) {
+      return {
+        approved: false,
+        costUsd: 0,
+        reason:
+          "the referenced source material is too large to verify automatically; it waits for their approval",
+      };
+    }
+  }
   const previousAssistantReply = input.previousAssistantReply?.trim() || null;
   if (
     previousAssistantReply &&
@@ -2501,21 +2675,30 @@ export async function ownerChatAuthorizesCandidate(
       state: {
         ownerMessage,
         ...(previousAssistantReply ? { previousAssistantReply } : {}),
+        ...(sourceExcerpts.length > 0 ? { sourceExcerpts } : {}),
         candidateSummary: input.candidateSummary,
       },
       questions: CANDIDATE_AUTH_QUESTIONS,
       timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
     });
     const match = answers.get("candidateMatchesOwnerRequest");
-    const prob = match?.type === "boolean" ? match.probability : 0;
-    if (prob >= MIN_OWNER_CHANGE_CONFIDENCE) {
+    const grounded = answers.get("candidateFactsGrounded");
+    const matchProb = match?.type === "boolean" ? match.probability : 0;
+    const groundedProb =
+      grounded?.type === "boolean" ? grounded.probability : 0;
+    if (
+      matchProb >= MIN_OWNER_CHANGE_CONFIDENCE &&
+      groundedProb >= MIN_OWNER_CHANGE_CONFIDENCE
+    ) {
       return { approved: true, costUsd };
     }
     return {
       approved: false,
       costUsd,
       reason:
-        "the saved candidate includes changes beyond what the owner asked; it waits for their approval",
+        matchProb < MIN_OWNER_CHANGE_CONFIDENCE
+          ? "the saved candidate includes changes beyond what the owner asked; it waits for their approval"
+          : "could not verify that the candidate's facts or prices match the owner's request or referenced sources; it waits for their approval",
     };
   } catch {
     return {
@@ -2525,6 +2708,197 @@ export async function ownerChatAuthorizesCandidate(
         "could not verify the saved candidate against the owner's request; it waits for their approval",
     };
   }
+}
+
+function sourceReadTarget(input: unknown, result: unknown): string | undefined {
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    const record = input as Record<string, unknown>;
+    for (const key of [
+      "url",
+      "fileId",
+      "path",
+      "emailId",
+      "tableId",
+      "chatId",
+      "taskId",
+      "jobId",
+      "query",
+    ]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) {
+        return value.trim().slice(0, 300);
+      }
+    }
+  }
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const sources = (result as { sources?: unknown }).sources;
+    if (
+      Array.isArray(sources) &&
+      typeof sources[0] === "string" &&
+      sources[0].trim()
+    ) {
+      return sources[0].trim().slice(0, 300);
+    }
+  }
+  return undefined;
+}
+
+function sourceReadContent(result: unknown): string {
+  if (typeof result === "string") return result.trim();
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    const output = (result as { output?: unknown }).output;
+    if (typeof output === "string" && output.trim()) {
+      return output.trim();
+    }
+  }
+  if (result == null) return "";
+  return JSON.stringify(result);
+}
+
+const MAX_SOURCE_TRUNCATION_DEPTH = 10;
+
+/**
+ * Detects whether a stored source-read tool result was truncated either by the
+ * tool itself (e.g. `read_file` `truncated: true`, `hasMore: true`, `omittedCount > 0`)
+ * or by the audit-row serializer (`persistedToolResult` `truncated: true`,
+ * `sanitizePersistedValue` `_truncated: true` or `"[Truncated]"`).
+ */
+export function hasSourceResultTruncation(value: unknown, depth = 0): boolean {
+  if (value === "[Truncated]") return true;
+  if (!value || typeof value !== "object") return false;
+  if (depth >= MAX_SOURCE_TRUNCATION_DEPTH) return true;
+  if (Array.isArray(value)) {
+    return value.some((item) => hasSourceResultTruncation(item, depth + 1));
+  }
+  const record = value as Record<string, unknown>;
+  if (
+    record.truncated === true ||
+    record._truncated === true ||
+    record.isTruncated === true ||
+    record.hasMore === true ||
+    record.partial === true ||
+    record.clipped === true ||
+    record.cut === true
+  ) {
+    return true;
+  }
+  if (
+    (typeof record.completeness === "string" &&
+      record.completeness !== "COMPLETE") ||
+    record.availability === "QUERY_FAILED" ||
+    record.availability === "DISCONNECTED" ||
+    (typeof record.failedSources === "number" && record.failedSources > 0)
+  ) {
+    return true;
+  }
+  if (
+    (record.nextCursor !== undefined &&
+      record.nextCursor !== null &&
+      record.nextCursor !== "") ||
+    (record.nextPageToken !== undefined &&
+      record.nextPageToken !== null &&
+      record.nextPageToken !== "")
+  ) {
+    return true;
+  }
+  if (
+    typeof record.totalChars === "number" &&
+    typeof record.content === "string" &&
+    record.content.length < record.totalChars
+  ) {
+    return true;
+  }
+  if (typeof record.output === "string") {
+    const trimmedOutput = record.output.trim();
+    if (/\n… \[\d+ more characters\]$/.test(trimmedOutput)) {
+      return true;
+    }
+    if (trimmedOutput.startsWith("{") || trimmedOutput.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmedOutput);
+        if (hasSourceResultTruncation(parsed, depth + 1)) return true;
+      } catch {
+        // Output JSON was sliced mid-object by an audit byte/char cap.
+        return true;
+      }
+    }
+  }
+  if (
+    record.more === true ||
+    (typeof record.more === "number" && record.more > 0)
+  ) {
+    return true;
+  }
+  for (const [key, entry] of Object.entries(record)) {
+    if (key.endsWith("More") && typeof entry === "number" && entry > 0) {
+      return true;
+    }
+  }
+  if (
+    (typeof record.omittedCount === "number" && record.omittedCount > 0) ||
+    (typeof record.omitted === "number" && record.omitted > 0) ||
+    (Array.isArray(record.omitted) && record.omitted.length > 0) ||
+    (record.omitted !== null &&
+      typeof record.omitted === "object" &&
+      !Array.isArray(record.omitted) &&
+      Object.keys(record.omitted).length > 0)
+  ) {
+    return true;
+  }
+  for (const child of Object.values(record)) {
+    if (hasSourceResultTruncation(child, depth + 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Completed source reads (files, webpages, videos, emails, tables, chats)
+ * fetched in the current turn so candidate verification can check concrete
+ * values against the actual referenced source instead of trusting them blindly.
+ */
+export async function loadTurnSourceExcerpts(
+  turnId: string,
+): Promise<CmoTurnSourceExcerpts> {
+  const rows = await prisma.sokoBotToolCall.findMany({
+    where: {
+      turnId,
+      status: "COMPLETED",
+      capability: { in: [...CMO_SOURCE_READ_CAPABILITIES] },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      capability: true,
+      input: true,
+      result: true,
+    },
+  });
+  const excerpts: CmoSourceReadExcerpt[] = [];
+  let totalChars = 0;
+  let truncated = false;
+  for (const row of rows) {
+    if (hasSourceResultTruncation(row.result)) {
+      truncated = true;
+      break;
+    }
+    const content = sourceReadContent(row.result);
+    if (!content) continue;
+    if (
+      excerpts.length >= MAX_SOURCE_EXCERPTS ||
+      content.length > MAX_SOURCE_EXCERPT_CHARS ||
+      totalChars + content.length > MAX_TOTAL_SOURCE_EXCERPTS_CHARS
+    ) {
+      truncated = true;
+      break;
+    }
+    const target = sourceReadTarget(row.input, row.result);
+    excerpts.push({
+      tool: row.capability,
+      ...(target ? { target } : {}),
+      content,
+    });
+    totalChars += content.length;
+  }
+  return { excerpts, truncated };
 }
 
 /** Previous assistant answer in the same chat room, for multi-turn option confirmation. */
