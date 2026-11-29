@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   SEGMENTED_TAB_TRIGGER_CLASS_NAME,
@@ -14,23 +14,29 @@ import {
 import { useNormalizedQueryTab } from "@/hooks/effects/use-normalized-query-tab";
 import { cn } from "@/lib/utils";
 
+import { OAuthAuthorizedClients } from "./authorized-clients";
+
 const ENABLED_TABS = ["connected-apps", "mcp"] as const;
 
 interface ConnectionsTabsProps {
-  connectedAppsContent: ReactNode;
   mcpContent: ReactNode;
 }
 
-export function ConnectionsTabs({
-  connectedAppsContent,
-  mcpContent,
-}: ConnectionsTabsProps) {
+export function ConnectionsTabs({ mcpContent }: ConnectionsTabsProps) {
   const t = useTranslations("App.Connections");
   const [activeTab, setTab] = useNormalizedQueryTab(
     "tab",
     ENABLED_TABS,
     "connected-apps",
   );
+  const mcpTabRef = useRef<HTMLButtonElement>(null);
+
+  // The empty apps list's "Set up MCP" leaves a panel that is about to hide,
+  // so focus lands on the MCP tab; its panel is next in the Tab order.
+  function showMcp() {
+    void setTab("mcp");
+    mcpTabRef.current?.focus();
+  }
 
   return (
     <Tabs
@@ -47,12 +53,18 @@ export function ConnectionsTabs({
         >
           {t("tabs.connectedApps")}
         </TabsTrigger>
-        <TabsTrigger value="mcp" className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}>
+        <TabsTrigger
+          ref={mcpTabRef}
+          value="mcp"
+          className={SEGMENTED_TAB_TRIGGER_CLASS_NAME}
+        >
           {t("tabs.mcp")}
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent value="connected-apps">{connectedAppsContent}</TabsContent>
+      <TabsContent value="connected-apps">
+        <OAuthAuthorizedClients onSetUpMcp={showMcp} />
+      </TabsContent>
       <TabsContent value="mcp">{mcpContent}</TabsContent>
     </Tabs>
   );

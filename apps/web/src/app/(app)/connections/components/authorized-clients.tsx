@@ -3,11 +3,20 @@
 import type { OAuthConsent, Scope } from "@better-auth/oauth-provider";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { CoreAuthReadRetry } from "@/components/auth/core-auth-read-retry";
 import { usePageListSearch } from "@/components/page-list-search";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -102,11 +111,27 @@ function AuthorizedClientsLoadingRows() {
   );
 }
 
-export function OAuthAuthorizedClients() {
+export function OAuthAuthorizedClients({
+  onSetUpMcp,
+}: {
+  /** Shows the MCP tab, the usual way an app gets connected. */
+  onSetUpMcp: () => void;
+}) {
   const t = useTranslations("App.Account.AuthorizedClients");
   const formatter = useFormatter();
   const queryClient = useQueryClient();
-  const [revoking, setRevoking] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] =
+    useState<AuthorizedClientWithDetails | null>(null);
+  const [revokeOpen, setRevokeOpen] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  // State lags a double click; the ref stops a second request.
+  const revokingRef = useRef(false);
+  // Row index of the app just revoked, so focus can move to a surviving row.
+  const revokedIndexRef = useRef<number | null>(null);
+  // Radix returns focus only to its own Trigger, so keep the row's button.
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const setUpMcpRef = useRef<HTMLButtonElement>(null);
 
   const consentsQuery = useQuery({
     queryKey: AUTHORIZED_CLIENTS_QUERY_KEY,
@@ -138,12 +163,13 @@ export function OAuthAuthorizedClients() {
   // The page filter matched none: its own "No matches" says so, not an empty body.
   const filteredOut = consents.length > 0 && visible.length === 0;
 
-  async function handleRevoke(consentId: string, clientId: string) {
-    if (!confirm(t("confirmRevoke"))) {
+  async function handleRevoke() {
+    if (!revokeTarget || revokingRef.current) {
       return;
     }
-
-    setRevoking(clientId);
+    const { id: consentId, clientId } = revokeTarget;
+    revokingRef.current = true;
+    setRevoking(true);
     try {
       await queryClient.cancelQueries({
         queryKey: AUTHORIZED_CLIENTS_QUERY_KEY,
@@ -157,19 +183,46 @@ export function OAuthAuthorizedClients() {
       await queryClient.cancelQueries({
         queryKey: AUTHORIZED_CLIENTS_QUERY_KEY,
       });
+      revokedIndexRef.current = visible.findIndex(
+        (c) => c.clientId === clientId,
+      );
       queryClient.setQueryData<AuthorizedClientWithDetails[]>(
         AUTHORIZED_CLIENTS_QUERY_KEY,
         (current) => (current ?? []).filter((c) => c.clientId !== clientId),
       );
+      setRevokeOpen(false);
       toast.success(t("revokeSuccess"));
       await consentsQuery.refetch();
     } catch (err) {
+      // The dialog stays open so the viewer can try again or cancel.
       const errorMessage =
         err instanceof Error ? err.message : t("revokeError");
       toast.error(errorMessage);
     } finally {
-      setRevoking(null);
+      revokingRef.current = false;
+      setRevoking(false);
     }
+  }
+
+  /**
+   * Cancel returns focus to the row's button. After a revoke that button is
+   * gone: focus the next row's, else MCP setup.
+   */
+  function restoreFocus(event: Event) {
+    event.preventDefault();
+    const index = revokedIndexRef.current;
+    revokedIndexRef.current = null;
+    if (index === null) {
+      openerRef.current?.focus();
+      return;
+    }
+    const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>(
+      "[data-consent-row] button",
+    );
+    const target = buttons?.length
+      ? buttons[Math.min(index, buttons.length - 1)]
+      : setUpMcpRef.current;
+    target?.focus();
   }
 
   return (
@@ -196,18 +249,20 @@ export function OAuthAuthorizedClients() {
           ) : filteredOut ? null : (
             <CardContent>
               {consents.length === 0 ? (
-                <p className="text-muted-foreground">{t("noApplications")}</p>
+                <AuthorizedClientsEmpty
+                  setUpMcpRef={setUpMcpRef}
+                  onSetUpMcp={onSetUpMcp}
+                />
               ) : (
-                <div className="space-y-4">
+                <div ref={listRef} className="space-y-4">
                   {visible.map((consent) => (
                     <div
                       key={consent.clientId}
+                      data-consent-row
                       className="flex items-center justify-between rounded-lg border p-4"
                     >
                       <div className="flex-1">
-                        <p className="font-semibold">
-                          {consent.clientName || consent.clientId}
-                        </p>
+                        <p className="font-semibold">{appName(consent)}</p>
                         <p className="text-muted-foreground mt-1 text-xs">
                           {t("authorized", {
                             date: formatter.dateTime(
@@ -222,10 +277,11 @@ export function OAuthAuthorizedClients() {
                       <Button
                         variant="destructive"
                         size="sm"
-                        onClick={() =>
-                          handleRevoke(consent.id, consent.clientId)
-                        }
-                        loading={revoking === consent.clientId}
+                        onClick={(event) => {
+                          openerRef.current = event.currentTarget;
+                          setRevokeTarget(consent);
+                          setRevokeOpen(true);
+                        }}
                       >
                         {t("revokeAccess")}
                       </Button>
@@ -237,6 +293,99 @@ export function OAuthAuthorizedClients() {
           )}
         </Card>
       )}
+      <RevokeAccessDialog
+        app={revokeTarget}
+        open={revokeOpen}
+        revoking={revoking}
+        onClose={() => setRevokeOpen(false)}
+        onConfirm={handleRevoke}
+        onCloseAutoFocus={restoreFocus}
+      />
     </>
+  );
+}
+
+function appName(consent: AuthorizedClientWithDetails) {
+  return consent.clientName || consent.clientId;
+}
+
+/** Says what this list holds and how an app gets in: MCP is the usual way. */
+function AuthorizedClientsEmpty({
+  setUpMcpRef,
+  onSetUpMcp,
+}: {
+  setUpMcpRef: RefObject<HTMLButtonElement | null>;
+  onSetUpMcp: () => void;
+}) {
+  const t = useTranslations("App.Account.AuthorizedClients");
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <p className="text-sm font-medium">{t("noApplications")}</p>
+        <p className="text-muted-foreground text-sm">
+          {t("noApplicationsDescription")}
+        </p>
+      </div>
+      <Button
+        ref={setUpMcpRef}
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onSetUpMcp}
+      >
+        {t("setUpMcp")}
+      </Button>
+    </div>
+  );
+}
+
+function RevokeAccessDialog({
+  app,
+  open,
+  revoking,
+  onClose,
+  onConfirm,
+  onCloseAutoFocus,
+}: {
+  /** Outlives `open` so the closing dialog keeps its text. */
+  app: AuthorizedClientWithDetails | null;
+  open: boolean;
+  revoking: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+}) {
+  const t = useTranslations("App.Account.AuthorizedClients");
+  const name = app ? appName(app) : "";
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !revoking) onClose();
+      }}
+    >
+      <AlertDialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("revokeTitle", { name })}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("revokeDescription", { name })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={revoking}>
+            {t("cancel")}
+          </AlertDialogCancel>
+          {/* A plain Button: AlertDialogAction would close before the request ends. */}
+          <Button
+            type="button"
+            variant="destructive"
+            loading={revoking}
+            onClick={onConfirm}
+          >
+            {t("revokeConfirm")}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

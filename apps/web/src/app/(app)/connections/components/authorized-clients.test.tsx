@@ -5,6 +5,7 @@ import {
   render as rtlRender,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { toast } from "sonner";
@@ -23,7 +24,9 @@ const mockGetConsents = vi.fn();
 const mockPublicClient = vi.fn();
 
 // Stable like next-intl's own `t`: the component refetches when `t` changes.
-const t = (key: string) => key;
+// A `name` value is appended so tests can see which app a string names.
+const t = (key: string, values?: { name?: string }) =>
+  values?.name ? `${key}:${values.name}` : key;
 
 vi.mock("next-intl", () => ({
   useFormatter: () => ({ dateTime: () => "Feb 10, 2026" }),
@@ -73,7 +76,7 @@ describe("OAuthAuthorizedClients", () => {
   });
 
   it("names an app the viewer authorized but does not own", async () => {
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     expect(await screen.findByText("Claude")).toBeInTheDocument();
     expect(screen.queryByText("client-1")).not.toBeInTheDocument();
@@ -84,7 +87,7 @@ describe("OAuthAuthorizedClients", () => {
 
   it("shows skeleton rows, not a loading line, while the list first loads", () => {
     mockGetConsents.mockReturnValue(new Promise(() => {}));
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     const rows = screen.getByTestId("authorized-clients-loading");
     expect(rows).toBeVisible();
@@ -98,7 +101,7 @@ describe("OAuthAuthorizedClients", () => {
     mockGetConsents.mockImplementationOnce(
       () => new Promise((resolve) => (finishLoad = resolve)),
     );
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     expect(screen.getByRole("status")).toHaveTextContent("loadingStatus");
 
@@ -115,7 +118,7 @@ describe("OAuthAuthorizedClients", () => {
 
   it("lets the loading rows shrink to a phone-width card", () => {
     mockGetConsents.mockReturnValue(new Promise(() => {}));
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     for (const placeholder of screen
       .getByTestId("authorized-clients-loading")
@@ -132,7 +135,7 @@ describe("OAuthAuthorizedClients", () => {
     });
     const ui = (
       <QueryClientProvider client={client}>
-        <OAuthAuthorizedClients />
+        <OAuthAuthorizedClients onSetUpMcp={vi.fn()} />
       </QueryClientProvider>
     );
     const first = rtlRender(ui);
@@ -158,7 +161,7 @@ describe("OAuthAuthorizedClients", () => {
       .mockImplementationOnce(
         () => new Promise((resolve) => (finishRetry = resolve)),
       );
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     expect(await screen.findByText("loadError")).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("loadErrorTitle");
@@ -197,7 +200,7 @@ describe("OAuthAuthorizedClients", () => {
       <PageListSearchContext.Provider
         value={{ query: "nothing-matches", register: () => () => {} }}
       >
-        <OAuthAuthorizedClients />
+        <OAuthAuthorizedClients onSetUpMcp={vi.fn()} />
       </PageListSearchContext.Provider>,
     );
 
@@ -212,13 +215,12 @@ describe("OAuthAuthorizedClients", () => {
 
   it("falls back to the client id when the name cannot be loaded", async () => {
     mockPublicClient.mockRejectedValue(new Error("not found"));
-    render(<OAuthAuthorizedClients />);
+    render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
 
     expect(await screen.findByText("client-1")).toBeInTheDocument();
   });
 
   it("cancels a pre-revoke read so it cannot bring a revoked app back and refetches after revoke", async () => {
-    vi.stubGlobal("confirm", () => true);
     vi.mocked(revokeOAuthClientAccess).mockResolvedValueOnce({
       ok: true,
       value: undefined,
@@ -249,7 +251,7 @@ describe("OAuthAuthorizedClients", () => {
     });
     rtlRender(
       <QueryClientProvider client={client}>
-        <OAuthAuthorizedClients />
+        <OAuthAuthorizedClients onSetUpMcp={vi.fn()} />
       </QueryClientProvider>,
     );
 
@@ -262,6 +264,11 @@ describe("OAuthAuthorizedClients", () => {
     await waitFor(() => expect(mockGetConsents).toHaveBeenCalledTimes(2));
 
     fireEvent.click(screen.getByRole("button", { name: "revokeAccess" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "revokeConfirm",
+      }),
+    );
 
     await waitFor(() => expect(mockGetConsents).toHaveBeenCalledTimes(3));
     expect(screen.queryByText("Claude")).not.toBeInTheDocument();
@@ -281,5 +288,153 @@ describe("OAuthAuthorizedClients", () => {
     });
 
     expect(screen.queryByText("Claude")).not.toBeInTheDocument();
+  });
+
+  it("explains an empty list and offers MCP setup", async () => {
+    mockGetConsents.mockResolvedValue({ data: [], error: null });
+    const onSetUpMcp = vi.fn();
+    render(<OAuthAuthorizedClients onSetUpMcp={onSetUpMcp} />);
+
+    expect(await screen.findByText("noApplications")).toBeVisible();
+    expect(screen.getByText("noApplicationsDescription")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "setUpMcp" }));
+    expect(onSetUpMcp).toHaveBeenCalledOnce();
+  });
+
+  describe("revoke confirmation", () => {
+    const twoApps = {
+      data: [
+        { id: "consent-1", clientId: "client-1", createdAt: "2026-02-10" },
+        { id: "consent-2", clientId: "client-2", createdAt: "2026-02-11" },
+      ],
+      error: null,
+    };
+
+    beforeEach(() => {
+      vi.mocked(revokeOAuthClientAccess).mockReset();
+      vi.mocked(toast.success).mockClear();
+      mockPublicClient.mockImplementation(({ query }) =>
+        Promise.resolve({
+          data: {
+            client_name: query.client_id === "client-1" ? "Claude" : "Notes",
+          },
+          error: null,
+        }),
+      );
+    });
+
+    async function openFor(name: string) {
+      const row = (await screen.findByText(name)).closest("[data-consent-row]");
+      const trigger = within(row as HTMLElement).getByRole("button", {
+        name: "revokeAccess",
+      });
+      trigger.focus();
+      fireEvent.click(trigger);
+      return { trigger, dialog: await screen.findByRole("alertdialog") };
+    }
+
+    it("names the app, and Cancel revokes nothing and returns focus", async () => {
+      mockGetConsents.mockResolvedValue(twoApps);
+      render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
+
+      const { trigger, dialog } = await openFor("Notes");
+      expect(within(dialog).getByText("revokeTitle:Notes")).toBeVisible();
+      expect(within(dialog).getByText("revokeDescription:Notes")).toBeVisible();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "cancel" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+      );
+      expect(revokeOAuthClientAccess).not.toHaveBeenCalled();
+      await waitFor(() => expect(trigger).toHaveFocus());
+    });
+
+    it("sends one request while pending, then focuses the next app", async () => {
+      mockGetConsents.mockResolvedValueOnce(twoApps).mockResolvedValue({
+        data: [twoApps.data[1]],
+        error: null,
+      });
+      let finish: (value: unknown) => void = () => {};
+      vi.mocked(revokeOAuthClientAccess).mockImplementationOnce(
+        () => new Promise((resolve) => (finish = resolve)) as never,
+      );
+      render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
+
+      const { dialog } = await openFor("Claude");
+      const confirm = within(dialog).getByRole("button", {
+        name: "revokeConfirm",
+      });
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+
+      await waitFor(() => expect(confirm).toHaveAttribute("aria-busy", "true"));
+      expect(
+        within(dialog).getByRole("button", { name: "cancel" }),
+      ).toBeDisabled();
+      expect(revokeOAuthClientAccess).toHaveBeenCalledOnce();
+      expect(revokeOAuthClientAccess).toHaveBeenCalledWith(
+        "consent-1",
+        "client-1",
+      );
+
+      await act(async () => finish({ ok: true, value: undefined }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText("Claude")).not.toBeInTheDocument();
+      expect(toast.success).toHaveBeenCalledWith("revokeSuccess");
+      const next = within(
+        screen.getByText("Notes").closest("[data-consent-row]") as HTMLElement,
+      ).getByRole("button", { name: "revokeAccess" });
+      await waitFor(() => expect(next).toHaveFocus());
+    });
+
+    it("focuses MCP setup after revoking the last app", async () => {
+      mockGetConsents
+        .mockResolvedValueOnce({
+          data: [twoApps.data[0]],
+          error: null,
+        })
+        .mockResolvedValue({ data: [], error: null });
+      vi.mocked(revokeOAuthClientAccess).mockResolvedValueOnce({
+        ok: true,
+        value: undefined,
+      } as never);
+      render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
+
+      const { dialog } = await openFor("Claude");
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "revokeConfirm" }),
+      );
+
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "setUpMcp" })).toHaveFocus(),
+      );
+    });
+
+    it("keeps the dialog open with the app listed when revoke fails", async () => {
+      mockGetConsents.mockResolvedValue(twoApps);
+      vi.mocked(revokeOAuthClientAccess).mockResolvedValueOnce({
+        ok: false,
+        error: { message: "" },
+      } as never);
+      render(<OAuthAuthorizedClients onSetUpMcp={vi.fn()} />);
+
+      const { dialog } = await openFor("Claude");
+      const confirm = within(dialog).getByRole("button", {
+        name: "revokeConfirm",
+      });
+      fireEvent.click(confirm);
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("revokeError"),
+      );
+      expect(screen.getByRole("alertdialog")).toBeVisible();
+      expect(confirm).not.toHaveAttribute("aria-busy");
+      expect(screen.getByText("Claude")).toBeInTheDocument();
+      expect(revokeOAuthClientAccess).toHaveBeenCalledOnce();
+    });
   });
 });
