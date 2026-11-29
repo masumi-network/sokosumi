@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   cmoReadsOnDemand,
   getSokoBotVersion,
@@ -50,6 +51,8 @@ const calendarCursorPayloadSchema = z
   .object({
     v: z.literal(1),
     versionId: z.string().uuid(),
+    approvedAtMs: z.number().int().nullable(),
+    idsDigest: z.string().min(16).max(64),
     afterId: z.string().min(1).max(64),
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -64,6 +67,19 @@ type CalendarCursorPayload = z.infer<typeof calendarCursorPayloadSchema>;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * Compact digest of the sorted calendar entry IDs: invariant to date, time,
+ * status, caption, and media edits, while immediately detecting approval /
+ * replacement namespace flips (`planId <-> SocialPost UUID`) or added/removed/
+ * newly materialized entries.
+ */
+function calendarIdsDigest(entries: readonly { id: string }[]): string {
+  return createHash("sha256")
+    .update(JSON.stringify(entries.map((entry) => entry.id)))
+    .digest("base64url")
+    .slice(0, 22);
 }
 
 function normalizeCalendarFields(
@@ -189,6 +205,7 @@ async function workingPlan(
   versionId: string | null;
   plan: MarketingStrategyPlan | null;
   approved: boolean;
+  approvedAtMs: number | null;
 }> {
   if (versionId) {
     const version = await cmoStrategyVersionForProject(projectId, versionId);
@@ -201,6 +218,7 @@ async function workingPlan(
       versionId: version.id,
       plan: await readMarketingPlan(version),
       approved: version.approvedAt != null,
+      approvedAtMs: version.approvedAt ? version.approvedAt.getTime() : null,
     };
   }
   const turn = await prisma.sokoBotTurn.findUnique({
@@ -215,6 +233,7 @@ async function workingPlan(
     versionId: version?.id ?? null,
     plan: await readMarketingPlan(version),
     approved: version?.approvedAt != null,
+    approvedAtMs: version?.approvedAt ? version.approvedAt.getTime() : null,
   };
 }
 
@@ -398,6 +417,7 @@ export async function executeCmoRead(
         versionId: resolvedVersionId,
         plan,
         approved,
+        approvedAtMs,
       } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
@@ -409,6 +429,16 @@ export async function executeCmoRead(
         : [...plan.calendar].sort((left, right) =>
             compareCodeUnits(left.id, right.id),
           );
+      const idsDigest = ids ? "" : calendarIdsDigest(orderedCalendar);
+      if (
+        parsedCursor &&
+        (parsedCursor.approvedAtMs !== approvedAtMs ||
+          parsedCursor.idsDigest !== idsDigest)
+      ) {
+        throw new SokoBotRuntimeValidationError(
+          "The strategy calendar changed; call read_calendar again without cursor to restart.",
+        );
+      }
       const matching = orderedCalendar.filter(
         (entry) =>
           (ids
@@ -434,6 +464,8 @@ export async function executeCmoRead(
         return formatCalendarCursor({
           v: 1,
           versionId: resolvedVersionId,
+          approvedAtMs,
+          idsDigest,
           afterId: boundary.id,
           from,
           to,

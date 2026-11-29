@@ -54,6 +54,7 @@ import { cmoWriterPieces } from "@/services/cmo-production.service";
 import { saveCmoStrategy } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
+  approveMarketingStrategy,
   cmoStrategyStepTurnId,
   listMarketingStrategyPosts,
   planMarketingStrategyPosts,
@@ -4893,7 +4894,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       revision: 0,
       text: "Production-authored launch caption for slot 1.",
     });
-    await prisma.marketingStrategy.create({
+    const pendingVersion = await prisma.marketingStrategy.create({
       data: {
         projectId: world.projectId,
         plan: jsonInput(
@@ -4973,10 +4974,68 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       ),
     ).rejects.toThrow(/does not match the requested status filter/);
 
+    // (4) Strategy approval / replacement changes IDs between planning IDs and SocialPost UUIDs:
+    // both pending->approved and approved->replaced cursors fail closed through executeTool.
+    const pendingPage1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-96-pending-page-1",
+        capability: "read_calendar" as const,
+        input: { ...baseFilter, versionId: pendingVersion.id },
+      } as never,
+    )) as RangeCalendarPage;
+    expect(pendingPage1.strategy.versionId).toBe(pendingVersion.id);
+    expect(pendingPage1.strategy.approved).toBe(false);
+    expect(pendingPage1.pieces).toHaveLength(95);
+    expect(pendingPage1.more).toBe(1);
+    expect(pendingPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Approve pendingVersion: switches pendingVersion from planning IDs to SocialPost UUIDs
+    // AND clears approvedVersion.approvedAt (reverting approvedVersion from UUIDs to planning IDs).
+    await approveMarketingStrategy({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      userId: world.ownerId,
+      strategyId: pendingVersion.id,
+    });
+
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-96-pending-page-2-after-approval",
+          capability: "read_calendar" as const,
+          input: { cursor: pendingPage1.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-96-approved-page-2-after-replacement",
+          capability: "read_calendar" as const,
+          input: { cursor: page1Replayed.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
     const otherProjectCursor = `v1.${Buffer.from(
       JSON.stringify({
         v: 1,
         versionId: otherWorld.baseId,
+        approvedAtMs: null,
+        idsDigest: "aaaaaaaaaaaaaaaaaaaaaa",
         afterId: boundaryPostId,
         from: sameSlotDay,
         to: sameSlotDay,

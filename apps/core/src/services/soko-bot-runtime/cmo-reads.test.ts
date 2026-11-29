@@ -793,17 +793,15 @@ describe("executeCmoRead", () => {
       month: "2026-12",
       calendar: sameSlotEntries,
     });
+    const decodedPage1Cursor = JSON.parse(
+      Buffer.from(page1.nextCursor!.slice("v1.".length), "base64url").toString(
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
     const pastEndCursor = `v1.${Buffer.from(
       JSON.stringify({
-        v: 1,
-        versionId,
+        ...decodedPage1Cursor,
         afterId: "same-slot-96",
-        from: "2026-12-08",
-        to: "2026-12-08",
-        network: "x",
-        pillar: "Launches",
-        status: "idea",
-        fields: ["id"],
       }),
       "utf8",
     ).toString("base64url")}`;
@@ -815,6 +813,102 @@ describe("executeCmoRead", () => {
     expect(pastEnd.matched).toBe(96);
     expect(pastEnd.pieces).toEqual([]);
     expect(pastEnd.note).toMatch(/No more pieces match after this cursor/);
+
+    // Approving a pending strategy between pages changes IDs from planning IDs to SocialPost UUIDs:
+    // cursor continuation must fail closed and request a restart instead of silently returning [].
+    const pendingVersionId = "01960001-0001-7001-8001-000000000777";
+    let pendingApprovedAt: Date | null = null;
+    let versionApprovedAt: Date | null = NOW;
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, requestedId: string) => {
+        if (projectId !== "project-1") return null;
+        if (requestedId === versionId) {
+          return { id: versionId, approvedAt: versionApprovedAt };
+        }
+        if (requestedId === pendingVersionId) {
+          return { id: pendingVersionId, approvedAt: pendingApprovedAt };
+        }
+        return null;
+      },
+    );
+    const pendingPage1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId: pendingVersionId,
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "x",
+        pillar: "Launches",
+        status: "idea",
+        fields: ["id"],
+      }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(pendingPage1.strategy.approved).toBe(false);
+    expect(pendingPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    pendingApprovedAt = new Date(NOW.getTime() + 1_000);
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries.map((entry, idx) => ({
+        ...entry,
+        id: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, "0")}`,
+      })),
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: pendingPage1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Approving a replacement strategy clears the previous version's approvedAt (reverting UUIDs
+    // back to planning IDs): cursor continuation on the old approved cursor also fails closed.
+    versionApprovedAt = null;
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries,
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: page1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Single-entry mid-read materialization (plan ID -> SocialPost UUID while approvedAt stays unchanged)
+    // is caught by idsDigest and fails closed cleanly.
+    versionApprovedAt = NOW;
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries.map((entry, idx) =>
+        idx === 95
+          ? {
+              ...entry,
+              id: "00000000-0000-4000-8000-000000000096",
+            }
+          : entry,
+      ),
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: page1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries,
+    });
 
     // Guard invalid, ids+cursor, mismatched scope filters, and cross-project cursors.
     for (const bad of ["bad", "v1.not-base64!!!", `v1:${versionId}:95`]) {
@@ -881,6 +975,8 @@ describe("executeCmoRead", () => {
       JSON.stringify({
         v: 1,
         versionId: otherVersionId,
+        approvedAtMs: NOW.getTime(),
+        idsDigest: "aaaaaaaaaaaaaaaaaaaaaa",
         afterId: "same-slot-95",
         from: "2026-12-08",
         to: "2026-12-08",
