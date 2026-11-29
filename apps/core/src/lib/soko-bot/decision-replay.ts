@@ -17,6 +17,7 @@ import {
 import type { JSONValue } from "ai";
 import pLimit from "p-limit";
 import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
+import { type WorldCheckMode, worldCheckMode } from "@/lib/evals/world-check";
 import { planJevMode } from "@/lib/plan-jev";
 import {
   type ClassifierContextSummary,
@@ -51,29 +52,47 @@ export type ReplayJevEvaluator = (options: {
 }) => Promise<{ answers: Map<string, JevAnswer>; costUsd: number }>;
 
 export class RealJevUnavailableError extends Error {
-  constructor(mode: ReturnType<typeof planJevMode>) {
+  constructor(
+    mode: ReturnType<typeof planJevMode>,
+    worldCheck: WorldCheckMode | null = null,
+  ) {
     super(
-      mode === "stand-in"
-        ? "Real Jev is currently paused or disabled on this ChatGPT plan run (SOKO_BOT_PLAN_REAL_JEV=0 or breaker active); refusing to fall back to stand-in."
-        : "Decision replay requires real-Jev plan mode (SOKO_BOT_LOCAL_CHATGPT_PLAN=1 and SOKO_BOT_PLAN_REAL_JEV=1) so every call stays in the plan Jev ledger and pause breaker.",
+      worldCheck
+        ? `Decision replay cannot use real Jev while OWNERBENCH_WORLD_CHECK=${worldCheck} is active (world checks script Jev answers instead of calling real Jev); unset OWNERBENCH_WORLD_CHECK first.`
+        : mode === "stand-in"
+          ? "Real Jev is currently paused or disabled on this ChatGPT plan run (SOKO_BOT_PLAN_REAL_JEV=0 or breaker active); refusing to fall back to stand-in."
+          : "Decision replay requires real-Jev plan mode (SOKO_BOT_LOCAL_CHATGPT_PLAN=1 and SOKO_BOT_PLAN_REAL_JEV=1) so every call stays in the plan Jev ledger and pause breaker.",
     );
     this.name = "RealJevUnavailableError";
   }
 }
 
 /**
+ * Fails closed unless real-Jev plan mode is active and no scripted benchmark
+ * world check (`noop` or `reference`) will intercept `evaluateWithJev`.
+ */
+export function assertRealJevPlanAvailable(): void {
+  const activeWorldCheck = worldCheckMode();
+  if (activeWorldCheck) {
+    throw new RealJevUnavailableError(planJevMode(), activeWorldCheck);
+  }
+  const mode = planJevMode();
+  if (mode !== "real") {
+    throw new RealJevUnavailableError(mode);
+  }
+}
+
+/**
  * Default evaluator for live replays: requires `planJevMode() === "real"`
- * before every call so real Jev stays inside `recordedOnPlan` accounting and
- * honors budget or failure-rate pauses instead of bypassing them.
+ * and no active benchmark world check before every call so real Jev stays
+ * inside `recordedOnPlan` accounting and honors budget or failure-rate pauses
+ * instead of returning scripted answers or bypassing the ledger.
  */
 export function requireRealJevPlanEvaluator(
   base: ReplayJevEvaluator = evaluateWithJev,
 ): ReplayJevEvaluator {
   return async (options) => {
-    const mode = planJevMode();
-    if (mode !== "real") {
-      throw new RealJevUnavailableError(mode);
-    }
+    assertRealJevPlanAvailable();
     return base(options);
   };
 }
@@ -931,6 +950,7 @@ export async function runDecisionReplay(options: {
 }): Promise<ReplayRunResult> {
   assertUniqueScenarioIds(options.scenarios);
   assertNoAmbiguousUnversionedExports(options.scenarios);
+  if (!options.jev) assertRealJevPlanAvailable();
   const jev = options.jev ?? requireRealJevPlanEvaluator();
   const limit = pLimit(Math.max(1, options.concurrency ?? 4));
   const matching = options.scenarios.filter(
@@ -968,6 +988,7 @@ export async function runDecisionReplayComparison(options: {
 }> {
   assertUniqueScenarioIds(options.scenarios);
   assertNoAmbiguousUnversionedExports(options.scenarios);
+  if (!options.jev) assertRealJevPlanAvailable();
   const baseByKind = new Map(
     options.baselinePolicies.map((policy) => [policy.kind, policy]),
   );

@@ -14,14 +14,14 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { DecisionKind } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
-import { planJevMode, planJevStats } from "@/lib/plan-jev";
+import { planJevStats } from "@/lib/plan-jev";
 import { exportDecisionReceiptsFromDb } from "@/lib/soko-bot/decision-receipts";
 import {
+  assertRealJevPlanAvailable,
   type DecisionReplayPolicy,
   formatReplayComparisonMarkdown,
   parseReplayScenarios,
   REPLAY_POLICIES,
-  RealJevUnavailableError,
   runDecisionReplayComparison,
   serializeReplayScenariosJsonl,
 } from "@/lib/soko-bot/decision-replay";
@@ -101,13 +101,11 @@ if (values.export) {
   process.exit(0);
 }
 
-// Keep every real-Jev replay call inside the plan Jev ledger and pause breaker.
+// Keep every real-Jev replay call inside the plan Jev ledger and pause breaker,
+// and refuse scripted local benchmark world-check modes (`noop` / `reference`).
 process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
 process.env.SOKO_BOT_PLAN_REAL_JEV ??= "1";
-const mode = planJevMode();
-if (mode !== "real") {
-  throw new RealJevUnavailableError(mode);
-}
+assertRealJevPlanAvailable();
 
 const rawScenarios = values.scenarios
   ? readFileSync(values.scenarios, "utf8")

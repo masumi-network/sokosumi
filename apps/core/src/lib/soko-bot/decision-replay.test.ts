@@ -9,6 +9,7 @@ import { AiGatewayBudgetError } from "@/lib/ai-gateway-budget";
 import {
   PLAN_JEV_PAUSE_MS,
   planJevMode,
+  planJevStats,
   recordRealJevCall,
 } from "@/lib/plan-jev";
 import { expectCoreLog } from "@/test/core-log";
@@ -20,6 +21,7 @@ import {
   routeCandidatesForTurn,
 } from "./decision-receipts";
 import {
+  assertRealJevPlanAvailable,
   findUnversionedAmbiguousHireExports,
   formatReplayComparisonMarkdown,
   parseReplayScenarios,
@@ -293,8 +295,10 @@ describe("runDecisionReplay & comparison", () => {
 describe("requireRealJevPlanEvaluator", () => {
   const prevPlan = process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN;
   const prevRealJev = process.env.SOKO_BOT_PLAN_REAL_JEV;
+  const prevWorldCheck = process.env.OWNERBENCH_WORLD_CHECK;
 
   afterEach(() => {
+    delete process.env.OWNERBENCH_WORLD_CHECK;
     process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
     process.env.SOKO_BOT_PLAN_REAL_JEV = "1";
     planJevMode(Date.now() + PLAN_JEV_PAUSE_MS + 1);
@@ -302,6 +306,89 @@ describe("requireRealJevPlanEvaluator", () => {
     else process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = prevPlan;
     if (prevRealJev === undefined) delete process.env.SOKO_BOT_PLAN_REAL_JEV;
     else process.env.SOKO_BOT_PLAN_REAL_JEV = prevRealJev;
+    if (prevWorldCheck === undefined) delete process.env.OWNERBENCH_WORLD_CHECK;
+    else process.env.OWNERBENCH_WORLD_CHECK = prevWorldCheck;
+  });
+
+  it("rejects active noop and reference benchmark world checks at the real-Jev replay boundary", async () => {
+    process.env.SOKO_BOT_LOCAL_CHATGPT_PLAN = "1";
+    process.env.SOKO_BOT_PLAN_REAL_JEV = "1";
+    const [routeScenario] = parseReplayScenarios(FIXTURE_RAW).filter(
+      (s) => s.kind === "route",
+    );
+    const [focusScenario] = parseReplayScenarios(FIXTURE_RAW).filter(
+      (s) => s.kind === "focus",
+    );
+    const [completionScenario] = parseReplayScenarios(FIXTURE_RAW).filter(
+      (s) => s.kind === "completion",
+    );
+    const transport = vi.fn<ReplayJevEvaluator>();
+    const guarded = requireRealJevPlanEvaluator(transport);
+    const callsBefore = planJevStats().calls;
+
+    for (const mode of ["noop", "reference"] as const) {
+      process.env.OWNERBENCH_WORLD_CHECK = mode;
+
+      expect(() => assertRealJevPlanAvailable()).toThrowError(
+        new RegExp(`OWNERBENCH_WORLD_CHECK=${mode}`),
+      );
+      await expect(
+        guarded({ state: { message: "hi" }, questions: {}, timeoutMs: 1_000 }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+
+      // Default real-Jev replay (no injected jev) must fail closed before
+      // evaluateWithJev can return scripted worldCheckJevAnswers as typesafe-ai/jev.
+      await expect(
+        runDecisionReplay({
+          scenarios: [routeScenario!],
+          policy: REPLAY_POLICIES["route-baseline"]!,
+        }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+      await expect(
+        runDecisionReplayComparison({
+          scenarios: [routeScenario!],
+          baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+          candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+        }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+
+      // Even when callers pass the guarded evaluator explicitly, none of the
+      // policy evaluators swallow RealJevUnavailableError into a receipt.
+      await expect(
+        runDecisionReplay({
+          scenarios: [routeScenario!],
+          policy: REPLAY_POLICIES["route-keel"]!,
+          jev: guarded,
+        }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+      await expect(
+        runDecisionReplay({
+          scenarios: [focusScenario!],
+          policy: REPLAY_POLICIES["focus-baseline"]!,
+          jev: guarded,
+        }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+      await expect(
+        runDecisionReplay({
+          scenarios: [completionScenario!],
+          policy: REPLAY_POLICIES["completion-baseline"]!,
+          jev: guarded,
+        }),
+      ).rejects.toThrowError(RealJevUnavailableError);
+    }
+
+    expect(transport).not.toHaveBeenCalled();
+    expect(planJevStats().calls).toBe(callsBefore);
+
+    // Clearing OWNERBENCH_WORLD_CHECK restores normal guarded evaluation.
+    delete process.env.OWNERBENCH_WORLD_CHECK;
+    transport.mockResolvedValueOnce({ answers: new Map(), costUsd: 0.00001 });
+    await guarded({
+      state: { message: "hi" },
+      questions: {},
+      timeoutMs: 1_000,
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it("refuses to call Jev outside real-Jev plan mode or while real Jev is paused", async () => {
