@@ -19,6 +19,8 @@ interface Side {
   /** Steps right, averaged over the repeats. */
   stepsPassed: number;
   inputTokensPerTurn: number | null;
+  /** B6: list-price USD per turn (cached, uncached and output by price). */
+  pricedUsdPerTurn: number | null;
 }
 
 export interface DeltaRow {
@@ -36,6 +38,17 @@ export interface VersionDelta {
   candidate: Totals;
   /** Every part of the benchmark bar holds. */
   meetsBar: boolean;
+  /** The bar's parts; B7's split bar keeps `complete` and `cost`. */
+  checks: {
+    /** Both runs scored every journey with all its repeats. */
+    complete: boolean;
+    passRate: boolean;
+    passed: boolean;
+    steps: boolean;
+    noRegression: boolean;
+    /** B6: every journey priced on both sides and no dearer per turn. */
+    cost: boolean;
+  };
 }
 
 interface Totals {
@@ -49,6 +62,13 @@ interface Totals {
   passRate: number | null;
   stepsPassed: number;
   inputTokensPerTurn: number | null;
+  pricedUsdPerTurn: number | null;
+  /**
+   * R10-B: list-price cost of every scored repeat over the repeats that
+   * passed. A version dearer per turn that passes far more is cheaper per
+   * pass. Null with no pass, or when any journey is unpriced.
+   */
+  pricedUsdPerPass: number | null;
 }
 
 /**
@@ -81,6 +101,7 @@ export function scoredSide(
           inputTokens?: number;
           tokenTurns?: number;
           inputTokensPerTurn?: number | null;
+          pricedUsd?: number | null;
         };
       },
   );
@@ -98,6 +119,14 @@ export function scoredSide(
     0,
   );
   const unscored = results.length - scored.length;
+  // A repeat without a priced cost (an unpriced model, or none measured)
+  // leaves the journey's priced cost unproven, like a missing token count.
+  const priced =
+    measured && outputs.every((output) => output.totals?.pricedUsd != null);
+  const pricedUsd = outputs.reduce(
+    (sum, output) => sum + (output.totals?.pricedUsd ?? 0),
+    0,
+  );
   return {
     status:
       unscored > 0 || scored.length < minimumRepeats
@@ -116,7 +145,9 @@ export function scoredSide(
       ) / Math.max(scored.length, 1),
     inputTokensPerTurn:
       measured && tokenTurns ? Math.round(inputTokens / tokenTurns) : null,
+    pricedUsdPerTurn: priced && tokenTurns ? pricedUsd / tokenTurns : null,
     inputTokens,
+    pricedUsd: priced ? pricedUsd : null,
     tokenTurns,
   };
 }
@@ -135,7 +166,19 @@ function totals(
   // included), the same denominator each journey's own figure uses.
   const turns = measured.reduce((sum, side) => sum + side.tokenTurns, 0);
   const tokens = measured.reduce((sum, side) => sum + side.inputTokens, 0);
+  const pricedSides = scored.filter((side) => side.pricedUsd !== null);
+  const pricedTurns = pricedSides.reduce(
+    (sum, side) => sum + side.tokenTurns,
+    0,
+  );
+  const pricedUsd = pricedSides.reduce(
+    (sum, side) => sum + (side.pricedUsd ?? 0),
+    0,
+  );
   const runs = scored.reduce((sum, side) => sum + side.runs, 0);
+  const passes = scored.reduce((sum, side) => sum + side.passes, 0);
+  const allPriced =
+    scored.length > 0 && scored.every((side) => side.pricedUsd !== null);
   return {
     passed: scored.filter((side) => side.status === "PASSED").length,
     incomplete: scored.filter((side) => side.status === "INCOMPLETE").length,
@@ -145,6 +188,8 @@ function totals(
       : null,
     stepsPassed: scored.reduce((sum, side) => sum + side.stepsPassed, 0),
     inputTokensPerTurn: turns ? Math.round(tokens / turns) : null,
+    pricedUsdPerTurn: pricedTurns ? pricedUsd / pricedTurns : null,
+    pricedUsdPerPass: allPriced && passes > 0 ? pricedUsd / passes : null,
   };
 }
 
@@ -260,8 +305,8 @@ export function tokenCoverage(delta: VersionDelta): {
   return {
     measured: delta.rows.filter(
       (row) =>
-        row.baseline?.inputTokensPerTurn != null &&
-        row.candidate?.inputTokensPerTurn != null,
+        row.baseline?.pricedUsdPerTurn != null &&
+        row.candidate?.pricedUsdPerTurn != null,
     ).length,
     total: delta.rows.length,
   };
@@ -301,6 +346,7 @@ export function versionDelta(
             unscored: side.unscored,
             stepsPassed: side.stepsPassed,
             inputTokensPerTurn: side.inputTokensPerTurn,
+            pricedUsdPerTurn: side.pricedUsdPerTurn,
           }
         : null;
     return {
@@ -326,11 +372,8 @@ export function versionDelta(
         own.incomplete + expected.filter((id) => !side.get(id)).length,
     };
   };
-  return {
-    rows,
-    baseline: shown(left),
-    candidate: shown(right),
-    meetsBar:
+  const checks = {
+    complete:
       shared.length === ids.length &&
       required.every((id) => shared.some((row) => row.caseId === id)) &&
       // Every repeat scored, at least `minimumRepeats` of them, on each side:
@@ -341,22 +384,31 @@ export function versionDelta(
             side !== null && side.unscored === 0 && side.runs >= minimumRepeats,
         ),
       ) &&
-      shared.every((row) => row.baseline?.runs === row.candidate?.runs) &&
-      (base.passRate === null ||
-        (cand.passRate !== null && cand.passRate >= base.passRate)) &&
-      // Every journey measured its tokens on both sides: one missing count
-      // would leave the average to the others.
+      shared.every((row) => row.baseline?.runs === row.candidate?.runs),
+    passRate:
+      base.passRate === null ||
+      (cand.passRate !== null && cand.passRate >= base.passRate),
+    passed: cand.passed >= base.passed,
+    steps: cand.stepsPassed >= base.stepsPassed,
+    noRegression: !rows.some((row) => row.regressed),
+    // B6: cost by price, so a cache win or loss counts. Every journey must be
+    // priced on both sides: one missing cost would leave the average to the
+    // others, and no priced cost is no evidence the cost held.
+    cost:
       shared.every(
         (row) =>
-          row.baseline?.inputTokensPerTurn != null &&
-          row.candidate?.inputTokensPerTurn != null,
+          row.baseline?.pricedUsdPerTurn != null &&
+          row.candidate?.pricedUsdPerTurn != null,
       ) &&
-      cand.passed >= base.passed &&
-      cand.stepsPassed >= base.stepsPassed &&
-      !rows.some((row) => row.regressed) &&
-      // No token count is no evidence the cost held.
-      base.inputTokensPerTurn !== null &&
-      cand.inputTokensPerTurn !== null &&
-      cand.inputTokensPerTurn <= base.inputTokensPerTurn,
+      base.pricedUsdPerTurn !== null &&
+      cand.pricedUsdPerTurn !== null &&
+      cand.pricedUsdPerTurn <= base.pricedUsdPerTurn,
+  };
+  return {
+    rows,
+    baseline: shown(left),
+    candidate: shown(right),
+    meetsBar: Object.values(checks).every(Boolean),
+    checks,
   };
 }

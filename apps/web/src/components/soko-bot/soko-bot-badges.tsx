@@ -9,15 +9,8 @@ import type {
 } from "@sokosumi/core-client";
 import { useTranslations } from "next-intl";
 
+import { SOKO_BOT_STATUS_TONE } from "./soko-bot-status";
 import { StatusBadge, type StatusTone } from "./status-badge";
-
-/** A Soko Bot status's tone, wherever the status is drawn. */
-export const SOKO_BOT_STATUS_TONE: Record<SokoBotStatus, StatusTone> = {
-  IDLE: "neutral",
-  RUNNING: "working",
-  PAUSED: "warning",
-  ERROR: "danger",
-};
 
 const TURN_STATUS_TONE: Record<SokoBotTurnStatus, StatusTone> = {
   QUEUED: "neutral",

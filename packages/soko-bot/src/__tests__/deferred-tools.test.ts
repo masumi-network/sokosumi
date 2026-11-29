@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { SOKO_BOT_CAPABILITIES, type SokoBotCapability } from "../policy.js";
+import {
+  SOKO_BOT_TOOL_DESCRIPTIONS,
+  sokoBotToolInputSchema,
+} from "../tool-contracts.js";
+import {
+  CALL_TOOL_DESCRIPTION,
+  CMO_CORE_CAPABILITIES,
+  deferredToolOneLiner,
+  deferredToolsPromptSection,
+  FIND_TOOL_DESCRIPTION,
+  SOKO_BOT_CORE_CAPABILITIES,
+  sokoBotCallToolInputSchema,
+  sokoBotFindToolInputSchema,
+  splitDeferredCapabilities,
+} from "../versions/deferred-tools.js";
+import {
+  applyVersionCapabilities,
+  getSokoBotVersion,
+  SOKO_BOT_PRODUCT_VERSIONS,
+  SOKO_BOT_VERSIONS,
+  sokoBotToolDescription,
+} from "../versions/index.js";
+import { versionIntegrityProblems } from "../versions/integrity.js";
+import { checkVersionToolReferences } from "../versions/skill-contracts.js";
+
+const ALL_VERSIONS = [...SOKO_BOT_VERSIONS, ...SOKO_BOT_PRODUCT_VERSIONS];
+
+function serializedToolChars(
+  capabilities: readonly SokoBotCapability[],
+  version: Parameters<typeof sokoBotToolDescription>[1],
+): number {
+  let total = 0;
+  for (const cap of capabilities) {
+    const schema = z.toJSONSchema(sokoBotToolInputSchema(cap, {}), {
+      unrepresentable: "any",
+    });
+    total +=
+      cap.length +
+      sokoBotToolDescription(cap, version).length +
+      JSON.stringify(schema).length;
+  }
+  return total;
+}
+
+describe("deferred long-tail tools (E17 / R7-B)", () => {
+  it("keeps deferredTools disabled on all registered live and test versions by default", () => {
+    for (const version of ALL_VERSIONS) {
+      expect(version.deferredTools, version.id).toBeUndefined();
+    }
+  });
+
+  it("keeps both core lists deduplicated, valid capabilities, and <= 30 offered tools", () => {
+    const all = new Set<string>(SOKO_BOT_CAPABILITIES);
+    for (const list of [SOKO_BOT_CORE_CAPABILITIES, CMO_CORE_CAPABILITIES]) {
+      expect(new Set(list).size).toBe(list.length);
+      for (const cap of list) {
+        expect(all.has(cap), cap).toBe(true);
+      }
+    }
+
+    const v36 = { ...getSokoBotVersion("v36"), deferredTools: true as const };
+    const sokoSplit = splitDeferredCapabilities(
+      v36,
+      applyVersionCapabilities(v36, SOKO_BOT_CAPABILITIES),
+    );
+    expect(sokoSplit.core.length).toBeLessThanOrEqual(30);
+    expect(sokoSplit.core).toContain("send_message");
+    expect(sokoSplit.core).not.toContain("post_chat");
+    expect(sokoSplit.deferred.length).toBeGreaterThan(100);
+
+    const v34 = { ...getSokoBotVersion("v34"), deferredTools: true as const };
+    const v34Split = splitDeferredCapabilities(
+      v34,
+      applyVersionCapabilities(v34, SOKO_BOT_CAPABILITIES),
+    );
+    expect(v34Split.core).toContain("post_chat");
+    expect(v34Split.core).not.toContain("send_message");
+
+    const cmo = {
+      ...getSokoBotVersion("cmo-v24"),
+      deferredTools: true as const,
+    };
+    const cmoSplit = splitDeferredCapabilities(
+      cmo,
+      applyVersionCapabilities(cmo, SOKO_BOT_CAPABILITIES),
+    );
+    expect(cmoSplit.core.length).toBeLessThanOrEqual(30);
+    expect(cmoSplit.deferred).toContain("save_strategy");
+    expect(cmoSplit.deferred).toContain("save_brand_brain");
+  });
+
+  it("returns every capability as core when deferredTools is off", () => {
+    const v36 = getSokoBotVersion("v36");
+    const offered = applyVersionCapabilities(v36, SOKO_BOT_CAPABILITIES);
+    expect(splitDeferredCapabilities(v36, offered)).toEqual({
+      core: offered,
+      deferred: [],
+    });
+  });
+
+  it("produces a deterministic, concise deferred index with bot-specific wording", () => {
+    expect(deferredToolsPromptSection([], {})).toBe("");
+    const section = deferredToolsPromptSection(
+      ["save_brand_brain", "create_newsletter_issue"],
+      { texts: "cmo" },
+    );
+    expect(section).toContain("# Deferred tools");
+    expect(section).toContain("find_tool");
+    expect(section).toContain("call_tool");
+    expect(section.indexOf("- create_newsletter_issue:")).toBeLessThan(
+      section.indexOf("- save_brand_brain:"),
+    );
+    const sameOrder = deferredToolsPromptSection(
+      ["create_newsletter_issue", "save_brand_brain"],
+      { texts: "cmo" },
+    );
+    expect(section).toBe(sameOrder);
+    expect(
+      deferredToolOneLiner(SOKO_BOT_TOOL_DESCRIPTIONS.save_brand_brain).length,
+    ).toBeLessThanOrEqual(96);
+  });
+
+  it("cuts static tool prefix by well over 25% on both Soko Bot and Cuso", () => {
+    const metaChars =
+      "find_tool".length +
+      FIND_TOOL_DESCRIPTION.length +
+      JSON.stringify(
+        z.toJSONSchema(sokoBotFindToolInputSchema, { unrepresentable: "any" }),
+      ).length +
+      "call_tool".length +
+      CALL_TOOL_DESCRIPTION.length +
+      JSON.stringify(
+        z.toJSONSchema(sokoBotCallToolInputSchema, { unrepresentable: "any" }),
+      ).length;
+
+    for (const id of ["v36", "cmo-v24"] as const) {
+      const version = {
+        ...getSokoBotVersion(id),
+        deferredTools: true as const,
+      };
+      const offered = applyVersionCapabilities(version, SOKO_BOT_CAPABILITIES);
+      const { core, deferred } = splitDeferredCapabilities(version, offered);
+      const fullChars = serializedToolChars(offered, version);
+      const deferredChars =
+        serializedToolChars(core, version) +
+        metaChars +
+        deferredToolsPromptSection(deferred, version).length;
+      const reduction = (fullChars - deferredChars) / fullChars;
+      expect(reduction, `${id} static tool reduction`).toBeGreaterThan(0.5);
+    }
+  });
+
+  it("serializes every registered capability schema to JSON Schema without errors", () => {
+    for (const capability of SOKO_BOT_CAPABILITIES) {
+      const jsonSchema = z.toJSONSchema(
+        sokoBotToolInputSchema(capability, {}),
+        {
+          unrepresentable: "any",
+        },
+      );
+      expect(jsonSchema, capability).toBeTypeOf("object");
+    }
+  });
+
+  it("passes version integrity and introduces zero tool contract drift when deferredTools is enabled", () => {
+    for (const baseId of ["v36", "cmo-v24"] as const) {
+      const base = getSokoBotVersion(baseId);
+      const flagged = {
+        ...base,
+        deferredTools: true as const,
+      };
+      const offered = applyVersionCapabilities(flagged, SOKO_BOT_CAPABILITIES);
+      expect(versionIntegrityProblems(flagged, offered)).toEqual([]);
+      expect(checkVersionToolReferences([flagged])).toEqual(
+        checkVersionToolReferences([base]),
+      );
+    }
+  });
+});

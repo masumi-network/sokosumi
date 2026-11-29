@@ -44,6 +44,20 @@ export interface SokoBotVersion {
    */
   planLoop?: true;
   /**
+   * Before a foreground turn answers, Jev picks finish / continue / ask_owner
+   * from Core's receipts, the plan (when any), and the draft; continue sends
+   * the turn back once (experiment E3, standalone or combined with planLoop).
+   * Omitted: only planLoop's deterministic done check runs, as before.
+   */
+  completionDecider?: true;
+  /**
+   * Keeps a small core set of tools loaded directly and defers the long tail
+   * behind a compact system-prompt index plus stable `find_tool` and
+   * `call_tool` meta-tools (permissions and receipts unchanged).
+   * Omitted: every offered capability is sent with its full schema, as before.
+   */
+  deferredTools?: true;
+  /**
    * `send_message`: the bot reaches anyone through send_message and
    * list_recipients, and has no post_chat, open_direct_chat or ask_coworker.
    * Omitted: the reverse, as every version before v35 was written.

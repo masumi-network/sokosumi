@@ -132,7 +132,7 @@ export interface ChatRoomSidebarRowProps {
   subtitle?: ReactNode;
   /**
    * Shown at the end of the name's line, e.g. your Soko Bot's status on its
-   * Direct. Hidden from assistive technology: the leading mark announces it.
+   * Direct. Said after the name: "Juno, Working now".
    */
   status?: ReactNode;
   isActive: boolean;
@@ -261,8 +261,9 @@ function MentionBadge({
 }
 
 /**
- * The name, then a status at the end of its line. Hidden from assistive
- * technology: the row's leading mark announces the status, in full.
+ * The name, then a status at the end of its line, said in that order
+ * ("Juno, Working now"). Cutting it short is visual only: the words are
+ * spoken in full.
  *
  * In a narrow row the status gives way first, ending in an ellipsis and then
  * going altogether, so the name keeps the line and stays whole. A translated
@@ -283,9 +284,8 @@ export function RoomRowNameLine({
       {/* `pr-1`: the menu button beside the row draws its focus ring 4px
           outside its box (`ring-2` + `ring-offset-2`), and the label ends
           at that box. The gap keeps the ring off the status's last letters. */}
-      <span aria-hidden className="ml-auto flex min-w-0 pr-1">
-        {status}
-      </span>
+      <span className="sr-only">, </span>
+      <span className="ml-auto flex min-w-0 pr-1">{status}</span>
     </span>
   );
 }
