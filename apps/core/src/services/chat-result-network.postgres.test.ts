@@ -857,34 +857,40 @@ describe.runIf(Boolean(privateDatabase))(
         "turn-results": `/me/turns/${turnId}/results`,
         "turn-results-by-id": `/${BOT}/turns/${turnId}/results`,
       };
-      // Access wherever a credential could be granted it.
-      await prisma.user.update({
-        where: { id: OWNER },
-        data: { preprodEnabled: true },
-      });
-      await prisma.organization.update({
-        where: { id: ORG },
-        data: { preprodEnabled: true },
-      });
       const uuid =
         /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
       const cells: Record<string, { status: number; body: unknown }> = {};
       try {
-        for (const [name, credential] of Object.entries(credentials))
-          for (const header of headers)
-            for (const [mount, path] of Object.entries(mounts)) {
-              fixture.caller = credential;
-              const { status, body } = await get(routes, path, header);
-              cells[`${name} / ${header ?? "no header"} / ${mount}`] = {
-                status,
-                // Request ids and other generated ids are not the fixture's.
-                body: JSON.parse(
-                  body.replace(uuid, (found) =>
-                    found.startsWith(PREFIX) ? found : "<id>",
+        // With Preprod access wherever a credential could be granted it,
+        // and without any (Carbon, round 3: a Preprod-bound key that has
+        // no entitlement, or that the header contradicts).
+        for (const access of ["access", "no access"] as const) {
+          await prisma.user.update({
+            where: { id: OWNER },
+            data: { preprodEnabled: access === "access" },
+          });
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: access === "access" },
+          });
+          for (const [name, credential] of Object.entries(credentials))
+            for (const header of headers)
+              for (const [mount, path] of Object.entries(mounts)) {
+                fixture.caller = credential;
+                const { status, body } = await get(routes, path, header);
+                cells[
+                  `${name} / ${header ?? "no header"} / ${access} / ${mount}`
+                ] = {
+                  status,
+                  // Request ids and other generated ids are not the fixture's.
+                  body: JSON.parse(
+                    body.replace(uuid, (found) =>
+                      found.startsWith(PREFIX) ? found : "<id>",
+                    ),
                   ),
-                ),
-              };
-            }
+                };
+              }
+        }
       } finally {
         fixture.caller = credentials.session;
         await prisma.user.update({
@@ -914,17 +920,26 @@ describe.runIf(Boolean(privateDatabase))(
       // A Preprod request the middleware grants a Preprod scope is on the
       // other Network than this Mainnet turn: origin/main's answer for a
       // turn the caller cannot see (round 1). Every other cell is main's.
-      const granted = (name: string, header: string | undefined) =>
+      const granted = (
+        name: string,
+        header: string | undefined,
+        access: string | undefined,
+      ) =>
         onSplitLayout &&
+        access === "access" &&
         ((name === "session" && header === "preprod") ||
           (name === "api key (Preprod)" && header !== "mainnet"));
       fixture.caller = credentials.session;
       const unseen = (await get(routes, `/me/turns/${id(289)}/results`)).body;
       for (const [cell, expected] of Object.entries(base)) {
-        const [name, header, mount] = cell.split(" / ");
+        const [name, header, access, mount] = cell.split(" / ");
         if (
           mount?.startsWith("turn-results") &&
-          granted(name ?? "", header === "no header" ? undefined : header)
+          granted(
+            name ?? "",
+            header === "no header" ? undefined : header,
+            access,
+          )
         ) {
           // The same answer as for a turn id that does not exist.
           expect(cells[cell]?.status, cell).toBe(404);
@@ -940,7 +955,17 @@ describe.runIf(Boolean(privateDatabase))(
       }
       expect(Object.keys(cells)).toEqual(Object.keys(base));
       // The message whose turn id is no UUID is answered, as on main.
-      expect(cells["session / no header / batch"]?.status).toBe(200);
+      expect(cells["session / no header / access / batch"]?.status).toBe(200);
+      // Carbon, round 3: a Preprod-bound key the header contradicts, or
+      // without any entitlement, reads a Mainnet turn's cards: origin/main's
+      // answer for these requests (recorded above), so head's too.
+      for (const cell of [
+        "api key (Preprod) / mainnet / access / turn-results",
+        "api key (Preprod) / no header / no access / turn-results",
+        "api key (Preprod) / preprod / no access / turn-results-by-id",
+        "api key (Mainnet) / preprod / no access / message",
+      ])
+        expect(cells[cell], cell).toEqual(base[cell]);
       await prisma.chatRoomMessage.deleteMany({
         where: { id: { in: [id(282), id(283)] } },
       });
