@@ -115,6 +115,23 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "cusoToolDescription(wait_for) names find_integrations (fix PR 3)",
   "check1b:cmo-v25:desc:wait_for:find_integrations":
     "cusoToolDescription(wait_for) names find_integrations (fix PR 3)",
+  // cmo-v28-apply is cmo-v25 plus one skill: the same inherited drift.
+  "check1b:cmo-v28-apply:skill:cmo-code-tools:read_email":
+    "cmo-code-tools carries Soko Bot's mailbox script example (fix PR 3)",
+  "check1b:cmo-v28-apply:skill:cmo-code-tools:search_inbox":
+    "cmo-code-tools carries Soko Bot's mailbox script example (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:get_ad_campaign:edit_ad_campaign":
+    "cusoToolDescription(get_ad_campaign) names edit_ad_campaign (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:get_market_keywords:find_ad_targeting":
+    "cusoToolDescription(get_market_keywords) names find_ad_targeting (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:list_integration_tools:create_ad_campaign":
+    "cusoToolDescription(list_integration_tools) names create_ad_campaign (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:list_integration_tools:read_email":
+    "cusoToolDescription(list_integration_tools) names read_email (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:list_integration_tools:search_inbox":
+    "cusoToolDescription(list_integration_tools) names search_inbox (fix PR 3)",
+  "check1b:cmo-v28-apply:desc:wait_for:find_integrations":
+    "cusoToolDescription(wait_for) names find_integrations (fix PR 3)",
 
   // Check 4: Universal rules vs partial schema coverage
   "check4:cuso-no-preview-card:skill:cmo-launch-video":

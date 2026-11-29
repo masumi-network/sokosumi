@@ -1,0 +1,181 @@
+import type { CmoCalendarEntry } from "@sokosumi/soko-bot";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db/prisma", () => ({ default: {} }));
+
+const { cmoApplyReceipt, cmoChangeOps } = await import(
+  "@/services/cmo-apply-changes.service"
+);
+
+// Thursday 2026-12-03, mid-month.
+const NOW = new Date("2026-12-03T12:00:00Z");
+
+function entry(
+  id: string,
+  date: string,
+  channel = "linkedin",
+  extra: Partial<CmoCalendarEntry> = {},
+): CmoCalendarEntry {
+  return {
+    id,
+    date,
+    time: "09:00",
+    channel,
+    format: "post",
+    status: "idea",
+    title: `Piece ${id}`,
+    brief: "Plans from $29 a month.",
+    ...extra,
+  } as CmoCalendarEntry;
+}
+
+function post(
+  id: string,
+  entryId: string,
+  at: string,
+  extra: { provider?: string; status?: string; videoOf?: string } = {},
+) {
+  return {
+    id,
+    status: extra.status ?? "SCHEDULED",
+    provider: extra.provider ?? "linkedin",
+    scheduledAt: new Date(at),
+    text: `Words of ${entryId}`,
+    planning: {
+      id: extra.videoOf ? `${entryId}@x` : entryId,
+      title: `Piece ${entryId}`,
+      format: "post",
+      ...(extra.videoOf ? { videoOf: extra.videoOf } : {}),
+    },
+    socialConnectionId: null,
+    revision: 3,
+  };
+}
+
+const ops = (
+  base: CmoCalendarEntry[],
+  candidate: CmoCalendarEntry[],
+  posts: ReturnType<typeof post>[],
+) => cmoChangeOps({ base, candidate, posts, timeZone: "UTC", now: NOW });
+
+describe("cmoChangeOps", () => {
+  it("moves the Friday posts to Monday, the scheduled and the draft alike", () => {
+    const base = [
+      entry("fri-1", "2026-12-04"),
+      entry("fri-2", "2026-12-11"),
+      entry("tue", "2026-12-08"),
+    ];
+    const candidate = [
+      entry("fri-1", "2026-12-07"),
+      entry("fri-2", "2026-12-14"),
+      entry("tue", "2026-12-08"),
+    ];
+    const result = ops(base, candidate, [
+      post("p1", "fri-1", "2026-12-04T09:00:00Z"),
+      post("p2", "fri-2", "2026-12-11T09:00:00Z", { status: "DRAFT" }),
+      post("p3", "tue", "2026-12-08T09:00:00Z"),
+    ]);
+    expect(
+      result.map((op) => [
+        op.kind,
+        "post" in op ? op.post.id : null,
+        op.kind === "move" ? op.scheduledAt.toISOString() : null,
+      ]),
+    ).toEqual([
+      ["move", "p1", "2026-12-07T09:00:00.000Z"],
+      ["move", "p2", "2026-12-14T09:00:00.000Z"],
+    ]);
+  });
+
+  it("rewrites every upcoming post whose entry now names the new price, and no other", () => {
+    const base = [
+      entry("a", "2026-12-05"),
+      entry("b", "2026-12-06", "linkedin", { brief: "Why teams switch." }),
+    ];
+    const candidate = [
+      entry("a", "2026-12-05", "linkedin", {
+        brief: "Plans from $39 a month.",
+      }),
+      entry("b", "2026-12-06", "linkedin", { brief: "Why teams switch." }),
+    ];
+    const result = ops(base, candidate, [
+      post("pa", "a", "2026-12-05T09:00:00Z"),
+      post("pb", "b", "2026-12-06T09:00:00Z"),
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ kind: "update", entryId: "a" });
+    expect(result[0]?.kind === "update" && result[0].entry.brief).toBe(
+      "Plans from $39 a month.",
+    );
+  });
+
+  it("shifts the per-network mix: LinkedIn pieces dropped, X pieces added", () => {
+    const base = [
+      entry("li-1", "2026-12-05"),
+      entry("li-2", "2026-12-08"),
+      entry("x-1", "2026-12-05", "x"),
+    ];
+    const candidate = [
+      entry("li-1", "2026-12-05"),
+      { ...entry("li-2", "2026-12-08"), status: "skipped" as const },
+      entry("x-1", "2026-12-05", "x"),
+      entry("x-2", "2026-12-08", "x"),
+      entry("x-3", "2026-12-10", "x"),
+    ];
+    const result = ops(base, candidate, [
+      post("p-li-1", "li-1", "2026-12-05T09:00:00Z"),
+      post("p-li-2", "li-2", "2026-12-08T09:00:00Z"),
+      post("p-x-1", "x-1", "2026-12-05T09:00:00Z", { provider: "x" }),
+    ]);
+    expect(result.map((op) => [op.kind, op.entryId])).toEqual([
+      ["cancel", "li-2"],
+      ["create", "x-2"],
+      ["create", "x-3"],
+    ]);
+  });
+
+  it("leaves posts already gone, past entries and entries the month never had alone", () => {
+    const base = [entry("past", "2026-12-01"), entry("kept", "2026-12-05")];
+    const candidate = [entry("kept", "2026-12-05"), entry("old", "2026-11-30")];
+    expect(
+      ops(base, candidate, [
+        post("p-past", "past", "2026-12-01T09:00:00Z"),
+        post("p-orphan", "nowhere", "2026-12-06T09:00:00Z"),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("cancels a dropped video's copies and swaps a piece put on another network", () => {
+    const base = [
+      entry("vid", "2026-12-05", "instagram", { format: "reel" }),
+      entry("swap", "2026-12-06", "linkedin"),
+    ];
+    const candidate = [entry("swap", "2026-12-06", "x")];
+    const result = ops(base, candidate, [
+      post("p-vid", "vid", "2026-12-05T09:00:00Z", { provider: "instagram" }),
+      post("p-copy", "vid", "2026-12-05T09:00:00Z", {
+        provider: "x",
+        videoOf: "vid",
+      }),
+      post("p-swap", "swap", "2026-12-06T09:00:00Z"),
+    ]);
+    expect(
+      result.map((op) => [op.kind, "post" in op ? op.post.id : null]),
+    ).toEqual([
+      ["cancel", "p-vid"],
+      ["cancel", "p-copy"],
+      ["swap", "p-swap"],
+    ]);
+  });
+
+  it("names the moved post and both days in its receipt", () => {
+    const [move] = ops(
+      [entry("fri", "2026-12-04")],
+      [entry("fri", "2026-12-07")],
+      [post("p", "fri", "2026-12-04T09:00:00Z")],
+    );
+    expect(move && cmoApplyReceipt(move, "UTC")).toBe(
+      'Moved the linkedin post "Piece fri" from Fri, Dec 4, 09:00 AM to Mon, Dec 7, 09:00 AM',
+    );
+  });
+});

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type CmoCalendarEntry,
+  cmoAppliesChanges,
   getSokoBotVersion,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -27,8 +28,16 @@ import {
   runtimeEvent,
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
+import {
+  applyCmoChange,
+  type CmoApplyOutcome,
+  ownerChatApproves,
+} from "@/services/cmo-apply-changes.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
-import { findCusoForBot } from "@/services/cmo-cuso.service";
+import {
+  findCusoForBot,
+  startCmoProductionForProject,
+} from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
@@ -107,6 +116,8 @@ export type StepEnd =
       toOwner: string;
       fixed: number;
       left: string[];
+      /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
+      apply?: CmoApplyOutcome;
     }
   | { state: "failed"; reason: string };
 
@@ -737,12 +748,29 @@ export function cmoStrategyStepAnswer(
     problemsFixed: end.fixed,
     ...(end.left.length > 0 ? { problemsLeft: end.left } : {}),
   };
+  if (!strategyTurn && end.apply?.applied)
+    return {
+      ...saved,
+      toOwner: end.toOwner,
+      approved: true,
+      postsChanged: end.apply.receipts,
+      ...(end.apply.refused.length > 0
+        ? { postsNotChanged: end.apply.refused }
+        : {}),
+      next:
+        end.apply.receipts.length > 0
+          ? "The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says."
+          : "The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.",
+    };
   return strategyTurn
     ? { ...saved, endTurn: end.toOwner }
     : pending
       ? {
           ...saved,
           toOwner: end.toOwner,
+          ...(end.apply && !end.apply.applied
+            ? { notApplied: end.apply.reason }
+            : {}),
           upcomingPosts:
             "unchanged: they follow this version once the owner approves it",
           next: "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
@@ -752,6 +780,46 @@ export function cmoStrategyStepAnswer(
           toOwner: end.toOwner,
           next: "The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.",
         };
+}
+
+/**
+ * cmo-v28-apply: a chat change the owner's own message asked for is the
+ * approval, so Core applies it to the month's upcoming posts at once. A
+ * strategy turn, a teammate's or a background turn's change, or one on a
+ * version without the skill, keeps waiting for the owner's approval.
+ */
+async function withOwnerApply(
+  end: StepEnd,
+  input: { authorized: AuthorizedSokoBotRuntime; strategyTurn: boolean },
+): Promise<StepEnd> {
+  const { turn } = input.authorized;
+  if (
+    end.state !== "saved" ||
+    input.strategyTurn ||
+    !turn.actingUserId ||
+    !cmoAppliesChanges(getSokoBotVersion(turn.versionId).skills) ||
+    !(await ownerChatApproves(turn))
+  )
+    return end;
+  const apply = await applyCmoChange({
+    candidateId: end.versionId,
+    userId: turn.actingUserId,
+  }).catch(
+    (error: unknown): CmoApplyOutcome => ({
+      applied: false,
+      reason: error instanceof Error ? error.message.slice(0, 300) : "failed",
+    }),
+  );
+  if (apply.applied && apply.receipts.length > 0) {
+    const version = await prisma.marketingStrategy.findUnique({
+      where: { id: end.versionId },
+      select: { projectId: true },
+    });
+    // New and rewritten drafts get their words and pictures from production.
+    if (version)
+      await startCmoProductionForProject(version.projectId).catch(() => {});
+  }
+  return { ...end, apply };
 }
 
 /**
@@ -853,27 +921,33 @@ export async function writeCmoStrategy(
     };
     waitUntil(
       runAsBackgroundWork(async () => {
-        const end = await runStep(context).catch((error: unknown): StepEnd => {
-          emitCoreError(
-            {
-              operation: "cmo_strategy_step",
-              turn: { id: input.turnId },
-              failure: messageSafeErrorFields(error),
-            },
-            {
-              message: "Core's strategy step failed",
-              why: "Its model call, a save or a check threw",
-              fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
-            },
-            { alert: "cmo_strategy_step_failed" },
-          );
-          return {
-            state: "failed",
-            reason:
-              error instanceof Error
-                ? error.message.slice(0, 300)
-                : "the step failed",
-          };
+        const written = await runStep(context).catch(
+          (error: unknown): StepEnd => {
+            emitCoreError(
+              {
+                operation: "cmo_strategy_step",
+                turn: { id: input.turnId },
+                failure: messageSafeErrorFields(error),
+              },
+              {
+                message: "Core's strategy step failed",
+                why: "Its model call, a save or a check threw",
+                fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
+              },
+              { alert: "cmo_strategy_step_failed" },
+            );
+            return {
+              state: "failed",
+              reason:
+                error instanceof Error
+                  ? error.message.slice(0, 300)
+                  : "the step failed",
+            };
+          },
+        );
+        const end = await withOwnerApply(written, {
+          authorized,
+          strategyTurn: cmoStrategyStepTurn(turn.clientTurnId),
         });
         if (end.state === "saved" && end.left.length > 0)
           emitCoreWarning(
@@ -892,7 +966,21 @@ export async function writeCmoStrategy(
             state: end.state,
             ms: Date.now() - context.startedAt,
             ...(end.state === "saved"
-              ? { fixed: end.fixed, left: end.left.length }
+              ? {
+                  fixed: end.fixed,
+                  left: end.left.length,
+                  ...(end.apply
+                    ? {
+                        applied: end.apply.applied,
+                        ...(end.apply.applied
+                          ? {
+                              posts: end.apply.receipts.length,
+                              refused: end.apply.refused.length,
+                            }
+                          : { notApplied: end.apply.reason }),
+                      }
+                    : {}),
+                }
               : {}),
           },
         });

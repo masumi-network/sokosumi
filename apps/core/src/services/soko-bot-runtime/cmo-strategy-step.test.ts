@@ -509,6 +509,43 @@ describe("what write_strategy answers", () => {
     });
     expect(answer.next).not.toContain("The strategy is saved.");
   });
+
+  it("names only Core's receipts once the owner's chat change is applied", () => {
+    const moved = 'Moved the linkedin post "Launch" from Fri to Mon';
+    const answer = cmoStrategyStepAnswer(
+      {
+        ...saved,
+        apply: { applied: true, receipts: [moved], refused: ["X: not done"] },
+      },
+      false,
+      false,
+    );
+    expect(answer).toMatchObject({
+      approved: true,
+      postsChanged: [moved],
+      postsNotChanged: ["X: not done"],
+      next: expect.stringContaining("only what postsChanged says"),
+    });
+  });
+
+  it("keeps the approval step, and says why, when the change was not applied", () => {
+    const answer = cmoStrategyStepAnswer(
+      {
+        ...saved,
+        apply: {
+          applied: false,
+          reason: "another change is being applied to the month",
+        },
+      },
+      false,
+      true,
+    );
+    expect(answer).toMatchObject({
+      notApplied: "another change is being applied to the month",
+      upcomingPosts: expect.stringContaining("unchanged"),
+    });
+    expect(answer).not.toHaveProperty("postsChanged");
+  });
 });
 
 describe("step turns", () => {

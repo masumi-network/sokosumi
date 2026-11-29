@@ -863,6 +863,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
             pending.has(savedVersionId(call.result) ?? "")
               ? PENDING_STRATEGY_LABEL
               : save.label,
+            ...postsChanged(call.result),
           ];
         }
         if (call.capability === "create_social_post") {
@@ -872,6 +873,14 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
       }),
     ),
   ];
+}
+
+/** Core's receipts for the posts an applied owner's change moved, canceled, rewrote or added. */
+function postsChanged(result: unknown): string[] {
+  const lines = (result as { postsChanged?: unknown } | null)?.postsChanged;
+  return Array.isArray(lines)
+    ? lines.filter((line): line is string => typeof line === "string")
+    : [];
 }
 
 function socialPostConfirmedLabel(result: unknown): string {

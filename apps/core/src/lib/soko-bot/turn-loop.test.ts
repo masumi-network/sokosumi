@@ -732,6 +732,26 @@ describe("finishTurn", () => {
     );
   });
 
+  it("confirms each post an applied owner's change moved, from Core's receipts", async () => {
+    const moved = 'Moved the linkedin post "Launch" from Fri to Mon';
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId: "0196a000-0000-7000-8000-0000000000a3",
+          approved: true,
+          postsChanged: [moved, 7],
+        },
+      },
+    ]);
+    await finish("Done: Friday's launch post now goes out Monday.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Done: Friday's launch post now goes out Monday.",
+      ["Saved marketing strategy", moved],
+    );
+  });
+
   describe("when the check cannot run", () => {
     beforeEach(() => {
       expectCoreLogWhys(

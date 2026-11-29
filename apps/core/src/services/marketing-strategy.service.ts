@@ -498,9 +498,9 @@ export async function planTimeZones(
 }
 
 /** The zone calendar times are in: the Project's bot rhythms', else UTC. */
-async function planTimeZone(
+export async function planTimeZone(
   projectId: string,
-  db: Prisma.TransactionClient,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<string> {
   return (await planTimeZones([projectId], db)).get(projectId) ?? "UTC";
 }

@@ -1361,6 +1361,10 @@ export async function syncCmoProduction(
   await import("@/services/cmo-strategy.service")
     .then(({ resumeCmoMonthFinishes }) => resumeCmoMonthFinishes(now))
     .catch(syncStepFailed(undefined, "resume_month_finishes"));
+  // An owner's change that crashed mid-apply is undone, so the next applies.
+  await import("@/services/cmo-apply-changes.service")
+    .then(({ recoverStaleCmoApplies }) => recoverStaleCmoApplies(now))
+    .catch(syncStepFailed(undefined, "stale_applies"));
   const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
   // In the background from the start, so it has the whole run; one browser
   // a sync, so the site's pages wait for a sync without a brand capture.

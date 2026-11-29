@@ -310,6 +310,10 @@ export {
   sokoBotUploadFileInputSchema,
 } from "./tool-contracts.js";
 export {
+  CMO_APPLY_CHANGES_SKILL,
+  cmoAppliesChanges,
+} from "./versions/cmo-apply-changes-skill.js";
+export {
   CMO_PLAYBOOKS_SKILL,
   cmoReadsPlaybooks,
   cmoWritingSkills,

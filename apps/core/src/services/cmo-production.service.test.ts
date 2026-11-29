@@ -143,6 +143,9 @@ vi.mock("@/services/cmo-strategy.service", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/cmo-strategy.service")>()),
   resumeCmoMonthFinishes: vi.fn(async () => undefined),
 }));
+vi.mock("@/services/cmo-apply-changes.service", () => ({
+  recoverStaleCmoApplies: vi.fn(async () => 0),
+}));
 vi.mock("@/services/cmo-brand-media.service", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/services/cmo-brand-media.service")
