@@ -112,7 +112,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       });
       assert.equal(await grant.isDisabled(), true);
       await vendor.click();
-      await page.getByRole("option").first().click();
+      // Vendors with a grant already are listed but disabled; pick any other.
+      await page
+        .getByRole("listbox")
+        .getByRole("option", { disabled: false })
+        .first()
+        .click();
       assert.equal(await grant.isEnabled(), true);
       await shot(page, name, "vendor-picked");
       // Never submit: that would grant a real vendor access.

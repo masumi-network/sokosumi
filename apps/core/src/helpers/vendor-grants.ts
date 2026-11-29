@@ -390,6 +390,8 @@ export async function approveVendorGrantInWorkspace(
       status: VendorGrantStatus.GRANTED,
       resolvedAt: now,
       resolvedById: params.resolvedById,
+      // A person approved it: no longer Sokosumi's automatic grant.
+      grantedOnWorkspaceCreate: false,
     },
     include: vendorGrantWithVendorInclude,
   });
