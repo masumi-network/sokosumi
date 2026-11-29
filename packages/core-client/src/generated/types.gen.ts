@@ -7718,6 +7718,10 @@ export type VendorGrant = {
     requestedByUserId: string | null;
     resolvedAt: Date | null;
     resolvedById: string | null;
+    /**
+     * True only when Sokosumi granted this access itself while creating the workspace. False when a person granted it, and for grants made before Sokosumi recorded this.
+     */
+    grantedOnWorkspaceCreate: boolean;
     createdAt: Date;
     updatedAt: Date;
 };

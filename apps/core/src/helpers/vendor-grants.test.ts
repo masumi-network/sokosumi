@@ -523,6 +523,8 @@ describe("vendor-grants helpers", () => {
           permission: VendorPermission.workspace,
           status: VendorGrantStatus.GRANTED,
         }),
+        // A person granting it again replaces Sokosumi's automatic grant.
+        update: expect.objectContaining({ grantedOnWorkspaceCreate: false }),
       }),
     );
     expect(taskUpdateMany).toHaveBeenCalled();
