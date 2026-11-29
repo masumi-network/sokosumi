@@ -105,3 +105,20 @@ if (!reduced) {
   addEventListener("resize", onScroll);
   track();
 }
+
+/* Copy buttons, and commands you click to copy */
+for (const btn of $$("button[data-copy]"))
+  btn.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(
+      document.querySelector(btn.dataset.copy).textContent,
+    );
+    const label = btn.querySelector("[data-copy-label]") ?? btn;
+    label.textContent = "Copied";
+    setTimeout(() => (label.textContent = "Copy"), 1600);
+  });
+for (const el of $$("[data-copy-self]"))
+  el.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(el.textContent);
+    el.classList.add("copied");
+    setTimeout(() => el.classList.remove("copied"), 1600);
+  });
