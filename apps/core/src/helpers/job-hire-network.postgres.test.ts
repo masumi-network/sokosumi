@@ -859,7 +859,12 @@ describe.skipIf(!enabled)("the hire on the request's Network", () => {
     CASE_TIMEOUT,
   );
 
-  it(
+  // Opt-in: while the hire's Serializable transaction waits, PostgreSQL keeps
+  // the predicate locks of every Serializable transaction the other workers
+  // commit (the lock table is the cluster's), and files that write 1,000
+  // rows that way beside it run out of shared memory. Run it on its own:
+  // RUN_HIRE_LOCK_HOLD=true with the command above.
+  it.runIf(process.env.RUN_HIRE_LOCK_HOLD === "true")(
     "waits behind a 6.25 s lock on the Job's Agent, as on origin/main",
     async () => {
       let waited = false;
