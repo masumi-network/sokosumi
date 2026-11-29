@@ -1172,6 +1172,8 @@ export type CmoApplyOp = z.infer<typeof cmoApplyOpSchema>;
 export const cmoApplyLogSchema = z.object({
   baseVersionId: z.string().max(64),
   baseUpdatedAt: z.string().max(40),
+  /** SHA-256 of the candidate plan (excluding applyLog) authorized to apply; checked at commit. */
+  candidateDigest: z.string().max(64).optional(),
   /** User who started the apply, so stale recovery never depends solely on base.approvedByUserId. */
   actorUserId: z.string().max(64).optional(),
   state: z.enum(CMO_APPLY_STATES),

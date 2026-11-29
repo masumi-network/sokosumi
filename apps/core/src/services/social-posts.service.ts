@@ -332,6 +332,8 @@ export interface UpdateSocialPostInput
   revision: number;
   /** A Soko Bot keeps a link in the post body because the owner asked. */
   linkInPost?: boolean;
+  /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
+  applyOpId?: string;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -347,6 +349,8 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   timezone?: string;
   socialConnectionId?: string;
   revision: number;
+  /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
+  applyOpId?: string;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -354,6 +358,8 @@ export interface CancelSocialPostInput extends ProjectScope {
   coworkerId?: string;
   postId: string;
   revision: number;
+  /** Optional CMO apply op id stamped into planning so crash recovery proves ownership. */
+  applyOpId?: string;
 }
 
 export interface ApproveSocialPostInput extends ProjectScope {
@@ -1379,6 +1385,15 @@ function requireRevision(post: SocialPostRecord, revision: number): void {
  * Optimistic-lock write: the row must still carry the observed revision.
  * Returns the refreshed record; a zero-row update means someone else wrote first.
  */
+function planningWithApplyOpId(
+  planning: unknown,
+  applyOpId: string | undefined,
+): { planning?: Prisma.InputJsonValue } {
+  if (!applyOpId) return {};
+  const stored = socialPostPlanningSchema.safeParse(planning).data;
+  return stored ? { planning: jsonInput({ ...stored, applyOpId }) } : {};
+}
+
 async function writeWithRevision(
   input: GetSocialPostInput,
   revision: number,
@@ -1998,7 +2013,12 @@ export async function updateSocialPost(
     );
   }
 
-  const updated = await writeWithRevision(input, input.revision, data, tx);
+  const updated = await writeWithRevision(
+    input,
+    input.revision,
+    { ...data, ...planningWithApplyOpId(post.planning, input.applyOpId) },
+    tx,
+  );
   if (threadParts !== undefined) {
     return {
       ...mapSocialPost(
@@ -2141,6 +2161,7 @@ export async function scheduleSocialPost(
           needsAttentionReason: null,
           attemptCount: 0,
           nextAttemptAt: null,
+          ...planningWithApplyOpId(post.planning, input.applyOpId),
         },
         tx,
       ),
@@ -2214,6 +2235,7 @@ export async function cancelSocialPost(
     {
       status: "CANCELED",
       canceledAt: new Date(),
+      ...planningWithApplyOpId(post.planning, input.applyOpId),
     },
     tx,
   );
@@ -2259,111 +2281,116 @@ export interface RestoreCanceledSocialPostInput extends CancelSocialPostInput {
  */
 export async function restoreCanceledSocialPost(
   input: RestoreCanceledSocialPostInput,
+  tx: Prisma.TransactionClient = prisma,
 ): Promise<SocialPostSummary> {
   if (input.status === "SCHEDULED" && !input.scheduledAt)
     throw conflict("A scheduled post is restored at its time");
-  const post = await serializableTransaction(async (tx) => {
-    if (input.status === "SCHEDULED")
-      await requireLockedOpenProject(tx, input, {
-        closedMessage: PROJECT_CLOSED_MESSAGE,
+  if (tx === prisma) {
+    const post = await serializableTransaction(
+      (innerTx) => restoreCanceledSocialPost(input, innerTx),
+      "Post changed while restoring a Social post",
+    );
+    if (post.status === "SCHEDULED")
+      await recordSocialStudioAdEvents({
+        ...input,
+        postId: post.id,
+        type: "scheduled",
+        media: post.media,
+        threadParts: post.threadParts,
       });
-    else await requireScopedProject(input, { client: tx });
-    const post = await requireScopedPost(input, tx);
-    if (post.status !== "CANCELED")
-      throw conflict("Only a canceled post can be restored");
-    requireRevision(post, input.revision);
-    // A quote carries the warning its quoted post's state calls for now:
-    // still cancelled, failed, or none, so a flag from a cancel since taken
-    // back never blocks it, and one that still holds is never dropped. A
-    // quote whose quoted post was deleted keeps its warning until the owner
-    // detaches or replaces the quote.
-    const target = post.quotedPostId
-      ? await tx.socialPost.findUnique({
-          where: { id: post.quotedPostId },
-          select: { status: true },
-        })
+    return post;
+  }
+  if (input.status === "SCHEDULED")
+    await requireLockedOpenProject(tx, input, {
+      closedMessage: PROJECT_CLOSED_MESSAGE,
+    });
+  else await requireScopedProject(input, { client: tx });
+  const post = await requireScopedPost(input, tx);
+  if (post.status !== "CANCELED")
+    throw conflict("Only a canceled post can be restored");
+  requireRevision(post, input.revision);
+  // A quote carries the warning its quoted post's state calls for now:
+  // still cancelled, failed, or none, so a flag from a cancel since taken
+  // back never blocks it, and one that still holds is never dropped. A
+  // quote whose quoted post was deleted keeps its warning until the owner
+  // detaches or replaces the quote.
+  const target = post.quotedPostId
+    ? await tx.socialPost.findUnique({
+        where: { id: post.quotedPostId },
+        select: { status: true },
+      })
+    : null;
+  const settled = input.status === "FAILED" || input.status === "MISSED";
+  const own = (settled && input.diagnostics) || {
+    lastError: post.lastError,
+    needsAttentionReason: post.needsAttentionReason,
+  };
+  const quoteFlagged =
+    own.needsAttentionReason !== null &&
+    QUOTE_WARNINGS.has(own.needsAttentionReason);
+  const warning = post.quotedPostId
+    ? quoteWarning(target?.status ?? null)
+    : quoteFlagged
+      ? own.needsAttentionReason
       : null;
-    const settled = input.status === "FAILED" || input.status === "MISSED";
-    const own = (settled && input.diagnostics) || {
-      lastError: post.lastError,
-      needsAttentionReason: post.needsAttentionReason,
-    };
-    const quoteFlagged =
-      own.needsAttentionReason !== null &&
-      QUOTE_WARNINGS.has(own.needsAttentionReason);
-    const warning = post.quotedPostId
-      ? quoteWarning(target?.status ?? null)
-      : quoteFlagged
-        ? own.needsAttentionReason
-        : null;
-    if (warning === QUOTED_POST_CANCELLED && input.status === "SCHEDULED")
-      throw conflict(
-        "The post it quotes is cancelled; restore that post first, then schedule this one",
-      );
-    const stale = quoteFlagged && post.quotedPostId !== null;
-    const restored = await writeWithRevision(
-      input,
-      input.revision,
-      {
-        status: input.status === "SCHEDULED" ? "DRAFT" : input.status,
-        canceledAt: null,
-        scheduledAt: input.scheduledAt,
-        ...(input.timezone ? { timezone: input.timezone } : {}),
-        ...(warning
-          ? {
-              needsAttentionReason: warning,
-              lastError:
-                warning === own.needsAttentionReason ? own.lastError : warning,
-            }
-          : stale
-            ? { needsAttentionReason: null, lastError: null }
-            : settled
-              ? own
-              : {}),
-      },
-      tx,
+  if (warning === QUOTED_POST_CANCELLED && input.status === "SCHEDULED")
+    throw conflict(
+      "The post it quotes is cancelled; restore that post first, then schedule this one",
     );
-    // Quotes of this post: the cancel's flag becomes what its status now
-    // calls for: none once it is back, the failure's once it failed.
-    const dependents = quoteWarning(input.status);
-    await tx.socialPost.updateMany({
-      where: {
-        quotedPostId: post.id,
-        needsAttentionReason: QUOTED_POST_CANCELLED,
-        status: { in: ["DRAFT", "NEEDS_APPROVAL"] },
-      },
-      data: {
-        needsAttentionReason: dependents,
-        lastError: dependents,
-        revision: { increment: 1 },
-      },
-    });
-    if (input.status !== "SCHEDULED" || !input.scheduledAt)
-      return mapSocialPost(restored);
-    return scheduleSocialPost(
-      {
-        projectId: input.projectId,
-        workspaceId: input.workspaceId,
-        userId: input.userId,
-        organizationId: input.organizationId,
-        ...(input.coworkerId ? { coworkerId: input.coworkerId } : {}),
-        postId: restored.id,
-        revision: restored.revision,
-        scheduledAt: input.scheduledAt,
-        ...(input.timezone ? { timezone: input.timezone } : {}),
-      },
-      tx,
-    );
-  }, "Post changed while restoring a Social post");
-  if (post.status === "SCHEDULED")
-    await recordSocialStudioAdEvents({
-      ...input,
-      postId: post.id,
-      type: "scheduled",
-      media: post.media,
-      threadParts: post.threadParts,
-    });
-  return post;
+  const stale = quoteFlagged && post.quotedPostId !== null;
+  const restored = await writeWithRevision(
+    input,
+    input.revision,
+    {
+      status: input.status === "SCHEDULED" ? "DRAFT" : input.status,
+      canceledAt: null,
+      scheduledAt: input.scheduledAt,
+      ...(input.timezone ? { timezone: input.timezone } : {}),
+      ...(warning
+        ? {
+            needsAttentionReason: warning,
+            lastError:
+              warning === own.needsAttentionReason ? own.lastError : warning,
+          }
+        : stale
+          ? { needsAttentionReason: null, lastError: null }
+          : settled
+            ? own
+            : {}),
+    },
+    tx,
+  );
+  // Quotes of this post: the cancel's flag becomes what its status now
+  // calls for: none once it is back, the failure's once it failed.
+  const dependents = quoteWarning(input.status);
+  await tx.socialPost.updateMany({
+    where: {
+      quotedPostId: post.id,
+      needsAttentionReason: QUOTED_POST_CANCELLED,
+      status: { in: ["DRAFT", "NEEDS_APPROVAL"] },
+    },
+    data: {
+      needsAttentionReason: dependents,
+      lastError: dependents,
+      revision: { increment: 1 },
+    },
+  });
+  if (input.status !== "SCHEDULED" || !input.scheduledAt)
+    return mapSocialPost(restored);
+  return scheduleSocialPost(
+    {
+      projectId: input.projectId,
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      organizationId: input.organizationId,
+      ...(input.coworkerId ? { coworkerId: input.coworkerId } : {}),
+      postId: restored.id,
+      revision: restored.revision,
+      scheduledAt: input.scheduledAt,
+      ...(input.timezone ? { timezone: input.timezone } : {}),
+    },
+    tx,
+  );
 }
 
 export interface CreatePlannedSocialPostInput
@@ -2443,6 +2470,12 @@ export interface PlanSocialPostInput extends ProjectScope {
   applyOpId: string;
   /** A written post's words are to be written again for the new plan. */
   rewrite?: boolean;
+  /**
+   * Expected revisions for linked videoOf copies, carried forward from earlier
+   * ops in the same apply: if a copy was edited meanwhile, refuse with 409
+   * instead of overwriting the intervening edit.
+   */
+  expectedCopyRevisions?: Readonly<Record<string, number>>;
 }
 
 const UNWRITE = {
@@ -2504,6 +2537,7 @@ export async function planSocialPost(
             stored.id,
             input.planning,
             input.applyOpId,
+            input.expectedCopyRevisions,
           )
         : [];
     return { ...mapSocialPost(planned), copies };
@@ -2541,6 +2575,7 @@ async function respeakCopies(
   entryId: string,
   spoken: Pick<SocialPostPlanning, "script" | "presenter" | "voice">,
   applyOpId: string,
+  expectedCopyRevisions?: Readonly<Record<string, number>>,
 ): Promise<ChangedSocialPostCopy[]> {
   const copies = await tx.socialPost.findMany({
     where: {
@@ -2562,10 +2597,16 @@ async function respeakCopies(
   });
   const changed: ChangedSocialPostCopy[] = [];
   for (const copy of copies) {
+    const expectedRevision = expectedCopyRevisions?.[copy.id];
+    if (expectedRevision !== undefined && copy.revision !== expectedRevision) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
     const planning = socialPostPlanningSchema.safeParse(copy.planning).data;
     const recorded = parseSocialPostMedia(copy.media, copy.id).length > 0;
     const written = await tx.socialPost.updateMany({
-      where: { id: copy.id, revision: copy.revision },
+      where: { id: copy.id, revision: expectedRevision ?? copy.revision },
       data: {
         ...(recorded ? { ...UNWRITE, media: [] } : {}),
         planning: jsonInput({
@@ -2578,7 +2619,14 @@ async function respeakCopies(
         revision: { increment: 1 },
       },
     });
-    if (written.count === 0) continue;
+    if (written.count === 0) {
+      if (expectedRevision !== undefined) {
+        throw conflict(REVISION_CONFLICT_MESSAGE, {
+          kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+        });
+      }
+      continue;
+    }
     const { id, revision, ...prior } = copy;
     changed.push({
       postId: id,

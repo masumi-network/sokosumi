@@ -3,17 +3,21 @@ import { Prisma } from "@sokosumi/database";
 import {
   type CmoApplyOp,
   type CmoCalendarEntry,
+  type MarketingStrategyPlan,
   socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
+import { conflict } from "@/helpers/error";
 import { jsonInput } from "@/helpers/prisma-json";
 import prisma from "@/lib/db/prisma";
 import { evaluateWithJev } from "@/lib/soko-bot/jev";
 import { BACKGROUND_RUN_CLIENT_TURN_PREFIX } from "@/lib/soko-bot/turn-model";
 import {
   beginCmoChangeApply,
+  candidatePlanDigest,
   cmoApplyLogOf,
   commitCmoChangeApply,
   recordCmoApplyOp,
+  runCmoApplyUndoStep,
   setCmoApplyState,
   staleCmoApplies,
 } from "@/services/cmo-change-apply.service";
@@ -302,8 +306,8 @@ export function cmoApplyReceipt(op: CmoPlannedOp, timeZone: string): string {
 }
 
 export type CmoApplyOutcome =
-  | { applied: true; receipts: string[]; refused: string[] }
-  | { applied: false; reason: string };
+  | { applied: true; receipts: string[]; refused: string[]; costUsd?: number }
+  | { applied: false; reason: string; costUsd?: number };
 
 interface ApplyScope {
   projectId: string;
@@ -339,21 +343,41 @@ async function cancelUneditedCreatedPost(
   });
 }
 
+async function resolveActiveConnectionId(
+  projectId: string,
+  provider: string,
+  preferredId: string | null = null,
+): Promise<string | null> {
+  if (preferredId) {
+    const preferred = await prisma.projectSocialConnection.findFirst({
+      where: { id: preferredId, projectId, provider, status: "active" },
+      select: { id: true },
+    });
+    if (preferred) return preferred.id;
+  }
+  const connection = await prisma.projectSocialConnection.findFirst({
+    where: { projectId, provider, status: "active" },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  return connection?.id ?? null;
+}
+
 async function runOp(
   scope: ApplyScope,
   candidateId: string,
   op: CmoPlannedOp,
   opId: string,
   timeZone: string,
+  expectedCopyRevisions?: Readonly<Record<string, number>>,
 ): Promise<CmoApplyOp["after"]> {
   const { projectId, workspaceId, userId, organizationId } = scope;
   const base = { projectId, workspaceId, userId };
-  const create = async (entry: CmoCalendarEntry, provider: string) => {
-    const connection = await prisma.projectSocialConnection.findFirst({
-      where: { projectId, provider, status: "active" },
-      orderBy: { createdAt: "asc" },
-      select: { id: true },
-    });
+  const create = async (
+    entry: CmoCalendarEntry,
+    provider: string,
+    socialConnectionId: string | null,
+  ) => {
     const at = plannedAt(entry, timeZone);
     if (!at) throw new Error(`${entry.id} has no time to plan at`);
     return createPlannedSocialPost({
@@ -361,7 +385,7 @@ async function runOp(
       organizationId,
       marketingStrategyId: candidateId,
       provider,
-      socialConnectionId: connection?.id ?? null,
+      socialConnectionId,
       plannedAt: at,
       timezone: timeZone,
       planning: entryPlanning(entry, null),
@@ -374,6 +398,7 @@ async function runOp(
         ...base,
         postId: op.post.id,
         revision: op.post.revision,
+        applyOpId: opId,
       });
       return { revision: post.revision, postId: null };
     }
@@ -386,6 +411,7 @@ async function runOp(
               postId: op.post.id,
               scheduledAt: op.scheduledAt,
               revision: op.post.revision,
+              applyOpId: opId,
             })
           : await updateSocialPost({
               ...base,
@@ -393,6 +419,7 @@ async function runOp(
               postId: op.post.id,
               scheduledAt: op.scheduledAt,
               revision: op.post.revision,
+              applyOpId: opId,
             });
       return { revision: post.revision, postId: null };
     }
@@ -405,6 +432,7 @@ async function runOp(
         planning: entryPlanning(op.entry, op.post.planning),
         applyOpId: opId,
         rewrite: true,
+        ...(expectedCopyRevisions ? { expectedCopyRevisions } : {}),
       });
       return {
         revision: post.revision,
@@ -433,7 +461,11 @@ async function runOp(
       };
     }
     case "create": {
-      const post = await create(op.entry, op.provider);
+      const connectionId = await resolveActiveConnectionId(
+        projectId,
+        op.provider,
+      );
+      const post = await create(op.entry, op.provider, connectionId);
       return {
         revision: null,
         postId: post.id,
@@ -441,12 +473,25 @@ async function runOp(
       };
     }
     case "swap": {
-      const made = await create(op.entry, op.provider);
+      // Never cancel the original post unless the destination network has an
+      // active connection to publish through.
+      const connectionId = await resolveActiveConnectionId(
+        projectId,
+        op.provider,
+        op.provider === op.post.provider ? op.post.socialConnectionId : null,
+      );
+      if (!connectionId) {
+        throw conflict(
+          `${op.provider} has no active account connected to this Project`,
+        );
+      }
+      const made = await create(op.entry, op.provider, connectionId);
       try {
         const old = await cancelSocialPost({
           ...base,
           postId: op.post.id,
           revision: op.post.revision,
+          applyOpId: opId,
         });
         return {
           revision: old.revision,
@@ -522,6 +567,7 @@ function planningApplyOpId(planning: unknown): string | null {
 }
 
 async function restoreCopyState(
+  tx: Prisma.TransactionClient,
   postId: string,
   expectedRevision: number,
   priorState: {
@@ -535,7 +581,7 @@ async function restoreCopyState(
   },
   requireOpId: string | null,
 ): Promise<number | null> {
-  const current = await prisma.socialPost.findUnique({
+  const current = await tx.socialPost.findUnique({
     where: { id: postId },
     select: { revision: true, planning: true },
   });
@@ -543,7 +589,7 @@ async function restoreCopyState(
   if (requireOpId && planningApplyOpId(current.planning) !== requireOpId) {
     return null;
   }
-  const updated = await prisma.socialPost.updateMany({
+  const updated = await tx.socialPost.updateMany({
     where: { id: postId, revision: current.revision },
     data: {
       status: priorState.status as "DRAFT" | "NEEDS_APPROVAL" | "SCHEDULED",
@@ -563,11 +609,17 @@ async function restoreCopyState(
   return updated.count === 1 ? current.revision + 1 : null;
 }
 
-/** A post the op changed, back as it was, only if nothing else wrote it since. */
+/**
+ * A post the op changed, back as it was, only if nothing else wrote it since.
+ * Runs inside the same PostgreSQL transaction as persisting `op.undone` via
+ * `runCmoApplyUndoStep`, so a crash can never commit a post restore without
+ * its undo receipt.
+ */
 async function undoOp(
+  tx: Prisma.TransactionClient,
   scope: RollbackScope,
   op: CmoApplyOp,
-  chained: Map<string, ChainedRevision>,
+  chained: ReadonlyMap<string, ChainedRevision>,
 ): Promise<NonNullable<CmoApplyOp["undone"]>> {
   const undoneCopies: { postId: string; revision: number }[] = [];
 
@@ -575,11 +627,11 @@ async function undoOp(
   //    strictly at its initial created revision so a later owner edit is never canceled.
   if (op.kind === "create" || op.kind === "swap") {
     const madePost = op.after?.postId
-      ? await prisma.socialPost.findUnique({
+      ? await tx.socialPost.findUnique({
           where: { id: op.after.postId },
           select: { id: true, revision: true, status: true },
         })
-      : await prisma.socialPost.findFirst({
+      : await tx.socialPost.findFirst({
           where: {
             projectId: scope.projectId,
             planning: { path: ["applyCreateOpId"], equals: op.opId },
@@ -593,15 +645,18 @@ async function undoOp(
       madePost.revision === expectedCreatedRev
     ) {
       if (scope.userId) {
-        await cancelSocialPost({
-          projectId: scope.projectId,
-          workspaceId: scope.workspaceId,
-          userId: scope.userId,
-          postId: madePost.id,
-          revision: expectedCreatedRev,
-        });
+        await cancelSocialPost(
+          {
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+            userId: scope.userId,
+            postId: madePost.id,
+            revision: expectedCreatedRev,
+          },
+          tx,
+        );
       } else {
-        await prisma.socialPost.updateMany({
+        await tx.socialPost.updateMany({
           where: { id: madePost.id, revision: expectedCreatedRev },
           data: {
             status: "CANCELED",
@@ -623,16 +678,13 @@ async function undoOp(
           chained,
         );
         const restoredCopyRev = await restoreCopyState(
+          tx,
           copy.postId,
           expectedCopyRev,
           copy.prior,
           null,
         );
         if (restoredCopyRev !== null) {
-          chained.set(copy.postId, {
-            fromPrior: copy.prior.revision,
-            current: restoredCopyRev,
-          });
           undoneCopies.push({ postId: copy.postId, revision: restoredCopyRev });
         }
       }
@@ -644,16 +696,13 @@ async function undoOp(
           chained,
         );
         const restoredCopyRev = await restoreCopyState(
+          tx,
           copyPrior.postId,
           expectedCopyRev,
           copyPrior,
           op.opId,
         );
         if (restoredCopyRev !== null) {
-          chained.set(copyPrior.postId, {
-            fromPrior: copyPrior.revision,
-            current: restoredCopyRev,
-          });
           undoneCopies.push({
             postId: copyPrior.postId,
             revision: restoredCopyRev,
@@ -670,7 +719,7 @@ async function undoOp(
       ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
     };
   }
-  const current = await prisma.socialPost.findUnique({
+  const current = await tx.socialPost.findUnique({
     where: { id: op.postId },
     select: {
       revision: true,
@@ -697,31 +746,18 @@ async function undoOp(
       };
     }
   } else {
-    // Unsettled "intent" crash: prove this op owns the single revision increment
-    // so recovery never clobbers a later human edit.
+    // Unsettled "intent" crash: every forward op stamps planning.applyOpId = op.opId
+    // atomically inside its Social write, so ownership is proved by durable opId
+    // and single-increment revision rather than fragile field heuristics.
     const expectedIntentRev = expectedLiveRevision(
       op.postId,
       op.prior.revision + 1,
       chained,
     );
-    if (current.revision !== expectedIntentRev) {
-      return {
-        revision: null,
-        ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
-      };
-    }
-    const ownedByOp =
-      op.kind === "update"
-        ? planningApplyOpId(current.planning) === op.opId
-        : op.kind === "move"
-          ? Boolean(op.targetScheduledAt) &&
-            current.scheduledAt?.toISOString() === op.targetScheduledAt &&
-            current.text === op.prior.text &&
-            current.status === op.prior.status
-          : op.kind === "cancel" || op.kind === "swap"
-            ? current.status === "CANCELED"
-            : false;
-    if (!ownedByOp) {
+    if (
+      current.revision !== expectedIntentRev ||
+      planningApplyOpId(current.planning) !== op.opId
+    ) {
       return {
         revision: null,
         ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
@@ -730,49 +766,92 @@ async function undoOp(
   }
 
   let restoredRevision: number | null = null;
+  const priorPlanningData =
+    op.prior.planning !== null
+      ? jsonInput(JSON.parse(op.prior.planning))
+      : Prisma.DbNull;
   if (current.status === "CANCELED") {
     if (scope.userId) {
-      try {
-        const restored = await restoreCanceledSocialPost({
-          projectId: scope.projectId,
-          workspaceId: scope.workspaceId,
-          organizationId: scope.organizationId,
-          userId: scope.userId,
-          postId: op.postId,
-          revision: current.revision,
-          status: op.prior.status as "DRAFT" | "NEEDS_APPROVAL" | "SCHEDULED",
-          scheduledAt: op.prior.scheduledAt
-            ? new Date(op.prior.scheduledAt)
-            : null,
-          ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
-        });
-        restoredRevision = restored.revision;
-      } catch (error) {
-        // If a scheduled slot passed (400) or a connection disconnected (409/422) while
-        // crashed, restore as a DRAFT instead of leaving the post canceled and wedging recovery.
-        const status = (error as { status?: unknown } | null)?.status;
-        if (
-          op.prior.status !== "SCHEDULED" ||
-          (status !== 400 && status !== 409 && status !== 422)
-        )
-          throw error;
-        const restored = await restoreCanceledSocialPost({
-          projectId: scope.projectId,
-          workspaceId: scope.workspaceId,
-          organizationId: scope.organizationId,
-          userId: scope.userId,
-          postId: op.postId,
-          revision: current.revision,
-          status: "DRAFT",
-          scheduledAt: op.prior.scheduledAt
-            ? new Date(op.prior.scheduledAt)
-            : null,
-          ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
-        });
+      const priorStatus = op.prior.status as
+        | "DRAFT"
+        | "NEEDS_APPROVAL"
+        | "SCHEDULED";
+      if (priorStatus === "SCHEDULED") {
+        await tx.$executeRaw`SAVEPOINT cmo_undo_restore`;
+        try {
+          const restored = await restoreCanceledSocialPost(
+            {
+              projectId: scope.projectId,
+              workspaceId: scope.workspaceId,
+              organizationId: scope.organizationId,
+              userId: scope.userId,
+              postId: op.postId,
+              revision: current.revision,
+              status: "SCHEDULED",
+              scheduledAt: op.prior.scheduledAt
+                ? new Date(op.prior.scheduledAt)
+                : null,
+              ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+            },
+            tx,
+          );
+          await tx.$executeRaw`RELEASE SAVEPOINT cmo_undo_restore`;
+          restoredRevision = restored.revision;
+        } catch (error) {
+          // If a scheduled slot passed (400) or a connection disconnected (409/422) while
+          // crashed, roll back to the savepoint and restore as a DRAFT instead of leaving
+          // the post canceled or wedging recovery.
+          const status = (error as { status?: unknown } | null)?.status;
+          if (status !== 400 && status !== 409 && status !== 422) throw error;
+          await tx.$executeRaw`ROLLBACK TO SAVEPOINT cmo_undo_restore`;
+          await tx.$executeRaw`RELEASE SAVEPOINT cmo_undo_restore`;
+          const restored = await restoreCanceledSocialPost(
+            {
+              projectId: scope.projectId,
+              workspaceId: scope.workspaceId,
+              organizationId: scope.organizationId,
+              userId: scope.userId,
+              postId: op.postId,
+              revision: current.revision,
+              status: "DRAFT",
+              scheduledAt: op.prior.scheduledAt
+                ? new Date(op.prior.scheduledAt)
+                : null,
+              ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+            },
+            tx,
+          );
+          restoredRevision = restored.revision;
+        }
+      } else {
+        const restored = await restoreCanceledSocialPost(
+          {
+            projectId: scope.projectId,
+            workspaceId: scope.workspaceId,
+            organizationId: scope.organizationId,
+            userId: scope.userId,
+            postId: op.postId,
+            revision: current.revision,
+            status: priorStatus,
+            scheduledAt: op.prior.scheduledAt
+              ? new Date(op.prior.scheduledAt)
+              : null,
+            ...(op.prior.timezone ? { timezone: op.prior.timezone } : {}),
+          },
+          tx,
+        );
         restoredRevision = restored.revision;
       }
+      // Restore exact pre-cancel planning (clearing the cancel op's applyOpId stamp)
+      // in the same transaction without bumping revision again.
+      if (restoredRevision !== null) {
+        await tx.socialPost.update({
+          where: { id: op.postId },
+          data: { planning: priorPlanningData },
+        });
+      }
     } else {
-      const updated = await prisma.socialPost.updateMany({
+      const updated = await tx.socialPost.updateMany({
         where: { id: op.postId, revision: current.revision },
         data: {
           status: op.prior.status as "DRAFT" | "NEEDS_APPROVAL" | "SCHEDULED",
@@ -780,6 +859,7 @@ async function undoOp(
           scheduledAt: op.prior.scheduledAt
             ? new Date(op.prior.scheduledAt)
             : null,
+          planning: priorPlanningData,
           ...(op.prior.timezone !== undefined
             ? { timezone: op.prior.timezone }
             : {}),
@@ -812,10 +892,7 @@ async function undoOp(
       ...(op.prior.media !== undefined
         ? { media: jsonInput(JSON.parse(op.prior.media)) }
         : {}),
-      planning:
-        op.prior.planning !== null
-          ? jsonInput(JSON.parse(op.prior.planning))
-          : Prisma.DbNull,
+      planning: priorPlanningData,
       socialConnectionId: op.prior.socialConnectionId,
       ...(op.prior.scheduledByUserId !== undefined
         ? { scheduledByUserId: op.prior.scheduledByUserId }
@@ -832,19 +909,13 @@ async function undoOp(
         : {}),
       revision: { increment: 1 },
     };
-    const updated = await prisma.socialPost.updateMany({
+    const updated = await tx.socialPost.updateMany({
       where: { id: op.postId, revision: current.revision },
       data,
     });
     if (updated.count === 1) restoredRevision = current.revision + 1;
   }
 
-  if (restoredRevision !== null) {
-    chained.set(op.postId, {
-      fromPrior: op.prior.revision,
-      current: restoredRevision,
-    });
-  }
   return {
     revision: restoredRevision,
     ...(undoneCopies.length > 0 ? { copies: undoneCopies } : {}),
@@ -881,10 +952,125 @@ async function rollBack(
       seedChainedFromUndone(op, chained);
       continue;
     }
-    const undone = await undoOp(scope, op, chained);
-    await recordCmoApplyOp(candidateId, { ...op, undone });
+    const undone = await runCmoApplyUndoStep(
+      candidateId,
+      op.opId,
+      (tx, liveOp) => undoOp(tx, scope, liveOp, chained),
+    );
+    if (undone) {
+      seedChainedFromUndone({ ...op, undone }, chained);
+    }
   }
   await setCmoApplyState(candidateId, "undone");
+}
+
+function plannedOpKey(op: CmoPlannedOp): string {
+  const postId = "post" in op ? op.post.id : "";
+  const scheduledAt = op.kind === "move" ? op.scheduledAt.toISOString() : "";
+  const provider = "provider" in op ? op.provider : "";
+  const format = "entry" in op ? op.entry.format : "";
+  return `${op.kind}|${op.entryId}|${postId}|${scheduledAt}|${provider}|${format}`;
+}
+
+export type CmoCandidateChangesSummary = {
+  postOps: string[];
+  calendarChanges: {
+    added: string[];
+    removedOrSkipped: string[];
+    modified: string[];
+  };
+  strategyFieldsChanged: string[];
+  strategyFieldUpdates: Record<string, string>;
+  declaredChanges: string[];
+};
+
+const IGNORED_STRATEGY_DIFF_KEYS = new Set([
+  "calendar",
+  "changes",
+  "patched",
+  "applyLog",
+  "fitted",
+]);
+
+/**
+ * Deterministic summary of every concrete change the candidate makes against
+ * its approved base, including every post op Core would execute. Used to
+ * verify the actual saved candidate against the owner's full request before
+ * auto-approving.
+ */
+export function summarizeCandidateChanges(input: {
+  basePlan: MarketingStrategyPlan;
+  candidatePlan: MarketingStrategyPlan;
+  ops: readonly CmoPlannedOp[];
+  timeZone: string;
+}): CmoCandidateChangesSummary {
+  const baseById = new Map(
+    input.basePlan.calendar.map((entry) => [entry.id, entry] as const),
+  );
+  const nextById = new Map(
+    input.candidatePlan.calendar.map((entry) => [entry.id, entry] as const),
+  );
+  const added: string[] = [];
+  const removedOrSkipped: string[] = [];
+  const modified: string[] = [];
+  const label = (entry: CmoCalendarEntry) =>
+    `${entry.id} (${entry.channel}/${entry.format} ${entry.date}${entry.time ? ` ${entry.time}` : ""}): "${entry.title}"`;
+  for (const [id, old] of baseById) {
+    const next = nextById.get(id);
+    if (!next || (next.status === "skipped" && old.status !== "skipped")) {
+      removedOrSkipped.push(label(old));
+      continue;
+    }
+    if (JSON.stringify(old) !== JSON.stringify(next)) {
+      const changedKeys = [
+        ...new Set([...Object.keys(old), ...Object.keys(next)]),
+      ].filter(
+        (key) =>
+          JSON.stringify((old as Record<string, unknown>)[key]) !==
+          JSON.stringify((next as Record<string, unknown>)[key]),
+      );
+      modified.push(`${label(next)} [changed: ${changedKeys.join(", ")}]`);
+    }
+  }
+  for (const [id, next] of nextById) {
+    if (!baseById.has(id) && next.status !== "skipped") {
+      added.push(label(next));
+    }
+  }
+  const allTopKeys = [
+    ...new Set([
+      ...Object.keys(input.basePlan),
+      ...Object.keys(input.candidatePlan),
+    ]),
+  ].filter((key) => !IGNORED_STRATEGY_DIFF_KEYS.has(key));
+  const strategyFieldsChanged = allTopKeys.filter(
+    (key) =>
+      JSON.stringify((input.basePlan as Record<string, unknown>)[key]) !==
+      JSON.stringify((input.candidatePlan as Record<string, unknown>)[key]),
+  );
+  const strategyFieldUpdates = Object.fromEntries(
+    strategyFieldsChanged.map((key) => {
+      const value = (input.candidatePlan as Record<string, unknown>)[key];
+      const serialized = JSON.stringify(value) ?? "";
+      return [
+        key,
+        serialized.length <= 600
+          ? serialized
+          : `${serialized.slice(0, 600)}…(truncated)`,
+      ];
+    }),
+  );
+  return {
+    postOps: input.ops.map((op) => cmoApplyReceipt(op, input.timeZone)),
+    calendarChanges: {
+      added: added.slice(0, 50),
+      removedOrSkipped: removedOrSkipped.slice(0, 50),
+      modified: modified.slice(0, 50),
+    },
+    strategyFieldsChanged,
+    strategyFieldUpdates,
+    declaredChanges: (input.candidatePlan.changes ?? []).slice(0, 20),
+  };
 }
 
 /**
@@ -903,6 +1089,16 @@ export async function applyCmoChange(input: {
    * closed if another version was approved or updated meanwhile.
    */
   expectedBase?: { versionId: string; updatedAt: string };
+  /**
+   * When provided (every owner chat auto-apply), verifies the actual saved
+   * candidate diff and planned post ops against the owner's full request
+   * before opening the apply log.
+   */
+  ownerAuthorization?: {
+    ownerMessage: string;
+    previousAssistantReply?: string | null;
+    verify?: typeof ownerChatAuthorizesCandidate;
+  };
   now?: Date;
 }): Promise<CmoApplyOutcome> {
   const now = input.now ?? new Date();
@@ -940,22 +1136,74 @@ export async function applyCmoChange(input: {
   const nextPlan = parseMarketingPlan(candidate.plan);
   if (!base || !basePlan || !nextPlan)
     return { applied: false, reason: "no approved month to change" };
+  const timeZone = await planTimeZone(candidate.projectId);
+  const candidateDigest = candidatePlanDigest(nextPlan);
+  let authorizationCostUsd = 0;
+  let authorizedOpKeys: Set<string> | null = null;
+  if (input.ownerAuthorization) {
+    const previewPosts = await prisma.socialPost.findMany({
+      where: {
+        marketingStrategyId: base.id,
+        status: { in: [...UNPUBLISHED_POST_STATUSES] },
+        leaseToken: null,
+        OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+      },
+      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+      select: APPLY_POST_SELECT,
+    });
+    const previewOps = cmoChangeOps({
+      base: basePlan.calendar,
+      candidate: nextPlan.calendar,
+      posts: previewPosts,
+      timeZone,
+      now,
+    });
+    const summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: nextPlan,
+      ops: previewOps,
+      timeZone,
+    });
+    const verdict = await (
+      input.ownerAuthorization.verify ?? ownerChatAuthorizesCandidate
+    )({
+      ownerMessage: input.ownerAuthorization.ownerMessage,
+      previousAssistantReply: input.ownerAuthorization.previousAssistantReply,
+      candidateSummary: summary,
+    });
+    authorizationCostUsd = verdict.costUsd;
+    if (!verdict.approved) {
+      return {
+        applied: false,
+        reason:
+          verdict.reason ??
+          "the saved candidate went beyond what the owner asked; it waits for their approval",
+        ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
+      };
+    }
+    authorizedOpKeys = new Set(previewOps.map(plannedOpKey));
+  }
   const started = await beginCmoChangeApply({
     candidateId: input.candidateId,
     baseVersionId: input.expectedBase?.versionId ?? base.id,
     baseUpdatedAt:
       input.expectedBase?.updatedAt ?? base.updatedAt.toISOString(),
+    expectedCandidateDigest: candidateDigest,
     actorUserId: input.userId,
     now,
   });
-  if (!started.started) return { applied: false, reason: started.reason };
+  if (!started.started)
+    return {
+      applied: false,
+      reason: started.reason,
+      ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
+    };
   const scope: ApplyScope = {
     projectId: candidate.projectId,
     workspaceId: workspace.id,
     organizationId: workspace.organizationId,
     userId: input.userId,
   };
-  const timeZone = await planTimeZone(candidate.projectId);
   const posts = await prisma.socialPost.findMany({
     where: {
       marketingStrategyId: base.id,
@@ -976,34 +1224,76 @@ export async function applyCmoChange(input: {
   const receipts: string[] = [];
   const refused: string[] = [];
   try {
-    // A post touched by an earlier op (e.g. move then rewrite) is re-read whole
-    // before its next op so prior captures its exact post-move fields and revision.
-    const touchedPostIds = new Set<string>();
+    if (
+      authorizedOpKeys &&
+      ops.some((op) => !authorizedOpKeys.has(plannedOpKey(op)))
+    ) {
+      throw new Error(
+        "upcoming posts changed while verifying the owner's request",
+      );
+    }
+    // Carry forward the exact revision produced by each op so a chained rewrite
+    // (e.g. move -> update) refuses with 409 if an owner edited the post or its
+    // linked video copy in between, instead of adopting the newer revision.
+    const expectedPostRevisions = new Map<string, number>(
+      posts.map((post) => [post.id, post.revision] as const),
+    );
+    // If a swap op is refused (e.g. disconnected target network), never cancel
+    // its linked videoOf copies either.
+    const refusedSwapEntryIds = new Set<string>();
     for (const planned of ops) {
+      if (
+        planned.kind === "cancel" &&
+        planningOf(planned.post)?.videoOf === planned.entryId &&
+        refusedSwapEntryIds.has(planned.entryId)
+      ) {
+        refused.push(
+          `${cmoApplyReceipt(planned, timeZone)}: not done, the main post swap was refused`,
+        );
+        continue;
+      }
       let op = planned;
-      if ("post" in planned && touchedPostIds.has(planned.post.id)) {
-        const fresh = await prisma.socialPost.findUnique({
-          where: { id: planned.post.id },
-          select: APPLY_POST_SELECT,
-        });
-        if (fresh) {
-          op = { ...planned, post: fresh };
+      if ("post" in planned) {
+        const expectedRev =
+          expectedPostRevisions.get(planned.post.id) ?? planned.post.revision;
+        if (expectedRev !== planned.post.revision) {
+          const fresh = await prisma.socialPost.findUnique({
+            where: { id: planned.post.id },
+            select: APPLY_POST_SELECT,
+          });
+          if (fresh && fresh.revision === expectedRev) {
+            op = { ...planned, post: fresh };
+          } else {
+            // Intervening edit bumped revision: keep expectedRev so Social refuses with 409.
+            op = {
+              ...planned,
+              post: { ...planned.post, revision: expectedRev },
+            };
+          }
         }
       }
-      const copyPriors =
+      const copyRows =
         op.kind === "update"
-          ? (
-              await prisma.socialPost.findMany({
-                where: {
-                  marketingStrategyId: base.id,
-                  planning: { path: ["videoOf"], equals: op.entryId },
-                  status: { in: [...UNPUBLISHED_POST_STATUSES] },
-                  leaseToken: null,
-                },
-                select: APPLY_POST_SELECT,
-              })
-            ).map(copyPriorOf)
+          ? await prisma.socialPost.findMany({
+              where: {
+                marketingStrategyId: base.id,
+                planning: { path: ["videoOf"], equals: op.entryId },
+                status: { in: [...UNPUBLISHED_POST_STATUSES] },
+                leaseToken: null,
+              },
+              select: APPLY_POST_SELECT,
+            })
           : [];
+      const copyPriors = copyRows.map(copyPriorOf);
+      const expectedCopyRevisions =
+        copyRows.length > 0
+          ? Object.fromEntries(
+              copyRows.map((copy) => [
+                copy.id,
+                expectedPostRevisions.get(copy.id) ?? copy.revision,
+              ]),
+            )
+          : undefined;
       const logged: CmoApplyOp = {
         opId: randomUUID(),
         entryId: op.entryId,
@@ -1024,9 +1314,14 @@ export async function applyCmoChange(input: {
           op,
           logged.opId,
           timeZone,
+          expectedCopyRevisions,
         );
-        if ("post" in op) touchedPostIds.add(op.post.id);
-        for (const copy of after?.copies ?? []) touchedPostIds.add(copy.postId);
+        if ("post" in op && after?.revision != null) {
+          expectedPostRevisions.set(op.post.id, after.revision);
+        }
+        for (const copy of after?.copies ?? []) {
+          expectedPostRevisions.set(copy.postId, copy.revision);
+        }
         await recordCmoApplyOp(input.candidateId, {
           ...logged,
           state: "done",
@@ -1035,6 +1330,7 @@ export async function applyCmoChange(input: {
         receipts.push(cmoApplyReceipt(op, timeZone));
       } catch (error) {
         if (!isRefusal(error)) throw error;
+        if (op.kind === "swap") refusedSwapEntryIds.add(op.entryId);
         const reason = error instanceof Error ? error.message : "refused";
         await recordCmoApplyOp(input.candidateId, {
           ...logged,
@@ -1056,9 +1352,15 @@ export async function applyCmoChange(input: {
     return {
       applied: false,
       reason: error instanceof Error ? error.message.slice(0, 300) : "failed",
+      ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
     };
   }
-  return { applied: true, receipts, refused };
+  return {
+    applied: true,
+    receipts,
+    refused,
+    ...(authorizationCostUsd > 0 ? { costUsd: authorizationCostUsd } : {}),
+  };
 }
 
 async function recoveryUserId(input: {
@@ -1227,8 +1529,8 @@ export async function ownerChatRequestsChange(
   input: OwnerChangeIntentInput,
   evaluate: typeof evaluateWithJev = evaluateWithJev,
 ): Promise<OwnerChangeIntentResult> {
-  const ownerMessage = input.ownerMessage.trim().slice(0, 2_000);
-  const proposedChange = input.proposedChange.trim().slice(0, 1_000);
+  const ownerMessage = input.ownerMessage.trim().slice(0, 8_000);
+  const proposedChange = input.proposedChange.trim().slice(0, 2_000);
   if (!ownerMessage || !proposedChange) {
     return {
       approved: false,
@@ -1237,7 +1539,7 @@ export async function ownerChatRequestsChange(
     };
   }
   const previousAssistantReply =
-    input.previousAssistantReply?.trim().slice(0, 1_500) || null;
+    input.previousAssistantReply?.trim().slice(0, 2_000) || null;
   try {
     const { answers, costUsd } = await evaluate({
       state: {
@@ -1272,6 +1574,71 @@ export async function ownerChatRequestsChange(
       costUsd: 0,
       reason:
         "could not confirm the owner's change request automatically; it waits for their approval",
+    };
+  }
+}
+
+const CANDIDATE_AUTH_QUESTIONS = {
+  candidateMatchesOwnerRequest: {
+    type: "boolean" as const,
+    instructions:
+      "Read the full ownerMessage (and previousAssistantReply if present, when ownerMessage confirms an offered option). Compare it against candidateSummary, which lists EVERY concrete post operation (cancellations, moves, rewrites, swaps, additions), calendar diff, and strategy field change Core is about to apply and approve. Answer yes ONLY if EVERY operation and change in candidateSummary was asked for or directly implied by ownerMessage, with NO extra unrequested cancellations, dropped posts, dropped channels, or wider changes. Answer no if candidateSummary cancels, modifies, adds, or drops anything the owner did not ask to change.",
+  },
+};
+
+export interface OwnerCandidateAuthInput {
+  ownerMessage: string;
+  previousAssistantReply?: string | null;
+  candidateSummary: CmoCandidateChangesSummary;
+}
+
+/**
+ * Post-generation, pre-apply fail-closed verification of the ACTUAL saved
+ * candidate and concrete post operations against the owner's full chat
+ * message. Any extra cancellation, unrequested edit, or Jev failure leaves
+ * the candidate pending for explicit approval.
+ */
+export async function ownerChatAuthorizesCandidate(
+  input: OwnerCandidateAuthInput,
+  evaluate: typeof evaluateWithJev = evaluateWithJev,
+): Promise<OwnerChangeIntentResult> {
+  const ownerMessage = input.ownerMessage.trim().slice(0, 8_000);
+  if (!ownerMessage) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason: "the owner's message did not authorize applying this candidate",
+    };
+  }
+  const previousAssistantReply =
+    input.previousAssistantReply?.trim().slice(0, 2_000) || null;
+  try {
+    const { answers, costUsd } = await evaluate({
+      state: {
+        ownerMessage,
+        ...(previousAssistantReply ? { previousAssistantReply } : {}),
+        candidateSummary: input.candidateSummary,
+      },
+      questions: CANDIDATE_AUTH_QUESTIONS,
+      timeoutMs: OWNER_CHANGE_JEV_TIMEOUT_MS,
+    });
+    const match = answers.get("candidateMatchesOwnerRequest");
+    const prob = match?.type === "boolean" ? match.probability : 0;
+    if (prob >= MIN_OWNER_CHANGE_CONFIDENCE) {
+      return { approved: true, costUsd };
+    }
+    return {
+      approved: false,
+      costUsd,
+      reason:
+        "the saved candidate includes changes beyond what the owner asked; it waits for their approval",
+    };
+  } catch {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "could not verify the saved candidate against the owner's request; it waits for their approval",
     };
   }
 }

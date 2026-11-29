@@ -1,11 +1,18 @@
-import type { CmoCalendarEntry } from "@sokosumi/soko-bot";
+import {
+  type CmoCalendarEntry,
+  marketingStrategyPlanSchema,
+} from "@sokosumi/soko-bot";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
-const { cmoApplyReceipt, cmoChangeOps, ownerChatRequestsChange } = await import(
-  "@/services/cmo-apply-changes.service"
-);
+const {
+  cmoApplyReceipt,
+  cmoChangeOps,
+  ownerChatAuthorizesCandidate,
+  ownerChatRequestsChange,
+  summarizeCandidateChanges,
+} = await import("@/services/cmo-apply-changes.service");
 
 // Thursday 2026-12-03, mid-month.
 const NOW = new Date("2026-12-03T12:00:00Z");
@@ -320,5 +327,143 @@ describe("ownerChatRequestsChange (G2)", () => {
     );
     expect(empty.approved).toBe(false);
     expect(unused).not.toHaveBeenCalled();
+  });
+});
+
+describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => {
+  const basePlan = marketingStrategyPlanSchema.parse({
+    month: "2026-12",
+    summary: "The month",
+    goals: ["More trials"],
+    pillars: [{ name: "How it works", share: 100, why: "The product" }],
+    mix: [{ approach: "educational", share: 100, why: "Teach" }],
+    channels: [
+      { channel: "linkedin", cadence: "2 a week" },
+      { channel: "x", cadence: "3 a week" },
+    ],
+    contentLanguage: "English",
+    calendar: [
+      entry("move", "2026-12-04", "x"),
+      entry("extra", "2026-12-05", "linkedin"),
+    ],
+  });
+
+  const widerCandidate = marketingStrategyPlanSchema.parse({
+    ...basePlan,
+    summary: "Updated month",
+    calendar: [entry("move", "2026-12-07", "x")],
+    changes: ["Moved Friday X post to Monday"],
+  });
+
+  it("surfaces concrete post ops including an unrequested cancellation alongside strategy diffs", () => {
+    const plannedOps = cmoChangeOps({
+      base: basePlan.calendar,
+      candidate: widerCandidate.calendar,
+      posts: [
+        post("p-move", "move", "2026-12-04T09:00:00Z", { provider: "x" }),
+        post("p-extra", "extra", "2026-12-05T09:00:00Z", {
+          provider: "linkedin",
+        }),
+      ],
+      timeZone: "UTC",
+      now: NOW,
+    });
+    const summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: widerCandidate,
+      ops: plannedOps,
+      timeZone: "UTC",
+    });
+    expect(summary.postOps).toEqual([
+      expect.stringContaining('Moved the x post "Piece move"'),
+      expect.stringContaining('Canceled the linkedin post "Piece extra"'),
+    ]);
+    expect(summary.calendarChanges.removedOrSkipped).toEqual([
+      expect.stringContaining(
+        'extra (linkedin/post 2026-12-05 09:00): "Piece extra"',
+      ),
+    ]);
+    expect(summary.calendarChanges.modified).toEqual([
+      expect.stringContaining("move (x/post 2026-12-07 09:00)"),
+    ]);
+    expect(summary.strategyFieldsChanged).toContain("summary");
+  });
+
+  it("passes the full owner message and candidateSummary and fails closed on extra scope or Jev failure", async () => {
+    const longMessage = `${"Context detail. ".repeat(180)}Move Friday's X post to Monday.`;
+    expect(longMessage.length).toBeGreaterThan(2_500);
+    const candidateSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: widerCandidate,
+      ops: cmoChangeOps({
+        base: basePlan.calendar,
+        candidate: widerCandidate.calendar,
+        posts: [
+          post("p-move", "move", "2026-12-04T09:00:00Z", { provider: "x" }),
+          post("p-extra", "extra", "2026-12-05T09:00:00Z", {
+            provider: "linkedin",
+          }),
+        ],
+        timeZone: "UTC",
+        now: NOW,
+      }),
+      timeZone: "UTC",
+    });
+
+    const rejectEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.12 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    }));
+    const rejected = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: longMessage,
+        candidateSummary,
+      },
+      rejectEval as never,
+    );
+    expect(rejected).toMatchObject({
+      approved: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("beyond what the owner asked"),
+    });
+    expect(rejectEval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          ownerMessage: longMessage,
+          candidateSummary,
+        }),
+      }),
+    );
+
+    const approveEval = vi.fn(async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.95 },
+        ],
+      ]),
+      costUsd: 0.00002,
+    }));
+    expect(
+      await ownerChatAuthorizesCandidate(
+        { ownerMessage: "Move Friday's X post to Monday.", candidateSummary },
+        approveEval as never,
+      ),
+    ).toEqual({ approved: true, costUsd: 0.00002 });
+
+    const throwing = vi.fn(async () => {
+      throw new Error("timeout");
+    });
+    expect(
+      await ownerChatAuthorizesCandidate(
+        { ownerMessage: "Move Friday's X post to Monday.", candidateSummary },
+        throwing as never,
+      ),
+    ).toMatchObject({ approved: false, costUsd: 0 });
   });
 });

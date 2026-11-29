@@ -227,6 +227,7 @@ export async function setCmoAdBudget(
           // This version is the budget's patch: nothing struck through yet.
           changes: [],
           patched: [],
+          applyLog: undefined,
           ads: {
             expect: "Cuso is updating what this brings.",
             without: "The strategy runs on posts, search and email alone.",
@@ -966,7 +967,7 @@ async function clearDraftCalendar(cuso: Cuso): Promise<void> {
     data: {
       projectId: cuso.projectId,
       authorSokoBotId: cuso.sokoBotId,
-      plan: jsonInput({ ...plan, calendar: [] }),
+      plan: jsonInput({ ...plan, calendar: [], applyLog: undefined }),
     },
   });
 }
@@ -1779,6 +1780,7 @@ export async function saveCmoStrategy(
     stored = keepOwnerAds({
       ...patchPlan(before, withLineBreaks(sent), own ? before.patched : []),
       fitted: undefined,
+      applyLog: undefined,
     });
   } else {
     const left = (value: unknown, key?: string) =>
@@ -1807,6 +1809,7 @@ export async function saveCmoStrategy(
           : (before?.calendar ?? []),
       patched: [],
       fitted: undefined,
+      applyLog: undefined,
     });
     // A channel the plan now runs is no longer a proposal.
     const running = new Set(whole.channels.map((channel) => channel.channel));
@@ -2022,6 +2025,7 @@ export function patchPlan(
     calendar,
     changes: changes ?? [],
     patched: [...patched.values()],
+    applyLog: undefined,
   });
 }
 

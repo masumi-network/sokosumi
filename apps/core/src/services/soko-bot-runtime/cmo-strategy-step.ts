@@ -838,6 +838,8 @@ export interface OwnerApplyGateResult {
   apply: boolean;
   /** Set when this was an owner direct chat on an apply-enabled version, but intent did not approve auto-apply. */
   declinedReason?: string;
+  /** Cached previous assistant reply for post-generation candidate verification. */
+  previousAssistantReply?: string;
   costUsd: number;
 }
 
@@ -892,21 +894,27 @@ export async function resolveOwnerApplyGate(
       costUsd: intent.costUsd,
     };
   }
-  return { apply: true, costUsd: intent.costUsd };
+  return {
+    apply: true,
+    ...(previousAssistantReply ? { previousAssistantReply } : {}),
+    costUsd: intent.costUsd,
+  };
 }
 
 /**
  * cmo-v28-apply: a chat change the owner's own message asked for is the
  * approval, so Core applies it to the month's upcoming posts at once. A
  * strategy turn, a teammate's or a background turn's change, a chat asking
- * only for options/advice, or a version without the skill, keeps waiting for
- * the owner's approval.
+ * only for options/advice, a candidate wider than the owner's request, or a
+ * version without the skill, keeps waiting for the owner's approval.
  */
 async function withOwnerApply(
   end: StepEnd,
   input: {
     authorized: AuthorizedSokoBotRuntime;
+    toolInput: ExecuteSokoBotToolInput;
     strategyTurn: boolean;
+    ownerMessage: string;
     gate: OwnerApplyGateResult;
   },
 ): Promise<StepEnd> {
@@ -931,12 +939,21 @@ async function withOwnerApply(
     candidateId: end.versionId,
     userId: turn.actingUserId,
     expectedBase: end.base,
+    ownerAuthorization: {
+      ownerMessage: input.ownerMessage,
+      previousAssistantReply: input.gate.previousAssistantReply ?? null,
+    },
   }).catch(
     (error: unknown): CmoApplyOutcome => ({
       applied: false,
       reason: error instanceof Error ? error.message.slice(0, 300) : "failed",
     }),
   );
+  if (apply.costUsd && apply.costUsd > 0) {
+    await chargeCheck(input.toolInput, SOKO_BOT_JEV_MODEL, apply.costUsd).catch(
+      () => undefined,
+    );
+  }
   if (apply.applied && apply.receipts.length > 0) {
     const version = await prisma.marketingStrategy.findUnique({
       where: { id: end.versionId },
@@ -1094,7 +1111,9 @@ export async function writeCmoStrategy(
         );
         const end = await withOwnerApply(written, {
           authorized,
+          toolInput: input,
           strategyTurn,
+          ownerMessage: turn.userMessage,
           gate,
         });
         if (end.state === "saved" && end.left.length > 0)

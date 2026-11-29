@@ -36,13 +36,18 @@ import {
   CMO_APPLY_STALE_MS,
   cmoApplyLogOf,
   recordCmoApplyOp,
+  runCmoApplyUndoStep,
   setCmoApplyState,
 } from "@/services/cmo-change-apply.service";
 import { saveCmoStrategy } from "@/services/cmo-strategy.service";
-import { cmoStrategyStepTurnId } from "@/services/marketing-strategy.service";
+import {
+  answerMarketingStrategyQuestion,
+  cmoStrategyStepTurnId,
+} from "@/services/marketing-strategy.service";
 import {
   createPlannedSocialPost,
   planSocialPost,
+  updateSocialPost,
 } from "@/services/social-posts.service";
 import { withFixtureSchemas } from "@/test/split-layout";
 
@@ -1119,6 +1124,599 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       where: { id: world.candidateId },
       select: { plan: true },
     });
+    expect(cmoApplyLogOf(cand.plan)?.state).toBe("undone");
+  });
+
+  it("refuses a swap to a disconnected network before creating or canceling anything (F1)", async () => {
+    const world = await seed();
+    const moveBefore = await read(world.posts.move.id);
+    // Project has an active X connection only; Facebook is NOT connected.
+    const swapCandidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            { ...entry("move", 2, "facebook"), format: "post" },
+            ...BASE.filter((item) => item.id !== "move"),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+
+    const outcome = await applyCmoChange({
+      candidateId: swapCandidate.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+    });
+    expect(outcome.applied).toBe(true);
+    if (outcome.applied) {
+      expect(outcome.receipts).toEqual([]);
+      expect(outcome.refused).toHaveLength(1);
+      expect(outcome.refused[0]).toMatch(/facebook|active account/i);
+    }
+    // Original X post is completely preserved (never canceled); zero Facebook drafts created!
+    const moveAfter = await read(world.posts.move.id);
+    expect(moveAfter.status).toBe(moveBefore.status);
+    expect(moveAfter.text).toBe(moveBefore.text);
+    const fbDrafts = await prisma.socialPost.findMany({
+      where: { projectId: world.projectId, provider: "facebook" },
+    });
+    expect(fbDrafts).toHaveLength(0);
+  });
+
+  it("carries move's exact revision into chained rewrite and refuses when an owner edits in between (F2)", async () => {
+    const world = await seed();
+    const moveAndRewriteCandidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 6, "x", "Plans from $49 a month."),
+            ...BASE.filter((item) => item.id !== "move"),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realUpdate = socialPosts.updateSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "updateSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const moved = await realUpdate(input);
+        // Owner edits caption right between op1 (move -> rev 1) and op2 (update)!
+        await prisma.socialPost.update({
+          where: { id: world.posts.move.id },
+          data: {
+            text: "Owner's manual caption edit",
+            revision: { increment: 1 },
+          },
+        });
+        return moved;
+      });
+    try {
+      const outcome = await applyCmoChange({
+        candidateId: moveAndRewriteCandidate.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: world.baseUpdatedAt,
+        },
+      });
+      expect(outcome.applied).toBe(true);
+      if (outcome.applied) {
+        expect(outcome.receipts).toHaveLength(1);
+        expect(outcome.receipts[0]).toContain("Moved");
+        expect(outcome.refused).toHaveLength(1);
+        expect(outcome.refused[0]).toContain("Rewrote");
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    // Owner's intervening caption edit at rev 2 is 100% preserved!
+    const after = await read(world.posts.move.id);
+    expect(after.text).toBe("Owner's manual caption edit");
+    expect(after.revision).toBe(2);
+  });
+
+  it("refuses talking-video rewrite when an owner edited a linked videoOf copy in between (F2)", async () => {
+    const world = await seed();
+    const videoMedia = [
+      {
+        pathname: "drive/users/apply/talk-f2.mp4",
+        fileUrl: "https://example.test/talk-f2.mp4",
+        name: "talk-f2.mp4",
+        size: 1024,
+        mimeType: "video/mp4",
+        kind: "video",
+      },
+    ];
+    const talkingBase: CmoCalendarEntry = {
+      ...entry("talk-f2", 3, "instagram", "Original brief"),
+      format: "reel",
+      script: "Try our original talking script today",
+      presenter: "Ada",
+      voice: "warm",
+    };
+    const talkingChanged: CmoCalendarEntry = {
+      ...talkingBase,
+      date: day(6),
+      script: "Try our updated talking script today",
+    };
+    await prisma.marketingStrategy.update({
+      where: { id: world.baseId },
+      data: { plan: jsonInput(plan([talkingBase])) },
+    });
+    const baseRow = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.baseId },
+      select: { updatedAt: true },
+    });
+    const mainVideo = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "instagram",
+        text: "Main caption v1",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({
+          id: "talk-f2",
+          title: "Piece talk-f2",
+          format: "reel",
+          script: "Try our original talking script today",
+          presenter: "Ada",
+          voice: "warm",
+        }),
+      },
+      select: { id: true },
+    });
+    const copyVideo = await prisma.socialPost.create({
+      data: {
+        projectId: world.projectId,
+        workspaceId: world.workspaceId,
+        provider: "x",
+        text: "Copy caption v1",
+        status: "DRAFT",
+        scheduledAt: new Date(`${day(3)}T09:00:00Z`),
+        timezone: "UTC",
+        creatorUserId: world.ownerId,
+        marketingStrategyId: world.baseId,
+        media: jsonInput(videoMedia),
+        planning: jsonInput({
+          id: "talk-f2@x",
+          videoOf: "talk-f2",
+          title: "Piece talk-f2",
+          format: "video",
+          script: "Try our original talking script today",
+          presenter: "Ada",
+          voice: "warm",
+        }),
+      },
+      select: { id: true },
+    });
+    const videoCandidate = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([talkingChanged])),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realUpdate = socialPosts.updateSocialPost;
+    let moveCalls = 0;
+    const spy = vi
+      .spyOn(socialPosts, "updateSocialPost")
+      .mockImplementation(async (input) => {
+        const res = await realUpdate(input);
+        moveCalls += 1;
+        // After the copy's move completes (2nd move call), owner edits the copy!
+        if (moveCalls === 2) {
+          await prisma.socialPost.update({
+            where: { id: copyVideo.id },
+            data: {
+              text: "Owner edited X video copy",
+              revision: { increment: 1 },
+            },
+          });
+        }
+        return res;
+      });
+    try {
+      const outcome = await applyCmoChange({
+        candidateId: videoCandidate.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: baseRow.updatedAt.toISOString(),
+        },
+      });
+      expect(outcome.applied).toBe(true);
+      if (outcome.applied) {
+        expect(outcome.refused).toHaveLength(1);
+        expect(outcome.refused[0]).toContain("Rewrote");
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    // Copy's owner edit + media stay intact, and main post was NOT rewritten!
+    const copyAfter = await read(copyVideo.id);
+    expect(copyAfter.text).toBe("Owner edited X video copy");
+    expect(copyAfter.media).toEqual(videoMedia);
+    expect((await read(mainVideo.id)).text).toBe("Main caption v1");
+  });
+
+  it("keeps undo receipt and post restore atomic so an interrupted undo never leaves the post on the new date, and uses durable applyOpId for intent recovery (F3)", async () => {
+    const world = await seed();
+    const staleAt = new Date(Date.now() - CMO_APPLY_STALE_MS - 60_000);
+    const originalAt = new Date(`${day(2)}T09:00:00Z`);
+    const movedAt = new Date(`${day(5)}T09:00:00Z`);
+    const origPlanning = {
+      id: "move",
+      title: "Piece move",
+      format: "post",
+      brief: "Plans from $29 a month.",
+    };
+    const moveOpId = randomUUID();
+    const updateOpId = randomUUID();
+    // Run real move + rewrite ops so DB has rev 0 -> 1 -> 2 with durable applyOpId.
+    const moved = await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: world.posts.move.id,
+      scheduledAt: movedAt,
+      revision: 0,
+      applyOpId: moveOpId,
+    });
+    const rewritten = await planSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      postId: world.posts.move.id,
+      revision: moved.revision,
+      planning: {
+        id: "move",
+        title: "Piece move",
+        format: "post",
+        brief: "Plans from $49 a month.",
+      },
+      applyOpId: updateOpId,
+      rewrite: true,
+    });
+    await beginCmoChangeApply({
+      candidateId: world.candidateId,
+      baseVersionId: world.baseId,
+      baseUpdatedAt: world.baseUpdatedAt,
+      actorUserId: world.ownerId,
+      now: staleAt,
+    });
+    await recordCmoApplyOp(
+      world.candidateId,
+      {
+        opId: moveOpId,
+        entryId: "move",
+        kind: "move",
+        postId: world.posts.move.id,
+        prior: {
+          status: "DRAFT",
+          scheduledAt: originalAt.toISOString(),
+          timezone: "UTC",
+          text: "Words of move: Plans from $29 a month.",
+          media: "[]",
+          planning: JSON.stringify(origPlanning),
+          socialConnectionId: null,
+          scheduledByUserId: null,
+          scheduledByCoworkerId: null,
+          nextAttemptAt: null,
+          revision: 0,
+        },
+        targetScheduledAt: movedAt.toISOString(),
+        state: "done",
+        after: { revision: moved.revision, postId: null },
+      },
+      staleAt,
+    );
+    await recordCmoApplyOp(
+      world.candidateId,
+      {
+        opId: updateOpId,
+        entryId: "move",
+        kind: "update",
+        postId: world.posts.move.id,
+        prior: {
+          status: "DRAFT",
+          scheduledAt: movedAt.toISOString(),
+          timezone: "UTC",
+          text: "Words of move: Plans from $29 a month.",
+          media: "[]",
+          planning: JSON.stringify({ ...origPlanning, applyOpId: moveOpId }),
+          socialConnectionId: null,
+          scheduledByUserId: null,
+          scheduledByCoworkerId: null,
+          nextAttemptAt: null,
+          revision: moved.revision,
+        },
+        state: "done",
+        after: { revision: rewritten.revision, postId: null },
+      },
+      staleAt,
+    );
+    await setCmoApplyState(world.candidateId, "undoing", staleAt);
+
+    // Simulate a crash inside the undo transaction AFTER the post restore wrote
+    // but BEFORE the transaction commits its op.undone receipt: PostgreSQL rolls
+    // back BOTH the post update and the receipt atomically!
+    await expect(
+      runCmoApplyUndoStep(
+        world.candidateId,
+        updateOpId,
+        async (tx) => {
+          await tx.socialPost.update({
+            where: { id: world.posts.move.id },
+            data: {
+              text: "Words of move: Plans from $29 a month.",
+              revision: { increment: 1 },
+            },
+          });
+          throw new Error("simulated crash before undo receipt commit");
+        },
+        staleAt,
+      ),
+    ).rejects.toThrow("simulated crash");
+
+    // Post is STILL at rev 2 (caption restore rolled back with the aborted tx).
+    expect((await read(world.posts.move.id)).revision).toBe(2);
+
+    // Recovery now undoes BOTH update (2 -> 3) AND move (3 -> 4) back to originalAt!
+    const recovered = await recoverStaleCmoApplies(new Date());
+    expect(recovered).toBeGreaterThanOrEqual(1);
+    const after = await read(world.posts.move.id);
+    expect(after.scheduledAt?.toISOString()).toBe(originalAt.toISOString());
+    expect(after.text).toBe("Words of move: Plans from $29 a month.");
+    expect(after.revision).toBe(4);
+    const cand = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.candidateId },
+      select: { plan: true },
+    });
+    expect(cmoApplyLogOf(cand.plan)?.state).toBe("undone");
+
+    // Durable applyOpId attribution on unsettled "intent" move crashes:
+    // an owner's independent move to the exact same date (no opId) is NOT undone!
+    const world2 = await seed();
+    const ownerMovedAt = new Date(`${day(5)}T09:00:00Z`);
+    await prisma.socialPost.update({
+      where: { id: world2.posts.move.id },
+      data: { scheduledAt: ownerMovedAt, revision: { increment: 1 } },
+    });
+    await beginCmoChangeApply({
+      candidateId: world2.candidateId,
+      baseVersionId: world2.baseId,
+      baseUpdatedAt: world2.baseUpdatedAt,
+      actorUserId: world2.ownerId,
+      now: staleAt,
+    });
+    await recordCmoApplyOp(
+      world2.candidateId,
+      {
+        opId: randomUUID(),
+        entryId: "move",
+        kind: "move",
+        postId: world2.posts.move.id,
+        prior: {
+          status: "DRAFT",
+          scheduledAt: originalAt.toISOString(),
+          timezone: "UTC",
+          text: "Words of move: Plans from $29 a month.",
+          planning: JSON.stringify(origPlanning),
+          socialConnectionId: null,
+          revision: 0,
+        },
+        targetScheduledAt: ownerMovedAt.toISOString(),
+        state: "intent",
+      },
+      staleAt,
+    );
+    await recoverStaleCmoApplies(new Date());
+    expect((await read(world2.posts.move.id)).scheduledAt?.toISOString()).toBe(
+      ownerMovedAt.toISOString(),
+    );
+  });
+
+  it("keeps a wider candidate pending when post-generation verification rejects an extra unrequested cancellation (F4)", async () => {
+    const world = await seed();
+    const dropBefore = await read(world.posts.drop.id);
+    const moveBefore = await read(world.posts.move.id);
+    const seenSummaries: unknown[] = [];
+
+    const outcome = await applyCmoChange({
+      candidateId: world.candidateId,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Move only the X move post to day 5.",
+        verify: async ({ candidateSummary }) => {
+          seenSummaries.push(candidateSummary);
+          const hasExtraCancel = candidateSummary.postOps.some((line) =>
+            line.includes("Canceled"),
+          );
+          return {
+            approved: !hasExtraCancel,
+            costUsd: 0.00001,
+            ...(hasExtraCancel
+              ? {
+                  reason:
+                    "the saved candidate includes changes beyond what the owner asked; it waits for their approval",
+                }
+              : {}),
+          };
+        },
+      },
+    });
+    expect(outcome).toMatchObject({
+      applied: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("beyond what the owner asked"),
+    });
+    expect(seenSummaries).toHaveLength(1);
+    // Zero posts touched, zero applyLog written, candidate stays pending!
+    expect(await read(world.posts.drop.id)).toEqual(dropBefore);
+    expect(await read(world.posts.move.id)).toEqual(moveBefore);
+    const cand = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: world.candidateId },
+      select: { approvedAt: true, plan: true },
+    });
+    expect(cand.approvedAt).toBeNull();
+    expect(cmoApplyLogOf(cand.plan)).toBeNull();
+  });
+
+  it("clears historical applyLog on subsequent patches so a second distinct change applies cleanly (F5)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    // First owner change: move -> day 5 (approves candidate1 with applyLog.state = "applied").
+    const cand1 = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [entry("move", 5, "x")] },
+      { part: "patch", baseVersionId: world.baseId },
+    );
+    const first = await applyCmoChange({
+      candidateId: cand1.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+    });
+    expect(first.applied).toBe(true);
+    const approved1 = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand1.id },
+      select: { id: true, updatedAt: true, plan: true },
+    });
+    expect(cmoApplyLogOf(approved1.plan)?.state).toBe("applied");
+
+    // Retrying the same already-applied candidate still fails cleanly!
+    const retry = await applyCmoChange({
+      candidateId: cand1.id,
+      userId: world.ownerId,
+    });
+    expect(retry.applied).toBe(false);
+
+    // Second distinct owner change patched off approved1: must clear historical applyLog!
+    const cand2 = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [entry("move", 8, "x")] },
+      { part: "patch", baseVersionId: approved1.id },
+    );
+    const cand2Row = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand2.id },
+      select: { plan: true },
+    });
+    expect(cmoApplyLogOf(cand2Row.plan)).toBeNull();
+
+    const second = await applyCmoChange({
+      candidateId: cand2.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: approved1.id,
+        updatedAt: approved1.updatedAt.toISOString(),
+      },
+    });
+    expect(second.applied).toBe(true);
+    expect((await read(world.posts.move.id)).scheduledAt?.toISOString()).toBe(
+      `${day(8)}T09:00:00.000Z`,
+    );
+    const approved2 = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand2.id },
+      select: { approvedAt: true, plan: true },
+    });
+    expect(approved2.approvedAt).not.toBeNull();
+    expect(cmoApplyLogOf(approved2.plan)?.baseVersionId).toBe(approved1.id);
+  });
+
+  it("rolls back and refuses to approve if the owner answers 'no' on the pending candidate mid-apply (F6)", async () => {
+    const world = await seed();
+    const moveBefore = await read(world.posts.move.id);
+    const candidateWithQuestion = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan([
+              entry("move", 5, "x"),
+              ...BASE.filter((item) => item.id !== "move"),
+            ]),
+            questions: [
+              {
+                id: "q-keep-date",
+                question: "Should we move the X post to day 5?",
+                statement: "The X post moves to day 5.",
+              },
+            ],
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const socialPosts = await import("@/services/social-posts.service");
+    const realUpdate = socialPosts.updateSocialPost;
+    const spy = vi
+      .spyOn(socialPosts, "updateSocialPost")
+      .mockImplementationOnce(async (input) => {
+        const res = await realUpdate(input);
+        // Owner rejects the pending candidate right after the move op runs!
+        await answerMarketingStrategyQuestion({
+          projectId: world.projectId,
+          strategyId: candidateWithQuestion.id,
+          questionId: "q-keep-date",
+          answer: "no",
+          note: "Keep the original date.",
+        });
+        return res;
+      });
+    try {
+      const outcome = await applyCmoChange({
+        candidateId: candidateWithQuestion.id,
+        userId: world.ownerId,
+        expectedBase: {
+          versionId: world.baseId,
+          updatedAt: world.baseUpdatedAt,
+        },
+      });
+      expect(outcome.applied).toBe(false);
+      if (!outcome.applied) {
+        expect(outcome.reason).toMatch(/candidate_rejected|candidate_changed/);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    // Move op was rolled back and candidate stayed unapproved!
+    const moveAfter = await read(world.posts.move.id);
+    expect(moveAfter.scheduledAt?.toISOString()).toBe(
+      moveBefore.scheduledAt?.toISOString(),
+    );
+    const cand = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: candidateWithQuestion.id },
+      select: { approvedAt: true, plan: true },
+    });
+    expect(cand.approvedAt).toBeNull();
     expect(cmoApplyLogOf(cand.plan)?.state).toBe("undone");
   });
 });
