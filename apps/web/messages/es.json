@@ -14005,6 +14005,7 @@
         "problem": "{check}. Hallazgo: {found}",
         "copyFix": "Copiar cambio",
         "copyInstructions": "Copiar instrucciones para agente",
+        "copyInstructionsFor": "Copiar instrucciones para agente: {title}",
         "copyPage": "Página",
         "copyTarget": "Qué cambiar",
         "copied": "Copiado al portapapeles",
@@ -14743,22 +14744,16 @@
         "sortWorst": "{column}, peor primero"
       },
       "planMessage": {
-        "handoffLead": "Sigue en orden los pasos de la auditoría seleccionada. Revisa la página actual antes de editarla. Si un cambio ya está aplicado, verifica el resultado antes de continuar.",
         "title": "Tu plan",
         "pdf": "Abrir el PDF completo de la auditoría",
         "pdfMissing": "Esta comprobación no tiene PDF",
-        "overview": "Resumen y cifras de la auditoría",
+        "overview": "Resumen de la auditoría",
         "direction": "Dirección:",
         "steps": "Pasos del plan",
         "order": "Por qué en esta posición:",
         "ideas": "Ideas para probar",
         "wording": "Texto sugerido",
         "check": "Cómo sabrás que funcionó",
-        "stepDetails": "Detalles y cómo comprobarlo",
-        "stepActions": "Acciones de este paso",
-        "supporting": "Alcance y supuestos del plan",
-        "later": "Lo que no elegí y por qué",
-        "revisit": "Qué cambiaría este plan",
         "window": "Mes objetivo: {month}",
         "rest": "{count, plural, one {# acción más} other {# acciones más}}",
         "more": "Más detalles",
@@ -14852,6 +14847,10 @@
           "searches": "{partial, select, yes {{total, plural, one {# búsqueda} other {# búsquedas}} al mes para {keywords, number} de {of, number} palabras clave} other {{total, plural, one {# búsqueda} other {# búsquedas}} al mes}}",
           "traffic": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
         },
+        "searchPerformance": "Rendimiento en búsquedas",
+        "searchThrough": "Datos de búsqueda de Google hasta {day}",
+        "searchWindow": "Periodo de búsqueda de Google del {from} al {to}",
+        "viewSearchTrend": "Ver tendencia de búsquedas",
         "nothingNext": "No hay tareas pendientes. Las estadísticas de Google se cargan automáticamente para las páginas seleccionadas y se actualizan cuando sea necesario.",
         "steps": {
           "refresh": {

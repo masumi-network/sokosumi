@@ -34,7 +34,14 @@ export function useAuditMetricFormat() {
   return { period, number };
 }
 
-export function SeoPropertyPerformance({ evidence }: { evidence: Evidence }) {
+export function SeoPropertyPerformance({
+  evidence,
+  compact = false,
+}: {
+  evidence: Evidence;
+  /** Under a line that already names the window: no period of its own, and the figures in one tight row. */
+  compact?: boolean;
+}) {
   const report = useSeoResultTranslations("App.Seo");
   const { period, number } = useAuditMetricFormat();
   const { propertyTotals } = evidence;
@@ -44,14 +51,24 @@ export function SeoPropertyPerformance({ evidence }: { evidence: Evidence }) {
       <h4 className="font-medium">
         {report("reportFiles.propertyPerformance")}
       </h4>
-      <p className="text-muted-foreground">{period(evidence)}</p>
-      <dl className="grid grid-cols-2 gap-3">
+      {compact ? null : (
+        <p className="text-muted-foreground">{period(evidence)}</p>
+      )}
+      <dl
+        className={
+          compact
+            ? "grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4"
+            : "grid grid-cols-2 gap-3"
+        }
+      >
         {auditMetrics.map(([key, label]) => (
           <div key={key}>
             <dt className="text-muted-foreground">
               {report(`metrics.${label}`)}
             </dt>
-            <dd className="text-lg font-semibold tabular-nums">
+            <dd
+              className={`tabular-nums font-semibold ${compact ? "text-base sm:text-lg" : "text-lg"}`}
+            >
               {number(propertyTotals[key], key)}
             </dd>
           </div>
