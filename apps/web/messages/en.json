@@ -12244,6 +12244,7 @@
       "tableMenu": "Table options",
       "rename": "Rename table",
       "exportCsv": "Export CSV",
+      "exportXlsx": "Export Excel file",
       "restore": "Restore table",
       "archive": "Archive table",
       "archivedNotice": "This table is archived, so it is read-only.",

@@ -12244,6 +12244,7 @@
       "tableMenu": "Tabellenoptionen",
       "rename": "Tabelle umbenennen",
       "exportCsv": "CSV exportieren",
+      "exportXlsx": "Excel-Datei exportieren",
       "restore": "Tabelle wiederherstellen",
       "archive": "Tabelle archivieren",
       "archivedNotice": "Diese Tabelle ist archiviert und daher schreibgeschützt.",

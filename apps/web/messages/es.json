@@ -12244,6 +12244,7 @@
       "tableMenu": "Opciones de tabla",
       "rename": "Renombrar tabla",
       "exportCsv": "Exportar CSV",
+      "exportXlsx": "Exportar archivo de Excel",
       "restore": "Restaurar tabla",
       "archive": "Archivar tabla",
       "archivedNotice": "Esta tabla está archivada, así que es de solo lectura.",

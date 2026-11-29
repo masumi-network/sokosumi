@@ -13,12 +13,15 @@ type TableQuery = Omit<
 /** The most rows one CSV holds; the Table's own export says so. */
 const TABLE_CSV_ROW_LIMIT = 10_000;
 
-/** The CSV of a Table's rows in the given view, or null over the row limit. */
-export async function tableCsv(
+/**
+ * A Table's rows in the given view, header first, as an export writes them,
+ * or null over the row limit.
+ */
+export async function tableRows(
   tableId: string,
   columns: TableColumn[],
   query: TableQuery,
-): Promise<string | null> {
+): Promise<unknown[][] | null> {
   const output: unknown[][] = [columns.map((column) => column.name)];
   let cursor: string | undefined;
   do {
@@ -39,7 +42,17 @@ export async function tableCsv(
     cursor = page.nextCursor ?? undefined;
     if (output.length > TABLE_CSV_ROW_LIMIT + 1) return null;
   } while (cursor);
-  return encodeTableCsv(output);
+  return output;
+}
+
+/** The CSV of a Table's rows in the given view, or null over the row limit. */
+export async function tableCsv(
+  tableId: string,
+  columns: TableColumn[],
+  query: TableQuery,
+): Promise<string | null> {
+  const rows = await tableRows(tableId, columns, query);
+  return rows && encodeTableCsv(rows);
 }
 
 /**
