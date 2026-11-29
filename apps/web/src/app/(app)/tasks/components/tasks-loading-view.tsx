@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { LIST_MOBILE_CREATE_FAB_CLEARANCE } from "@/app/components/mobile-create-fab-geometry";
 import {
   TASK_CARD_DENSITY_CLASS,
-  TASKS_BOARD_EDGE_ROW_CLASS,
   TASKS_BOARD_MIN_HEIGHT_CLASS,
   TASKS_TOOLBAR_ROW_CLASS,
 } from "@/app/tasks/constants";
@@ -87,12 +86,10 @@ function TasksBoardLoading({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-1 flex-col gap-2",
+        "relative flex min-w-0 flex-1 flex-col",
         TASKS_BOARD_MIN_HEIGHT_CLASS,
       )}
     >
-      {/* The loaded board's edge-shortcut row: the columns open in place. */}
-      <div className={TASKS_BOARD_EDGE_ROW_CLASS} aria-hidden />
       <div className="-mx-2 flex min-h-0 min-w-0 flex-1 items-stretch gap-3 overflow-x-auto overflow-y-hidden px-2 pb-4 app-scrollbar">
         {KANBAN_COLUMNS.map((column, index) => {
           const cardCount = BOARD_SKELETON_CARD_COUNTS[index] ?? 1;
