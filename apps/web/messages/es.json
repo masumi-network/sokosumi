@@ -9245,6 +9245,7 @@
         "grantFormTitle": "Añadir un socio",
         "GrantForm": {
           "vendorLabel": "Socio",
+          "vendorPlaceholder": "Elige un socio",
           "workspaceAccessHint": "Concede acceso completo al espacio de trabajo: leer, comentar y crear tareas.",
           "submit": "Conceder acceso",
           "success": "Acceso de proveedor concedido",
@@ -9266,6 +9267,7 @@
         },
         "permissionWorkspace": "Puede leer, comentar, crear",
         "grantedSince": "Tiene acceso desde el {date}. Puedes quitarlo cuando quieras.",
+        "grantedOnWorkspaceCreate": "Añadido por Sokosumi al crear este espacio de trabajo, {date}. Puedes quitarlo cuando quieras.",
         "grantedOnRequest": "Pidió acceso, aprobado el {date}. Puedes quitarlo cuando quieras."
       },
       "CoworkerAccess": {
@@ -9422,6 +9424,7 @@
           "grantFormTitle": "Conceder acceso de forma proactiva",
           "GrantForm": {
             "vendorLabel": "Proveedor",
+            "vendorPlaceholder": "Elige un proveedor",
             "workspaceAccessHint": "Concede acceso completo al espacio de trabajo: leer, comentar y crear tareas.",
             "submit": "Conceder acceso",
             "success": "Acceso del proveedor concedido",
@@ -9443,6 +9446,7 @@
           },
           "permissionWorkspace": "Puede leer, comentar, crear",
           "grantedSince": "Tiene acceso desde el {date}.",
+          "grantedOnWorkspaceCreate": "Añadido por Sokosumi al crear este espacio de trabajo, {date}. Revócalo si no trabajas con ellos.",
           "grantedOnRequest": "Pidió acceso, aprobado el {date}."
         },
         "CoworkerAccess": {
