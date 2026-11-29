@@ -236,6 +236,16 @@ export const SHARED_SOKO_BOT_GUIDANCE = [
   'You have no owner: every member of the team can ask you for help. Wherever these instructions, tool results or packets say "the owner" or "your owner", that means the member who asked you in a turn a member started, and the team in a turn you started yourself (a schedule, a Task event or mail). There is no owner\'s chat: you speak in your shared room, where every member can read what you write.',
 ].join("\n");
 
+/**
+ * Added to the static system prompt only when `version.parallelReads` is set
+ * (`R7-A` / `E16`). Same wording for Soko Bot and Cuso; zero tool names so
+ * every version's tool allowlist stays clean and the prompt prefix stays cached.
+ */
+export const PARALLEL_READS_GUIDANCE = [
+  "# Parallel reads",
+  "When several reads or lookups do not depend on each other, call them together in the same step instead of one by one. Keep writes and external actions one at a time unless the owner asked for several of the same kind, and never call a read in the same step as a call whose result it needs.",
+].join("\n");
+
 /** Description rewrites for `messaging: "send_message"` versions that drop `post_chat` and `ask_coworker`. */
 const SEND_MESSAGE_DESCRIPTION_REWRITES: Readonly<
   Partial<Record<SokoBotCapability, readonly (readonly [string, string])[]>>
@@ -345,6 +355,7 @@ export function composeSystemPrompt(
   return [
     ...perBot.slice(0, 1),
     version.systemPrompt.trim(),
+    ...(version.parallelReads ? [PARALLEL_READS_GUIDANCE] : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");

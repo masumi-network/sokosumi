@@ -26,7 +26,11 @@ import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
 import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
-import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
+import {
+  gatewayAgentToolCallCount,
+  gatewayCallUsage,
+  gatewayRanTool,
+} from "@/lib/soko-bot/gateway-cost";
 import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
   assertSokoBotInferenceRegion,
@@ -673,11 +677,16 @@ export async function proxySandboxModelCall(
     model,
     complexity: authorized.complexity,
   });
+  const openaiOptions = {
+    ...summary.openai,
+    ...effort.openai,
+    ...(version.parallelReads && model.startsWith("openai/")
+      ? { parallelToolCalls: true }
+      : {}),
+  };
   const reasoning = {
     ...summary,
-    ...(effort.openai
-      ? { openai: { ...summary.openai, ...effort.openai } }
-      : {}),
+    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
   };
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
@@ -741,20 +750,23 @@ export async function proxySandboxModelCall(
   // partial tool calls must not reach the runner.
   const finish = parts.findLast((part) => part.type === "finish");
   if (!finish) throw badGateway("Model stream ended without finishing");
+  const toolCallCount = gatewayAgentToolCallCount(parts);
   const ranSearch =
     gatewayRanTool(parts, "web_search") ||
     gatewayRanTool(parts, "perplexity_search");
+  const searchOnlyStep = ranSearch && toolCallCount === 0;
   await log.append(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
-      modelId: ranSearch ? "web_search" : model,
+      modelId: searchOnlyStep ? "web_search" : model,
+      ...(searchOnlyStep ? {} : { toolCallCount }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
   );
   await recordModelCall({
     turnId: claims.turnId,
-    role: ranSearch ? "search" : "agent",
+    role: searchOnlyStep ? "search" : "agent",
     requestedModel: model,
     providerMetadata: finish.providerMetadata,
     usage: gatewayCallUsage(finish),

@@ -941,6 +941,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      uuid:
+        specifier: 14.0.3
+        version: 14.0.3
     devDependencies:
       '@types/node':
         specifier: 26.6.11
