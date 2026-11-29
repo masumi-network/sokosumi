@@ -728,6 +728,13 @@ export function OrganizationChatList({
             </SidebarSectionContent>
           </Collapsible>
         ) : null}
+        {/* The bot row is what keeps your bot's status live for its Directs.
+            Where its section is not drawn (the All unreads filter, a folded
+            Direct messages) it stays mounted out of sight, so a pinned or
+            unread Direct still says "Juno, Active 2h ago", not "Online". */}
+        {directFooter && (unreadOnly || !directOpen) ? (
+          <div hidden>{directFooter}</div>
+        ) : null}
       </div>
     </SidebarGroupContent>
   );

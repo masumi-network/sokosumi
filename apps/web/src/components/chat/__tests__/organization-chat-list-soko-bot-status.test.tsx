@@ -188,6 +188,65 @@ describe("OrganizationChatList one row for your Soko Bot", () => {
     return document.querySelectorAll(`a[href="${href}"]`);
   }
 
+  // The All unreads filter leaves out the Direct messages section, and with
+  // it the bot row that publishes the bot's status. The Direct must still
+  // say the status, name first, with the bot's dot (browser proof: it read
+  // "Online Juno"). A folded section unmounts the row the same way, but
+  // Radix keeps closed content mounted while it animates here.
+  it("keeps the bot's status on its Direct under the All unreads filter", async () => {
+    const { ChatRoomSidebarRow } = await vi.importActual<
+      typeof import("@/components/chat/chat-room-sidebar-row")
+    >("@/components/chat/chat-room-sidebar-row");
+    const { SidebarProvider } = await import("@/components/ui/sidebar");
+    const unreadBotDirect = makeRoom({
+      ...botDirect,
+      starredAt: new Date("2026-08-01T00:00:00.000Z"),
+      unreadCount: 1,
+      channelUnreadCount: 1,
+    });
+    await renderSidebar([unreadBotDirect, personDirect]);
+    await act(async () =>
+      screen.getByRole("button", { name: "All unreads" }).click(),
+    );
+
+    // No second bot row on screen.
+    expect(
+      [...links("/personal-assistant")].filter(
+        (link) => !link.closest("[hidden]"),
+      ),
+    ).toHaveLength(0);
+    const props = harnessRowProps.get(
+      "bot-direct",
+    ) as unknown as ComponentProps<typeof ChatRoomSidebarRow>;
+    let container = document.body;
+    await act(async () => {
+      container = render(
+        <SidebarProvider defaultOpen>
+          <ul>
+            <ChatRoomSidebarRow {...props} dismissSheetOnNavigate={false} />
+          </ul>
+        </SidebarProvider>,
+      ).container;
+    });
+    const link = container.querySelector('a[href="/chat/rooms/bot-direct"]');
+    // Name first, then the bot's status.
+    expect(link).toHaveAccessibleName(
+      /^room ?, App\.Sidebar\.Content\.SokoBot\.ready/,
+    );
+    // The face beside it: the bot's own dot, not a person's presence (the
+    // harness stubs the face, so draw the real one for the same room).
+    const { DirectRoomAvatarStack } = await vi.importActual<
+      typeof import("@/components/chat/direct-room-avatar-stack")
+    >("@/components/chat/direct-room-avatar-stack");
+    const face = render(
+      <DirectRoomAvatarStack room={unreadBotDirect} currentUserId="user-1" />,
+    ).container;
+    expect(
+      face.querySelector('[data-testid="dm-sidebar-bot-status"]'),
+    ).toHaveClass("bg-semantic-success");
+    expect(face).not.toHaveTextContent("Presence");
+  });
+
   it("shows the bot once: its Direct, with status and the team at its end", async () => {
     await renderSidebar([botDirect, personDirect]);
 
