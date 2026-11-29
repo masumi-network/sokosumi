@@ -755,4 +755,33 @@ describe("fitting an answer to the save's schema", () => {
       proposals.map((item) => item.channel),
     );
   });
+
+  it("makes the connected-network brief rule authoritative over onboarding skill defaults in the step system prompt and change brief", () => {
+    const system = cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"));
+    expect(system).toContain(
+      "that connected-network rule is authoritative and overrides any onboarding default in the strategy skill below",
+    );
+    expect(cmoStrategyStepSystem(getSokoBotVersion("cmo-v25"))).toBe(system);
+
+    const connectedBrief = cmoStrategyChangeBrief(
+      "Acme",
+      "Pause Fridays",
+      [],
+      ["linkedin"],
+    );
+    expect(connectedBrief).toContain(
+      "Connected social networks on this Project: LinkedIn.",
+    );
+    expect(connectedBrief).toContain("connection rule is authoritative");
+
+    const onboardingBrief = cmoStrategyChangeBrief(
+      "Acme",
+      "Pause Fridays",
+      [],
+      [],
+    );
+    expect(onboardingBrief).not.toContain(
+      "Connected social networks on this Project:",
+    );
+  });
 });

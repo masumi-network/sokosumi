@@ -67,6 +67,7 @@ import {
   CMO_LIVE_NETWORKS,
   CMO_MAX_VIDEOS_PER_MONTH,
   cmoCalendarWeeks,
+  cmoConnectedNetworkBriefRule,
   cmoFitMonthToCalendar,
   cmoFollowCadenceChange,
   cmoMonthShortfall,
@@ -729,7 +730,7 @@ async function cmoThinPillars(
 
 const SHORT_VIDEO_NETWORKS = ["tiktok", "instagram", "youtube"] as const;
 
-async function projectConnectedLiveNetworks(
+export async function projectConnectedLiveNetworks(
   projectId: string,
   db: Prisma.TransactionClient = prisma,
 ): Promise<string[]> {
@@ -841,7 +842,7 @@ async function startCmoMonthFinish(
   if (!userId) return null;
   const weeks = cmoCalendarWeeks(plan.calendar);
   // Two weeks a turn keeps the titles short enough to read.
-  const weekGaps = weeks >= 4 ? cmoWeekGaps(plan).slice(0, 2) : [];
+  const weekGaps = weeks >= 4 ? cmoWeekGaps(plan, rules).slice(0, 2) : [];
   const last = plan.calendar
     .filter((entry) => entry.status !== "skipped")
     .map((entry) => entry.date)
@@ -1131,7 +1132,10 @@ function changeMessage(
   everywhere: boolean,
   /** cmo-v22: the calendar holds examples, and Core writes the month. */
   examples = false,
+  connectedNetworks: readonly string[] = [],
 ): string {
+  const connectedRule = cmoConnectedNetworkBriefRule(connectedNetworks);
+  const connectedLines = connectedRule ? [connectedRule] : [];
   const patch = (everywhere ? CORRECTION_PATCH_LINES : PATCH_LINES).map(
     (line) => line.replace(keptCalendarLine(false), keptCalendarLine(examples)),
   );
@@ -1139,6 +1143,7 @@ function changeMessage(
     input.kind === "patch"
       ? [
           `Patch ${cuso.businessName}'s marketing strategy. The owner asked: ${input.note}`,
+          ...connectedLines,
           ...patch,
           "Then tell the owner in one sentence what changed.",
         ]
@@ -1149,6 +1154,7 @@ function changeMessage(
             ? [
                 "",
                 "Then patch the strategy for this correction, as a change note, not a new strategy.",
+                ...connectedLines,
                 ...patch,
               ]
             : ["Do not write a strategy."]),
@@ -1222,7 +1228,10 @@ async function startStrategyTurn(
       ? cmoStrategyRules(getSokoBotVersion(bot.versionId).skills)
       : {};
   if (input.kind !== "plan") {
-    const newest = await newestMarketingStrategy(cuso.projectId);
+    const [newest, connectedNetworks] = await Promise.all([
+      newestMarketingStrategy(cuso.projectId),
+      projectConnectedLiveNetworks(cuso.projectId),
+    ]);
     const planned = newest !== null;
     const newestPlan = parseMarketingPlan(newest?.plan);
     if (input.kind === "patch" && !planned) {
@@ -1235,6 +1244,7 @@ async function startStrategyTurn(
       planned,
       rules.claims === true,
       newestPlan !== null && cmoShowsExamples(newestPlan),
+      connectedNetworks,
     );
     if (input.kind === "patch" && rules.strategyStep)
       return startCmoTurn(cuso, input.userId, {
@@ -1270,16 +1280,8 @@ async function startStrategyTurn(
         : detectSiteLanguage(cuso.websiteUrl),
     projectConnectedLiveNetworks(cuso.projectId),
   ]);
-  const names = CMO_CHANNELS as Record<string, { name: string }>;
-  const connectedLabels = connectedNetworks
-    .map((key) => names[key]?.name ?? key)
-    .join(", ");
-  const connectedScopeLines =
-    connectedNetworks.length > 0
-      ? [
-          `Connected social networks on this Project: ${connectedLabels}. Plan social posts only on ${connectedLabels} (plus any approved non-social channels such as newsletter or approved ads); put unconnected social networks in proposals as "Connect <Network> to add it" instead of channels, calendar or alsoOn.`,
-        ]
-      : [];
+  const connectedRule = cmoConnectedNetworkBriefRule(connectedNetworks);
+  const connectedScopeLines = connectedRule ? [connectedRule] : [];
   const span = planWindow();
   const message = brandCorrections(brain, rules.claims === true)
     .concat(
@@ -1307,7 +1309,9 @@ async function startStrategyTurn(
             ...connectedScopeLines,
             "Before you save, read your summary, focus, offer and pillars against the main offer above: if they drift to a narrower product or feature the owner did not name, or away from the one the owner did name, rewrite them.",
             "",
-            "Follow your strategy skill exactly. Use the Brand Brain and the channels in your packet.",
+            connectedNetworks.length > 0
+              ? "Follow your strategy skill for everything else, keeping the connected-network rule above authoritative over any onboarding rule in the skill that asks for every live network, cross-posting to unconnected networks, or keeping social networks out of proposals. Use the Brand Brain and the channels in your packet."
+              : "Follow your strategy skill exactly. Use the Brand Brain and the channels in your packet.",
             // A restaurant's LinkedIn once got two diner posts a day: who
             // is on each network decides its role before its cadence.
             ...(savesWeekly || examplesOnly

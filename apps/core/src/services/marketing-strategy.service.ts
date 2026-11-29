@@ -60,6 +60,7 @@ import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
 import {
   CMO_LIVE_NETWORKS,
   cmoUnconnectedApprovalMessage,
+  sameCalendarEntryTitle,
 } from "@/services/cmo-plan-review.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import {
@@ -384,6 +385,7 @@ export async function approveMarketingStrategy(
       creator: version.authorSokoBotId
         ? { sokoBotId: version.authorSokoBotId }
         : { userId: input.userId },
+      replaceAlsoOn: true,
     });
     return approved;
   });
@@ -457,8 +459,7 @@ export async function carryOverMadePieces(
 
 /** Two titles name the same piece when only case, spaces or marks differ. */
 export function sameTitle(left: string, right: string): boolean {
-  const squash = (text: string) => text.toLowerCase().replace(/\W+/g, "");
-  return squash(left) === squash(right);
+  return sameCalendarEntryTitle(left, right);
 }
 
 /** A version's posts a newer approval cancels: planned, not gone out yet. */
@@ -675,6 +676,12 @@ export async function planMarketingStrategyPosts(
     workspaceId: string;
     entries: CmoCalendarEntry[];
     creator: { sokoBotId: string } | { userId: string };
+    /**
+     * Full plan approval sends complete entries: an omitted `alsoOn` clears
+     * stored cross-post targets and cancels removed copies. Partial `pieces`
+     * saves omit `alsoOn` to preserve stored targets.
+     */
+    replaceAlsoOn?: boolean;
   },
 ): Promise<void> {
   const { version } = input;
@@ -697,6 +704,15 @@ export async function planMarketingStrategyPosts(
     orderBy: { createdAt: "asc" },
     select: { id: true, provider: true },
   });
+  // Explicit onboarding exception: before the Project connects its first live
+  // social network, drafts may be planned with `socialConnectionId: null`.
+  // Once at least one live network is active, creating any new primary post or
+  // video copy on a disconnected network is refused.
+  const activeLiveProviders = new Set(
+    connections
+      .map((connection) => connection.provider.toLowerCase())
+      .filter((provider) => CMO_LIVE_NETWORKS.includes(provider)),
+  );
   const timeZone = await planTimeZone(version.projectId, db);
   // An entry is found by its post's id or by the plan's entry id; the
   // newest post of an entry wins.
@@ -708,6 +724,8 @@ export async function planMarketingStrategyPosts(
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
+  const updates: Prisma.SocialPostUpdateArgs[] = [];
+  const unconnectedCreateProviders = new Set<string>();
   const unpublished = (status: SocialPostStatus) =>
     (UNPUBLISHED_POST_STATUSES as readonly SocialPostStatus[]).includes(status);
   const entries = [...input.entries];
@@ -720,6 +738,10 @@ export async function planMarketingStrategyPosts(
     if (!provider) continue;
     const post = byEntry.get(entry.id);
     const stored = parseSocialPostPlanning(post?.planning);
+    const baseStored =
+      input.replaceAlsoOn && stored && !stored.videoOf
+        ? { ...stored, alsoOn: undefined }
+        : stored;
     // A video's other shape stands only on the post Core made for it, found
     // by its post id or plan id; anywhere else it is held to the plan's
     // formats, as a plan save is.
@@ -729,7 +751,7 @@ export async function planMarketingStrategyPosts(
         : planEntryFormat({ ...entry, channel: provider });
     const planning = {
       ...withoutUndefined({
-        ...stored,
+        ...baseStored,
         ...withoutUndefined(
           socialPostPlanningSchema.parse({ ...entry, format: sentFormat }),
         ),
@@ -799,7 +821,7 @@ export async function planMarketingStrategyPosts(
           !wantedIds.has(copyPlanning.id ?? "") &&
           unpublished(copy.status)
         )
-          await db.socialPost.update({
+          updates.push({
             where: { id: copy.id },
             data: canceledPost(now),
           });
@@ -807,6 +829,13 @@ export async function planMarketingStrategyPosts(
     }
     if (!post || post.status === "CANCELED") {
       if (entry.status === "skipped" || entry.status === "published") continue;
+      if (
+        activeLiveProviders.size > 0 &&
+        !activeLiveProviders.has(provider.toLowerCase())
+      ) {
+        unconnectedCreateProviders.add(provider.toLowerCase());
+        continue;
+      }
       drafts.push({
         projectId: version.projectId,
         workspaceId: input.workspaceId,
@@ -836,7 +865,7 @@ export async function planMarketingStrategyPosts(
       parseSocialPostMedia(post.media, post.id).length > 0;
     // A scheduled post's words and time change through Social, which checks them.
     const draft = post.status !== "SCHEDULED" || remake;
-    await db.socialPost.update({
+    updates.push({
       where: { id: post.id },
       data:
         entry.status === "skipped"
@@ -863,6 +892,29 @@ export async function planMarketingStrategyPosts(
             },
     });
   }
+  if (unconnectedCreateProviders.size > 0) {
+    const names = CMO_CHANNELS as Record<string, { name: string }>;
+    const blockedLabels = CMO_LIVE_NETWORKS.filter((key) =>
+      unconnectedCreateProviders.has(key),
+    )
+      .concat(
+        [...unconnectedCreateProviders].filter(
+          (key) => !CMO_LIVE_NETWORKS.includes(key),
+        ),
+      )
+      .map((key) => names[key]?.name ?? key)
+      .join(", ");
+    const connectedLabels = CMO_LIVE_NETWORKS.filter((key) =>
+      activeLiveProviders.has(key),
+    )
+      .map((key) => names[key]?.name ?? key)
+      .join(", ");
+    const single = unconnectedCreateProviders.size === 1;
+    throw conflict(
+      `Cannot create social post${single ? "" : "s"} on ${blockedLabels}, which ${single ? "is" : "are"} not connected here (connected: ${connectedLabels}). Remove ${single ? "it" : "them"} from the plan or connect ${blockedLabels} first.`,
+    );
+  }
+  for (const update of updates) await db.socialPost.update(update);
   if (drafts.length > 0) await db.socialPost.createMany({ data: drafts });
 }
 

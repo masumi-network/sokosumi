@@ -724,9 +724,8 @@ function minCalendarFormats(
   const leftOut = new Set(
     (strategy.leftOut ?? []).map((item) => item.channel.trim().toLowerCase()),
   );
-  const activeConnected = [...connected].filter((key) => !leftOut.has(key));
   const publishable = new Set<string>(
-    activeConnected.length > 0 ? activeConnected : connected,
+    [...connected].filter((key) => !leftOut.has(key)),
   );
   const paidAds = (strategy.ads?.monthly ?? 0) > 0;
   for (const item of strategy.channels) {
@@ -743,12 +742,49 @@ function minCalendarFormats(
   return Math.min(MIN_FORMATS, offered);
 }
 
+/** Two calendar titles name the same piece when only case, spaces or marks differ. */
+export function sameCalendarEntryTitle(left: string, right: string): boolean {
+  const squash = (text: string) => text.toLowerCase().replace(/\W+/g, "");
+  return squash(left) === squash(right);
+}
+
+/**
+ * Authoritative prompt rule scoping social channels to a Project's active
+ * connections, overriding onboarding defaults in the strategy skills. Empty
+ * during onboarding before any live social network is connected.
+ */
+export function cmoConnectedNetworkBriefRule(
+  connectedNetworks: readonly string[],
+): string | null {
+  const connected = activeConnectedNetworks({ connectedNetworks });
+  if (connected.size === 0) return null;
+  const names = CMO_CHANNELS as Record<string, { name: string }>;
+  const labels = CMO_LIVE_NETWORKS.filter((key) => connected.has(key))
+    .map((key) => names[key]?.name ?? key)
+    .join(", ");
+  return `Connected social networks on this Project: ${labels}. This connection rule is authoritative and overrides any onboarding default in your strategy skill to plan every live social network, cross-post short videos to unconnected networks, or keep social networks out of proposals: plan social posts only on ${labels} (plus any approved non-social channels such as newsletter or approved ads), leave unconnected social networks out of channels, calendar, alsoOn and the funnel, and put any unconnected social network that fits in proposals as "Connect <Network> to add it".`;
+}
+
 /** One unconnected live social network referenced in a strategy. */
 export interface UnconnectedSocialUsage {
   channel: string;
   inChannels: boolean;
   directIds: string[];
   alsoOnIds: string[];
+}
+
+function entryAlsoOnTargets(
+  entry: Pick<MarketingStrategyPlan["calendar"][number], "alsoOn">,
+): Map<string, Set<string>> {
+  const byNetwork = new Map<string, Set<string>>();
+  for (const target of entry.alsoOn ?? []) {
+    const raw = target.trim().toLowerCase();
+    const channel = cmoShapedVideoTarget(raw)?.channel ?? raw;
+    const seen = byNetwork.get(channel) ?? new Set<string>();
+    seen.add(raw);
+    byNetwork.set(channel, seen);
+  }
+  return byNetwork;
 }
 
 /**
@@ -778,9 +814,7 @@ export function cmoUnconnectedSocialUsages(
       if (!seen.includes(entry.id))
         directByNetwork.set(key, [...seen, entry.id]);
     }
-    for (const target of entry.alsoOn ?? []) {
-      const raw = target.trim().toLowerCase();
-      const targetKey = cmoShapedVideoTarget(raw)?.channel ?? raw;
+    for (const targetKey of entryAlsoOnTargets(entry).keys()) {
       if (!isUnconnectedSocial(targetKey, connected)) continue;
       const seen = alsoOnByNetwork.get(targetKey) ?? [];
       if (!seen.includes(entry.id))
@@ -801,7 +835,8 @@ export function cmoUnconnectedSocialUsages(
  * Unconnected live social network references introduced relative to `before`.
  * When `before` is null or `fresh` is true, every unconnected reference is
  * returned; otherwise untouched entries/channels already present in `before`
- * stay exempted while any newly added or replacement entry ID is caught.
+ * with the same entry ID, network and title stay exempted (matching
+ * carry-over), while any newly added, retargeted or renamed entry is caught.
  */
 export function cmoUnconnectedSocialUsagesSince(
   strategy: Pick<MarketingStrategyPlan, "channels" | "calendar">,
@@ -812,19 +847,56 @@ export function cmoUnconnectedSocialUsagesSince(
 ): UnconnectedSocialUsage[] {
   const current = cmoUnconnectedSocialUsages(strategy, options);
   if (current.length === 0 || !before || options.fresh) return current;
-  const previous = new Map(
-    cmoUnconnectedSocialUsages(before, options).map((usage) => [
-      usage.channel,
-      usage,
-    ]),
+  const previousChannels = new Set(
+    before.channels.map((channel) => channel.channel.trim().toLowerCase()),
+  );
+  const beforeEntries = new Map(
+    before.calendar
+      .filter((entry) => entry.status !== "skipped")
+      .map((entry) => [
+        entry.id,
+        {
+          channel: entry.channel.trim().toLowerCase(),
+          title: entry.title,
+          alsoOn: entryAlsoOnTargets(entry),
+        },
+      ]),
+  );
+  const currentEntries = new Map(
+    strategy.calendar
+      .filter((entry) => entry.status !== "skipped")
+      .map((entry) => [
+        entry.id,
+        {
+          title: entry.title,
+          alsoOn: entryAlsoOnTargets(entry),
+        },
+      ]),
   );
   return current.flatMap((usage) => {
-    const prev = previous.get(usage.channel);
-    const inChannels = usage.inChannels && !(prev?.inChannels ?? false);
-    const prevDirect = new Set(prev?.directIds ?? []);
-    const prevAlsoOn = new Set(prev?.alsoOnIds ?? []);
-    const directIds = usage.directIds.filter((id) => !prevDirect.has(id));
-    const alsoOnIds = usage.alsoOnIds.filter((id) => !prevAlsoOn.has(id));
+    const inChannels = usage.inChannels && !previousChannels.has(usage.channel);
+    const directIds = usage.directIds.filter((id) => {
+      const prev = beforeEntries.get(id);
+      const curr = currentEntries.get(id);
+      if (!prev || !curr) return true;
+      return (
+        prev.channel !== usage.channel ||
+        !sameCalendarEntryTitle(prev.title, curr.title)
+      );
+    });
+    const alsoOnIds = usage.alsoOnIds.filter((id) => {
+      const prev = beforeEntries.get(id);
+      const curr = currentEntries.get(id);
+      if (!prev || !curr) return true;
+      if (!sameCalendarEntryTitle(prev.title, curr.title)) return true;
+      const prevTargets = prev.alsoOn.get(usage.channel);
+      const currTargets = curr.alsoOn.get(usage.channel);
+      if (!prevTargets || !currTargets) return true;
+      for (const target of currTargets) {
+        if (!prevTargets.has(target)) return true;
+      }
+      return false;
+    });
     if (!inChannels && directIds.length === 0 && alsoOnIds.length === 0)
       return [];
     return [{ channel: usage.channel, inChannels, directIds, alsoOnIds }];
@@ -1208,6 +1280,7 @@ export function cmoMonthShortfall(
   options: PlanReviewOptions = {},
 ): { planned: number; promised: number } | null {
   if (cmoMonthByCore(strategy)) return null;
+  const connected = activeConnectedNetworks(options);
   const pieces = strategy.calendar.filter(
     (entry) => entry.status !== "skipped",
   );
@@ -1217,17 +1290,24 @@ export function cmoMonthShortfall(
       ? 4
       : 0;
   if (
-    volumeShortfalls(strategy, pieces, weeks, options.channelFit === true)
-      .length === 0
+    volumeShortfalls(
+      strategy,
+      pieces,
+      weeks,
+      options.channelFit === true,
+      connected,
+    ).length === 0
   )
     return null;
-  const missing = strategy.channels.reduce((sum, channel) => {
-    const low = cadenceRange(channel.cadence)?.[0] ?? 0;
-    const count = pieces.filter((entry) =>
-      goesOutOn(entry, channel.channel),
-    ).length;
-    return sum + Math.max(0, low - count);
-  }, 0);
+  const missing = strategy.channels
+    .filter((channel) => !isUnconnectedSocial(channel.channel, connected))
+    .reduce((sum, channel) => {
+      const low = cadenceRange(channel.cadence)?.[0] ?? 0;
+      const count = pieces.filter((entry) =>
+        goesOutOn(entry, channel.channel),
+      ).length;
+      return sum + Math.max(0, low - count);
+    }, 0);
   return {
     planned: pieces.length,
     promised: Math.max(
@@ -1836,7 +1916,11 @@ export interface CmoWeekGap {
  * these, not the calendar: its packet shows only the next weeks of a full
  * month, and entry.fyi's Cuso stopped six times rather than risk repeats.
  */
-export function cmoWeekGaps(strategy: MarketingStrategyPlan): CmoWeekGap[] {
+export function cmoWeekGaps(
+  strategy: MarketingStrategyPlan,
+  options: Pick<PlanReviewOptions, "connectedNetworks"> = {},
+): CmoWeekGap[] {
+  const connected = activeConnectedNetworks(options);
   const pieces = strategy.calendar.filter(
     (entry) => entry.status !== "skipped",
   );
@@ -1852,6 +1936,7 @@ export function cmoWeekGaps(strategy: MarketingStrategyPlan): CmoWeekGap[] {
       (entry) => entry.date >= from && entry.date <= to,
     );
     const missing = strategy.channels.flatMap((channel) => {
+      if (isUnconnectedSocial(channel.channel, connected)) return [];
       const range = cadenceRange(channel.cadence);
       if (!range || !isSocialChannel(channel.channel)) return [];
       const count =

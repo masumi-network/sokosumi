@@ -32,10 +32,14 @@ import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
 import {
   cmoCalendarLanguage,
+  cmoConnectedNetworkBriefRule,
   cmoSideChannelFit,
   cmoStrategyRules,
 } from "@/services/cmo-plan-review.service";
-import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
+import {
+  cmoWorkingStrategy,
+  projectConnectedLiveNetworks,
+} from "@/services/cmo-strategy.service";
 import {
   cmoStrategyBrief,
   cmoStrategyStepTurn,
@@ -127,7 +131,7 @@ function strategySkills(version: SokoBotVersion): string[] {
 export function cmoStrategyStepSystem(version: SokoBotVersion): string {
   return [
     "You are Cuso, an AI marketer, writing a business's marketing strategy for Core, which saves it and checks it.",
-    `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
+    `Answer with one ${ANSWER_TOOL} call. strategy holds everything your strategy skill and the brief ask you to save: every field of the plan and the example posts in calendar. When the brief names active connected social networks on this Project, that connected-network rule is authoritative and overrides any onboarding default in the strategy skill below to plan every live social network, cross-post short videos to unconnected networks, or keep social networks out of proposals (put unconnected social networks that fit in proposals as "Connect <Network> to add it" instead). Where they say to save with save_strategy, in parts or calls, put all of it in this one answer instead: Core saves it. toOwner is what you tell the owner afterwards, in their language: one or two sentences on what the strategy does first (for a change, one sentence on what changed). Never mention tools, saves, Core or checks.`,
     "When Core sends back problems, answer once more with only what changes: each plan field you change, whole, and each calendar entry you change or add, whole under its id (status skipped drops one). Fix every problem named; change nothing else. toOwner is again what the owner hears about the strategy as it now stands (what it does first, or for a change what changed), never what you fixed.",
     ...strategySkills(version),
   ].join("\n\n");
@@ -151,10 +155,13 @@ export function cmoStrategyChangeBrief(
   businessName: string,
   change: string,
   calendar: readonly CmoChangeEntry[] = [],
+  connectedNetworks: readonly string[] = [],
 ) {
+  const connectedRule = cmoConnectedNetworkBriefRule(connectedNetworks);
   const lines = calendar.map(cmoCalendarLine);
   return [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
+    ...(connectedRule ? [connectedRule] : []),
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
     "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
     "Do not write a new strategy or touch the Brand Brain.",
@@ -483,8 +490,13 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
   // A change lands on the version a save builds on: its whole calendar, as
   // the owner sees it once its posts are made.
-  const working =
-    change && cuso ? await cmoWorkingStrategy(cuso.projectId, false) : null;
+  const [working, connectedNetworks] =
+    change && cuso
+      ? await Promise.all([
+          cmoWorkingStrategy(cuso.projectId, false),
+          projectConnectedLiveNetworks(cuso.projectId),
+        ])
+      : [null, []];
   const plan = parseMarketingPlan(working?.plan);
   // Hydrated as readMarketingPlan does for the owner: written pieces from
   // their Files (an approved article reads "draft", not "idea"), social
@@ -504,6 +516,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         cuso?.businessName ?? "the business",
         change,
         calendar,
+        connectedNetworks,
       )
     : cmoStrategyBrief(turn.userMessage);
   if (!brief)

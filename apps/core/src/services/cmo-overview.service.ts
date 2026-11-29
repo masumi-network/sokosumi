@@ -507,7 +507,13 @@ export async function getCmoOverview(
     strategy,
     strategyShort: newest?.approvedAt
       ? null
-      : cmoStrategyShortfall(bot.versionId, newest?.plan),
+      : cmoStrategyShortfall(
+          bot.versionId,
+          newest?.plan,
+          channels
+            .filter((channel) => channel.status === "ACTIVE")
+            .map((channel) => channel.provider),
+        ),
     approvedStrategy: approved ? running : null,
     strategyVersions,
     hiredAt,

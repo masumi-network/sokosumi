@@ -3475,6 +3475,135 @@ describe("cmo-v22: the plan and examples before payment", () => {
           strategyId: replacedPatch.id,
         }),
       ).rejects.toThrow(/Instagram.*not connected/);
+
+      // Reusing the legacy ID with a renamed title would fail carry-over and
+      // create a replacement disconnected draft; both approval gates refuse it.
+      const renamedLegacy = seedStrategy({
+        ...(legacyApproved.plan as Record<string, unknown>),
+        calendar: [
+          liExample("li-1", "LinkedIn updated lesson"),
+          { ...igExample, title: "Renamed Instagram replacement" },
+        ],
+      });
+      await expect(
+        requireCmoStrategyFitted(HIRE, renamedLegacy.id),
+      ).rejects.toThrow(/Instagram.*not connected/);
+      await expect(
+        approveMarketingStrategy({
+          projectId: HIRE.projectId,
+          workspaceId: HIRE.workspaceId,
+          userId: "user-1",
+          strategyId: renamedLegacy.id,
+        }),
+      ).rejects.toThrow(/Instagram.*not connected/);
+    });
+
+    it("refuses saving a new disconnected piece or video copy via part pieces once a live network is connected", async () => {
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      seedStrategy(
+        {
+          ...shaped,
+          channels: [
+            { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+          ],
+          calendar: [liExample("li-1", "LinkedIn lesson")],
+        },
+        { approvedAt: new Date("2026-10-01T10:00:00Z") },
+      );
+
+      await expect(
+        saveCmoStrategy(
+          HIRE,
+          {
+            calendar: [
+              {
+                id: "li-vid-1",
+                date: "2026-11-30",
+                time: "11:00",
+                channel: "linkedin",
+                format: "talking_video",
+                title: "Product walkthrough",
+                status: "draft",
+                script: "Walkthrough script explaining the main workflow.",
+                alsoOn: ["instagram"],
+              },
+            ],
+          },
+          { part: "pieces" },
+        ),
+      ).rejects.toThrow(/Instagram.*not connected.*LinkedIn/);
+      expect(postCreateMany).not.toHaveBeenCalled();
+    });
+
+    it("keeps finish, approval shortfall and weekly gaps aligned when a grandfathered disconnected channel exists", async () => {
+      cusoFind.mockResolvedValue({
+        ...HIRE,
+        businessName: "Acme",
+        websiteUrl: "https://acme.example",
+      });
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v14" });
+      startTurn.mockResolvedValue({ turnId: "finish-1" });
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      const fullLinkedinMonth = {
+        ...strategy,
+        pace: {
+          level: "all_in" as const,
+          why: "Daily LinkedIn cadence on the connected network.",
+          perWeek: 7,
+        },
+        channels: [
+          { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+          { channel: "instagram", cadence: "2 a day", role: "side" as const },
+        ],
+        calendar: Array.from({ length: 28 }, (_, index) => ({
+          ...strategy.calendar[0]!,
+          id: `li-${index + 1}`,
+          date: `2026-10-${String(1 + index).padStart(2, "0")}`,
+          channel: "linkedin",
+          format: index % 2 === 0 ? "image" : "post",
+          title: `LinkedIn piece ${index + 1}`,
+        })),
+      };
+      // Grandfathered disconnected channel in the replaced approved plan.
+      seedStrategy(fullLinkedinMonth, {
+        approvedAt: new Date("2026-10-01T00:00:00Z"),
+      });
+      const candidate = seedStrategy(fullLinkedinMonth);
+
+      startTurn.mockClear();
+      await afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:strategy:bot-1:1",
+      });
+      expect(startTurn).not.toHaveBeenCalled();
+      // Approval agrees with finish: no shortfall conflict.
+      await requireCmoStrategyFitted(HIRE, candidate.id);
+
+      // When LinkedIn is short across all four weeks (14 vs 28 promised),
+      // weekly finish asks only for LinkedIn, never Instagram.
+      const shortCandidate = seedStrategy({
+        ...fullLinkedinMonth,
+        calendar: fullLinkedinMonth.calendar.filter(
+          (_, index) => index % 2 === 0,
+        ),
+      });
+      await expect(
+        requireCmoStrategyFitted(HIRE, shortCandidate.id),
+      ).rejects.toThrow("Cuso is still filling this month");
+      await afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:strategy:bot-1:2",
+      });
+      const finishMessage = String(startTurn.mock.lastCall?.[0]?.message ?? "");
+      expect(finishMessage).toContain("linkedin");
+      expect(finishMessage).not.toContain("instagram");
     });
 
     it("derives the cmo-v23 writing brief from connected networks and keeps onboarding intact", async () => {
@@ -3509,6 +3638,8 @@ describe("cmo-v22: the plan and examples before payment", () => {
       expect(linkedinBrief).toContain(
         "Connected social networks on this Project: LinkedIn.",
       );
+      expect(linkedinBrief).toContain("connection rule is authoritative");
+      expect(linkedinBrief).not.toContain("Follow your strategy skill exactly");
       expect(linkedinBrief).toContain(
         "on LinkedIn (and any approved non-social channels in the strategy)",
       );

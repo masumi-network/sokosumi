@@ -519,4 +519,161 @@ describe("a video in other shapes", () => {
     );
     expect(cmoAlsoOnProblem(entry, true)).toBeNull();
   });
+
+  it("refuses creating a new primary post or video copy on a disconnected network once another live network is connected", async () => {
+    const created: Record<string, unknown>[] = [];
+    const updated: Record<string, unknown>[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [],
+        update: async (input: Record<string, unknown>) => {
+          updated.push(input);
+        },
+        createMany: async ({ data }: { data: Record<string, unknown>[] }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: {
+        findMany: async () => [{ id: "conn-li", provider: "linkedin" }],
+      },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    // New primary Instagram draft on a LinkedIn-only Project is refused with zero writes.
+    await expect(
+      planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: [
+          {
+            id: "ig-new",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "instagram",
+            format: "image",
+            title: "Disconnected draft",
+            status: "draft",
+          } as never,
+        ],
+      }),
+    ).rejects.toThrow(/Instagram.*not connected.*LinkedIn/);
+    expect(created).toEqual([]);
+    expect(updated).toEqual([]);
+
+    // New disconnected video copy (`alsoOn: ["instagram"]`) on a LinkedIn video is refused atomically.
+    await expect(
+      planMarketingStrategyPosts(tx, {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { sokoBotId: "bot-1" },
+        entries: [
+          {
+            id: "li-vid",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "linkedin",
+            format: "talking_video",
+            title: "Connected video with disconnected copy",
+            status: "draft",
+            script: "Short product demo walking through the workflow.",
+            alsoOn: ["instagram"],
+          } as never,
+        ],
+      }),
+    ).rejects.toThrow(/Instagram.*not connected.*LinkedIn/);
+    expect(created).toEqual([]);
+    expect(updated).toEqual([]);
+  });
+
+  it("cancels removed video copies when full approval omits alsoOn, while preserving partial pieces saves", async () => {
+    const existing = [
+      {
+        id: "post-li",
+        status: "DRAFT",
+        provider: "linkedin",
+        media: [],
+        planning: {
+          id: "vid-1",
+          title: "Launch walkthrough",
+          format: "talking_video",
+          script: "Launch walkthrough script explaining the core workflow.",
+          alsoOn: ["instagram"],
+        },
+      },
+      {
+        id: "post-ig-copy",
+        status: "DRAFT",
+        provider: "instagram",
+        media: [],
+        planning: {
+          id: "vid-1@instagram",
+          title: "Launch walkthrough",
+          format: "reel",
+          videoOf: "vid-1",
+        },
+      },
+    ];
+    const runPlanner = async (replaceAlsoOn?: boolean) => {
+      const canceled: string[] = [];
+      const updated: Array<{ id: string; planning?: Record<string, unknown> }> =
+        [];
+      const tx = {
+        socialPost: {
+          findMany: async () => existing,
+          update: async (input: {
+            where: { id: string };
+            data: { status?: string; planning?: Record<string, unknown> };
+          }) => {
+            if (input.data.status === "CANCELED") canceled.push(input.where.id);
+            else
+              updated.push({
+                id: input.where.id,
+                planning: input.data.planning,
+              });
+          },
+          createMany: async () => undefined,
+        },
+        sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+        projectSocialConnection: {
+          findMany: async () => [{ id: "conn-li", provider: "linkedin" }],
+        },
+        sokoBotSchedule: { findMany: async () => [] },
+      } as unknown as Prisma.TransactionClient;
+      await planMarketingStrategyPosts(tx, {
+        version: { id: "version-2", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        ...(replaceAlsoOn ? { replaceAlsoOn: true } : {}),
+        entries: [
+          {
+            id: "vid-1",
+            date: "2026-11-30",
+            time: "11:00",
+            channel: "linkedin",
+            format: "talking_video",
+            title: "Launch walkthrough",
+            status: "draft",
+            script: "Launch walkthrough script explaining the core workflow.",
+            // alsoOn intentionally omitted
+          } as never,
+        ],
+      });
+      return { canceled, updated };
+    };
+
+    // Full approval clears stored alsoOn and cancels the removed disconnected copy.
+    const approval = await runPlanner(true);
+    expect(approval.canceled).toEqual(["post-ig-copy"]);
+    expect(approval.updated[0]?.id).toBe("post-li");
+    expect(approval.updated[0]?.planning).not.toHaveProperty("alsoOn");
+
+    // Partial piece save omits alsoOn without dropping existing copies.
+    const pieces = await runPlanner(false);
+    expect(pieces.canceled).toEqual([]);
+    expect(pieces.updated[0]?.planning).toMatchObject({
+      alsoOn: ["instagram"],
+    });
+  });
 });

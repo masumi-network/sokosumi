@@ -3718,4 +3718,186 @@ describe("cmoUnconnectedNetworkProblems", () => {
       }),
     ).toEqual([]);
   });
+
+  it("flags reusing a legacy disconnected entry ID when its title changes (primary and alsoOn)", () => {
+    const before = connectedV22Plan({
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "instagram", cadence: "2 a day", role: "side" },
+      ],
+      calendar: [
+        example("li-1", "linkedin", "image", "Recurring work"),
+        example("ig-old", "instagram", "reel", "Setup"),
+        example("vid-old", "linkedin", "talking_video", "Pilot results", {
+          alsoOn: ["instagram"],
+        }),
+      ],
+    });
+    const rules = {
+      everyNetwork: true,
+      channelFit: true,
+      examplesOnly: true,
+      connectedNetworks: ["linkedin"],
+    };
+
+    // Identical ID + title stays exempted.
+    expect(cmoPlanProblemsSince(before, before, rules)).toEqual([]);
+
+    // Reusing ig-old with a renamed title would fail carry-over and create a new disconnected draft.
+    const renamedDirect = cmoPlanProblemsSince(
+      {
+        ...before,
+        calendar: [
+          example("li-1", "linkedin", "image", "Recurring work"),
+          {
+            ...example("ig-old", "instagram", "reel", "Setup"),
+            title: "Brand new Instagram angle",
+          },
+          example("vid-old", "linkedin", "talking_video", "Pilot results", {
+            alsoOn: ["instagram"],
+          }),
+        ],
+      },
+      before,
+      rules,
+    );
+    expect(renamedDirect).toContainEqual(
+      expect.stringContaining(
+        "instagram has no active connection (connected: linkedin), but it is planned in calendar entries (ig-old);",
+      ),
+    );
+
+    // Reusing vid-old with a renamed title while retaining disconnected alsoOn is flagged too.
+    const renamedAlsoOn = cmoPlanProblemsSince(
+      {
+        ...before,
+        calendar: [
+          example("li-1", "linkedin", "image", "Recurring work"),
+          example("ig-old", "instagram", "reel", "Setup"),
+          {
+            ...example(
+              "vid-old",
+              "linkedin",
+              "talking_video",
+              "Pilot results",
+              {
+                alsoOn: ["instagram"],
+              },
+            ),
+            title: "Completely renamed video",
+          },
+        ],
+      },
+      before,
+      rules,
+    );
+    expect(renamedAlsoOn).toContainEqual(
+      expect.stringContaining(
+        "instagram has no active connection (connected: linkedin), but it is planned in alsoOn of vid-old;",
+      ),
+    );
+
+    // Swapping a grandfathered disconnected alsoOn target to a different shaped copy
+    // (instagram -> instagram_feed) creates a new copy and must be flagged too.
+    const swappedAlsoOnShape = cmoPlanProblemsSince(
+      {
+        ...before,
+        calendar: [
+          example("li-1", "linkedin", "image", "Recurring work"),
+          example("ig-old", "instagram", "reel", "Setup"),
+          example("vid-old", "linkedin", "talking_video", "Pilot results", {
+            alsoOn: ["instagram_feed"],
+          }),
+        ],
+      },
+      before,
+      rules,
+    );
+    expect(swappedAlsoOnShape).toContainEqual(
+      expect.stringContaining(
+        "instagram has no active connection (connected: linkedin), but it is planned in alsoOn of vid-old;",
+      ),
+    );
+  });
+
+  it("filters grandfathered disconnected channels consistently across finish, approval shortfall and weekly gaps", () => {
+    const linkedinMonth = Array.from({ length: 28 }, (_, index) => ({
+      ...entry(
+        `li-${index + 1}`,
+        "linkedin",
+        index % 2 === 0 ? "image" : "post",
+      ),
+      date: `2026-10-${String(1 + index).padStart(2, "0")}`,
+      title: `LinkedIn piece ${index + 1}`,
+      pillar: ["Recurring work", "Pilot results", "Setup"][index % 3],
+      approach: (
+        ["educational", "product-led", "social-proof", "promotional"] as const
+      )[index % 4],
+    }));
+    const grandfathered = plan({
+      pace: {
+        level: "all_in",
+        why: "Daily LinkedIn cadence on the connected network.",
+        perWeek: 7,
+      },
+      channels: [
+        { channel: "linkedin", cadence: "1 a day", role: "main" },
+        { channel: "instagram", cadence: "2 a day", role: "side" },
+      ],
+      calendar: linkedinMonth,
+    });
+    const rules = {
+      weekly: true,
+      channelFit: true,
+      connectedNetworks: ["linkedin"],
+    };
+
+    // LinkedIn meets its cadence; the grandfathered disconnected Instagram channel
+    // must not block approval or schedule weekly fill work.
+    expect(cmoPromiseGaps(grandfathered, rules)).toEqual([]);
+    expect(cmoMonthShortfall(grandfathered, rules)).toBeNull();
+    expect(cmoWeekGaps(grandfathered, rules)).toEqual([]);
+
+    // When LinkedIn itself is short across all four weeks (14 vs 28 promised),
+    // weekly gaps and shortfall count only LinkedIn, never the disconnected channel.
+    const shortLinkedin = {
+      ...grandfathered,
+      calendar: linkedinMonth.filter((_, index) => index % 2 === 0),
+    };
+    const gaps = cmoWeekGaps(shortLinkedin, rules);
+    expect(gaps.length).toBeGreaterThan(0);
+    expect(
+      gaps.every((gap) =>
+        gap.missing.every((item) => item.channel === "linkedin"),
+      ),
+    ).toBe(true);
+    const shortfall = cmoMonthShortfall(shortLinkedin, rules);
+    expect(shortfall).toEqual({ planned: 14, promised: 28 });
+  });
+
+  it("does not reintroduce an explicitly left-out sole connected network into the format floor", () => {
+    const newsletterOnly = plan({
+      channels: [{ channel: "newsletter", cadence: "1 a week" }],
+      leftOut: [
+        { channel: "linkedin", why: "Owner: newsletter only this month" },
+      ],
+      calendar: Array.from({ length: 16 }, (_, index) => ({
+        ...entry(`nl-${index + 1}`, "newsletter", "issue"),
+        date: `2026-10-${String(1 + index).padStart(2, "0")}`,
+        title: `Newsletter issue ${index + 1}`,
+        pillar: ["Recurring work", "Pilot results", "Setup"][index % 3],
+        approach: (
+          ["educational", "product-led", "social-proof", "promotional"] as const
+        )[index % 4],
+      })),
+    });
+
+    // Newsletter offers 1 format ("issue"); leaving out the sole connected network
+    // (linkedin) must not inflate the minimum back up to 3 or 6.
+    expect(
+      cmoPlanProblems(newsletterOnly, {
+        connectedNetworks: ["linkedin"],
+      }).filter((problem) => problem.includes("formats; use at least")),
+    ).toEqual([]);
+  });
 });
