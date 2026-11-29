@@ -13,6 +13,7 @@ import {
 } from "@/helpers/pagination";
 import { ok } from "@/helpers/response";
 import { mapTaskEvent } from "@/helpers/task";
+import { taskEventReadInclude } from "@/helpers/task-event-transactions";
 import prisma from "@/lib/db/prisma";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { isCoworkerAuthContext } from "@/middleware/auth";
@@ -163,7 +164,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
           ...(takePlusOne !== undefined && { take: takePlusOne }),
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          include: taskEventApiInclude,
+          include: taskEventReadInclude(taskEventApiInclude),
         }),
         prisma.taskEvent.count({ where }),
         prisma.taskEvent.count({ where: commentWhere }),
