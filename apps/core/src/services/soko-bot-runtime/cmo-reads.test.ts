@@ -645,7 +645,7 @@ describe("executeCmoRead", () => {
     expect(page1.pieces).toHaveLength(95);
     expect(page1.more).toBe(1);
     expect(page1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
-    expect(page1.note).toContain(`cursor: "${page1.nextCursor}"`);
+    expect(page1.note).toContain("read_calendar({ cursor: nextCursor })");
 
     // Simulate production writing entry 1 (idea -> draft) between pages while calling read_calendar({ cursor }) ALONE.
     mocks.readPlan.mockResolvedValue({
@@ -929,7 +929,7 @@ describe("executeCmoRead", () => {
         authorized(),
         NOW,
       ),
-    ).rejects.toThrow(/only supported on range reads/);
+    ).rejects.toThrow(/cannot be combined with ids/);
     await expect(
       executeCmoRead(
         call("read_calendar", {
@@ -1290,7 +1290,7 @@ describe("executeCmoRead", () => {
     expect(chunk1Page.pieces[0]?.nextOffset).toBeGreaterThan(0);
     expect(chunk1Page.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
     expect(chunk1Page.note).toContain(
-      `cursor: "${chunk1Page.pieces[0]!.nextCursor}"`,
+      "read_calendar({ cursor: pieces[0].nextCursor })",
     );
     expect(chunk1Page.more).toBe(1);
     expect(chunk1Page.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
@@ -1426,5 +1426,291 @@ describe("executeCmoRead", () => {
     ) as typeof hugeDup;
     expect(reconstructedFromIds.title).toBe("Huge Second");
     expect(reconstructedFromIds.slides[9]).toContain("尾页价格$29");
+  });
+
+  it("handles exact-ID move resilience, intervening carousel continuation, 40-ID/105-dup caps, long CJK chunk budgets, and offset+page-cursor rejection", async () => {
+    const versionId = "01960001-0001-7001-8001-000000000999";
+    mocks.workingStrategy.mockResolvedValue({
+      id: versionId,
+      approvedAt: null,
+    });
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, requestedId: string) =>
+        projectId === "project-1" && requestedId === versionId
+          ? { id: versionId, approvedAt: null }
+          : null,
+    );
+
+    type FlexPage = {
+      strategy: { versionId?: string; approved: boolean };
+      ids?: string[];
+      idsMore?: number;
+      from?: string;
+      to?: string;
+      pieces: {
+        id: string;
+        title?: string;
+        partial?: boolean;
+        offset?: number;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      remainingIds?: string[];
+      remainingIdsMore?: number;
+      note?: string;
+    };
+
+    // (1) Moving an unrelated piece from front to end of plan.calendar does not
+    // shift exact-ID pagination over 96 releases sharing one planning ID.
+    const unrelated = { ...piece(1, 5), id: "unrelated-front", title: "Other" };
+    const dup96 = Array.from({ length: 96 }, (_, idx) => ({
+      ...piece(idx + 1, 8),
+      id: "dup-96-id",
+      title: `Release ${idx + 1}`,
+      brief: `Brief ${idx + 1}`,
+    }));
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [unrelated, ...dup96],
+    });
+    const dupIdsPage1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        ids: ["dup-96-id"],
+        fields: ["id", "title"],
+      }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(dupIdsPage1.pieces).toHaveLength(95);
+    expect(dupIdsPage1.pieces[94]?.title).toBe("Release 95");
+    expect(dupIdsPage1.more).toBe(1);
+    expect(dupIdsPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Move unrelated piece to the end of plan.calendar.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [...dup96, unrelated],
+    });
+    const dupIdsPage2 = (await executeCmoRead(
+      call("read_calendar", { cursor: dupIdsPage1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(dupIdsPage2.pieces).toEqual([
+      { id: "dup-96-id", title: "Release 96" },
+    ]);
+    expect(dupIdsPage2.more).toBeUndefined();
+
+    // (2) Intervening oversized carousel between two same-ID pieces returns every
+    // piece once with zero duplicate repeats and preserves ids scope across chunks.
+    const shortDupA = { ...piece(1, 8), id: "dup-pair", title: "Dup A" };
+    const shortDupB = { ...piece(2, 8), id: "dup-pair", title: "Dup B" };
+    const hugeCarousel = {
+      ...piece(3, 8),
+      id: "huge-car",
+      title: "Huge Carousel",
+      format: "carousel",
+      brief: `Carousel brief ${"详细轮播说明".repeat(220)}`,
+      draft: `Carousel draft ${"完整文案内容".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) => `Slide ${i + 1} ${"多语言内容".repeat(40)}`,
+      ),
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [shortDupA, hugeCarousel, shortDupB],
+    });
+    const pairFirst = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        ids: ["dup-pair", "huge-car"],
+      }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(pairFirst.pieces.map((p) => p.title)).toEqual(["Dup A", "Dup B"]);
+    expect(pairFirst.remainingIds).toEqual(["huge-car"]);
+
+    // Also test carousel-first: chunk 2..N preserves remainingIds: ["dup-pair"] deduplicated.
+    const carFirst1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        ids: ["huge-car", "dup-pair"],
+      }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(carFirst1.pieces[0]?.partial).toBe(true);
+    expect(carFirst1.more).toBe(2);
+    expect(carFirst1.remainingIds).toEqual(["dup-pair"]);
+    const carFirst2 = (await executeCmoRead(
+      call("read_calendar", { cursor: carFirst1.pieces[0]!.nextCursor }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(carFirst2.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+    expect(carFirst2.more).toBe(2);
+    expect(carFirst2.remainingIds).toEqual(["dup-pair"]);
+
+    // (3a) 40 x 64-char ASCII IDs with duplicate across page boundary advances cleanly without looping.
+    const ascii40Ids = Array.from({ length: 40 }, (_, i) =>
+      `id-${String(i).padStart(2, "0")}-${"a".repeat(58)}`.slice(0, 64),
+    );
+    expect(ascii40Ids.every((id) => id.length === 64)).toBe(true);
+    const asciiEntries = [
+      {
+        ...piece(1, 8),
+        id: ascii40Ids[0]!,
+        title: "First Dup 0",
+        brief: "b".repeat(1_800),
+        visual: "v".repeat(1_800),
+        draft: "x".repeat(2_800),
+      },
+      {
+        ...piece(2, 8),
+        id: ascii40Ids[0]!,
+        title: "First Dup 1",
+        brief: "b".repeat(1_800),
+        visual: "v".repeat(1_800),
+        draft: "y".repeat(2_800),
+      },
+      ...ascii40Ids.slice(1).map((id, i) => ({
+        ...piece(i + 3, 8),
+        id,
+        title: `Unique ${i + 1}`,
+        brief: "b".repeat(1_800),
+        visual: "v".repeat(1_800),
+        draft: "z".repeat(2_800),
+      })),
+    ];
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: asciiEntries,
+    });
+    const asciiPage1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ascii40Ids }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(asciiPage1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(asciiPage1.pieces.map((p) => p.title)).toEqual(["First Dup 0"]);
+    expect(asciiPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(asciiPage1.nextCursor!.length).toBeLessThanOrEqual(6_144);
+    expect(asciiPage1.remainingIds).toBeUndefined();
+    const asciiPage2 = (await executeCmoRead(
+      call("read_calendar", { cursor: asciiPage1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(asciiPage2), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(asciiPage2.pieces[0]?.title).toBe("First Dup 1");
+
+    // (3b) 2 IDs with 105 occurrences of ID 2 emits deduplicated remainingIds (<= 40)
+    // and survives persistedToolResult without [Truncated].
+    const dup105 = Array.from({ length: 105 }, (_, i) => ({
+      ...piece(i + 1, 8),
+      id: "dup-105",
+      title: `Copy ${i + 1}`,
+    }));
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [hugeCarousel, ...dup105],
+    });
+    const over100Page = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ["huge-car", "dup-105"] }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(over100Page), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(over100Page.more).toBe(105);
+    expect(over100Page.remainingIds).toEqual(["dup-105"]);
+    expect(over100Page.remainingIds!.length).toBeLessThanOrEqual(40);
+    expect(persistedToolResult(over100Page, "read_calendar")).toEqual(
+      over100Page,
+    );
+
+    // (4) Long 3-byte CJK fields + filters on chunked range response stays <= 15,500 B
+    // with non-empty chunk progress (never zero-progress chunk: "").
+    const longCjkFields = [
+      "slides",
+      "draft",
+      ...Array.from({ length: 18 }, (_, i) =>
+        `字段${String(i).padStart(2, "0")}${"中文长字段名称".repeat(6)}`.slice(
+          0,
+          40,
+        ),
+      ),
+    ];
+    const longCjkNetwork = "平台".repeat(20);
+    const longCjkPillar = "支柱".repeat(40);
+    const longCjkStatus = "状态".repeat(20);
+    const cjkBig = {
+      ...hugeCarousel,
+      id: "cjk-big-1",
+      channel: longCjkNetwork,
+      pillar: longCjkPillar,
+      status: longCjkStatus,
+    };
+    const cjkNext = {
+      ...piece(2, 8),
+      id: "cjk-big-2",
+      channel: longCjkNetwork,
+      pillar: longCjkPillar,
+      status: longCjkStatus,
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [cjkBig, cjkNext],
+    });
+    const cjkChunk1 = (await executeCmoRead(
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: longCjkNetwork,
+        pillar: longCjkPillar,
+        status: longCjkStatus,
+        fields: longCjkFields,
+      }),
+      authorized(),
+      NOW,
+    )) as FlexPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(cjkChunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(cjkChunk1.pieces[0]?.partial).toBe(true);
+    expect(cjkChunk1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+    expect(cjkChunk1.pieces[0]?.nextOffset).toBeGreaterThan(0);
+    expect(cjkChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk1.note).not.toContain(cjkChunk1.nextCursor!);
+    expect(persistedToolResult(cjkChunk1, "read_calendar")).toEqual(cjkChunk1);
+
+    // (5) offset combined with a range cursor or ids cursor is rejected.
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: cjkChunk1.nextCursor, offset: 10 }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/offset cannot be combined with a page cursor/);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: dupIdsPage1.nextCursor, offset: 10 }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/offset cannot be combined with a page cursor/);
   });
 });
