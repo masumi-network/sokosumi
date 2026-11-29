@@ -94,7 +94,7 @@ import {
   sendOrder,
   sentBeforeAnswered,
   statements,
-  vendorGrantAsOnBase,
+  withGrantMadeWithWorkspace,
 } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
@@ -122,9 +122,15 @@ const { expectAsOnBase } = baseFile(
 );
 /** The layout is part of the key: `origin/main` answers differently on each. */
 const layout = onSplitLayout ? "split layout" : "today's layout";
-// The automatic grant now records `grantedOnWorkspaceCreate`; nothing else differs.
+// The automatic grant now also writes and returns `grantedOnWorkspaceCreate`
+// as true; the recorded side says so, and the statements sent compare as sent.
 const expectAsOnBaseHere = (key: string, observed: unknown) =>
-  expectAsOnBase(`${key} (${layout})`, observed, vendorGrantAsOnBase);
+  expectAsOnBase(
+    `${key} (${layout})`,
+    observed,
+    undefined,
+    withGrantMadeWithWorkspace,
+  );
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;
 
