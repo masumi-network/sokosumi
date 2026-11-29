@@ -4,6 +4,7 @@ import {
   type MarketingStrategyPlan,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "@sokosumi/soko-bot";
+import { z } from "zod";
 import prisma from "@/lib/db/prisma";
 import { TOOL_RESULT_MAX_BYTES } from "@/lib/soko-bot/persisted-value";
 import { parseBrandBrain } from "@/services/brand-brain.service";
@@ -43,31 +44,69 @@ const CALENDAR_MAX_PIECES_PER_PAGE = 95;
 const MAX_CALENDAR_DAYS = 31;
 const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
-const CALENDAR_CURSOR_RE =
-  /^v1:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9]\d*)$/i;
+const CALENDAR_CURSOR_PREFIX = "v1.";
 const MAX_CALENDAR_CURSOR_INDEX = 100_000;
 
-function formatCalendarCursor(versionId: string, index: number): string {
-  return `v1:${versionId}:${index}`;
+const calendarCursorPayloadSchema = z
+  .object({
+    v: z.literal(1),
+    versionId: z.string().uuid(),
+    afterId: z.string().min(1).max(64),
+    afterPlanIndex: z.number().int().min(0).max(MAX_CALENDAR_CURSOR_INDEX),
+    afterDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    afterTime: z.string().max(16),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    network: z.string().trim().min(1).max(40).optional(),
+    pillar: z.string().trim().min(1).max(80).optional(),
+    status: z.string().trim().min(1).max(40).optional(),
+    fields: z.array(z.string().trim().min(1).max(40)).min(1).max(20).optional(),
+  })
+  .strict();
+
+type CalendarCursorPayload = z.infer<typeof calendarCursorPayloadSchema>;
+
+function normalizeCalendarFields(
+  fields: readonly string[] | undefined,
+): string[] | undefined {
+  if (!fields || fields.length === 0) return undefined;
+  return [...new Set(fields)];
 }
 
-function parseCalendarCursor(raw: string): {
-  versionId: string;
-  index: number;
-} {
-  const match = CALENDAR_CURSOR_RE.exec(raw);
-  if (!match) {
+function formatCalendarCursor(payload: CalendarCursorPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
+    "base64url",
+  );
+  return `${CALENDAR_CURSOR_PREFIX}${encoded}`;
+}
+
+function parseCalendarCursor(raw: string): CalendarCursorPayload {
+  if (!raw.startsWith(CALENDAR_CURSOR_PREFIX)) {
     throw new SokoBotRuntimeValidationError(
       "Invalid read_calendar cursor: pass the nextCursor returned by a previous range read.",
     );
   }
-  const index = Number(match[2]);
-  if (!Number.isSafeInteger(index) || index > MAX_CALENDAR_CURSOR_INDEX) {
+  const encoded = raw.slice(CALENDAR_CURSOR_PREFIX.length);
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
     throw new SokoBotRuntimeValidationError(
-      "Invalid read_calendar cursor index.",
+      "Invalid read_calendar cursor: pass the nextCursor returned by a previous range read.",
     );
   }
-  return { versionId: match[1]!, index };
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    throw new SokoBotRuntimeValidationError(
+      "Invalid read_calendar cursor: pass the nextCursor returned by a previous range read.",
+    );
+  }
+  const result = calendarCursorPayloadSchema.safeParse(parsedJson);
+  if (!result.success) {
+    throw new SokoBotRuntimeValidationError(
+      "Invalid read_calendar cursor: pass the nextCursor returned by a previous range read.",
+    );
+  }
+  return result.data;
 }
 
 function bytes(value: unknown): number {
@@ -284,18 +323,70 @@ export async function executeCmoRead(
       const parsedCursor = query.cursor
         ? parseCalendarCursor(query.cursor)
         : null;
-      if (
-        parsedCursor &&
-        query.versionId &&
-        parsedCursor.versionId.toLowerCase() !== query.versionId.toLowerCase()
-      ) {
-        throw new SokoBotRuntimeValidationError(
-          "cursor belongs to a different strategy version than versionId.",
-        );
+      const requestedFields = normalizeCalendarFields(query.fields);
+      if (parsedCursor) {
+        if (
+          query.versionId &&
+          parsedCursor.versionId.toLowerCase() !== query.versionId.toLowerCase()
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor belongs to a different strategy version than versionId.",
+          );
+        }
+        if (query.from !== undefined && query.from !== parsedCursor.from) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested from date; omit from or pass the same range.",
+          );
+        }
+        if (query.to !== undefined && query.to !== parsedCursor.to) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested to date; omit to or pass the same range.",
+          );
+        }
+        if (
+          query.network !== undefined &&
+          (!parsedCursor.network || !same(parsedCursor.network, query.network))
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested network filter.",
+          );
+        }
+        if (
+          query.pillar !== undefined &&
+          (!parsedCursor.pillar || !same(parsedCursor.pillar, query.pillar))
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested pillar filter.",
+          );
+        }
+        if (
+          query.status !== undefined &&
+          (!parsedCursor.status || !same(parsedCursor.status, query.status))
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested status filter.",
+          );
+        }
+        if (
+          requestedFields !== undefined &&
+          JSON.stringify(requestedFields) !==
+            JSON.stringify(parsedCursor.fields ?? [])
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested fields projection.",
+          );
+        }
       }
       const effectiveVersionId = query.versionId ?? parsedCursor?.versionId;
-      const from = query.from ?? isoDay(now);
-      const to = query.to ?? isoDay(new Date(Date.parse(from) + 6 * DAY_MS));
+      const from = parsedCursor?.from ?? query.from ?? isoDay(now);
+      const to =
+        parsedCursor?.to ??
+        query.to ??
+        isoDay(new Date(Date.parse(from) + 6 * DAY_MS));
+      const effectiveNetwork = parsedCursor?.network ?? query.network;
+      const effectivePillar = parsedCursor?.pillar ?? query.pillar;
+      const effectiveStatus = parsedCursor?.status ?? query.status;
+      const effectiveFields = parsedCursor?.fields ?? requestedFields;
       if (
         !query.ids &&
         (to < from || daysBetween(from, to) > MAX_CALENDAR_DAYS)
@@ -310,24 +401,69 @@ export async function executeCmoRead(
       } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
       const ids = query.ids ? new Set(query.ids) : null;
-      const matching = plan.calendar.filter(
-        (entry) =>
-          (ids
-            ? ids.has(entry.id) ||
-              (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
-            : entry.date >= from && entry.date <= to) &&
-          (!query.network || same(entry.channel, query.network)) &&
-          (!query.pillar || same(entry.pillar, query.pillar)) &&
-          (!query.status || same(entry.status, query.status)),
+      const indexedCalendar = plan.calendar.map((entry, planIndex) => ({
+        entry,
+        planIndex,
+      }));
+      const matchesFilter = (
+        entry: MarketingStrategyPlan["calendar"][number],
+      ) =>
+        (ids
+          ? ids.has(entry.id) ||
+            (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
+          : entry.date >= from && entry.date <= to) &&
+        (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
+        (!effectivePillar || same(entry.pillar, effectivePillar)) &&
+        (!effectiveStatus || same(entry.status, effectiveStatus));
+      const matching = indexedCalendar.filter(({ entry }) =>
+        matchesFilter(entry),
       );
-      const projected = matching.map((entry) =>
-        projectCalendarEntry(entry, query.fields),
+      let pageMatching = matching;
+      if (parsedCursor) {
+        const hint = plan.calendar[parsedCursor.afterPlanIndex];
+        const anchorIdx =
+          hint?.id === parsedCursor.afterId
+            ? parsedCursor.afterPlanIndex
+            : plan.calendar.findIndex(
+                (entry) => entry.id === parsedCursor.afterId,
+              );
+        const anchor = anchorIdx >= 0 ? plan.calendar[anchorIdx] : undefined;
+        if (
+          !anchor ||
+          anchor.date !== parsedCursor.afterDate ||
+          (anchor.time ?? "") !== parsedCursor.afterTime
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "The calendar changed at this cursor boundary; call read_calendar again without cursor to restart.",
+          );
+        }
+        pageMatching = indexedCalendar
+          .slice(anchorIdx + 1)
+          .filter(({ entry }) => matchesFilter(entry));
+      }
+      const pageProjected = pageMatching.map(({ entry }) =>
+        projectCalendarEntry(entry, effectiveFields),
       );
-      const startIndex = parsedCursor?.index ?? 0;
-      const pageMatching =
-        startIndex > 0 ? matching.slice(startIndex) : matching;
-      const pageProjected =
-        startIndex > 0 ? projected.slice(startIndex) : projected;
+      const cursorForBoundary = (boundary: {
+        entry: MarketingStrategyPlan["calendar"][number];
+        planIndex: number;
+      }) => {
+        if (ids || !resolvedVersionId) return null;
+        return formatCalendarCursor({
+          v: 1,
+          versionId: resolvedVersionId,
+          afterId: boundary.entry.id,
+          afterPlanIndex: boundary.planIndex,
+          afterDate: boundary.entry.date,
+          afterTime: boundary.entry.time ?? "",
+          from,
+          to,
+          ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
+          ...(effectivePillar ? { pillar: effectivePillar } : {}),
+          ...(effectiveStatus ? { status: effectiveStatus } : {}),
+          ...(effectiveFields ? { fields: effectiveFields } : {}),
+        });
+      };
       const strategyMeta = {
         ...(resolvedVersionId ? { versionId: resolvedVersionId } : {}),
         month: plan.month,
@@ -345,20 +481,19 @@ export async function executeCmoRead(
       const buildStructuredResponse = (
         keptItems: Record<string, unknown>[],
       ) => {
-        const nextIndex = startIndex + keptItems.length;
         const more = Math.max(0, pageProjected.length - keptItems.length);
         const remainingRaw =
           ids && more > 0
-            ? pageMatching.slice(keptItems.length).map((e) => e.id)
+            ? pageMatching.slice(keptItems.length).map(({ entry }) => entry.id)
             : [];
         const boundedRemaining = packWholeIdsWithinBytes(
           remainingRaw,
           CALENDAR_ID_LIST_MAX_BYTES,
         );
+        const lastKept =
+          keptItems.length > 0 ? pageMatching[keptItems.length - 1] : undefined;
         const nextCursor =
-          !ids && more > 0 && resolvedVersionId
-            ? formatCalendarCursor(resolvedVersionId, nextIndex)
-            : null;
+          more > 0 && lastKept ? cursorForBoundary(lastKept) : null;
         return {
           strategy: strategyMeta,
           ...scopeFields,
@@ -378,7 +513,7 @@ export async function executeCmoRead(
                   boundedRemaining.kept.length > 0
                     ? `${more} more matched ${more === 1 ? "piece did" : "pieces did"} not fit in one read: call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""}${boundedRemaining.omitted > 0 ? ` (${boundedRemaining.omitted} additional matched ids omitted; narrow the request)` : ""} (or narrow with fields).`
                     : nextCursor
-                      ? `${more} more ${more === 1 ? "piece matches" : "pieces match"}: pass cursor: ${JSON.stringify(nextCursor)} to continue on this version, or read a narrower range (network, pillar or status).`
+                      ? `${more} more ${more === 1 ? "piece matches" : "pieces match"}: call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue on this version, or read a narrower range (network, pillar or status).`
                       : `${more} more pieces match: read a narrower range, or narrow by network, pillar or status.`,
               }
             : {}),
@@ -407,7 +542,8 @@ export async function executeCmoRead(
         if (bestResponse) return bestResponse;
       }
       const target = pageProjected[0]!;
-      const fullTarget = pageMatching[0]!;
+      const targetMatch = pageMatching[0]!;
+      const fullTarget = targetMatch.entry;
       const raw = JSON.stringify(target);
       const requestedOffset = query.offset ?? 0;
       const start =
@@ -420,21 +556,19 @@ export async function executeCmoRead(
       const remainingPieces = pageProjected.length - 1;
       const remainingRaw =
         ids && remainingPieces > 0
-          ? pageMatching.slice(1).map((e) => e.id)
+          ? pageMatching.slice(1).map(({ entry }) => entry.id)
           : [];
       const boundedRemaining = packWholeIdsWithinBytes(
         remainingRaw,
         CALENDAR_ID_LIST_MAX_BYTES,
       );
       const nextCursor =
-        !ids && remainingPieces > 0 && resolvedVersionId
-          ? formatCalendarCursor(resolvedVersionId, startIndex + 1)
-          : null;
+        remainingPieces > 0 ? cursorForBoundary(targetMatch) : null;
       const versionArg = resolvedVersionId
         ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
         : "";
-      const fieldsArg = query.fields
-        ? `, fields: ${JSON.stringify(query.fields)}`
+      const fieldsArg = effectiveFields
+        ? `, fields: ${JSON.stringify(effectiveFields)}`
         : "";
       const availableFields = Object.keys(fullTarget);
       const buildChunkResponse = (
@@ -469,9 +603,9 @@ export async function executeCmoRead(
           : {}),
         note:
           nextOffset !== null
-            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : nextCursor ? ` (pass cursor: ${JSON.stringify(nextCursor)} to continue the range)` : ""}.` : ""}`
+            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue the range)` : ""}.` : ""}`
             : remainingPieces > 0
-              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : nextCursor ? ` (pass cursor: ${JSON.stringify(nextCursor)} to continue the range)` : ""}.`
+              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue the range)` : ""}.`
               : `Reached the end of entry ${fullTarget.id}.`,
       });
       const emptyEnvelopeBytes = bytes(buildChunkResponse("", raw.length));

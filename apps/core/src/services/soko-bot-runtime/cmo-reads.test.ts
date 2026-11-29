@@ -586,16 +586,17 @@ describe("executeCmoRead", () => {
       expect(emojiIds).toContain(id);
   });
 
-  it("paginates 96 identical-filter range entries via a version-pinned cursor through entry 96 under the 16 KiB cap", async () => {
+  it("paginates 96 identical-filter range entries via a self-contained version-pinned cursor through entry 96 even after live status changes", async () => {
     const versionId = "01960001-0001-7001-8001-000000000555";
     const otherVersionId = "01960001-0001-7001-8001-000000000666";
     const sameSlotEntries = Array.from({ length: 96 }, (_, i) => ({
       id: `same-slot-${String(i + 1).padStart(2, "0")}`,
       date: "2026-12-08",
+      time: "09:00",
       channel: "x",
       format: "post",
       title: `Launch piece ${i + 1}`,
-      status: "drafted",
+      status: "idea",
       pillar: "Launches",
       brief: `Same-slot brief ${i + 1}`,
       draft: `Launch draft ${i + 1} `.repeat(30),
@@ -623,14 +624,14 @@ describe("executeCmoRead", () => {
       note?: string;
     };
 
-    // fields: ["id"] stops at the 95-piece collection cap and returns a version-pinned cursor for entry 96.
+    // fields: ["id"] stops at the 95-piece collection cap and returns a self-contained cursor for entry 96.
     const page1 = (await executeCmoRead(
       call("read_calendar", {
         from: "2026-12-08",
         to: "2026-12-08",
         network: "x",
         pillar: "Launches",
-        status: "drafted",
+        status: "idea",
         fields: ["id"],
       }),
       authorized(),
@@ -643,19 +644,18 @@ describe("executeCmoRead", () => {
     expect(page1.matched).toBe(96);
     expect(page1.pieces).toHaveLength(95);
     expect(page1.more).toBe(1);
-    expect(page1.nextCursor).toBe(`v1:${versionId}:95`);
-    expect(page1.note).toContain(page1.nextCursor);
+    expect(page1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(page1.note).toContain(`cursor: "${page1.nextCursor}"`);
 
+    // Simulate production writing entry 1 (idea -> draft) between pages while calling read_calendar({ cursor }) ALONE.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries.map((entry, idx) =>
+        idx === 0 ? { ...entry, status: "draft" } : entry,
+      ),
+    });
     const page2 = (await executeCmoRead(
-      call("read_calendar", {
-        from: "2026-12-08",
-        to: "2026-12-08",
-        network: "x",
-        pillar: "Launches",
-        status: "drafted",
-        fields: ["id"],
-        cursor: page1.nextCursor,
-      }),
+      call("read_calendar", { cursor: page1.nextCursor }),
       authorized(),
       NOW,
     )) as RangePage;
@@ -668,7 +668,9 @@ describe("executeCmoRead", () => {
     ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
     expect(persistedToolResult(page2, "read_calendar")).toEqual(page2);
     expect(page2.strategy.versionId).toBe(versionId);
-    expect(page2.matched).toBe(96);
+    expect(page2.from).toBe("2026-12-08");
+    expect(page2.to).toBe("2026-12-08");
+    expect(page2.matched).toBe(95);
     expect(page2.pieces).toEqual([{ id: "same-slot-96" }]);
     expect(page2.more).toBeUndefined();
     expect(page2.nextCursor).toBeUndefined();
@@ -676,21 +678,46 @@ describe("executeCmoRead", () => {
       sameSlotEntries.map((e) => e.id),
     );
 
-    // Multi-page full range read (no fields) advances cleanly across all 96 entries under 15.5 KiB/page.
+    // Repeating matching explicit filters alongside cursor also succeeds.
+    const page2Repeated = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "X",
+        pillar: "launches",
+        status: "IDEA",
+        fields: ["id"],
+        cursor: page1.nextCursor,
+      }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(page2Repeated.pieces).toEqual([{ id: "same-slot-96" }]);
+
+    // Multi-page full range read passing ONLY { cursor } on subsequent pages traverses all 96 entries.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries,
+    });
     const seenFullIds: string[] = [];
     let cursor: string | undefined;
     let pages = 0;
     while (pages < 40) {
       pages += 1;
       const page = (await executeCmoRead(
-        call("read_calendar", {
-          from: "2026-12-08",
-          to: "2026-12-08",
-          network: "x",
-          pillar: "Launches",
-          status: "drafted",
-          ...(cursor ? { cursor } : {}),
-        }),
+        call(
+          "read_calendar",
+          cursor
+            ? { cursor }
+            : {
+                from: "2026-12-08",
+                to: "2026-12-08",
+                network: "x",
+                pillar: "Launches",
+                status: "idea",
+              },
+        ),
         authorized(),
         NOW,
       )) as RangePage;
@@ -698,6 +725,8 @@ describe("executeCmoRead", () => {
         Buffer.byteLength(JSON.stringify(page), "utf8"),
       ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
       expect(persistedToolResult(page, "read_calendar")).toEqual(page);
+      expect(page.from).toBe("2026-12-08");
+      expect(page.to).toBe("2026-12-08");
       expect(page.pieces.length).toBeGreaterThan(0);
       seenFullIds.push(...page.pieces.map((p) => p.id));
       if (!page.nextCursor) {
@@ -709,31 +738,30 @@ describe("executeCmoRead", () => {
     expect(pages).toBeGreaterThan(2);
     expect(seenFullIds).toEqual(sameSlotEntries.map((e) => e.id));
 
-    // Past-end cursor terminates cleanly with empty pieces and no nextCursor.
-    const pastEnd = (await executeCmoRead(
-      call("read_calendar", {
-        from: "2026-12-08",
-        to: "2026-12-08",
-        cursor: `v1:${versionId}:96`,
-      }),
-      authorized(),
-      NOW,
-    )) as RangePage;
-    expect(pastEnd.pieces).toEqual([]);
-    expect(pastEnd.matched).toBe(96);
-    expect(pastEnd.more).toBeUndefined();
-    expect(pastEnd.nextCursor).toBeUndefined();
-    expect(pastEnd.note).toMatch(/No more pieces/);
+    // Boundary entry moving date/time is detected instead of silently returning an empty tail.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries.map((entry) =>
+        entry.id === "same-slot-95" ? { ...entry, date: "2026-12-09" } : entry,
+      ),
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: page1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/calendar changed at this cursor boundary/);
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: sameSlotEntries,
+    });
 
-    // Guard invalid, cross-version, ids+cursor, and cross-project cursors.
-    for (const bad of ["bad", "v1:not-a-uuid:1", `v1:${versionId}:-1`]) {
+    // Guard invalid, ids+cursor, mismatched scope filters, and cross-project cursors.
+    for (const bad of ["bad", "v1.not-base64!!!", `v1:${versionId}:95`]) {
       await expect(
         executeCmoRead(
-          call("read_calendar", {
-            from: "2026-12-08",
-            to: "2026-12-08",
-            cursor: bad,
-          }),
+          call("read_calendar", { cursor: bad }),
           authorized(),
           NOW,
         ),
@@ -743,7 +771,7 @@ describe("executeCmoRead", () => {
       executeCmoRead(
         call("read_calendar", {
           ids: ["same-slot-01"],
-          cursor: `v1:${versionId}:1`,
+          cursor: page1.nextCursor,
         }),
         authorized(),
         NOW,
@@ -752,10 +780,8 @@ describe("executeCmoRead", () => {
     await expect(
       executeCmoRead(
         call("read_calendar", {
-          from: "2026-12-08",
-          to: "2026-12-08",
           versionId: otherVersionId,
-          cursor: `v1:${versionId}:95`,
+          cursor: page1.nextCursor,
         }),
         authorized(),
         NOW,
@@ -764,16 +790,56 @@ describe("executeCmoRead", () => {
     await expect(
       executeCmoRead(
         call("read_calendar", {
-          from: "2026-12-08",
-          to: "2026-12-08",
-          cursor: `v1:${otherVersionId}:95`,
+          from: "2026-12-09",
+          cursor: page1.nextCursor,
         }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/does not match the requested from date/);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", {
+          status: "draft",
+          cursor: page1.nextCursor,
+        }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/does not match the requested status filter/);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", {
+          fields: ["title"],
+          cursor: page1.nextCursor,
+        }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/does not match the requested fields projection/);
+
+    const otherProjectCursor = `v1.${Buffer.from(
+      JSON.stringify({
+        v: 1,
+        versionId: otherVersionId,
+        afterId: "same-slot-95",
+        afterPlanIndex: 94,
+        afterDate: "2026-12-08",
+        afterTime: "09:00",
+        from: "2026-12-08",
+        to: "2026-12-08",
+      }),
+      "utf8",
+    ).toString("base64url")}`;
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: otherProjectCursor }),
         authorized(),
         NOW,
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
 
-    // Oversized single entry in a range read still emits nextCursor for subsequent matches.
+    // Oversized single entry in a range read emits nextCursor that advances via { cursor } alone.
     const bigEntry = {
       ...sameSlotEntries[0]!,
       id: "big-range-entry-1",
@@ -788,7 +854,12 @@ describe("executeCmoRead", () => {
       calendar: [bigEntry, sameSlotEntries[95]!],
     });
     const chunkedRange = (await executeCmoRead(
-      call("read_calendar", { from: "2026-12-08", to: "2026-12-08" }),
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "x",
+        status: "idea",
+      }),
       authorized(),
       NOW,
     )) as RangePage;
@@ -798,6 +869,14 @@ describe("executeCmoRead", () => {
     expect(chunkedRange.pieces[0]?.partial).toBe(true);
     expect(chunkedRange.pieces[0]?.nextOffset).toBeGreaterThan(0);
     expect(chunkedRange.more).toBe(1);
-    expect(chunkedRange.nextCursor).toBe(`v1:${versionId}:1`);
+    expect(chunkedRange.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const afterBig = (await executeCmoRead(
+      call("read_calendar", { cursor: chunkedRange.nextCursor }),
+      authorized(),
+      NOW,
+    )) as RangePage;
+    expect(afterBig.pieces.map((p) => p.id)).toEqual(["same-slot-96"]);
+    expect(afterBig.more).toBeUndefined();
   });
 });

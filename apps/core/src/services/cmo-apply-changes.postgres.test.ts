@@ -4639,7 +4639,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(reconstructed.slides?.[9]).toContain("批准版本旧价$29");
   });
 
-  it("paginates 96 identical-slot range entries via a version-pinned cursor through entry 96 with lossless executeTool replay", async () => {
+  it("paginates 96 identical-slot range entries via cursor-only read_calendar({ cursor }) even after production edits entry 1 (idea -> draft) and a newer proposal arrives", async () => {
     const world = await seed();
     const otherWorld = await seed();
     const sameSlotEntries: CmoCalendarEntry[] = Array.from(
@@ -4647,6 +4647,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       (_, i) => ({
         id: `same-slot-${String(i + 1).padStart(2, "0")}`,
         date: "2026-06-15",
+        time: "09:00",
         channel: "x",
         format: "post",
         title: `Same-day launch post ${i + 1}`,
@@ -4670,8 +4671,29 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         approvedAt: new Date(),
         approvedByUserId: world.ownerId,
       },
-      select: { id: true },
+      select: { id: true, projectId: true },
     });
+    // Materialize all 96 entries as real SocialPost rows so live status edits
+    // (idea -> draft) flow through readMarketingPlan / withSocialPostCalendar.
+    await planMarketingStrategyPosts(prisma, {
+      version: approvedVersion,
+      workspaceId: world.workspaceId,
+      creator: { userId: world.ownerId },
+      entries: sameSlotEntries,
+    });
+    const plannedPosts = await prisma.socialPost.findMany({
+      where: { marketingStrategyId: approvedVersion.id },
+      select: { id: true, planning: true },
+    });
+    const postIdByEntryId = new Map<string, string>();
+    for (const row of plannedPosts) {
+      const entryId = (row.planning as { id?: string } | null)?.id;
+      if (entryId) postIdByEntryId.set(entryId, row.id);
+    }
+    const expectedAllPostIds = sameSlotEntries.map(
+      (entry) => postIdByEntryId.get(entry.id)!,
+    );
+    expect(expectedAllPostIds).toHaveLength(96);
 
     const bot = await prisma.sokoBot.create({
       data: {
@@ -4770,11 +4792,13 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       Buffer.byteLength(JSON.stringify(page1), "utf8"),
     ).toBeLessThanOrEqual(TOOL_RESULT_MAX_BYTES);
     expect(page1.strategy.versionId).toBe(approvedVersion.id);
+    expect(page1.from).toBe("2026-06-15");
+    expect(page1.to).toBe("2026-06-15");
     expect(page1.matched).toBe(96);
     expect(page1.pieces).toHaveLength(95);
     expect(page1.more).toBe(1);
-    expect(page1.nextCursor).toBe(`v1:${approvedVersion.id}:95`);
-    expect(page1.note).toContain(page1.nextCursor);
+    expect(page1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(page1.note).toContain(`cursor: "${page1.nextCursor}"`);
 
     // Same-call replay preserves the full 95-piece page and nextCursor verbatim.
     const page1Replayed = (await executeTool(
@@ -4785,7 +4809,19 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(page1Replayed.preview).toBeUndefined();
     expect(page1Replayed).toEqual(page1);
 
-    // Create a newer pending strategy after Page 1: cursor must stay pinned to approvedVersion.
+    // Between pages:
+    // (1) production writes a caption for entry 1 (live status flips idea -> draft);
+    // (2) a newer pending strategy arrives with a different 96th entry.
+    await prisma.socialPost.update({
+      where: { id: expectedAllPostIds[0]! },
+      data: {
+        text: "Production-authored launch caption for slot 1.",
+        planning: jsonInput({
+          ...sameSlotEntries[0]!,
+          textAuthored: true,
+        }),
+      },
+    });
     await prisma.marketingStrategy.create({
       data: {
         projectId: world.projectId,
@@ -4804,12 +4840,14 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       select: { id: true },
     });
 
+    // Pass ONLY { cursor } (no filters repeated): restores June 15 + filters + fields + approvedVersion,
+    // and never skips entry 96 even though entry 1 changed from idea -> draft.
     const page2Call = {
       turnId: turn.id,
       sessionId,
-      toolCallId: "rc-96-range-page-2",
+      toolCallId: "rc-96-range-page-2-cursor-only",
       capability: "read_calendar" as const,
-      input: { ...baseFilter, cursor: page1Replayed.nextCursor },
+      input: { cursor: page1Replayed.nextCursor },
     };
     const page2 = (await executeTool(
       runtimeOps as never,
@@ -4820,8 +4858,10 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
     expect(page2.strategy.versionId).toBe(approvedVersion.id);
     expect(page2.strategy.approved).toBe(true);
-    expect(page2.matched).toBe(96);
-    expect(page2.pieces).toEqual([{ id: "same-slot-96" }]);
+    expect(page2.from).toBe("2026-06-15");
+    expect(page2.to).toBe("2026-06-15");
+    expect(page2.matched).toBe(95);
+    expect(page2.pieces).toEqual([{ id: expectedAllPostIds[95]! }]);
     expect(page2.more).toBeUndefined();
     expect(page2.nextCursor).toBeUndefined();
 
@@ -4833,10 +4873,48 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(page2Replayed).toEqual(page2);
 
     expect([...page1.pieces, ...page2.pieces].map((p) => p.id)).toEqual(
-      sameSlotEntries.map((e) => e.id),
+      expectedAllPostIds,
     );
 
-    // Cross-project cursor is rejected cleanly.
+    // Repeating matching filters also returns entry 96; mismatched filter or cross-project cursor fails cleanly.
+    const page2WithFilters = (await executeCmoRead(
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-96-range-page-2-with-filters",
+        capability: "read_calendar",
+        input: { ...baseFilter, cursor: page1Replayed.nextCursor },
+      } as never,
+      authorized as never,
+    )) as RangeCalendarPage;
+    expect(page2WithFilters.pieces).toEqual([{ id: expectedAllPostIds[95]! }]);
+
+    await expect(
+      executeCmoRead(
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-96-mismatch-status",
+          capability: "read_calendar",
+          input: { status: "draft", cursor: page1Replayed.nextCursor },
+        } as never,
+        authorized as never,
+      ),
+    ).rejects.toThrow(/does not match the requested status filter/);
+
+    const otherProjectCursor = `v1.${Buffer.from(
+      JSON.stringify({
+        v: 1,
+        versionId: otherWorld.baseId,
+        afterId: expectedAllPostIds[94]!,
+        afterPlanIndex: 94,
+        afterDate: "2026-06-15",
+        afterTime: "09:00",
+        from: "2026-06-15",
+        to: "2026-06-15",
+      }),
+      "utf8",
+    ).toString("base64url")}`;
     await expect(
       executeCmoRead(
         {
@@ -4844,7 +4922,7 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
           sessionId,
           toolCallId: "rc-96-other-project-cursor",
           capability: "read_calendar",
-          input: { ...baseFilter, cursor: `v1:${otherWorld.baseId}:95` },
+          input: { cursor: otherProjectCursor },
         } as never,
         authorized as never,
       ),
