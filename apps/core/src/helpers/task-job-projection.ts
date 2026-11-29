@@ -11,17 +11,33 @@ import type { JobWithListSummaryRelations } from "@sokosumi/database/types/job";
 
 import { loadJobSharedRelations } from "@/helpers/job";
 import { usesSharedMainnetJobs } from "@/helpers/job-projection";
+import {
+  taskEventReadInclude,
+  withTaskEventTransactions,
+} from "@/helpers/task-event-transactions";
 import type { NetworkScope } from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { type taskInclude, taskListInclude } from "@/types/task";
 
 export function taskJobProjectionInclude<
-  I extends { jobs: typeof taskInclude.jobs },
+  I extends {
+    jobs: typeof taskInclude.jobs;
+    events: typeof taskInclude.events;
+  },
 >(
   include: I,
   scope: NetworkScope | null,
 ): Omit<I, "jobs"> & { jobs: I["jobs"] | false } {
   if (usesSharedMainnetJobs(scope)) return include;
-  return { ...include, jobs: false };
+  return {
+    ...include,
+    // The events' debits are read by `withTaskResponseJobs` on the split layout.
+    events: {
+      ...include.events,
+      include: taskEventReadInclude(include.events.include),
+    },
+    jobs: false,
+  };
 }
 
 export function taskListJobProjectionInclude(scope: NetworkScope | null) {
@@ -137,19 +153,35 @@ async function readSplitTaskJobs(
 type JobProjection = { jobs: JobWithListSummaryRelations[] };
 type WithJobs<T> = Omit<T, "jobs"> & JobProjection;
 
+type TaskEvents = {
+  events?: { transactionId: string | null; network: string | null }[];
+};
+
+/** On the split layout, load the debits that count toward the Task's credits. */
+async function withSplitEventDebits<T extends TaskEvents>(
+  task: T,
+  tx?: SharedDb,
+): Promise<T> {
+  if (!task.events) return task;
+  return {
+    ...task,
+    events: await withTaskEventTransactions(tx ?? prisma, task.events),
+  };
+}
+
 export async function withTaskResponseJobs<
-  T extends TaskPlacement & { id: string; jobs?: Job[] },
+  T extends TaskPlacement & TaskEvents & { id: string; jobs?: Job[] },
 >(task: T, scope: NetworkScope | null, tx?: SharedDb): Promise<WithJobs<T>> {
   // Prisma infers bare Job rows when a relation include can also be false.
   if (usesSharedMainnetJobs(scope)) {
     return task as T & JobProjection;
   }
   const jobs = scope ? await readSplitTaskJobs(scope, task.id, task, tx) : [];
-  return { ...task, jobs };
+  return { ...(await withSplitEventDebits(task, tx)), jobs };
 }
 
 export async function readWorkspaceMoveTaskResponse<
-  T extends { id: string; jobs?: Job[] },
+  T extends TaskEvents & { id: string; jobs?: Job[] },
 >(
   scope: NetworkScope | null,
   tx: SharedDb,
@@ -160,5 +192,5 @@ export async function readWorkspaceMoveTaskResponse<
     return read() as Promise<T & JobProjection>;
   }
   const jobs = scope ? await readSplitTaskJobs(scope, taskId, null, tx) : [];
-  return { ...(await read()), jobs };
+  return { ...(await withSplitEventDebits(await read(), tx)), jobs };
 }
