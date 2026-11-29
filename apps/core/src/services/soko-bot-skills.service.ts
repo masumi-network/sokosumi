@@ -1,6 +1,7 @@
 import { getEnv } from "@/config/env";
 import { ME_SOKO_BOT, memberSokoBot } from "@/helpers/soko-bot-resolver";
 import prisma from "@/lib/db/prisma";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
 
 const GITHUB_API = "https://api.github.com";
 const GITHUB_RAW = "https://raw.githubusercontent.com";
@@ -89,7 +90,27 @@ export function parseSkillSource(raw: string): ParsedSkillSource {
   return { owner, repo, ref, path, skillName: skillName ?? null };
 }
 
+/**
+ * The eval world's skills.sh and GitHub, for a lane's turn: never fetched.
+ * Its "not found" becomes the error the real source gives.
+ */
+async function inEvalWorld<T>(
+  answer: (world: typeof import("./evals/eval-skills-world")) => T,
+): Promise<T | undefined> {
+  if (!evalWorldWorkspace()) return undefined;
+  const world = await import("./evals/eval-skills-world");
+  try {
+    return answer(world);
+  } catch (error) {
+    if (error instanceof world.EvalSkillNotFound)
+      throw new SokoBotSkillError(error.message);
+    throw error;
+  }
+}
+
 async function githubJson<T>(url: string): Promise<T> {
+  const evalAnswer = await inEvalWorld((world) => world.evalGithubJson(url));
+  if (evalAnswer !== undefined) return evalAnswer as T;
   const token = getEnv().GITHUB_TOKEN;
   const response = await fetch(url, {
     headers: {
@@ -117,6 +138,10 @@ export async function rawFile(
   ref: string,
   path: string,
 ) {
+  const evalAnswer = await inEvalWorld((world) =>
+    world.evalRawFile(owner, repo, ref, path),
+  );
+  if (evalAnswer !== undefined) return evalAnswer;
   const response = await fetch(
     `${GITHUB_RAW}/${owner}/${repo}/${ref}/${path}`,
     {
@@ -330,6 +355,17 @@ let browseCache: {
  * browse the popular ones; search covers the rest.
  */
 export async function browseSkillsSh(page: number) {
+  // An eval lane browses the fixed catalog, never the shared cache.
+  const evalItems = await inEvalWorld((world) => world.evalSkillsLeaderboard());
+  if (evalItems) {
+    const start = Math.max(0, page) * BROWSE_PAGE_SIZE;
+    return {
+      page,
+      pageSize: BROWSE_PAGE_SIZE,
+      total: evalItems.length,
+      items: evalItems.slice(start, start + BROWSE_PAGE_SIZE),
+    };
+  }
   if (!browseCache || Date.now() - browseCache.at > BROWSE_CACHE_MS) {
     const response = await fetch("https://www.skills.sh/", {
       headers: {
@@ -373,6 +409,10 @@ export async function browseSkillsSh(page: number) {
 
 /** skills.sh search, proxied so the browser never talks to it directly. */
 export async function searchSkillsSh(query: string) {
+  const evalResults = await inEvalWorld((world) =>
+    world.evalSkillsSearch(query),
+  );
+  if (evalResults) return evalResults;
   const url = new URL("/api/search", SKILLS_SH);
   url.searchParams.set("q", query.slice(0, 100));
   url.searchParams.set("limit", "10");
