@@ -276,6 +276,21 @@ describe("Site while Cuso reads", () => {
       "done",
       "working",
     ]);
+
+    const failedRetryWithSavedSections = site(
+      reading({
+        work: work("research", {
+          status: "failed",
+          sectionsSaved: 3,
+          steps: [],
+        }),
+      }),
+    );
+    expect(checklistStates(failedRetryWithSavedSections)).toEqual([
+      "done",
+      "done",
+      "next",
+    ]);
   });
 
   it("asks the questions once the read lands, with Skip", () => {

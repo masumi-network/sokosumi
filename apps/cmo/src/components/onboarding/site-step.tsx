@@ -159,9 +159,11 @@ export function SiteStep({
     state:
       brain && !running
         ? ("done" as const)
-        : running && brainStarted
+        : brainStarted
           ? at === items.length - 1
-            ? ("working" as const)
+            ? running
+              ? ("working" as const)
+              : ("next" as const)
             : ("done" as const)
           : item.state,
   }));
