@@ -531,6 +531,28 @@ describe("routeCandidatesForTurn & buildRouteDecisionReceipt", () => {
       "HIRE_AGENT",
     );
     expect(gen2LowConfOfflineExport.unobservedAtExecution).toEqual([]);
+
+    // Historical 2a84e8c5cc non-hire receipt that observed an offline
+    // marketplace (availableAtExecution omits HIRE_AGENT, unobservedAtExecution
+    // omitted) preserves that observed absence on fresh DB export (parity with
+    // JSONL load).
+    const gen2NonHireOffline = {
+      ...legacyNonHireReceipt,
+      receiptId: "rcpt_gen2_2a84_non_hire_offline",
+      validation: {
+        status: "valid" as const,
+        availableAtExecution: (
+          observedTrueReceipt.validation.availableAtExecution ?? []
+        ).filter((id) => id !== "HIRE_AGENT"),
+        checkedAt: observedTrueReceipt.validation.checkedAt,
+      },
+    };
+    const gen2NonHireOfflineExport =
+      receiptToReplayScenario(gen2NonHireOffline);
+    expect(gen2NonHireOfflineExport.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(gen2NonHireOfflineExport.unobservedAtExecution).toEqual([]);
   });
 
   it("keeps raw decision receipts out of model-visible getContext / refresh_context results", async () => {

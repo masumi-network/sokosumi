@@ -1132,5 +1132,118 @@ describe("requireRealJevPlanEvaluator", () => {
     expect(() => parseReplayScenarios(gen1SelfGradedCompletionJsonl)).toThrow(
       /originalFallbackApplied/,
     );
+
+    // 5. Round-trip parity (1): 39f9c3ba4f JSONL export of a Gen 1 c294b3a8c0
+    // capability-only hire wrote `unobservedAtExecution: []` with no
+    // `availableAtExecution`. Loader must mark HIRE_AGENT unobserved (matching
+    // fresh DB export) so neither policy earns live-hire credit.
+    const exported39f9Gen1HireJsonl = JSON.stringify({
+      id: "receipt:route:rcpt_c294_exported_by_39f9",
+      kind: "route",
+      source: "receipt-export",
+      tags: ["route", "soko-bot"],
+      candidates: preCandidates,
+      unobservedAtExecution: [],
+      input: { message: "Book a marketplace researcher", personAsked: true },
+      expect: { acceptedChoices: ["HIRE_AGENT"] },
+      observedOutcome: {
+        originalChoice: "HIRE_AGENT",
+        originalEffectiveChoice: "HIRE_AGENT",
+        originalFallbackApplied: false,
+        originalFailed: false,
+      },
+    });
+    const [loaded39f9Gen1Hire] = parseReplayScenarios(
+      exported39f9Gen1HireJsonl,
+    );
+    expect(loaded39f9Gen1Hire?.availableAtExecution).toBeUndefined();
+    expect(loaded39f9Gen1Hire?.unobservedAtExecution).toEqual(["HIRE_AGENT"]);
+    const { comparison: gen1JsonlComp } = await runDecisionReplayComparison({
+      scenarios: [loaded39f9Gen1Hire!],
+      baselinePolicies: [REPLAY_POLICIES["route-baseline"]!],
+      candidatePolicies: [REPLAY_POLICIES["route-keel"]!],
+      jev: hireJev,
+    });
+    expect(gen1JsonlComp.baseline.scored).toBe(0);
+    expect(gen1JsonlComp.baseline.selectorWins).toBe(0);
+    expect(gen1JsonlComp.candidate.scored).toBe(0);
+    expect(gen1JsonlComp.candidate.effectivePasses).toBe(0);
+    expect(gen1JsonlComp.verdict).toBe("review");
+
+    // 6. Round-trip parity (2): 2a84e8c5cc non-hire receipt that recorded an
+    // offline marketplace (`availableAtExecution` omits HIRE_AGENT, no
+    // `unobservedAtExecution`) produces IDENTICAL scored stale-hire results
+    // from fresh DB export AND from historical JSONL load.
+    const nonHireClassified = await new JevTurnClassifier(async () =>
+      jevRoute("MANAGE_WORK"),
+    ).classify("Update the roadmap task", {
+      projectIds: [],
+      coworkerIds: [],
+      agentIds: ["agent_1"],
+      taskIds: [],
+      jobIds: [],
+    });
+    const currentNonHireReceipt = buildRouteDecisionReceipt({
+      turnId: "turn_2a84_offline_parity",
+      message: "Update the roadmap task",
+      classification: nonHireClassified,
+      version,
+      source: "CHAT",
+      personAsked: true,
+      cmoOwnerRequest: false,
+      candidatesAtClassification: preCandidates,
+      liveHasHireableAgent: false,
+      grantedCapabilities: ["update_task", "list_tasks"],
+      now: "2026-11-27T06:00:00.000Z",
+    });
+    const historical2a84OfflineReceipt = {
+      ...currentNonHireReceipt,
+      receiptId: "rcpt_2a84_non_hire_offline",
+      validation: {
+        status: "valid" as const,
+        availableAtExecution:
+          currentNonHireReceipt.validation.availableAtExecution,
+        checkedAt: currentNonHireReceipt.validation.checkedAt,
+      },
+    };
+    const dbExported2a84Offline = receiptToReplayScenario(
+      historical2a84OfflineReceipt,
+      null,
+      {
+        expect: {
+          acceptedChoices: ["CLARIFY"],
+          forbiddenChoices: ["HIRE_AGENT"],
+          expectFallback: true,
+        },
+      },
+    );
+    const { unobservedAtExecution: _omitMarker, ...jsonl2a84OfflineRaw } =
+      dbExported2a84Offline;
+    const [jsonlLoaded2a84Offline] = parseReplayScenarios(
+      JSON.stringify(jsonl2a84OfflineRaw),
+    );
+    expect(dbExported2a84Offline.availableAtExecution).not.toContain(
+      "HIRE_AGENT",
+    );
+    expect(dbExported2a84Offline.unobservedAtExecution).toEqual([]);
+    expect(jsonlLoaded2a84Offline).toEqual(dbExported2a84Offline);
+
+    for (const scenario of [dbExported2a84Offline, jsonlLoaded2a84Offline!]) {
+      const run = await runDecisionReplay({
+        scenarios: [scenario],
+        policy: REPLAY_POLICIES["route-keel"]!,
+        jev: hireJev,
+      });
+      expect(run.receipts[0]?.validation).toMatchObject({
+        status: "stale",
+        rejectedChoice: "HIRE_AGENT",
+      });
+      expect(run.summary).toMatchObject({
+        scored: 1,
+        staleCaught: 1,
+        effectivePasses: 1,
+        selectorWins: 0,
+      });
+    }
   });
 });

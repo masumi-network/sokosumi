@@ -543,11 +543,14 @@ export function receiptToReplayScenario(
   // unavailability.
   //
   // Gen 2 receipts (9627255aad / 2a84e8c5cc) always populated
-  // `availableAtExecution` and queried the live marketplace iff `choice` or
-  // `effectiveChoice` was `HIRE_AGENT` (including low-confidence abstentions
-  // where raw `HIRE_AGENT` fell back to `CLARIFY`), saving the exact live
-  // result in `availableAtExecution`. Non-hire Gen 2 turns never checked the
-  // marketplace, so `HIRE_AGENT` on them must be stripped and marked unknown.
+  // `availableAtExecution` and queried the live marketplace whenever `choice`
+  // or `effectiveChoice` was `HIRE_AGENT` (including low-confidence abstentions
+  // where raw `HIRE_AGENT` fell back to `CLARIFY`), or whenever `2a84e8c5cc`
+  // explicitly observed an offline marketplace on a non-hire turn (recording
+  // the absence of `HIRE_AGENT` in `availableAtExecution`). Non-hire Gen 2
+  // turns that still included `HIRE_AGENT` in `availableAtExecution` never
+  // checked the marketplace, so `HIRE_AGENT` on them must be stripped and
+  // marked unknown.
   const gen1ProvenStaleHire =
     !hasRecordedAvailability &&
     receipt.validation.status === "stale" &&
@@ -558,7 +561,8 @@ export function receiptToReplayScenario(
     (receipt.choice === "HIRE_AGENT" ||
       receipt.fallback.effectiveChoice === "HIRE_AGENT" ||
       (receipt.validation.status === "stale" &&
-        receipt.validation.rejectedChoice === "HIRE_AGENT"));
+        receipt.validation.rejectedChoice === "HIRE_AGENT") ||
+      !(receipt.validation.availableAtExecution ?? []).includes("HIRE_AGENT"));
   const legacyUnobservedHire =
     !hasCompleteDispatchObservations &&
     hireOffered &&
@@ -584,9 +588,16 @@ export function receiptToReplayScenario(
       : undefined;
   // Preserve explicit empty `unobservedAtExecution: []` markers on exported
   // scenarios so freshly verified exports stay distinguishable from legacy
-  // pre-marker JSONL exports when loaded via `--scenarios`.
+  // pre-marker JSONL exports when loaded via `--scenarios`, while never
+  // treating an offered `HIRE_AGENT` as observed when `availableAtExecution`
+  // is absent.
   const unobservedAtExecution = hasCompleteDispatchObservations
-    ? [...(receipt.validation.unobservedAtExecution ?? [])]
+    ? !hasRecordedAvailability &&
+      hireOffered &&
+      !gen1ProvenStaleHire &&
+      !(receipt.validation.unobservedAtExecution ?? []).includes("HIRE_AGENT")
+      ? [...(receipt.validation.unobservedAtExecution ?? []), "HIRE_AGENT"]
+      : [...(receipt.validation.unobservedAtExecution ?? [])]
     : legacyUnobservedHire
       ? ["HIRE_AGENT"]
       : hireOffered

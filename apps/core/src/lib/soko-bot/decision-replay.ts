@@ -122,10 +122,7 @@ function normalizeLoadedReplayScenario(
       `Legacy receipt-export scenario "${scenario.id}" omits observedOutcome.originalFallbackApplied and may carry a self-graded expect label; re-export from the database and attach independent labels.`,
     );
   }
-  if (
-    scenario.unobservedAtExecution !== undefined ||
-    scenario.kind !== "route"
-  ) {
+  if (scenario.kind !== "route") {
     return scenario;
   }
   const hireOffered = scenario.candidates.some(
@@ -133,6 +130,25 @@ function normalizeLoadedReplayScenario(
   );
   if (!hireOffered) return scenario;
   const hasRecordedAvailability = scenario.availableAtExecution !== undefined;
+  if (scenario.unobservedAtExecution !== undefined) {
+    // Earlier 39f9c3ba4f JSONL exports of Gen 1 capability-only hire receipts
+    // wrote `unobservedAtExecution: []` without any `availableAtExecution`
+    // dispatch list. Never trust an empty observation marker for an offered
+    // `HIRE_AGENT` when no dispatch availability list exists.
+    if (
+      !hasRecordedAvailability &&
+      !scenario.unobservedAtExecution.includes("HIRE_AGENT")
+    ) {
+      return {
+        ...scenario,
+        unobservedAtExecution: [
+          ...scenario.unobservedAtExecution,
+          "HIRE_AGENT",
+        ],
+      };
+    }
+    return scenario;
+  }
   const gen2CheckedHire =
     !isLegacyGen1Export &&
     hasRecordedAvailability &&
