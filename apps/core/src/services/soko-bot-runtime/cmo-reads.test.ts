@@ -1191,5 +1191,240 @@ describe("executeCmoRead", () => {
     )) as DupRangePage;
     expect(bigDupPage2.pieces.map((p) => p.title)).toEqual(["Small Release 2"]);
     expect(bigDupPage2.more).toBeUndefined();
+
+    // Reordering [Release 95, Release 96] -> [Release 96, Release 95] under the
+    // same planning ID in the same saved proposal changes idsDigest and fails closed.
+    const reorderedDupEntries = [...dupBoundaryEntries];
+    [reorderedDupEntries[94], reorderedDupEntries[95]] = [
+      reorderedDupEntries[95]!,
+      reorderedDupEntries[94]!,
+    ];
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: reorderedDupEntries,
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: page1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Oversized second occurrence sharing an ID with a short first occurrence:
+    // chunk continuation pins (targetId, targetOccurrence, versionId, approvedAtMs, idsDigest, fields)
+    // so chunk 2 reads occurrence 1's remaining content instead of occurrence 0.
+    const shortDup = {
+      ...dupBoundaryEntries[0]!,
+      id: "dup-short-then-big",
+      title: "Short First",
+    };
+    const hugeDup = {
+      ...dupBoundaryEntries[1]!,
+      id: "dup-short-then-big",
+      title: "Huge Second",
+      format: "carousel",
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"多语言定价轮播详情".repeat(120)} ${i === 9 ? "尾页价格$29" : ""}`,
+      ),
+    };
+    const trailingEntry = {
+      ...dupBoundaryEntries[2]!,
+      id: "z-after-dup",
+      title: "Trailing Third",
+    };
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [shortDup, hugeDup, trailingEntry],
+    });
+
+    type ChunkedDupPage = {
+      strategy: { versionId?: string; approved: boolean };
+      from?: string;
+      to?: string;
+      ids?: string[];
+      pieces: {
+        id: string;
+        title?: string;
+        partial?: boolean;
+        offset?: number;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      note?: string;
+    };
+
+    const rangeShortPage = (await executeCmoRead(
+      call("read_calendar", {
+        from: "2026-12-08",
+        to: "2026-12-08",
+        fields: ["title", "slides"],
+      }),
+      authorized(),
+      NOW,
+    )) as ChunkedDupPage;
+    expect(rangeShortPage.pieces).toEqual([
+      { id: "dup-short-then-big", title: "Short First" },
+    ]);
+    expect(rangeShortPage.more).toBe(2);
+    expect(rangeShortPage.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const chunk1Page = (await executeCmoRead(
+      call("read_calendar", { cursor: rangeShortPage.nextCursor }),
+      authorized(),
+      NOW,
+    )) as ChunkedDupPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(chunk1Page), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(chunk1Page.pieces[0]?.partial).toBe(true);
+    expect(chunk1Page.pieces[0]?.offset).toBe(0);
+    expect(chunk1Page.pieces[0]?.nextOffset).toBeGreaterThan(0);
+    expect(chunk1Page.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(chunk1Page.note).toContain(
+      `cursor: "${chunk1Page.pieces[0]!.nextCursor}"`,
+    );
+    expect(chunk1Page.more).toBe(1);
+    expect(chunk1Page.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Conflicting fields or offset with a chunk cursor fail closed.
+    await expect(
+      executeCmoRead(
+        call("read_calendar", {
+          cursor: chunk1Page.pieces[0]!.nextCursor,
+          fields: ["brief"],
+        }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/does not match the requested fields projection/);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", {
+          cursor: chunk1Page.pieces[0]!.nextCursor,
+          offset: 1,
+        }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/does not match the requested offset/);
+
+    // Follow advertised chunk cursor to reconstruct occurrence 1's projected fields verbatim.
+    const reconstructedChunks = [chunk1Page.pieces[0]!.chunk!];
+    let nextChunkCursor = chunk1Page.pieces[0]!.nextCursor;
+    let lastRangeCursor = chunk1Page.nextCursor;
+    let chunkSteps = 1;
+    while (nextChunkCursor && chunkSteps < 12) {
+      chunkSteps += 1;
+      const nextPart = (await executeCmoRead(
+        call("read_calendar", { cursor: nextChunkCursor }),
+        authorized(),
+        NOW,
+      )) as ChunkedDupPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(nextPart), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(nextPart.strategy.versionId).toBe(versionId);
+      expect(nextPart.from).toBe("2026-12-08");
+      expect(nextPart.to).toBe("2026-12-08");
+      expect(nextPart.pieces[0]?.partial).toBe(true);
+      expect(nextPart.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+      expect(nextPart.pieces[0]?.chunk?.isWellFormed()).toBe(true);
+      reconstructedChunks.push(nextPart.pieces[0]!.chunk!);
+      nextChunkCursor = nextPart.pieces[0]!.nextCursor;
+      lastRangeCursor = nextPart.nextCursor;
+    }
+    expect(chunkSteps).toBeGreaterThan(1);
+    expect(nextChunkCursor).toBeUndefined();
+    const reconstructedHuge = JSON.parse(reconstructedChunks.join("")) as {
+      id: string;
+      title: string;
+      slides: string[];
+    };
+    expect(reconstructedHuge).toEqual({
+      id: "dup-short-then-big",
+      title: "Huge Second",
+      slides: hugeDup.slides,
+    });
+
+    // Top-level range cursor on the final chunk advances to the trailing piece.
+    const trailingPage = (await executeCmoRead(
+      call("read_calendar", { cursor: lastRangeCursor }),
+      authorized(),
+      NOW,
+    )) as ChunkedDupPage;
+    expect(trailingPage.pieces).toEqual([
+      { id: "z-after-dup", title: "Trailing Third" },
+    ]);
+    expect(trailingPage.more).toBeUndefined();
+
+    // Mutating occurrence 1 mid-chunk fails closed instead of splicing mismatched JSON.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [
+        shortDup,
+        { ...hugeDup, title: "Mutated Huge Second" },
+        trailingEntry,
+      ],
+    });
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: chunk1Page.pieces[0]!.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Exact-ID read with duplicate IDs ([shortDup, hugeDup]) also reaches both occurrences.
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: [shortDup, hugeDup, trailingEntry],
+    });
+    const idsPage1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ["dup-short-then-big"] }),
+      authorized(),
+      NOW,
+    )) as ChunkedDupPage;
+    expect(idsPage1.pieces.map((p) => p.title)).toEqual(["Short First"]);
+    expect(idsPage1.more).toBe(1);
+    expect(idsPage1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const idsChunk1 = (await executeCmoRead(
+      call("read_calendar", { cursor: idsPage1.nextCursor }),
+      authorized(),
+      NOW,
+    )) as ChunkedDupPage;
+    expect(idsChunk1.pieces[0]?.partial).toBe(true);
+    expect(idsChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    const idsChunks = [idsChunk1.pieces[0]!.chunk!];
+    let idsNextChunk = idsChunk1.pieces[0]!.nextCursor;
+    let idsSteps = 1;
+    while (idsNextChunk && idsSteps < 12) {
+      idsSteps += 1;
+      const part = (await executeCmoRead(
+        call("read_calendar", { cursor: idsNextChunk }),
+        authorized(),
+        NOW,
+      )) as ChunkedDupPage;
+      expect(part.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+      idsChunks.push(part.pieces[0]!.chunk!);
+      idsNextChunk = part.pieces[0]!.nextCursor;
+    }
+    expect(idsNextChunk).toBeUndefined();
+    const reconstructedFromIds = JSON.parse(
+      idsChunks.join(""),
+    ) as typeof hugeDup;
+    expect(reconstructedFromIds.title).toBe("Huge Second");
+    expect(reconstructedFromIds.slides[9]).toContain("尾页价格$29");
   });
 });

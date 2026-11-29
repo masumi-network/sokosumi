@@ -5148,4 +5148,376 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
       ),
     ).rejects.toThrow(/No strategy version with this id exists/);
   });
+
+  it("pins oversized duplicate-ID chunk continuation to exact occurrence and detects same-ID reorders on PG16", async () => {
+    const world = await seed();
+    const chunkDay = day(12);
+    const reorderDay = day(13);
+
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage:
+          "Read oversized duplicate-ID proposal pieces and reordered duplicates.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+        intentId: null,
+        intentRevision: 0,
+      },
+      askedByKind: "OWNER" as const,
+      toolCallLimit: 30,
+    };
+    const runtimeOps = {
+      authorize: async () => authorized,
+      executeAuthorizedTool: (
+        toolInput: Parameters<typeof executeCmoRead>[0],
+      ) => executeCmoRead(toolInput, authorized as never),
+    };
+    const sessionId = randomUUID();
+
+    // (1) Oversized second occurrence sharing an ID with a short first occurrence.
+    const dupId = "dup-chunk-shared";
+    const shortFirst: CmoCalendarEntry = {
+      id: dupId,
+      date: chunkDay,
+      time: "09:00",
+      channel: "instagram",
+      format: "post",
+      title: "Short First Piece",
+      pillar: "Launches",
+      status: "idea",
+      brief: "Short brief",
+    };
+    const hugeSecond: CmoCalendarEntry = {
+      id: dupId,
+      date: chunkDay,
+      time: "09:00",
+      channel: "instagram",
+      format: "carousel",
+      title: "Huge Second Carousel",
+      pillar: "Launches",
+      status: "idea",
+      brief: `Detailed multilingual launch carousel $29/mo ${"详细轮播文案说明".repeat(220)}`,
+      visual: `多语言视觉设计描述 ${"品牌视觉规范细节".repeat(220)}`,
+      draft: `Carousel caption: ${"完整多语言说明文案".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(40)}${i === 9 ? " 尾部定价$29" : ""}`,
+      ),
+    };
+    expect(
+      Buffer.byteLength(JSON.stringify(hugeSecond), "utf8"),
+    ).toBeGreaterThan(CMO_READ_CAP_BYTES);
+    const afterPiece: CmoCalendarEntry = {
+      id: "z-after-dup",
+      date: chunkDay,
+      time: "09:00",
+      channel: "instagram",
+      format: "post",
+      title: "After Duplicate Piece",
+      pillar: "Launches",
+      status: "idea",
+      brief: "Trailing entry",
+    };
+    const chunkProposal = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: [shortFirst, hugeSecond, afterPiece] },
+      { part: "patch", baseVersionId: world.baseId },
+    );
+
+    type ChunkPage = {
+      strategy: { versionId?: string; approved: boolean };
+      from?: string;
+      to?: string;
+      pieces: {
+        id: string;
+        title?: string;
+        partial?: boolean;
+        offset?: number;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      note?: string;
+    };
+
+    const rangePage1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-dup-chunk-range-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: chunkProposal.id,
+          from: chunkDay,
+          to: chunkDay,
+          fields: ["title", "brief", "draft", "slides"],
+        },
+      } as never,
+    )) as ChunkPage;
+    expect(rangePage1.pieces).toEqual([
+      { id: dupId, title: "Short First Piece", brief: "Short brief" },
+    ]);
+    expect(rangePage1.more).toBe(2);
+
+    const chunk1Call = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-dup-chunk-range-2",
+      capability: "read_calendar" as const,
+      input: { cursor: rangePage1.nextCursor },
+    };
+    const chunk1 = (await executeTool(
+      runtimeOps as never,
+      chunk1Call as never,
+    )) as ChunkPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(chunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(chunk1.pieces[0]?.partial).toBe(true);
+    expect(chunk1.pieces[0]?.offset).toBe(0);
+    expect(chunk1.pieces[0]?.nextOffset).toBeGreaterThan(0);
+    expect(chunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(chunk1.note).toContain(`cursor: "${chunk1.pieces[0]!.nextCursor}"`);
+    expect(await executeTool(runtimeOps as never, chunk1Call as never)).toEqual(
+      chunk1,
+    );
+
+    const collectedChunks = [chunk1.pieces[0]!.chunk!];
+    let chunkCursor = chunk1.pieces[0]!.nextCursor;
+    let rangeContinuation = chunk1.nextCursor;
+    let chunkIndex = 1;
+    while (chunkCursor && chunkIndex < 12) {
+      chunkIndex += 1;
+      const nextChunkCall = {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: `rc-dup-chunk-part-${chunkIndex}`,
+        capability: "read_calendar" as const,
+        input: { cursor: chunkCursor },
+      };
+      const nextChunk = (await executeTool(
+        runtimeOps as never,
+        nextChunkCall as never,
+      )) as ChunkPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(nextChunk), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(nextChunk.strategy.versionId).toBe(chunkProposal.id);
+      expect(nextChunk.pieces[0]?.partial).toBe(true);
+      expect(nextChunk.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+      if (chunkIndex === 2) {
+        expect(
+          await executeTool(runtimeOps as never, nextChunkCall as never),
+        ).toEqual(nextChunk);
+      }
+      collectedChunks.push(nextChunk.pieces[0]!.chunk!);
+      chunkCursor = nextChunk.pieces[0]!.nextCursor;
+      rangeContinuation = nextChunk.nextCursor;
+    }
+    expect(chunkIndex).toBeGreaterThan(1);
+    expect(chunkCursor).toBeUndefined();
+    const reconstructedHuge = JSON.parse(collectedChunks.join("")) as {
+      id: string;
+      title: string;
+      brief: string;
+      draft: string;
+      slides: string[];
+    };
+    expect(reconstructedHuge).toEqual({
+      id: dupId,
+      title: "Huge Second Carousel",
+      brief: hugeSecond.brief,
+      draft: hugeSecond.draft,
+      slides: hugeSecond.slides,
+    });
+
+    const trailingPage = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-dup-chunk-trailing",
+        capability: "read_calendar" as const,
+        input: { cursor: rangeContinuation },
+      } as never,
+    )) as ChunkPage;
+    expect(trailingPage.pieces).toEqual([
+      {
+        id: "z-after-dup",
+        title: "After Duplicate Piece",
+        brief: "Trailing entry",
+      },
+    ]);
+    expect(trailingPage.more).toBeUndefined();
+
+    // (2) Reordering [Release 95, Release 96] -> [Release 96, Release 95] under
+    // one planning ID in the same saved proposal fails closed requesting a restart.
+    const reorderEntries: CmoCalendarEntry[] = Array.from(
+      { length: 96 },
+      (_, i) => ({
+        id:
+          i >= 94
+            ? "dup-reorder-shared"
+            : `dup-reorder-${String(i + 1).padStart(2, "0")}`,
+        date: reorderDay,
+        time: "09:00",
+        channel: "x",
+        format: "post",
+        title: `Release ${i + 1}`,
+        pillar: "Launches",
+        status: "idea",
+        brief: `Reorder brief ${i + 1}`,
+      }),
+    );
+    const reorderProposal = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      { calendar: reorderEntries },
+      { part: "patch", baseVersionId: world.baseId },
+    );
+    const reorderPage1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-dup-reorder-page-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: reorderProposal.id,
+          from: reorderDay,
+          to: reorderDay,
+          network: "x",
+          pillar: "Launches",
+          status: "idea",
+          fields: ["id", "title"],
+        },
+      } as never,
+    )) as ChunkPage;
+    expect(reorderPage1.pieces).toHaveLength(95);
+    expect(reorderPage1.pieces[94]).toEqual({
+      id: "dup-reorder-shared",
+      title: "Release 95",
+    });
+    expect(reorderPage1.more).toBe(1);
+
+    // Swap the two same-ID entries in-place inside the same saved proposal.
+    const storedProposal = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: reorderProposal.id },
+      select: { plan: true },
+    });
+    const parsedProposal = marketingStrategyPlanSchema.parse(
+      storedProposal.plan,
+    );
+    const dupIndexes = parsedProposal.calendar
+      .map((entry, idx) => (entry.id === "dup-reorder-shared" ? idx : -1))
+      .filter((idx) => idx >= 0);
+    expect(dupIndexes).toHaveLength(2);
+    const swappedCalendar = [...parsedProposal.calendar];
+    [swappedCalendar[dupIndexes[0]!], swappedCalendar[dupIndexes[1]!]] = [
+      swappedCalendar[dupIndexes[1]!]!,
+      swappedCalendar[dupIndexes[0]!]!,
+    ];
+    await prisma.marketingStrategy.update({
+      where: { id: reorderProposal.id },
+      data: {
+        plan: jsonInput({ ...parsedProposal, calendar: swappedCalendar }),
+      },
+    });
+
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-dup-reorder-page-2-stale",
+          capability: "read_calendar" as const,
+          input: { cursor: reorderPage1.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Restarting without cursor reads all 96 pieces cleanly (Release 96 then Release 95).
+    const restartedPage1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-dup-reorder-restart-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: reorderProposal.id,
+          from: reorderDay,
+          to: reorderDay,
+          network: "x",
+          pillar: "Launches",
+          status: "idea",
+          fields: ["id", "title"],
+        },
+      } as never,
+    )) as ChunkPage;
+    expect(restartedPage1.pieces[94]).toEqual({
+      id: "dup-reorder-shared",
+      title: "Release 96",
+    });
+    const restartedPage2 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-dup-reorder-restart-2",
+        capability: "read_calendar" as const,
+        input: { cursor: restartedPage1.nextCursor },
+      } as never,
+    )) as ChunkPage;
+    expect(restartedPage2.pieces).toEqual([
+      { id: "dup-reorder-shared", title: "Release 95" },
+    ]);
+    expect(restartedPage2.more).toBeUndefined();
+  });
 });

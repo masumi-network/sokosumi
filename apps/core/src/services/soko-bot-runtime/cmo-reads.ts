@@ -47,7 +47,7 @@ const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
 const CALENDAR_CURSOR_PREFIX = "v1.";
 
-const calendarCursorPayloadSchema = z
+const rangeCursorPayloadSchema = z
   .object({
     v: z.literal(1),
     versionId: z.string().uuid(),
@@ -64,21 +64,104 @@ const calendarCursorPayloadSchema = z
   })
   .strict();
 
+const chunkCursorPayloadSchema = z
+  .object({
+    v: z.literal(1),
+    kind: z.literal("chunk"),
+    versionId: z.string().uuid(),
+    approvedAtMs: z.number().int().nullable(),
+    idsDigest: z.string().min(16).max(64),
+    targetId: z.string().min(1).max(64),
+    targetOccurrence: z.number().int().nonnegative(),
+    targetDigest: z.string().min(16).max(64),
+    offset: z.number().int().nonnegative(),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    network: z.string().trim().min(1).max(40).optional(),
+    pillar: z.string().trim().min(1).max(80).optional(),
+    status: z.string().trim().min(1).max(40).optional(),
+    fields: z.array(z.string().trim().min(1).max(40)).min(1).max(20).optional(),
+  })
+  .strict()
+  .refine(
+    (payload) => (payload.from === undefined) === (payload.to === undefined),
+    "from and to must be paired",
+  );
+
+const idsCursorPayloadSchema = z
+  .object({
+    v: z.literal(1),
+    kind: z.literal("ids"),
+    versionId: z.string().uuid(),
+    approvedAtMs: z.number().int().nullable(),
+    idsDigest: z.string().min(16).max(64),
+    ids: z.array(z.string().trim().min(1).max(64)).min(1).max(40),
+    afterPlanIndex: z.number().int().nonnegative(),
+    network: z.string().trim().min(1).max(40).optional(),
+    pillar: z.string().trim().min(1).max(80).optional(),
+    status: z.string().trim().min(1).max(40).optional(),
+    fields: z.array(z.string().trim().min(1).max(40)).min(1).max(20).optional(),
+  })
+  .strict();
+
+const calendarCursorPayloadSchema = z.union([
+  rangeCursorPayloadSchema,
+  chunkCursorPayloadSchema,
+  idsCursorPayloadSchema,
+]);
+
 type CalendarCursorPayload = z.infer<typeof calendarCursorPayloadSchema>;
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value
+      .map((item) => (item === undefined ? "null" : canonicalJson(item)))
+      .join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, val]) => val !== undefined)
+    .sort(([left], [right]) => compareCodeUnits(left, right));
+  return `{${entries
+    .map(([key, val]) => `${JSON.stringify(key)}:${canonicalJson(val)}`)
+    .join(",")}}`;
+}
+
+function contentDigest(raw: string): string {
+  return createHash("sha256").update(raw).digest("base64url").slice(0, 16);
+}
+
 /**
- * Compact digest of the sorted calendar entry IDs: invariant to date, time,
- * status, caption, and media edits, while immediately detecting approval /
- * replacement namespace flips (`planId <-> SocialPost UUID`) or added/removed/
- * newly materialized entries.
+ * Compact digest of the sorted calendar entry IDs: unique-ID entries hash only
+ * their `id` (staying 100% invariant to live SocialPost reschedules, caption,
+ * status, and media edits), while duplicate-ID entries include each
+ * occurrence's canonical content fingerprint so relative reorders or edits
+ * among same-ID pieces fail closed alongside approval / replacement flips.
  */
 function calendarIdsDigest(entries: readonly { id: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
+  }
+  const tokens = entries.map((entry) =>
+    (counts.get(entry.id) ?? 0) > 1
+      ? ["dup", entry.id, contentDigest(canonicalJson(entry))]
+      : entry.id,
+  );
   return createHash("sha256")
-    .update(JSON.stringify(entries.map((entry) => entry.id)))
+    .update(JSON.stringify(tokens))
     .digest("base64url")
     .slice(0, 22);
 }
@@ -343,8 +426,21 @@ export async function executeCmoRead(
       const parsedCursor = query.cursor
         ? parseCalendarCursor(query.cursor)
         : null;
+      const parsedChunkCursor =
+        parsedCursor && "kind" in parsedCursor && parsedCursor.kind === "chunk"
+          ? parsedCursor
+          : null;
+      const parsedIdsCursor =
+        parsedCursor && "kind" in parsedCursor && parsedCursor.kind === "ids"
+          ? parsedCursor
+          : null;
+      const parsedRangeCursor =
+        parsedCursor && !("kind" in parsedCursor) ? parsedCursor : null;
       const requestedFields = normalizeCalendarFields(query.fields);
       if (parsedCursor) {
+        const cursorFrom =
+          "from" in parsedCursor ? parsedCursor.from : undefined;
+        const cursorTo = "to" in parsedCursor ? parsedCursor.to : undefined;
         if (
           query.versionId &&
           parsedCursor.versionId.toLowerCase() !== query.versionId.toLowerCase()
@@ -353,12 +449,12 @@ export async function executeCmoRead(
             "cursor belongs to a different strategy version than versionId.",
           );
         }
-        if (query.from !== undefined && query.from !== parsedCursor.from) {
+        if (query.from !== undefined && query.from !== cursorFrom) {
           throw new SokoBotRuntimeValidationError(
             "cursor does not match the requested from date; omit from or pass the same range.",
           );
         }
-        if (query.to !== undefined && query.to !== parsedCursor.to) {
+        if (query.to !== undefined && query.to !== cursorTo) {
           throw new SokoBotRuntimeValidationError(
             "cursor does not match the requested to date; omit to or pass the same range.",
           );
@@ -396,19 +492,47 @@ export async function executeCmoRead(
             "cursor does not match the requested fields projection.",
           );
         }
+        if (
+          parsedChunkCursor &&
+          query.offset !== undefined &&
+          query.offset !== parsedChunkCursor.offset
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "cursor does not match the requested offset.",
+          );
+        }
       }
       const effectiveVersionId = query.versionId ?? parsedCursor?.versionId;
-      const from = parsedCursor?.from ?? query.from ?? isoDay(now);
-      const to =
-        parsedCursor?.to ??
-        query.to ??
-        isoDay(new Date(Date.parse(from) + 6 * DAY_MS));
+      const effectiveIdsList = query.ids ?? parsedIdsCursor?.ids ?? null;
+      const ids = effectiveIdsList ? new Set(effectiveIdsList) : null;
+      const hasRangeScope =
+        !ids &&
+        (!parsedChunkCursor ||
+          (parsedChunkCursor.from !== undefined &&
+            parsedChunkCursor.to !== undefined));
+      const from = parsedRangeCursor
+        ? parsedRangeCursor.from
+        : parsedChunkCursor?.from !== undefined
+          ? parsedChunkCursor.from
+          : hasRangeScope
+            ? (query.from ?? isoDay(now))
+            : undefined;
+      const to = parsedRangeCursor
+        ? parsedRangeCursor.to
+        : parsedChunkCursor?.to !== undefined
+          ? parsedChunkCursor.to
+          : hasRangeScope && from !== undefined
+            ? (query.to ?? isoDay(new Date(Date.parse(from) + 6 * DAY_MS)))
+            : undefined;
       const effectiveNetwork = parsedCursor?.network ?? query.network;
       const effectivePillar = parsedCursor?.pillar ?? query.pillar;
       const effectiveStatus = parsedCursor?.status ?? query.status;
       const effectiveFields = parsedCursor?.fields ?? requestedFields;
+      const effectiveOffset = parsedChunkCursor?.offset ?? query.offset;
       if (
-        !query.ids &&
+        hasRangeScope &&
+        from !== undefined &&
+        to !== undefined &&
         (to < from || daysBetween(from, to) > MAX_CALENDAR_DAYS)
       )
         throw new SokoBotRuntimeValidationError(
@@ -421,32 +545,25 @@ export async function executeCmoRead(
         approvedAtMs,
       } = await workingPlan(authorized, cuso.projectId, effectiveVersionId);
       if (!plan) return { pieces: [], note: "There is no strategy yet." };
-      const ids = query.ids ? new Set(query.ids) : null;
-      // Order range reads by immutable entry id (with original calendar index
-      // as a deterministic tie-breaker for duplicate planning IDs) so live
-      // reschedules (scheduledAt edits on SocialPost) never cause unread
-      // entries to skip behind a cursor or duplicate planning IDs across a
-      // page boundary to be skipped.
-      const indexedCalendar = plan.calendar.map((entry, planIndex) => ({
-        entry,
-        planIndex,
-      }));
-      const sortedCalendar = ids
-        ? indexedCalendar
-        : [...indexedCalendar].sort(
-            (left, right) =>
-              compareCodeUnits(left.entry.id, right.entry.id) ||
-              left.planIndex - right.planIndex,
-          );
+      // Tag every entry with its 0-based occurrence among equal IDs (in
+      // plan.calendar order, which matches sorted-by-id tie-break order), then
+      // sort range reads by immutable entry id so live SocialPost reschedules
+      // never shift unread entries behind a cursor and duplicate planning IDs
+      // across a page boundary are never skipped.
       const seenById = new Map<string, number>();
-      const orderedCalendar = sortedCalendar.map(({ entry }) => {
+      const indexedCalendar = plan.calendar.map((entry, planIndex) => {
         const occurrence = seenById.get(entry.id) ?? 0;
         seenById.set(entry.id, occurrence + 1);
-        return { entry, occurrence };
+        return { entry, planIndex, occurrence };
       });
-      const idsDigest = ids
-        ? ""
-        : calendarIdsDigest(orderedCalendar.map(({ entry }) => entry));
+      const sortedByIdCalendar = [...indexedCalendar].sort(
+        (left, right) =>
+          compareCodeUnits(left.entry.id, right.entry.id) ||
+          left.planIndex - right.planIndex,
+      );
+      const idsDigest = calendarIdsDigest(
+        sortedByIdCalendar.map(({ entry }) => entry),
+      );
       if (
         parsedCursor &&
         (parsedCursor.approvedAtMs !== approvedAtMs ||
@@ -456,33 +573,92 @@ export async function executeCmoRead(
           "The strategy calendar changed; call read_calendar again without cursor to restart.",
         );
       }
-      const matching = orderedCalendar.filter(
-        ({ entry }) =>
-          (ids
-            ? ids.has(entry.id) ||
-              (entry.socialPostId !== undefined && ids.has(entry.socialPostId))
-            : entry.date >= from && entry.date <= to) &&
-          (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
-          (!effectivePillar || same(entry.pillar, effectivePillar)) &&
-          (!effectiveStatus || same(entry.status, effectiveStatus)),
-      );
-      const pageMatching = parsedCursor
-        ? matching.filter(({ entry, occurrence }) => {
-            const cmp = compareCodeUnits(entry.id, parsedCursor.afterId);
-            return (
-              cmp > 0 ||
-              (cmp === 0 && occurrence > parsedCursor.afterOccurrence)
-            );
-          })
-        : matching;
+      const orderedCalendar = ids ? indexedCalendar : sortedByIdCalendar;
+      type CalendarItem = (typeof indexedCalendar)[number];
+      let matching: CalendarItem[];
+      let pageMatching: CalendarItem[];
+      if (parsedChunkCursor) {
+        const targetItem = sortedByIdCalendar.find(
+          ({ entry, occurrence }) =>
+            entry.id === parsedChunkCursor.targetId &&
+            occurrence === parsedChunkCursor.targetOccurrence,
+        );
+        if (!targetItem) {
+          throw new SokoBotRuntimeValidationError(
+            "The strategy calendar changed; call read_calendar again without cursor to restart.",
+          );
+        }
+        const projectedTarget = projectCalendarEntry(
+          targetItem.entry,
+          effectiveFields,
+        );
+        if (
+          contentDigest(JSON.stringify(projectedTarget)) !==
+          parsedChunkCursor.targetDigest
+        ) {
+          throw new SokoBotRuntimeValidationError(
+            "The strategy calendar changed; call read_calendar again without cursor to restart.",
+          );
+        }
+        if (from !== undefined && to !== undefined) {
+          matching = sortedByIdCalendar.filter(
+            ({ entry }) =>
+              entry.date >= from &&
+              entry.date <= to &&
+              (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
+              (!effectivePillar || same(entry.pillar, effectivePillar)) &&
+              (!effectiveStatus || same(entry.status, effectiveStatus)),
+          );
+          const afterTarget = matching.filter(({ entry, occurrence }) => {
+            const cmp = compareCodeUnits(entry.id, targetItem.entry.id);
+            return cmp > 0 || (cmp === 0 && occurrence > targetItem.occurrence);
+          });
+          pageMatching = [targetItem, ...afterTarget];
+        } else {
+          matching = [targetItem];
+          pageMatching = [targetItem];
+        }
+      } else {
+        matching = orderedCalendar.filter(
+          ({ entry }) =>
+            (ids
+              ? ids.has(entry.id) ||
+                (entry.socialPostId !== undefined &&
+                  ids.has(entry.socialPostId))
+              : from !== undefined &&
+                to !== undefined &&
+                entry.date >= from &&
+                entry.date <= to) &&
+            (!effectiveNetwork || same(entry.channel, effectiveNetwork)) &&
+            (!effectivePillar || same(entry.pillar, effectivePillar)) &&
+            (!effectiveStatus || same(entry.status, effectiveStatus)),
+        );
+        pageMatching = parsedRangeCursor
+          ? matching.filter(({ entry, occurrence }) => {
+              const cmp = compareCodeUnits(entry.id, parsedRangeCursor.afterId);
+              return (
+                cmp > 0 ||
+                (cmp === 0 && occurrence > parsedRangeCursor.afterOccurrence)
+              );
+            })
+          : parsedIdsCursor
+            ? matching.filter(
+                ({ planIndex }) => planIndex > parsedIdsCursor.afterPlanIndex,
+              )
+            : matching;
+      }
       const pageProjected = pageMatching.map(({ entry }) =>
         projectCalendarEntry(entry, effectiveFields),
       );
-      const cursorForBoundary = (boundary: {
-        entry: MarketingStrategyPlan["calendar"][number];
-        occurrence: number;
-      }) => {
-        if (ids || !resolvedVersionId) return null;
+      const rangeCursorForBoundary = (boundary: CalendarItem) => {
+        if (
+          ids ||
+          !resolvedVersionId ||
+          from === undefined ||
+          to === undefined
+        ) {
+          return null;
+        }
         return formatCalendarCursor({
           v: 1,
           versionId: resolvedVersionId,
@@ -498,6 +674,35 @@ export async function executeCmoRead(
           ...(effectiveFields ? { fields: effectiveFields } : {}),
         });
       };
+      const idsCursorForBoundary = (
+        boundary: CalendarItem,
+        remainingItems: readonly CalendarItem[],
+      ) => {
+        if (!ids || !resolvedVersionId || remainingItems.length === 0) {
+          return null;
+        }
+        const remainingUniqueIds = [
+          ...new Set(remainingItems.map(({ entry }) => entry.id)),
+        ];
+        if (remainingUniqueIds.length > 40) return null;
+        const token = formatCalendarCursor({
+          v: 1,
+          kind: "ids",
+          versionId: resolvedVersionId,
+          approvedAtMs,
+          idsDigest,
+          ids: remainingUniqueIds,
+          afterPlanIndex: boundary.planIndex,
+          ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
+          ...(effectivePillar ? { pillar: effectivePillar } : {}),
+          ...(effectiveStatus ? { status: effectiveStatus } : {}),
+          ...(effectiveFields ? { fields: effectiveFields } : {}),
+        });
+        return token.length <= 6_144 &&
+          Buffer.byteLength(token, "utf8") <= CALENDAR_ID_LIST_MAX_BYTES
+          ? token
+          : null;
+      };
       const strategyMeta = {
         ...(resolvedVersionId ? { versionId: resolvedVersionId } : {}),
         month: plan.month,
@@ -505,29 +710,46 @@ export async function executeCmoRead(
       };
       const boundedIds = ids
         ? packWholeIdsWithinBytes([...ids], CALENDAR_ID_LIST_MAX_BYTES)
-        : null;
+        : parsedChunkCursor && from === undefined
+          ? packWholeIdsWithinBytes(
+              [parsedChunkCursor.targetId],
+              CALENDAR_ID_LIST_MAX_BYTES,
+            )
+          : null;
       const scopeFields = boundedIds
         ? {
             ids: boundedIds.kept,
             ...(boundedIds.omitted > 0 ? { idsMore: boundedIds.omitted } : {}),
           }
-        : { from, to };
+        : { from: from!, to: to! };
       const buildStructuredResponse = (
         keptItems: Record<string, unknown>[],
       ) => {
         const more = Math.max(0, pageProjected.length - keptItems.length);
+        const keptMatchItems = pageMatching.slice(0, keptItems.length);
+        const remainingMatchItems = pageMatching.slice(keptItems.length);
+        const keptIdsSet = new Set(keptMatchItems.map(({ entry }) => entry.id));
+        const lastKept =
+          keptItems.length > 0 ? pageMatching[keptItems.length - 1] : undefined;
+        const duplicateIdsCursor =
+          ids &&
+          more > 0 &&
+          lastKept &&
+          remainingMatchItems.some(({ entry }) => keptIdsSet.has(entry.id))
+            ? idsCursorForBoundary(lastKept, remainingMatchItems)
+            : null;
         const remainingRaw =
-          ids && more > 0
-            ? pageMatching.slice(keptItems.length).map(({ entry }) => entry.id)
+          ids && more > 0 && !duplicateIdsCursor
+            ? remainingMatchItems.map(({ entry }) => entry.id)
             : [];
         const boundedRemaining = packWholeIdsWithinBytes(
           remainingRaw,
           CALENDAR_ID_LIST_MAX_BYTES,
         );
-        const lastKept =
-          keptItems.length > 0 ? pageMatching[keptItems.length - 1] : undefined;
         const nextCursor =
-          more > 0 && lastKept ? cursorForBoundary(lastKept) : null;
+          more > 0 && lastKept
+            ? (duplicateIdsCursor ?? rangeCursorForBoundary(lastKept))
+            : null;
         return {
           strategy: strategyMeta,
           ...scopeFields,
@@ -561,7 +783,7 @@ export async function executeCmoRead(
       if (pageProjected.length === 0) {
         return buildStructuredResponse([]);
       }
-      if (query.offset === undefined) {
+      if (effectiveOffset === undefined) {
         const items: Record<string, unknown>[] = [];
         let bestResponse: ReturnType<typeof buildStructuredResponse> | null =
           null;
@@ -579,7 +801,8 @@ export async function executeCmoRead(
       const fullTargetItem = pageMatching[0]!;
       const fullTarget = fullTargetItem.entry;
       const raw = JSON.stringify(target);
-      const requestedOffset = query.offset ?? 0;
+      const targetDigest = contentDigest(raw);
+      const requestedOffset = effectiveOffset ?? 0;
       const start =
         requestedOffset > 0 &&
         requestedOffset < raw.length &&
@@ -587,17 +810,47 @@ export async function executeCmoRead(
         raw.charCodeAt(requestedOffset) <= 0xdfff
           ? requestedOffset - 1
           : Math.min(requestedOffset, raw.length);
-      const remainingPieces = pageProjected.length - 1;
+      const remainingMatchItems = pageMatching.slice(1);
+      const remainingPieces = remainingMatchItems.length;
+      const duplicateIdsCursor =
+        ids &&
+        remainingPieces > 0 &&
+        remainingMatchItems.some(({ entry }) => entry.id === fullTarget.id)
+          ? idsCursorForBoundary(fullTargetItem, remainingMatchItems)
+          : null;
       const remainingRaw =
-        ids && remainingPieces > 0
-          ? pageMatching.slice(1).map(({ entry }) => entry.id)
+        ids && remainingPieces > 0 && !duplicateIdsCursor
+          ? remainingMatchItems.map(({ entry }) => entry.id)
           : [];
       const boundedRemaining = packWholeIdsWithinBytes(
         remainingRaw,
         CALENDAR_ID_LIST_MAX_BYTES,
       );
       const nextCursor =
-        remainingPieces > 0 ? cursorForBoundary(fullTargetItem) : null;
+        remainingPieces > 0
+          ? (duplicateIdsCursor ?? rangeCursorForBoundary(fullTargetItem))
+          : null;
+      const chunkCursorForOffset = (offset: number): string | null => {
+        if (!resolvedVersionId) return null;
+        return formatCalendarCursor({
+          v: 1,
+          kind: "chunk",
+          versionId: resolvedVersionId,
+          approvedAtMs,
+          idsDigest,
+          targetId: fullTarget.id,
+          targetOccurrence: fullTargetItem.occurrence,
+          targetDigest,
+          offset,
+          ...(!ids && from !== undefined && to !== undefined
+            ? { from, to }
+            : {}),
+          ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
+          ...(effectivePillar ? { pillar: effectivePillar } : {}),
+          ...(effectiveStatus ? { status: effectiveStatus } : {}),
+          ...(effectiveFields ? { fields: effectiveFields } : {}),
+        });
+      };
       const versionArg = resolvedVersionId
         ? `versionId: ${JSON.stringify(resolvedVersionId)}, `
         : "";
@@ -605,43 +858,51 @@ export async function executeCmoRead(
         ? `, fields: ${JSON.stringify(effectiveFields)}`
         : "";
       const availableFields = Object.keys(fullTarget);
-      const buildChunkResponse = (
-        chunk: string,
-        nextOffset: number | null,
-      ) => ({
-        strategy: strategyMeta,
-        ...scopeFields,
-        pieces: [
-          {
-            id: fullTarget.id,
-            partial: true,
-            offset: start,
-            nextOffset,
-            totalLength: raw.length,
-            chunk,
-            availableFields,
-          },
-        ],
-        matched: matching.length,
-        ...(remainingPieces > 0
-          ? {
-              more: remainingPieces,
-              ...(nextCursor ? { nextCursor } : {}),
-              ...(boundedRemaining.kept.length > 0
-                ? { remainingIds: boundedRemaining.kept }
-                : {}),
-              ...(boundedRemaining.omitted > 0
-                ? { remainingIdsMore: boundedRemaining.omitted }
-                : {}),
-            }
-          : {}),
-        note:
-          nextOffset !== null
-            ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${remainingPieces > 0 ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue the range)` : ""}.` : ""}`
-            : remainingPieces > 0
-              ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue the range)` : ""}.`
-              : `Reached the end of entry ${fullTarget.id}.`,
-      });
+      const buildChunkResponse = (chunk: string, nextOffset: number | null) => {
+        const nextChunkCursor =
+          nextOffset !== null ? chunkCursorForOffset(nextOffset) : null;
+        const continuationSuffix =
+          remainingPieces > 0
+            ? ` ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? " (see remainingIds)" : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue${ids ? "" : " the range"})` : ""}.`
+            : "";
+        return {
+          strategy: strategyMeta,
+          ...scopeFields,
+          pieces: [
+            {
+              id: fullTarget.id,
+              partial: true,
+              offset: start,
+              nextOffset,
+              ...(nextChunkCursor ? { nextCursor: nextChunkCursor } : {}),
+              totalLength: raw.length,
+              chunk,
+              availableFields,
+            },
+          ],
+          matched: matching.length,
+          ...(remainingPieces > 0
+            ? {
+                more: remainingPieces,
+                ...(nextCursor ? { nextCursor } : {}),
+                ...(boundedRemaining.kept.length > 0
+                  ? { remainingIds: boundedRemaining.kept }
+                  : {}),
+                ...(boundedRemaining.omitted > 0
+                  ? { remainingIdsMore: boundedRemaining.omitted }
+                  : {}),
+              }
+            : {}),
+          note:
+            nextOffset !== null
+              ? nextChunkCursor
+                ? `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ cursor: ${JSON.stringify(nextChunkCursor)} }) (offset: ${nextOffset}) for the next portion, or pass fields to read specific fields.${continuationSuffix}`
+                : `Entry ${fullTarget.id} exceeds the calendar read size cap: showing characters ${start}..${start + chunk.length} of ${raw.length}. Call read_calendar({ ${versionArg}ids: [${JSON.stringify(fullTarget.id)}]${fieldsArg}, offset: ${nextOffset} }) for the next portion, or pass fields to read specific fields.${continuationSuffix}`
+              : remainingPieces > 0
+                ? `Reached the end of entry ${fullTarget.id}. ${remainingPieces} more matched ${remainingPieces === 1 ? "piece remains" : "pieces remain"}${boundedRemaining.kept.length > 0 ? ` (call read_calendar with the listed remainingIds${resolvedVersionId ? ` and versionId: ${JSON.stringify(resolvedVersionId)}` : ""})` : nextCursor ? ` (call read_calendar({ cursor: ${JSON.stringify(nextCursor)} }) to continue${ids ? "" : " the range"})` : ""}.`
+                : `Reached the end of entry ${fullTarget.id}.`,
+        };
+      };
       const emptyEnvelopeBytes = bytes(buildChunkResponse("", raw.length));
       let chunkBudget = Math.max(
         0,
