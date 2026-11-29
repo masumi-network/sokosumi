@@ -5973,8 +5973,8 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(cjkChunk.pieces[0]?.partial).toBe(true);
     expect(cjkChunk.pieces[0]?.chunk?.length).toBeGreaterThan(0);
     expect(cjkChunk.pieces[0]?.nextOffset).toBeGreaterThan(0);
-    expect(cjkChunk.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
-    expect(cjkChunk.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk.pieces[0]?.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
     expect(await executeTool(runtimeOps as never, cjkCall as never)).toEqual(
       cjkChunk,
     );
@@ -6486,8 +6486,8 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
     expect(extremeP1.pieces[0]?.partial).toBe(true);
     expect(extremeP1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
-    expect(extremeP1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
-    expect(extremeP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeP1.pieces[0]?.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
+    expect(extremeP1.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
     expect(extremeP1.more).toBe(40);
     expect(
       await executeTool(runtimeOps as never, extremeCall as never),
@@ -6518,5 +6518,490 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(extremeTitles).toHaveLength(40);
     expect(extremeTitles[0]).toBe("PG Extreme Dup 1");
     expect(extremeTitles[39]).toBe("PG Extreme Tail 39");
+  });
+
+  it("hashes unique-ID socialPostId relinks, rechecks chunk target scope/filters on pending and approved calendars, and walks 130 interleaved ranges via v2 deflate on PG16", async () => {
+    const world = await seed();
+    const testDay = day(16);
+    const nextDay = day(17);
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        source: "CHAT",
+        status: "RUNNING",
+        clientTurnId: randomUUID(),
+        userMessage:
+          "Verify socialPostId digest, chunk scope rechecks, and 130-range v2 cursors on PG16.",
+        requestedByUserId: world.ownerId,
+        capabilityNames: ["read_calendar"],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const authorized = {
+      provenance: { network: "mainnet" as const },
+      turn: {
+        id: turn.id,
+        sokoBotId: bot.id,
+        workspaceId: world.workspaceId,
+        versionId: "cmo-v28-apply",
+        actingUserId: world.ownerId,
+        intentId: null,
+        intentRevision: 0,
+      },
+      askedByKind: "OWNER" as const,
+      toolCallLimit: 80,
+    };
+    const runtimeOps = {
+      authorize: async () => authorized,
+      executeAuthorizedTool: (
+        toolInput: Parameters<typeof executeCmoRead>[0],
+      ) => executeCmoRead(toolInput, authorized as never),
+    };
+    const sessionId = randomUUID();
+
+    type PgPage = {
+      pieces: {
+        id: string;
+        socialPostId?: string;
+        title?: string;
+        partial?: boolean;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      note?: string;
+    };
+
+    const bigCarousel = (
+      id: string,
+      title: string,
+      overrides: Partial<CmoCalendarEntry> = {},
+    ): CmoCalendarEntry => ({
+      id,
+      date: testDay,
+      time: "09:00",
+      channel: "instagram",
+      format: "carousel",
+      title,
+      pillar: "Launches",
+      status: "idea",
+      brief: `Detailed launch carousel $29/mo ${"详细轮播文案说明".repeat(220)}`,
+      visual: `多语言视觉设计描述 ${"品牌视觉规范细节".repeat(220)}`,
+      draft: `Carousel caption: ${"完整多语言说明文案".repeat(300)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) =>
+          `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(40)}${i === 9 ? " 尾部定价$29" : ""}`,
+      ),
+      ...overrides,
+    });
+
+    // (a) Relinking a pending unique-ID entry from uuidA -> uuidB via
+    // saveCmoStrategy(part: "patch") between pages fails closed requesting restart.
+    const uuidA = randomUUID();
+    const uuidB = randomUUID();
+    const relinkProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel("pg-relink-cover", "PG Relink Cover"),
+            {
+              id: "pg-unique-slot",
+              socialPostId: uuidA,
+              date: testDay,
+              time: "10:00",
+              channel: "instagram",
+              format: "post",
+              title: "Post Linked To A",
+              pillar: "Launches",
+              status: "idea",
+              brief: "Slot A brief",
+            },
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const relinkP1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-r33-relink-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: relinkProposal.id,
+          ids: ["pg-relink-cover", uuidA],
+        },
+      } as never,
+    )) as PgPage;
+    expect(relinkP1.more).toBe(1);
+    expect(relinkP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    const patchedRelink = await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          {
+            id: "pg-unique-slot",
+            socialPostId: uuidB,
+            date: testDay,
+            time: "10:00",
+            channel: "instagram",
+            format: "post",
+            title: "Post Linked To B",
+            pillar: "Launches",
+            status: "idea",
+            brief: "Slot B brief",
+          },
+        ],
+      },
+      {
+        part: "patch",
+        baseVersionId: relinkProposal.id,
+        candidateId: relinkProposal.id,
+      },
+    );
+    expect(patchedRelink.id).toBe(relinkProposal.id);
+
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-pg-r33-relink-2",
+          capability: "read_calendar" as const,
+          input: { cursor: relinkP1.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // (b) Chunk resume rechecks both network filter and [from, to] date bounds on
+    // pending patches AND live updateSocialPost reschedules on approved calendars,
+    // even when projected fields omit channel/date (keeping targetDigest unchanged).
+    const scopeFields = ["title", "slides", "brief", "visual", "draft"];
+    const pendingCarouselEntry = bigCarousel(
+      "pg-scope-pending",
+      "PG Scope Pending",
+    );
+    const pendingScopeProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan([pendingCarouselEntry])),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    const pendingChunk1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-r33-scope-pending-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: pendingScopeProposal.id,
+          from: testDay,
+          to: testDay,
+          network: "instagram",
+          fields: scopeFields,
+        },
+      } as never,
+    )) as PgPage;
+    expect(pendingChunk1.pieces[0]?.partial).toBe(true);
+    expect(pendingChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Pending network flip instagram -> linkedin fails closed on chunk resume.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [{ ...pendingCarouselEntry, channel: "linkedin" }],
+      },
+      {
+        part: "patch",
+        baseVersionId: pendingScopeProposal.id,
+        candidateId: pendingScopeProposal.id,
+      },
+    );
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-pg-r33-scope-pending-net",
+          capability: "read_calendar" as const,
+          input: { cursor: pendingChunk1.pieces[0]!.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Pending date move to nextDay outside [from, to] fails closed on chunk resume.
+    await saveCmoStrategy(
+      { sokoBotId: bot.id },
+      {
+        calendar: [
+          { ...pendingCarouselEntry, channel: "instagram", date: nextDay },
+        ],
+      },
+      {
+        part: "patch",
+        baseVersionId: pendingScopeProposal.id,
+        candidateId: pendingScopeProposal.id,
+      },
+    );
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-pg-r33-scope-pending-date",
+          capability: "read_calendar" as const,
+          input: { cursor: pendingChunk1.pieces[0]!.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Approved materialized SocialPost rescheduled to nextDay outside [from, to]
+    // via updateSocialPost fails closed on chunk resume (0 leaked chars).
+    const approvedScopeProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            bigCarousel("pg-scope-approved", "PG Scope Approved", {
+              channel: "x",
+            }),
+          ]),
+        ),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+    await approveMarketingStrategy({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      userId: world.ownerId,
+      strategyId: approvedScopeProposal.id,
+    });
+    const approvedChunk1 = (await executeTool(
+      runtimeOps as never,
+      {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: "rc-pg-r33-scope-approved-1",
+        capability: "read_calendar" as const,
+        input: {
+          versionId: approvedScopeProposal.id,
+          from: testDay,
+          to: testDay,
+          network: "x",
+          fields: scopeFields,
+        },
+      } as never,
+    )) as PgPage;
+    expect(approvedChunk1.pieces[0]?.partial).toBe(true);
+    expect(approvedChunk1.pieces[0]?.nextCursor).toMatch(
+      /^v1\.[A-Za-z0-9_-]+$/,
+    );
+    const materializedPostId = approvedChunk1.pieces[0]!.id;
+
+    await updateSocialPost({
+      projectId: world.projectId,
+      workspaceId: world.workspaceId,
+      organizationId: world.organizationId,
+      userId: world.ownerId,
+      postId: materializedPostId,
+      revision: 0,
+      scheduledAt: new Date(`${nextDay}T09:00:00.000Z`),
+    });
+    await expect(
+      executeTool(
+        runtimeOps as never,
+        {
+          turnId: turn.id,
+          sessionId,
+          toolCallId: "rc-pg-r33-scope-approved-moved",
+          capability: "read_calendar" as const,
+          input: { cursor: approvedChunk1.pieces[0]!.nextCursor },
+        } as never,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // (c) 130 interleaved matching entries across 34 requested IDs (cover + 33
+    // socialPostId UUIDs, interleaved with 130 non-matching entries -> 130
+    // non-contiguous ranges): BOTH page and chunk cursors compress via v2.,
+    // decode cleanly, walk all 131 pieces once, <= 15,500 B, lossless replay.
+    const uuids33 = Array.from({ length: 33 }, () => randomUUID());
+    const interleavedEntries: CmoCalendarEntry[] = [
+      bigCarousel("000-pg-cover", "PG Interleaved Cover"),
+    ];
+    const expectedByUuid = new Map<string, string[]>();
+    for (const uuid of uuids33) expectedByUuid.set(uuid, []);
+    for (let i = 0; i < 130; i += 1) {
+      const uuid = uuids33[i % uuids33.length]!;
+      const title = `PG Matched ${i}`;
+      expectedByUuid.get(uuid)!.push(title);
+      interleavedEntries.push(
+        {
+          id: `m-${String(i).padStart(3, "0")}-a`,
+          socialPostId: uuid,
+          date: testDay,
+          time: "10:00",
+          channel: "instagram",
+          format: "post",
+          title,
+          pillar: "Launches",
+          status: "idea",
+          brief: `Match brief ${i}`,
+        },
+        {
+          id: `m-${String(i).padStart(3, "0")}-b`,
+          date: testDay,
+          time: "10:00",
+          channel: "instagram",
+          format: "post",
+          title: `PG Noise ${i}`,
+          pillar: "Launches",
+          status: "idea",
+          brief: `Noise brief ${i}`,
+        },
+      );
+    }
+    const expectedTitles = [
+      "PG Interleaved Cover",
+      ...uuids33.flatMap((uuid) => expectedByUuid.get(uuid)!),
+    ];
+    const interleavedProposal = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(plan(interleavedEntries)),
+        approvedAt: null,
+      },
+      select: { id: true },
+    });
+
+    const firstCall = {
+      turnId: turn.id,
+      sessionId,
+      toolCallId: "rc-pg-r33-130-chunk-1",
+      capability: "read_calendar" as const,
+      input: {
+        versionId: interleavedProposal.id,
+        ids: ["000-pg-cover", ...uuids33],
+      },
+    };
+    const firstChunk = (await executeTool(
+      runtimeOps as never,
+      firstCall as never,
+    )) as PgPage;
+    expect(
+      Buffer.byteLength(JSON.stringify(firstChunk), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(await executeTool(runtimeOps as never, firstCall as never)).toEqual(
+      firstChunk,
+    );
+    expect(firstChunk.matched).toBe(131);
+    expect(firstChunk.more).toBe(130);
+    expect(firstChunk.pieces[0]?.nextCursor).toMatch(/^v2\.[A-Za-z0-9_-]+$/);
+    expect(firstChunk.nextCursor).toMatch(/^v2\.[A-Za-z0-9_-]+$/);
+
+    const coverParts = [firstChunk.pieces[0]!.chunk!];
+    let chunkCursor = firstChunk.pieces[0]!.nextCursor;
+    let pageCursor = firstChunk.nextCursor;
+    let chunkIdx = 1;
+    while (chunkCursor && chunkIdx < 20) {
+      chunkIdx += 1;
+      const callInput = {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: `rc-pg-r33-130-chunk-${chunkIdx}`,
+        capability: "read_calendar" as const,
+        input: { cursor: chunkCursor },
+      };
+      const part = (await executeTool(
+        runtimeOps as never,
+        callInput as never,
+      )) as PgPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(part), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(
+        await executeTool(runtimeOps as never, callInput as never),
+      ).toEqual(part);
+      expect(part.more).toBe(130);
+      coverParts.push(part.pieces[0]!.chunk!);
+      chunkCursor = part.pieces[0]!.nextCursor;
+      pageCursor = part.nextCursor;
+    }
+    expect(chunkCursor).toBeUndefined();
+    const coverParsed = JSON.parse(coverParts.join("")) as { title: string };
+    expect(coverParsed.title).toBe("PG Interleaved Cover");
+
+    const walkedTitles = [coverParsed.title];
+    let pageIdx = 0;
+    while (pageCursor && pageIdx < 20) {
+      pageIdx += 1;
+      const callInput = {
+        turnId: turn.id,
+        sessionId,
+        toolCallId: `rc-pg-r33-130-page-${pageIdx}`,
+        capability: "read_calendar" as const,
+        input: { cursor: pageCursor },
+      };
+      const page = (await executeTool(
+        runtimeOps as never,
+        callInput as never,
+      )) as PgPage;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(
+        await executeTool(runtimeOps as never, callInput as never),
+      ).toEqual(page);
+      walkedTitles.push(...page.pieces.map((p) => p.title!));
+      pageCursor = page.nextCursor;
+    }
+    expect(pageCursor).toBeUndefined();
+    expect(walkedTitles).toEqual(expectedTitles);
   });
 });

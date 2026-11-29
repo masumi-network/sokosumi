@@ -1,3 +1,4 @@
+import { deflateRawSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -1646,7 +1647,8 @@ describe("executeCmoRead", () => {
     const longCjkFields = [
       "slides",
       "draft",
-      ...Array.from({ length: 18 }, (_, i) =>
+      "brief",
+      ...Array.from({ length: 17 }, (_, i) =>
         `字段${String(i).padStart(2, "0")}${"中文长字段名称".repeat(6)}`.slice(
           0,
           40,
@@ -1692,8 +1694,8 @@ describe("executeCmoRead", () => {
     expect(cjkChunk1.pieces[0]?.partial).toBe(true);
     expect(cjkChunk1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
     expect(cjkChunk1.pieces[0]?.nextOffset).toBeGreaterThan(0);
-    expect(cjkChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
-    expect(cjkChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk1.pieces[0]?.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
+    expect(cjkChunk1.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
     expect(cjkChunk1.note).not.toContain(cjkChunk1.nextCursor!);
     expect(persistedToolResult(cjkChunk1, "read_calendar")).toEqual(cjkChunk1);
 
@@ -2036,8 +2038,10 @@ describe("executeCmoRead", () => {
     );
     expect(extremeChunk1.pieces[0]?.partial).toBe(true);
     expect(extremeChunk1.pieces[0]?.chunk?.length).toBeGreaterThan(0);
-    expect(extremeChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
-    expect(extremeChunk1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+    expect(extremeChunk1.pieces[0]?.nextCursor).toMatch(
+      /^v[12]\.[A-Za-z0-9_-]+$/,
+    );
+    expect(extremeChunk1.nextCursor).toMatch(/^v[12]\.[A-Za-z0-9_-]+$/);
     expect(extremeChunk1.more).toBe(40);
 
     const extremeAfter0: string[] = [];
@@ -2060,5 +2064,278 @@ describe("executeCmoRead", () => {
     expect(extremeAfter0).toHaveLength(40);
     expect(extremeAfter0[0]).toBe("Extreme Dup 1");
     expect(extremeAfter0[39]).toBe("Extreme Tail 39");
+  });
+
+  it("hashes unique-ID socialPostId, rechecks chunk target scope/filters on resume, and encodes 130+ interleaved ranges with safe v2 deflate", async () => {
+    const versionId = "01960001-0001-7001-8001-000000002222";
+    mocks.workingStrategy.mockResolvedValue({
+      id: versionId,
+      approvedAt: null,
+    });
+    mocks.strategyVersionForProject.mockImplementation(
+      async (projectId: string, requestedId: string) =>
+        projectId === "project-1" && requestedId === versionId
+          ? { id: versionId, approvedAt: null }
+          : null,
+    );
+
+    type Page = {
+      pieces: {
+        id: string;
+        socialPostId?: string;
+        title?: string;
+        partial?: boolean;
+        nextOffset?: number | null;
+        nextCursor?: string;
+        chunk?: string;
+      }[];
+      matched: number;
+      more?: number;
+      nextCursor?: string;
+      note?: string;
+    };
+
+    const bigCarousel = (id: string, title: string, extra = {}) => ({
+      ...piece(1, 8),
+      id,
+      title,
+      channel: "instagram",
+      pillar: "Launches",
+      status: "idea",
+      format: "carousel",
+      brief: `轮播说明 ${"详细多语言轮播说明".repeat(200)}`,
+      visual: `视觉规范 ${"品牌多语言视觉规范".repeat(200)}`,
+      draft: `Carousel copy ${"完整多语言推广文案".repeat(280)}`,
+      slides: Array.from(
+        { length: 10 },
+        (_, i) => `第${i + 1}页 🚀 ${"详细多语言轮播文案".repeat(38)}`,
+      ),
+      ...extra,
+    });
+
+    // (a) Relinking a pending unique-ID entry from uuidA to uuidB between pages
+    // changes idsDigest and fails closed requesting restart (never returns uuidB).
+    const uuidA = "01960001-0001-7001-8001-00000000bbb1";
+    const uuidB = "01960001-0001-7001-8001-00000000bbb2";
+    let linkedSocialPostId = uuidA;
+    mocks.readPlan.mockImplementation(async () => ({
+      month: "2026-12",
+      calendar: [
+        bigCarousel("relink-cover", "Relink Cover"),
+        {
+          ...piece(2, 8),
+          id: "unique-slot",
+          socialPostId: linkedSocialPostId,
+          title: linkedSocialPostId === uuidA ? "Post A" : "Post B",
+        },
+      ],
+    }));
+
+    const relinkP1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ["relink-cover", uuidA] }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(relinkP1.more).toBe(1);
+    expect(relinkP1.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Relink unique-ID entry from uuidA -> uuidB before continuing.
+    linkedSocialPostId = uuidB;
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: relinkP1.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // (b) Chunk resume rechecks both [from, to] date bounds and network/pillar/status
+    // filters even when projected fields omit channel/date (targetDigest unchanged).
+    let targetChannel = "instagram";
+    let targetDate = "2026-12-08";
+    mocks.readPlan.mockImplementation(async () => ({
+      month: "2026-12",
+      calendar: [
+        bigCarousel("scope-carousel", "Scope Carousel", {
+          channel: targetChannel,
+          date: targetDate,
+        }),
+      ],
+    }));
+
+    const scopeFields = ["title", "slides", "brief", "visual", "draft"];
+    const scopeChunk1 = (await executeCmoRead(
+      call("read_calendar", {
+        versionId,
+        from: "2026-12-08",
+        to: "2026-12-08",
+        network: "instagram",
+        fields: scopeFields,
+      }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(scopeChunk1.pieces[0]?.partial).toBe(true);
+    expect(scopeChunk1.pieces[0]?.nextCursor).toMatch(/^v1\.[A-Za-z0-9_-]+$/);
+
+    // Network flip instagram -> linkedin fails closed on chunk resume.
+    targetChannel = "linkedin";
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: scopeChunk1.pieces[0]!.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Date move outside [from, to] fails closed on chunk resume.
+    targetChannel = "instagram";
+    targetDate = "2026-12-09";
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: scopeChunk1.pieces[0]!.nextCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(
+      /The strategy calendar changed; call read_calendar again without cursor to restart/,
+    );
+
+    // Restoring matching channel & in-range date lets chunk resume succeed cleanly.
+    targetDate = "2026-12-08";
+    const scopeChunk2 = (await executeCmoRead(
+      call("read_calendar", { cursor: scopeChunk1.pieces[0]!.nextCursor }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(scopeChunk2.pieces[0]?.chunk?.length).toBeGreaterThan(0);
+
+    // (c) 130 interleaved matching entries across 34 requested IDs (cover + 33
+    // socialPostId UUIDs, interleaved with 130 non-matching entries -> 130
+    // non-contiguous ranges > old 128 cap): both page and chunk cursors compress
+    // via v2. deflate, decode cleanly, stay <= 15,500 B, and walk every entry once.
+    const uuids33 = Array.from(
+      { length: 33 },
+      (_, i) => `01960001-0001-7001-8001-${String(i + 1).padStart(12, "0")}`,
+    );
+    const interleavedCalendar: Record<string, unknown>[] = [
+      bigCarousel("000-cover", "Interleaved Cover"),
+    ];
+    const expectedTitlesByKey = new Map<string, string[]>();
+    for (const uuid of uuids33) expectedTitlesByKey.set(uuid, []);
+    for (let i = 0; i < 130; i += 1) {
+      const uuid = uuids33[i % uuids33.length]!;
+      const matchId = `m-${String(i).padStart(3, "0")}-a`;
+      const noiseId = `m-${String(i).padStart(3, "0")}-b`;
+      const title = `Matched ${i}`;
+      expectedTitlesByKey.get(uuid)!.push(title);
+      interleavedCalendar.push(
+        {
+          ...piece(i + 2, 8),
+          id: matchId,
+          socialPostId: uuid,
+          title,
+          brief: `Brief ${i}`,
+        },
+        {
+          ...piece(i + 2, 8),
+          id: noiseId,
+          title: `Noise ${i}`,
+          brief: `Noise brief ${i}`,
+        },
+      );
+    }
+    const expectedWalkTitles = [
+      "Interleaved Cover",
+      ...uuids33.flatMap((uuid) => expectedTitlesByKey.get(uuid)!),
+    ];
+    mocks.readPlan.mockResolvedValue({
+      month: "2026-12",
+      calendar: interleavedCalendar,
+    });
+
+    const bigRangeChunk1 = (await executeCmoRead(
+      call("read_calendar", { versionId, ids: ["000-cover", ...uuids33] }),
+      authorized(),
+      NOW,
+    )) as Page;
+    expect(
+      Buffer.byteLength(JSON.stringify(bigRangeChunk1), "utf8"),
+    ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+    expect(persistedToolResult(bigRangeChunk1, "read_calendar")).toEqual(
+      bigRangeChunk1,
+    );
+    expect(bigRangeChunk1.matched).toBe(131);
+    expect(bigRangeChunk1.more).toBe(130);
+    expect(bigRangeChunk1.pieces[0]?.nextCursor).toMatch(
+      /^v2\.[A-Za-z0-9_-]+$/,
+    );
+    expect(bigRangeChunk1.nextCursor).toMatch(/^v2\.[A-Za-z0-9_-]+$/);
+
+    const coverParts = [bigRangeChunk1.pieces[0]!.chunk!];
+    let chunkCursor = bigRangeChunk1.pieces[0]!.nextCursor;
+    let pageCursor = bigRangeChunk1.nextCursor;
+    let chunkSteps = 1;
+    while (chunkCursor && chunkSteps < 20) {
+      chunkSteps += 1;
+      const part = (await executeCmoRead(
+        call("read_calendar", { cursor: chunkCursor }),
+        authorized(),
+        NOW,
+      )) as Page;
+      expect(
+        Buffer.byteLength(JSON.stringify(part), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(persistedToolResult(part, "read_calendar")).toEqual(part);
+      expect(part.more).toBe(130);
+      coverParts.push(part.pieces[0]!.chunk!);
+      chunkCursor = part.pieces[0]!.nextCursor;
+      pageCursor = part.nextCursor;
+    }
+    expect(chunkCursor).toBeUndefined();
+    const reconstructedCover = JSON.parse(coverParts.join("")) as {
+      title: string;
+    };
+    expect(reconstructedCover.title).toBe("Interleaved Cover");
+
+    const walkedTitles = [reconstructedCover.title];
+    let pageSteps = 0;
+    while (pageCursor && pageSteps < 20) {
+      pageSteps += 1;
+      const page = (await executeCmoRead(
+        call("read_calendar", { cursor: pageCursor }),
+        authorized(),
+        NOW,
+      )) as Page;
+      expect(
+        Buffer.byteLength(JSON.stringify(page), "utf8"),
+      ).toBeLessThanOrEqual(CMO_CALENDAR_RESPONSE_CAP_BYTES);
+      expect(persistedToolResult(page, "read_calendar")).toEqual(page);
+      walkedTitles.push(...page.pieces.map((p) => p.title!));
+      pageCursor = page.nextCursor;
+    }
+    expect(pageCursor).toBeUndefined();
+    expect(walkedTitles).toEqual(expectedWalkTitles);
+
+    // (d) v2. zip-bomb and corrupted deflate payloads fail closed.
+    const zipBombCursor = `v2.${deflateRawSync(Buffer.alloc(100_000, 0x20)).toString("base64url")}`;
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: zipBombCursor }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/Invalid read_calendar cursor/);
+    await expect(
+      executeCmoRead(
+        call("read_calendar", { cursor: "v2.not-valid-deflate-stream" }),
+        authorized(),
+        NOW,
+      ),
+    ).rejects.toThrow(/Invalid read_calendar cursor/);
   });
 });

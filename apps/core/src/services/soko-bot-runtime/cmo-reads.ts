@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import {
   cmoReadsOnDemand,
   getSokoBotVersion,
@@ -43,6 +44,12 @@ const CALENDAR_ID_LIST_MAX_BYTES = 3_600;
 const CALENDAR_MAX_IDS = 40;
 /** Max encoded cursor length (comfortably under schema max 6,144). */
 const CALENDAR_CURSOR_MAX_CHARS = 5_800;
+/** Max `[start, count]` index ranges permitted in an exact-ID cursor. */
+const CALENDAR_CURSOR_MAX_RANGES = 2_048;
+/** Switch to raw-deflate `v2.` encoding once plain `v1.` would exceed this length. */
+const CALENDAR_CURSOR_COMPRESS_THRESHOLD = 1_500;
+/** Hard cap on inflated `v2.` cursor JSON bytes (guards against zip bombs). */
+const CALENDAR_CURSOR_MAX_DECOMPRESSED_BYTES = 65_536;
 /** Minimum UTF-8 chunk budget guaranteed on chunked responses so every chunk advances. */
 const CALENDAR_MIN_CHUNK_BYTES = 1_024;
 /** Keep `pieces` below `sanitizePersistedValue`'s 100-item collection limit. */
@@ -52,6 +59,7 @@ const MAX_CALENDAR_DAYS = 31;
 const DAY_MS = 86_400_000;
 const REPORTS_LISTED = 30;
 const CALENDAR_CURSOR_PREFIX = "v1.";
+const CALENDAR_CURSOR_V2_PREFIX = "v2.";
 
 const rangeCursorPayloadSchema = z
   .object({
@@ -78,7 +86,7 @@ const calendarIndexRangeSchema = z.tuple([
 const calendarIndexRangesSchema = z
   .array(calendarIndexRangeSchema)
   .min(1)
-  .max(128);
+  .max(CALENDAR_CURSOR_MAX_RANGES);
 
 const chunkCursorPayloadSchema = z
   .object({
@@ -203,13 +211,16 @@ function contentDigest(raw: string): string {
 }
 
 /**
- * Compact digest of the sorted calendar entry IDs: unique-ID entries hash only
- * their `id` (staying 100% invariant to live SocialPost reschedules, caption,
- * status, and media edits), while duplicate-ID entries include each
+ * Compact digest of the sorted calendar entry IDs: unique-ID entries hash their
+ * `id` (plus `socialPostId` when distinct from `id`, staying 100% invariant to
+ * live SocialPost reschedules, caption, status, and media edits while catching
+ * pending relinks and materialization), while duplicate-ID entries include each
  * occurrence's canonical content fingerprint so relative reorders or edits
  * among same-ID pieces fail closed alongside approval / replacement flips.
  */
-function calendarIdsDigest(entries: readonly { id: string }[]): string {
+function calendarIdsDigest(
+  entries: readonly { id: string; socialPostId?: string }[],
+): string {
   const counts = new Map<string, number>();
   for (const entry of entries) {
     counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1);
@@ -217,7 +228,9 @@ function calendarIdsDigest(entries: readonly { id: string }[]): string {
   const tokens = entries.map((entry) =>
     (counts.get(entry.id) ?? 0) > 1
       ? ["dup", entry.id, contentDigest(canonicalJson(entry))]
-      : entry.id,
+      : entry.socialPostId && entry.socialPostId !== entry.id
+        ? [entry.id, entry.socialPostId]
+        : entry.id,
   );
   return createHash("sha256")
     .update(JSON.stringify(tokens))
@@ -232,38 +245,56 @@ function normalizeCalendarFields(
   return [...new Set(fields)];
 }
 
-function formatCalendarCursor(payload: CalendarCursorPayload): string {
-  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString(
-    "base64url",
-  );
-  return `${CALENDAR_CURSOR_PREFIX}${encoded}`;
+function formatCalendarCursor(payload: CalendarCursorPayload): string | null {
+  if (!calendarCursorPayloadSchema.safeParse(payload).success) {
+    return null;
+  }
+  const jsonBuf = Buffer.from(JSON.stringify(payload), "utf8");
+  if (jsonBuf.byteLength > CALENDAR_CURSOR_MAX_DECOMPRESSED_BYTES) {
+    return null;
+  }
+  const v1 = `${CALENDAR_CURSOR_PREFIX}${jsonBuf.toString("base64url")}`;
+  let token = v1;
+  if (v1.length > CALENDAR_CURSOR_COMPRESS_THRESHOLD) {
+    const v2 = `${CALENDAR_CURSOR_V2_PREFIX}${deflateRawSync(jsonBuf).toString("base64url")}`;
+    if (v2.length < v1.length) {
+      token = v2;
+    }
+  }
+  return token.length <= CALENDAR_CURSOR_MAX_CHARS ? token : null;
 }
 
 function parseCalendarCursor(raw: string): CalendarCursorPayload {
-  if (!raw.startsWith(CALENDAR_CURSOR_PREFIX)) {
-    throw new SokoBotRuntimeValidationError(
+  const invalidCursorError = () =>
+    new SokoBotRuntimeValidationError(
       "Invalid read_calendar cursor: pass the nextCursor returned by a previous cursor read.",
     );
+  const isV1 = raw.startsWith(CALENDAR_CURSOR_PREFIX);
+  const isV2 = raw.startsWith(CALENDAR_CURSOR_V2_PREFIX);
+  if (!isV1 && !isV2) {
+    throw invalidCursorError();
   }
-  const encoded = raw.slice(CALENDAR_CURSOR_PREFIX.length);
+  const encoded = raw.slice(
+    isV2 ? CALENDAR_CURSOR_V2_PREFIX.length : CALENDAR_CURSOR_PREFIX.length,
+  );
   if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
-    throw new SokoBotRuntimeValidationError(
-      "Invalid read_calendar cursor: pass the nextCursor returned by a previous cursor read.",
-    );
+    throw invalidCursorError();
   }
   let parsedJson: unknown;
   try {
-    parsedJson = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    const rawBytes = Buffer.from(encoded, "base64url");
+    const jsonText = isV2
+      ? inflateRawSync(rawBytes, {
+          maxOutputLength: CALENDAR_CURSOR_MAX_DECOMPRESSED_BYTES,
+        }).toString("utf8")
+      : rawBytes.toString("utf8");
+    parsedJson = JSON.parse(jsonText);
   } catch {
-    throw new SokoBotRuntimeValidationError(
-      "Invalid read_calendar cursor: pass the nextCursor returned by a previous cursor read.",
-    );
+    throw invalidCursorError();
   }
   const result = calendarCursorPayloadSchema.safeParse(parsedJson);
   if (!result.success) {
-    throw new SokoBotRuntimeValidationError(
-      "Invalid read_calendar cursor: pass the nextCursor returned by a previous cursor read.",
-    );
+    throw invalidCursorError();
   }
   return result.data;
 }
@@ -663,7 +694,13 @@ export async function executeCmoRead(
             entry.id === parsedChunkCursor.targetId &&
             occurrence === parsedChunkCursor.targetOccurrence,
         );
-        if (!targetItem) {
+        if (
+          !targetItem ||
+          !matchesFilters(targetItem) ||
+          (from !== undefined &&
+            to !== undefined &&
+            (targetItem.entry.date < from || targetItem.entry.date > to))
+        ) {
           throw new SokoBotRuntimeValidationError(
             "The strategy calendar changed; call read_calendar again without cursor to restart.",
           );
@@ -787,7 +824,7 @@ export async function executeCmoRead(
         ) {
           return null;
         }
-        const token = formatCalendarCursor({
+        return formatCalendarCursor({
           v: 1,
           versionId: resolvedVersionId,
           approvedAtMs,
@@ -801,7 +838,6 @@ export async function executeCmoRead(
           ...(effectiveStatus ? { status: effectiveStatus } : {}),
           ...(effectiveFields ? { fields: effectiveFields } : {}),
         });
-        return token.length <= CALENDAR_CURSOR_MAX_CHARS ? token : null;
       };
       const buildIdsContinuation = (
         boundary: CalendarItem,
@@ -819,24 +855,21 @@ export async function executeCmoRead(
           };
         }
         const remainingRanges = remainingUnfilteredAfter(boundary);
-        let nextCursor: string | null = null;
-        if (resolvedVersionId && remainingRanges.length > 0) {
-          const token = formatCalendarCursor({
-            v: 1,
-            kind: "ids",
-            versionId: resolvedVersionId,
-            approvedAtMs,
-            idsDigest,
-            ranges: remainingRanges,
-            ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
-            ...(effectivePillar ? { pillar: effectivePillar } : {}),
-            ...(effectiveStatus ? { status: effectiveStatus } : {}),
-            ...(effectiveFields ? { fields: effectiveFields } : {}),
-          });
-          if (token.length <= CALENDAR_CURSOR_MAX_CHARS) {
-            nextCursor = token;
-          }
-        }
+        const nextCursor =
+          resolvedVersionId && remainingRanges.length > 0
+            ? formatCalendarCursor({
+                v: 1,
+                kind: "ids",
+                versionId: resolvedVersionId,
+                approvedAtMs,
+                idsDigest,
+                ranges: remainingRanges,
+                ...(effectiveNetwork ? { network: effectiveNetwork } : {}),
+                ...(effectivePillar ? { pillar: effectivePillar } : {}),
+                ...(effectiveStatus ? { status: effectiveStatus } : {}),
+                ...(effectiveFields ? { fields: effectiveFields } : {}),
+              })
+            : null;
         const remainingDistinctKeys = [
           ...new Set(remainingItems.map((item) => lookupKeyOf(item))),
         ];
@@ -987,7 +1020,7 @@ export async function executeCmoRead(
 
       const makeChunkCursor = (offset: number): string | null => {
         if (!resolvedVersionId) return null;
-        const token = formatCalendarCursor({
+        return formatCalendarCursor({
           v: 1,
           kind: "chunk",
           versionId: resolvedVersionId,
@@ -1008,7 +1041,6 @@ export async function executeCmoRead(
           ...(effectiveStatus ? { status: effectiveStatus } : {}),
           ...(effectiveFields ? { fields: effectiveFields } : {}),
         });
-        return token.length <= CALENDAR_CURSOR_MAX_CHARS ? token : null;
       };
 
       const buildChunkEnvelope = (options: {
