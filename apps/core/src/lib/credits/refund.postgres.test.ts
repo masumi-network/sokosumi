@@ -1394,6 +1394,16 @@ const HOLDS = [
   // Past the 5 s every transaction here may run: the holder's own deadline ends it.
   ["a 6.25 s hold", 6_250],
 ] as const;
+/**
+ * Opt-in, as the hire's lock case (`job-hire-network.postgres.test.ts`):
+ * while a Serializable holder waits past its 5 s deadline, PostgreSQL keeps
+ * the predicate locks of every Serializable transaction the other workers
+ * commit (the lock table is the cluster's), and files that write 1,000 rows
+ * that way beside it run out of shared memory (53200). Run them on their own:
+ * RUN_HIRE_LOCK_HOLD=true with the command above.
+ */
+const runsHold = (holdMs: number) =>
+  holdMs < 5_000 || process.env.RUN_HIRE_LOCK_HOLD === "true";
 
 describe.runIf(enabled)(
   "the refund's Cuso check against a Cuso's end, on a deployment with NETWORK=Mainnet (PostgreSQL)",
@@ -1473,7 +1483,12 @@ describe.runIf(enabled)(
       // The second opens a second later, so its own 5 s deadline falls well
       // after the holder's: which of the two a long hold ends is not left to
       // a few milliseconds.
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      // A short hold ends well before either deadline and needs no gap: the
+      // second opens at once, so the holder pins the predicate locks of
+      // other workers' Serializable transactions (see `runsHold`) for less.
+      if (holdMs > 5_000) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
       let secondDoneAt = 0;
       const second = settle(
         order === "the refund first" ? ending() : callers.seam(chargeId),
@@ -1497,7 +1512,7 @@ describe.runIf(enabled)(
     describe.each(ENDS)("%s: %s", (end, what) => {
       for (const order of ORDERS) {
         for (const [hold, holdMs] of HOLDS) {
-          it(
+          it.runIf(runsHold(holdMs))(
             `${order}, ${hold}: no refunded Project credit outlives the Cuso`,
             () =>
               withWorld(async (world) => {
