@@ -1327,7 +1327,7 @@ describe.runIf(Boolean(privateDatabase))(
             })),
           });
           // The split preview reader resolves the receipt's input id first.
-          // Authorization for the resulting card is still pinned to Mainnet.
+          // Authorization for the resulting card reads the turn's Network.
           const db = createNetworkScope(network).networkDb;
           await db.jobEvent.create({
             data: {

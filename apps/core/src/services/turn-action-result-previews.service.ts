@@ -18,6 +18,7 @@ import {
 } from "@/lib/db/network-scope";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network-refusal";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { chatResultSnapshotSchema } from "@/schemas/chat-result-preview.schema";
 import { resolveChatResultReference } from "@/services/chat-result-preview.service";
@@ -99,6 +100,9 @@ export async function prepareTurnActionResultPreviews(
         : [];
     }),
   );
+  // A paused or switched-off Preprod gives a scope that refuses its Network
+  // side: its Job cards keep what the turn recorded, and shared cards settle.
+  const networkOpen = scopeOpen(scope);
   const references = new Map<string, ChatResultReference>();
   // A later archive or delete in this turn is the resource's final state.
   const removed = new Set<string>();
@@ -121,6 +125,7 @@ export async function prepareTurnActionResultPreviews(
     if (!kind || !call.targetId) continue;
     let jobId: string | undefined;
     if (call.capability === "provide_job_input") {
+      if (!networkOpen) continue;
       if (networkUsesSharedSchema()) {
         assertMainnetScope(scope);
         const jobInput = await tx.jobInput.findUnique({
@@ -170,6 +175,7 @@ export async function prepareTurnActionResultPreviews(
   for (const [key, reference] of references) {
     const existing = prepared.get(key);
     if (!existing && count >= CHAT_RESULT_PREVIEW_LIMIT) continue;
+    if (reference.kind === "job" && !networkOpen) continue;
     const removedKey =
       "id" in reference ? `${reference.kind}\0${reference.id}` : null;
     try {
@@ -178,8 +184,8 @@ export async function prepareTurnActionResultPreviews(
       const snapshot =
         removedKey && removed.has(removedKey)
           ? chatResultSnapshotSchema.parse({
+              // Only a Job card is a Network's, and no action removes a Job.
               workspaceId: turn.workspaceId,
-              ...(scope.network === "preprod" ? { network: "preprod" } : {}),
               reference,
               data: {
                 id: existing?.snapshot.data.id ?? randomUUID(),
@@ -231,5 +237,15 @@ export async function prepareTurnActionResultPreviews(
         tags: { component: "turn-action-result-preview", kind: reference.kind },
       });
     }
+  }
+}
+
+/** Whether the scope serves its Network side (a refused scope throws its refusal). */
+function scopeOpen(scope: NetworkScope): boolean {
+  try {
+    return scope.network !== undefined;
+  } catch (error) {
+    if (error instanceof DetachedNetworkRefusal) return false;
+    throw error;
   }
 }

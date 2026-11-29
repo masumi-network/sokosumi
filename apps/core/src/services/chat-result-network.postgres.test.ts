@@ -96,6 +96,8 @@ const ORG = "fixture:result-network";
 const SAME = "fixture-result-job-on-both";
 /** On Mainnet in the owner's Workspace, on Preprod in another one. */
 const ELSEWHERE = "fixture-result-job-elsewhere";
+/** A Preprod-only Job a case deletes, as a Preprod reset would. */
+const GONE = "fixture-result-job-gone";
 const END = new Date("2099-01-01T00:00:00.000Z");
 const CLOCK = new Date("2026-11-29T12:00:00.000Z");
 const PREFIX = "01960001-0001-7001-8001-00000003";
@@ -386,6 +388,7 @@ async function postMessages(
 interface PlanNode {
   "Relation Name"?: string;
   Schema?: string;
+  Output?: string[];
   Plans?: PlanNode[];
 }
 const planNodes = (node: PlanNode): PlanNode[] => [
@@ -395,9 +398,10 @@ const planNodes = (node: PlanNode): PlanNode[] => [
 
 /**
  * The tables the recorded statements read or write, as PostgreSQL plans them
- * (`schema.table`), not as their text spells them.
+ * (`schema.table`), not as their text spells them, and what each statement on
+ * a Preprod table returns (its plan's output columns).
  */
-async function targetTables(recorded: {
+async function plannedStatements(recorded: {
   texts: string[];
   statements: unknown[][];
 }) {
@@ -406,6 +410,7 @@ async function targetTables(recorded: {
   await client.connect();
   try {
     const tables = new Set<string>();
+    const preprodReads: { tables: string[]; output: string[] }[] = [];
     for (const [index, sql] of recorded.texts.entries()) {
       if (!/^\s*(SELECT|WITH|UPDATE|INSERT|DELETE)\b/i.test(sql)) continue;
       // Planned only, never run: a write here would change the fixture.
@@ -413,14 +418,28 @@ async function targetTables(recorded: {
         `EXPLAIN (VERBOSE, FORMAT JSON) ${sql}`,
         recorded.statements[index],
       );
-      for (const node of planNodes(rows[0]["QUERY PLAN"][0].Plan))
-        if (node["Relation Name"])
-          tables.add(`${node.Schema}.${node["Relation Name"]}`);
+      const plan: PlanNode = rows[0]["QUERY PLAN"][0].Plan;
+      const own = planNodes(plan).flatMap((node) =>
+        node["Relation Name"]
+          ? [`${node.Schema}.${node["Relation Name"]}`]
+          : [],
+      );
+      for (const table of own) tables.add(table);
+      const preprod = own.filter((table) => table.startsWith("preprod."));
+      if (preprod.length > 0)
+        preprodReads.push({ tables: preprod, output: plan.Output ?? [] });
     }
-    return tables;
+    return { tables, preprodReads };
   } finally {
     await client.end();
   }
+}
+
+async function targetTables(recorded: {
+  texts: string[];
+  statements: unknown[][];
+}) {
+  return (await plannedStatements(recorded)).tables;
 }
 
 /** The statements `run` sends and the tables they target. */
@@ -433,11 +452,32 @@ async function recordedRun<T>(run: () => Promise<T>) {
   } finally {
     recorded.restore();
   }
-  return {
-    outcome,
-    count: recorded.texts.length,
-    tables: await targetTables(recorded),
-  };
+  const { tables, preprodReads } = await plannedStatements(recorded);
+  return { outcome, count: recorded.texts.length, tables, preprodReads };
+}
+
+/**
+ * No Preprod Job data was read: at most the Job read check (`requireJobRead`'s
+ * shape), which returns only each Job's id and Workspace.
+ */
+function readsNoPreprodJobData(run: {
+  preprodReads: { tables: string[]; output: string[] }[];
+}) {
+  for (const read of run.preprodReads) {
+    expect(read.tables).toEqual(["preprod.Job"]);
+    expect(read.output).toEqual(["j.id", 'j."workspaceId"']);
+  }
+  expect(run.preprodReads.length).toBeLessThanOrEqual(1);
+}
+
+/** Each card exactly as the documented response schema returns it. */
+async function expectDocumented(cards: unknown[]) {
+  const { chatResultPreviewSchema } = await import(
+    "@/schemas/chat-result-preview.schema"
+  );
+  expect(cards).toEqual(
+    cards.map((card) => chatResultPreviewSchema.parse(card)),
+  );
 }
 
 /** Changes a Job's live name and output after its card was recorded. */
@@ -913,27 +953,23 @@ describe.runIf(Boolean(privateDatabase))(
         // The room member reads the Preprod message: with Preprod access the
         // live card from the Preprod Job; without it only the saved snapshot,
         // and no statement reads a Preprod Job. Mainnet's cards stay live.
-        const readsPreprodJob = async () => {
-          const { outcome, tables } = await recordedRun(() =>
+        const readsPreprodJob = () =>
+          recordedRun(() =>
             getJson(routes, `/${ROOM}/messages/${id(202)}/results`),
           );
-          return {
-            results: outcome,
-            preprodJobRead: tables.has("preprod.Job"),
-          };
-        };
         const withAccess = await readsPreprodJob();
-        expect(titles(withAccess.results)).toEqual(["Preprod Job"]);
-        expect(withAccess.preprodJobRead).toBe(true);
+        expect(titles(withAccess.outcome)).toEqual(["Preprod Job"]);
+        expect(withAccess.tables.has("preprod.jobEvent")).toBe(true);
         await prisma.organization.update({
           where: { id: ORG },
           data: { preprodEnabled: false },
         });
         const withoutAccess = await readsPreprodJob();
-        expect(withoutAccess.results).toMatchObject([
+        expect(withoutAccess.outcome).toMatchObject([
           snapshot(SAME, id(302)).data,
         ]);
-        expect(withoutAccess.preprodJobRead).toBe(false);
+        await expectDocumented(withoutAccess.outcome);
+        readsNoPreprodJobData(withoutAccess);
         expect(
           (
             await getJson(
@@ -941,7 +977,9 @@ describe.runIf(Boolean(privateDatabase))(
               `/${ROOM}/message-results?messageIds=${id(201)},${id(203)}`,
             )
           ).map((entry: { results: never[] }) => titles(entry.results)),
-        ).toEqual([["Mainnet Job"], ["Mainnet elsewhere", null]]);
+          // Preprod's Job of that id is in another Workspace: main's read
+          // check fails, so not even the saved card shows.
+        ).toEqual([["Mainnet Job"], ["Mainnet elsewhere", "unavailable"]]);
         await prisma.chatRoomMessage.deleteMany({
           where: { id: { in: messages.map((message) => message.id) } },
         });
@@ -1132,7 +1170,7 @@ describe.runIf(Boolean(privateDatabase))(
             snapshots: [snapshot(SAME, id(322), "preprod")],
             turnId: id(162),
           },
-          // A tag no turn backs: only the saved card.
+          // A tag no turn backs: no check can pass, so unavailable.
           { id: id(223), snapshots: [snapshot(SAME, id(323), "preprod")] },
         ]);
         await changeJob(preprod, SAME, {
@@ -1153,7 +1191,7 @@ describe.runIf(Boolean(privateDatabase))(
             ).toMatchObject([
               [{ title: "Recorded title", summary: "Updated Preprod result" }],
               [{ title: "Recorded title", summary: "Mainnet Job" }],
-              [saved(id(323))],
+              [{ id: id(323), state: "unavailable" }],
             ]);
             expect(live.tables.has("preprod.Job")).toBe(true);
           }
@@ -1171,14 +1209,15 @@ describe.runIf(Boolean(privateDatabase))(
                 summary: "Mainnet Job",
               }),
             ],
-            [saved(id(323))],
+            [{ id: id(323), state: "unavailable" }],
           ]);
-          expect(named.tables.has("preprod.Job")).toBe(false);
+          readsNoPreprodJobData(named);
           const single = await recordedRun(() =>
             getJson(routes, `/${ROOM}/messages/${id(221)}/results`, "mainnet"),
           );
           expect(single.outcome).toMatchObject([saved(id(321))]);
-          expect(single.tables.has("preprod.Job")).toBe(false);
+          await expectDocumented(single.outcome);
+          readsNoPreprodJobData(single);
           expect(
             await getJson(routes, `/${ROOM}/messages/${id(221)}/results`),
           ).toMatchObject([{ summary: "Updated Preprod result" }]);
@@ -1218,15 +1257,15 @@ describe.runIf(Boolean(privateDatabase))(
         const counts = async () => {
           const result: number[] = [];
           for (const page of pages) {
-            const { outcome, count, tables } = await recordedRun(() =>
+            const run = await recordedRun(() =>
               getJson(
                 routes,
                 `/${ROOM}/message-results?messageIds=${page.map((m) => m.id).join(",")}`,
               ),
             );
-            expect(outcome).toHaveLength(page.length);
-            result.push(count);
-            expect(tables.has("preprod.Job")).toBe(false);
+            expect(run.outcome).toHaveLength(page.length);
+            result.push(run.count);
+            readsNoPreprodJobData(run);
           }
           return result;
         };
@@ -1272,6 +1311,345 @@ describe.runIf(Boolean(privateDatabase))(
           where: { id: { in: pages.flat().map((message) => message.id) } },
         });
         await prisma.sokoBotTurn.delete({ where: { id: id(181) } });
+      },
+    );
+
+    it.runIf(onSplitLayout)(
+      "shows a Preprod Job card's saved snapshot only where origin/main's checks pass, and fails closed",
+      async () => {
+        const routes = await app();
+        // The viewer has no Preprod access: at most the saved card.
+        await turn(id(185), "preprod", "COMPLETED");
+        const parent = await prisma.task.create({
+          data: {
+            name: "Parent",
+            status: "DRAFT",
+            ownerId: OTHER,
+            creatorUserId: OTHER,
+            organizationId: ORG,
+            workspaceId,
+          },
+          select: { id: true },
+        });
+        await preprod.networkDb.job.create({
+          data: {
+            id: GONE,
+            name: "Preprod only",
+            ownerId: OWNER,
+            workspaceId,
+            agentId: "fixture-result-agent-preprod",
+            agentJobId: GONE,
+            jobType: "FREE",
+            createdAt: CLOCK,
+            updatedAt: CLOCK,
+          },
+        });
+        const outside = {
+          ...snapshot(ELSEWHERE, id(372), "preprod"),
+          workspaceId: OUTSIDE,
+        };
+        await postMessages([
+          {
+            id: id(241),
+            snapshots: [snapshot(SAME, id(371), "preprod")],
+            turnId: id(185),
+          },
+          // A Workspace the viewer is not a member of (Preprod's Job is there).
+          { id: id(242), snapshots: [outside], turnId: id(185) },
+          {
+            id: id(243),
+            snapshots: [snapshot(GONE, id(373), "preprod")],
+            turnId: id(185),
+          },
+        ]);
+        const read = async (messageId: string) => {
+          const run = await recordedRun(() =>
+            getJson(routes, `/${ROOM}/messages/${messageId}/results`),
+          );
+          await expectDocumented(run.outcome);
+          readsNoPreprodJobData(run);
+          return run.outcome.map((card: { state: string; title?: string }) =>
+            card.state === "available" ? card.title : card.state,
+          );
+        };
+        const env = (await import("@/config/env")).getEnv();
+        const control = (key: string, cursorId: string) =>
+          prisma.syncMetadata.update({ where: { key }, data: { cursorId } });
+        try {
+          expect(await read(id(241))).toEqual(["Recorded title"]);
+          expect(await read(id(242))).toEqual(["unavailable"]);
+          expect(await read(id(243))).toEqual(["Recorded title"]);
+          // With Preprod access the non-member gets no more.
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: true },
+          });
+          expect(await read(id(242))).toEqual(["unavailable"]);
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: false },
+          });
+          // Moved to another Workspace after the card was saved.
+          await preprod.networkDb.job.update({
+            where: { id: SAME },
+            data: { workspaceId: OUTSIDE },
+          });
+          expect(await read(id(241))).toEqual(["unavailable"]);
+          await preprod.networkDb.job.update({
+            where: { id: SAME },
+            data: { workspaceId, taskId: parent.id },
+          });
+          // Under a parent Task: shown while the Task is public, not once it
+          // is another person's private one.
+          expect(await read(id(241))).toEqual(["Recorded title"]);
+          await prisma.task.update({
+            where: { id: parent.id },
+            data: { visibility: "PRIVATE" },
+          });
+          expect(await read(id(241))).toEqual(["unavailable"]);
+          // Deleting the Task leaves the Job without a parent (its key sets
+          // `taskId` null), so main's check passes, as it does for a live read.
+          await prisma.task.delete({ where: { id: parent.id } });
+          await expect(
+            preprod.networkDb.job.findUniqueOrThrow({
+              where: { id: SAME },
+              select: { taskId: true },
+            }),
+          ).resolves.toEqual({ taskId: null });
+          expect(await read(id(241))).toEqual(["Recorded title"]);
+          // Paused, a new generation, Preprod off: no check is made.
+          await control(PREPROD_PAUSE_KEY, "paused");
+          expect(await read(id(241))).toEqual(["unavailable"]);
+          await control(PREPROD_PAUSE_KEY, "open");
+          await control(PREPROD_GENERATION_KEY, "8");
+          expect(await read(id(241))).toEqual(["unavailable"]);
+          await control(PREPROD_GENERATION_KEY, "7");
+          env.NETWORK_PREPROD_ENABLED = false;
+          try {
+            expect(await read(id(241))).toEqual(["unavailable"]);
+          } finally {
+            env.NETWORK_PREPROD_ENABLED = true;
+          }
+          // The Job row is gone (a Preprod reset).
+          await preprod.networkDb.job.delete({ where: { id: GONE } });
+          expect(await read(id(243))).toEqual(["unavailable"]);
+        } finally {
+          await control(PREPROD_PAUSE_KEY, "open");
+          await control(PREPROD_GENERATION_KEY, "7");
+          await preprod.networkDb.job.update({
+            where: { id: SAME },
+            data: { workspaceId, taskId: null },
+          });
+          await preprod.networkDb.job.deleteMany({ where: { id: GONE } });
+          await prisma.task.deleteMany({ where: { id: parent.id } });
+          await prisma.chatRoomMessage.deleteMany({
+            where: { id: { in: [id(241), id(242), id(243)] } },
+          });
+          await prisma.sokoBotTurn.delete({ where: { id: id(185) } });
+        }
+      },
+    );
+
+    it.runIf(onSplitLayout)(
+      "reads a Preprod turn's shared-row cards untagged, under origin/main's checks",
+      async () => {
+        const routes = await app();
+        const [mine, secret] = await Promise.all(
+          [
+            { name: "Owner's Task", ownerId: OWNER, visibility: "PUBLIC" },
+            { name: "Other's secret", ownerId: OTHER, visibility: "PRIVATE" },
+          ].map((task) =>
+            prisma.task.create({
+              data: {
+                ...task,
+                visibility: task.visibility as "PUBLIC" | "PRIVATE",
+                status: "DRAFT",
+                creatorUserId: task.ownerId,
+                organizationId: ORG,
+                workspaceId,
+              },
+              select: { id: true },
+            }),
+          ),
+        );
+        // The live preview of a Preprod turn tags only a Job card.
+        await turn(id(186), "preprod");
+        const runtimeRoutes = (await import("@/routes/v1/soko-bot-runtime"))
+          .default;
+        const response = await runtimeRoutes.request(
+          `/turns/${id(186)}/tools/preview_result`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              [SOKO_BOT_TURN_TOKEN_HEADER]: issueTurnToken({
+                turnId: id(186),
+                sessionId: `session-${id(186)}`,
+                expiresAt: END.getTime(),
+              }),
+            },
+            body: JSON.stringify({
+              input: { reference: { kind: "task", id: mine.id } },
+              toolCallId: "preview-task",
+            }),
+          },
+        );
+        expect(response.status).toBe(200);
+        expect((await response.json()).result.result).not.toHaveProperty(
+          "network",
+        );
+        // A stored Preprod tag on another person's private Task changes
+        // nothing: the viewer gets main's answer, unavailable.
+        const tagged = {
+          ...snapshot(SAME, id(381), "preprod"),
+          reference: { kind: "task", id: secret.id },
+          data: { ...snapshot(SAME, id(381)).data, kind: "task" },
+        };
+        await prisma.sokoBotTurn.update({
+          where: { id: id(186) },
+          data: { status: "COMPLETED", completedAt: CLOCK },
+        });
+        await postMessages([
+          { id: id(251), snapshots: [tagged], turnId: id(186) },
+        ]);
+        try {
+          for (const access of [false, true]) {
+            await prisma.organization.update({
+              where: { id: ORG },
+              data: { preprodEnabled: access },
+            });
+            const cards = await getJson(
+              routes,
+              `/${ROOM}/messages/${id(251)}/results`,
+            );
+            expect(cards, String(access)).toEqual([
+              { id: id(381), state: "unavailable" },
+            ]);
+          }
+        } finally {
+          await prisma.organization.update({
+            where: { id: ORG },
+            data: { preprodEnabled: false },
+          });
+          await prisma.chatRoomMessage.delete({ where: { id: id(251) } });
+          await prisma.sokoBotTurn.delete({ where: { id: id(186) } });
+          await prisma.task.deleteMany({
+            where: { id: { in: [mine.id, secret.id] } },
+          });
+        }
+      },
+    );
+
+    it.runIf(onSplitLayout)(
+      "settles a turn while Preprod is paused: Mainnet unaffected, a Preprod turn once",
+      async () => {
+        const { SokoBotControlPlane } = await import(
+          "./soko-bot-control-plane.service"
+        );
+        const settle = (turnId: string) =>
+          new SokoBotControlPlane()["settleTurn"]({
+            turnId,
+            status: "COMPLETED",
+            leaseToken: `lease-${turnId}`,
+          });
+        const task = await prisma.task.create({
+          data: {
+            name: "Settled Task",
+            status: "DRAFT",
+            ownerId: OWNER,
+            creatorUserId: OWNER,
+            organizationId: ORG,
+            workspaceId,
+          },
+          select: { id: true },
+        });
+        const usage = () =>
+          mainnet.networkDb.sokoBotUsage.count({ where: { sokoBotId: BOT } });
+        await prisma.syncMetadata.update({
+          where: { key: PREPROD_PAUSE_KEY },
+          data: { cursorId: "paused" },
+        });
+        try {
+          for (const [turnId, network] of [
+            [id(195), "mainnet"],
+            [id(196), "preprod"],
+          ] as const) {
+            await turn(turnId, network);
+            await prisma.sokoBotTurn.update({
+              where: { id: turnId },
+              data: { leaseToken: `lease-${turnId}`, finalAnswer: "Done." },
+            });
+            await prisma.sokoBotToolCall.create({
+              data: {
+                turnId,
+                toolCallId: "create",
+                capability: "create_task",
+                inputHash: "fixture-create",
+                input: {},
+                targetId: task.id,
+                result: {},
+                status: "COMPLETED",
+                verification: "LOCAL_TRANSACTION",
+                disposition: "APPLIED",
+                createdAt: CLOCK,
+                committedAt: CLOCK,
+              },
+            });
+            await recordPreview(
+              turnId,
+              snapshot(
+                SAME,
+                id(390),
+                network === "preprod" ? "preprod" : undefined,
+              ),
+              1,
+            );
+          }
+          // A Mainnet turn's settlement reads no Preprod control: a pause
+          // cannot fail it.
+          const onMainnet = await recordedRun(() => settle(id(195)));
+          expect(onMainnet.outcome).toBe(true);
+          expect(onMainnet.tables.has("shared.sync_metadata")).toBe(false);
+          const charged = await usage();
+          // A Preprod turn settles once while paused: shared cards are
+          // prepared, its Job card keeps what the turn recorded, and nothing
+          // is charged (settlement's existing rule for a refused Network).
+          expect(await settle(id(196))).toBe(true);
+          expect(await usage()).toBe(charged);
+          const settled = await prisma.sokoBotTurn.findUniqueOrThrow({
+            where: { id: id(196) },
+            select: { status: true },
+          });
+          expect(settled.status).toBe("COMPLETED");
+          const cards = await prisma.sokoBotToolCall.findMany({
+            where: { turnId: id(196), capability: "preview_result" },
+            select: { result: true },
+            orderBy: { toolCallId: "asc" },
+          });
+          expect(cards.map(({ result }) => result)).toEqual([
+            expect.not.objectContaining({ network: expect.anything() }),
+            snapshot(SAME, id(390), "preprod"),
+          ]);
+          expect(
+            (cards[0]?.result as { reference: unknown }).reference,
+          ).toEqual({ kind: "task", id: task.id });
+          // After the pause, a retry changes nothing and charges nothing.
+          await prisma.syncMetadata.update({
+            where: { key: PREPROD_PAUSE_KEY },
+            data: { cursorId: "open" },
+          });
+          expect(await settle(id(196))).toBe(false);
+          expect(await usage()).toBe(charged);
+        } finally {
+          await prisma.syncMetadata.update({
+            where: { key: PREPROD_PAUSE_KEY },
+            data: { cursorId: "open" },
+          });
+          await prisma.sokoBotTurn.deleteMany({
+            where: { id: { in: [id(195), id(196)] } },
+          });
+          await prisma.task.delete({ where: { id: task.id } });
+        }
       },
     );
 

@@ -175,14 +175,18 @@ export type ChatResultSnapshot = z.infer<typeof chatResultSnapshotFields> & {
 };
 
 /**
- * Only the exact Preprod marker is kept. Any other `network` value is dropped,
- * as before the tag existed, so a snapshot that read before still reads.
+ * Only the exact Preprod marker on a Job card is kept: a Job is the one card
+ * kind whose row lives on a Network, every other kind is a shared row read as
+ * on Mainnet. Any other `network` value is dropped, as before the tag existed,
+ * so a snapshot that read before still reads.
  */
 export const chatResultSnapshotSchema = chatResultSnapshotFields
   .extend({ network: z.unknown().optional() })
   .transform(
     ({ network, ...snapshot }): ChatResultSnapshot =>
-      network === "preprod" ? { ...snapshot, network } : snapshot,
+      network === "preprod" && snapshot.reference.kind === "job"
+        ? { ...snapshot, network }
+        : snapshot,
   );
 
 export type ChatResultAvailable = z.infer<typeof chatResultAvailableSchema>;
