@@ -246,15 +246,16 @@ function canReadProject(workspace: ResolvedWorkspace, viewerUserId: string) {
  *
  * An empty id list is not a query: Prisma renders it as `AND 1=0`.
  *
- * `preprodScope` is the request's own Preprod scope (`requestPreprodScope`):
- * without it the page's Preprod Job cards show saved, so the parent Tasks
- * they recorded are read (shared rows only), once for the page.
+ * `liveScope` is the scope the page's Preprod Job cards read live on (the
+ * request's own Preprod scope, or a turn's): without one they show saved, so
+ * the parent Tasks they recorded are read (shared rows only), once for the
+ * page.
  */
 export async function preloadChatResultHydration(
   snapshots: ChatResultSnapshot[],
   viewerUserId: string,
   client: Prisma.TransactionClient = prisma,
-  preprodScope?: NetworkScope,
+  liveScope?: NetworkScope,
 ): Promise<ChatResultHydrationScope> {
   if (snapshots.length === 0) return emptyHydrationScope();
 
@@ -519,7 +520,7 @@ export async function preloadChatResultHydration(
     }
   }
 
-  const savedParentIds = preprodScope
+  const savedParentIds = liveScope
     ? []
     : [
         ...new Set(
@@ -541,9 +542,21 @@ export async function preloadChatResultHydration(
         ? new Set(
             (
               await client.task.findMany({
+                // Visible to the viewer now, in a Workspace the viewer
+                // can read now (where the Task is, not where it was).
                 where: {
                   id: { in: savedParentIds },
                   ...buildHumanParentTaskVisibilityWhere(viewerUserId),
+                  workspace: {
+                    OR: [
+                      { userId: viewerUserId },
+                      {
+                        organization: {
+                          members: { some: { userId: viewerUserId } },
+                        },
+                      },
+                    ],
+                  },
                 },
                 select: { id: true },
               })
@@ -1211,14 +1224,16 @@ export async function hydrateChatResultSnapshots(
   turnScope?: NetworkScope,
   preprodScope?: NetworkScope,
 ): Promise<ChatResultPreview[]> {
-  const networkScope = turnScope ?? createNetworkScope("mainnet");
+  // Built when a card needs it: a page of Preprod cards needs none.
+  let mainnet: NetworkScope | undefined;
+  const mainnetScope = () => (mainnet ??= createNetworkScope("mainnet"));
   const resolved =
     scope ??
     (await preloadChatResultHydration(
       snapshots,
       viewerUserId,
       prisma,
-      preprodScope,
+      turnScope ?? preprodScope,
     ));
   return Promise.all(
     snapshots.map(async (snapshot): Promise<ChatResultPreview> => {
@@ -1232,9 +1247,10 @@ export async function hydrateChatResultSnapshots(
           ? snapshot.data
           : { id: snapshot.data.id, state: "unavailable" };
       const cardScope =
-        !turnScope && snapshot.network === "preprod" && preprodScope
+        turnScope ??
+        (snapshot.network === "preprod" && preprodScope
           ? preprodScope
-          : networkScope;
+          : mainnetScope());
       if (snapshot.data.state === "unavailable") {
         try {
           const current = await resolveChatResultReference({
