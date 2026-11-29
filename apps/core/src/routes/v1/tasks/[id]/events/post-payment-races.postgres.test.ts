@@ -6,9 +6,10 @@
  * The first party is held inside its own transaction, after its writes and
  * before its commit; the second is started, PostgreSQL is asked whether any
  * session waits for a lock, and then the first is released. Both orders. The
- * deletion is ticket 26's `prepareTasksForUserDeletion`. Recorded per case:
- * whether the first was reached and the second waited, both outcomes, and the
- * rows left. The file runs unchanged on `origin/main`'s code;
+ * deletion is ticket 26's `prepareTasksForUserDeletion`. Asserted per case:
+ * whether the first was reached and the second waited on the first's own
+ * backend, both outcomes, and the rows left, as `origin/main`'s code answers
+ * on today's layout. The file runs unchanged on that code;
  * `RACE_OUTCOME_DIR` keeps each run's answers for the comparison.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-payment-races.postgres.test.ts
  */
@@ -30,7 +31,8 @@ vi.hoisted(() => {
 });
 
 interface Gate {
-  reached: () => void;
+  /** Called with the held transaction's backend pid. */
+  reached: (pid: number) => void;
   release: Promise<void>;
 }
 const outside = vi.hoisted(() => ({
@@ -65,6 +67,16 @@ vi.mock("@/clients/masumi", async (importOriginal) => ({
     },
   }),
 }));
+/** The backend of a transaction, so a waiter can be tied to it. */
+async function backend(tx: {
+  $queryRawUnsafe: <T>(query: string) => Promise<T>;
+}) {
+  const [row] = await tx.$queryRawUnsafe<{ pid: number }[]>(
+    "SELECT pg_backend_pid() AS pid",
+  );
+  if (!row) throw new Error("no backend pid");
+  return row.pid;
+}
 // The last step inside the event's transaction, after the debit, the event
 // and the claim.
 vi.mock(
@@ -85,7 +97,7 @@ vi.mock(
           const held = outside.payments.get(taskId);
           if (held) {
             outside.payments.delete(taskId);
-            held.reached();
+            held.reached(await backend(tx));
             await held.release;
           }
         }
@@ -104,7 +116,7 @@ vi.mock("@/lib/credits/refund", async (importOriginal) => {
       const held = outside.refund;
       if (held) {
         outside.refund = null;
-        held.reached();
+        held.reached(await backend(args[0].tx));
         await held.release;
       }
       return id;
@@ -169,15 +181,18 @@ const made = {
   vendorIds: [] as string[],
 };
 const removals: (() => Promise<unknown>)[] = [];
+const CREDIT = convertCreditsToCents(1);
+/** A deleted payer's rows. */
+const EMPTY = { user: 0, tasks: 0, events: [], transactions: [], claims: [] };
 const outcomes: Record<string, unknown> = {};
 let app: ReturnType<typeof createCoreApp>;
 let coworker: { id: string; token: string };
 let unit: string;
 
 function gate() {
-  let reached!: () => void;
+  let reached!: (pid: number) => void;
   let release!: () => void;
-  const atGate = new Promise<void>((resolve) => {
+  const atGate = new Promise<number>((resolve) => {
     reached = resolve;
   });
   const entry: Gate = {
@@ -202,14 +217,15 @@ const observe = (work: Promise<unknown>) =>
     }),
   );
 
-/** Whether PostgreSQL reports any session of this database waiting for a lock. */
-async function someoneWaits(done: () => boolean) {
+/** Whether PostgreSQL reports a session waiting for a lock that backend `holder` holds. */
+async function someoneWaits(holder: number, done: () => boolean) {
   const watch = new Client({ connectionString: process.env.DATABASE_URL });
   await watch.connect();
   try {
     for (let tries = 0; tries < 60 && !done(); tries += 1) {
       const { rows } = await watch.query(
-        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+        [holder],
       );
       if ((rows[0] as { n: number }).n > 0) return true;
       await new Promise((resolve) => setTimeout(resolve, 25));
@@ -337,7 +353,7 @@ function deletion(userId: string, held?: Gate) {
           async (tx) => {
             const result = await work(tx);
             if (held) {
-              held.reached();
+              held.reached(await backend(tx));
               await held.release;
             }
             return result;
@@ -438,17 +454,16 @@ describe.skipIf(!enabled)("Task payment races", () => {
       const deleting = (hold?: Gate) => observe(deletion(userId, hold));
       if (first === "payment") outside.payments.set(taskId, held.entry);
       const owner = first === "payment" ? payment() : deleting(held.entry);
-      const reached = await Promise.race([
-        held.atGate.then(() => true),
-        owner.then(() => false),
-      ]);
+      const holder = await Promise.race([held.atGate, owner.then(() => null)]);
+      const reached = holder !== null;
       let finished = false;
       const second = (first === "payment" ? deleting() : payment()).finally(
         () => {
           finished = true;
         },
       );
-      const waited = reached ? await someoneWaits(() => finished) : false;
+      const waited =
+        holder !== null ? await someoneWaits(holder, () => finished) : false;
       held.release();
       const a = await owner;
       const b = await second;
@@ -461,9 +476,19 @@ describe.skipIf(!enabled)("Task payment races", () => {
         rows: await rows(userId, taskIds),
       };
       outcomes[`payment and deletion, ${first} first`] = observed;
-      // Whatever each release answers, the deletion leaves no paid Task behind
-      // a live claim and the payment never commits for a deleted payer.
-      expect(observed.reached).toBe(true);
+      // Either way the second waits on the first's transaction, and the
+      // deletion leaves nothing: no paid Task behind a live claim, no payment
+      // committed for a deleted payer.
+      const paid = { ok: true, result: { status: 201, kind: null } };
+      const gone = { ok: true, result: { status: 404, kind: null } };
+      const deleted = { ok: true, result: undefined };
+      expect(observed).toEqual({
+        reached: true,
+        waited: true,
+        first: first === "payment" ? paid : deleted,
+        second: first === "payment" ? deleted : gone,
+        rows: EMPTY,
+      });
       takeCoreLogFailures();
     },
     CASE_TIMEOUT,
@@ -489,10 +514,8 @@ describe.skipIf(!enabled)("Task payment races", () => {
         first === "refund"
           ? observe(callRefund(claim.id))
           : observe(deletion(userId, held.entry));
-      const reached = await Promise.race([
-        held.atGate.then(() => true),
-        owner.then(() => false),
-      ]);
+      const holder = await Promise.race([held.atGate, owner.then(() => null)]);
+      const reached = holder !== null;
       let finished = false;
       const second = (
         first === "refund"
@@ -501,19 +524,53 @@ describe.skipIf(!enabled)("Task payment races", () => {
       ).finally(() => {
         finished = true;
       });
-      const waited = reached ? await someoneWaits(() => finished) : false;
+      const waited =
+        holder !== null ? await someoneWaits(holder, () => finished) : false;
       held.release();
       const a = await owner;
       const b = await second;
       outside.refund = null;
       await settle();
-      outcomes[`refund and deletion, ${first} first`] = {
+      const observed = {
         reached,
         waited,
         first: a,
         second: b,
         rows: await rows(userId, taskIds),
       };
+      outcomes[`refund and deletion, ${first} first`] = observed;
+      const refunded = { ok: true, result: true };
+      expect(observed).toEqual(
+        first === "refund"
+          ? // The deletion waits on the refund's transaction, then removes all.
+            {
+              reached: true,
+              waited: true,
+              first: refunded,
+              second: { ok: true, result: undefined },
+              rows: EMPTY,
+            }
+          : // The deletion refuses on the PENDING claim before its gate, as
+            // on `origin/main`; the refund then commits.
+            {
+              reached: false,
+              waited: false,
+              first: {
+                ok: false,
+                code: "TASK_PAYMENT_CLAIM_PENDING",
+                message:
+                  "Wait for pending task payments to settle before deleting your account.",
+              },
+              second: refunded,
+              rows: {
+                user: 1,
+                tasks: 1,
+                events: [{ status: null, cents: String(CREDIT) }],
+                transactions: [CREDIT, -CREDIT, CREDIT].map(String),
+                claims: ["REFUNDED"],
+              },
+            },
+      );
       takeCoreLogFailures();
     },
     CASE_TIMEOUT,
@@ -530,12 +587,12 @@ describe.skipIf(!enabled)("Task payment races", () => {
       const held = gate();
       outside.payments.set(heldTask, held.entry);
       const owner = observe(pay(heldTask));
-      await held.atGate;
+      const holder = await held.atGate;
       let finished = false;
       const second = observe(pay(freeTask)).finally(() => {
         finished = true;
       });
-      const waited = await someoneWaits(() => finished);
+      const waited = await someoneWaits(holder, () => finished);
       held.release();
       const a = await owner;
       const b = await second;
