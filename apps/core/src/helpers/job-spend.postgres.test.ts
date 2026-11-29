@@ -21,19 +21,19 @@
  *
  * The `split:` keys are not a comparison with `origin/main`. There
  * `origin/main` stopped at its credit cost read, on the shared client,
- * before the seller. Since the hire's Agent lookup reads through the
- * catalog's Mainnet scope, they record what head does on a layout that is
- * not deployed, re-recorded on head with the same command and the split
- * layout's schema names.
+ * before the seller; later it reached the seller and failed at the Job
+ * write. They record the statements head sends on that layout, re-recorded
+ * on head with the same command and the split layout's schema names. What a
+ * hire answers, reaches and leaves there is compared with origin/main's own
+ * `today:` recording of the same case, statements aside (`asSeen`).
  *
- * Hazard, until ticket 25 moves the Job write: on the split layout a hire
- * now reaches the seller (`startFreeAgentJob` / `startPaidAgentJob`), then
- * fails at the Job write in the shared transaction, which rolls back. The
- * seller's job is left running and untracked. "reaches the seller, then
- * fails at the Job write" below pins exactly that, so ticket 25 changes it
- * on purpose.
+ * Ticket 25 moved the Job write on the split layout: the Job, its event and
+ * input, the Agent's counter and the debit commit together in the hire's
+ * shared transaction. "commits the Job with its debit" below replaced the
+ * pin of the old failure (P2021 on Job after the seller's call).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client, type Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -151,8 +151,11 @@ const CENTS_PER_LOVELACE = 10n ** 4n;
 const PRICE_LOVELACE = 3_000_000n;
 const PRICE = PRICE_LOVELACE * CENTS_PER_LOVELACE;
 
+const BASE_PATH = fileURLToPath(
+  new URL("./job-spend.base.json", import.meta.url),
+);
 const { expectAsOnBase } = baseFile(
-  fileURLToPath(new URL("./job-spend.base.json", import.meta.url)),
+  BASE_PATH,
   process.env.RECORD_JOB_SPEND_BASE === "true",
 );
 /** Each layout has its own base, recorded there on `origin/main`. */
@@ -450,6 +453,7 @@ async function hire(
 ): Promise<unknown> {
   try {
     return await createAgentJobForUser({
+      scope: createNetworkScope("mainnet"),
       owner: payer.owner,
       creator: { kind: "user", userId: payer.owner.ownerId },
       agentInput: {
@@ -690,8 +694,6 @@ async function race(name: string, holder: 0 | 1) {
   const payer = await person(name, [
     { name: "only bucket", cents: PRICE, expiresInDays: 20 },
   ]);
-  // There both stop before their sellers, at the same read.
-  if (onSplitLayout) return splitRace(payer, holder);
   const sellerEntered = [gate(), gate()];
   const sellerAnswers = [gate(), gate()];
   let sellerCalls = 0;
@@ -747,55 +749,6 @@ async function race(name: string, holder: 0 | 1) {
     return observed;
   } finally {
     spy.mockRestore();
-    outside.seller.during = undefined;
-  }
-}
-
-/**
- * The race on the split layout, in one schedule. Each hire there ends at a
- * read the layout lacks: before its seller on `origin/main` (the credit cost
- * read), after it once the Agent lookup reads through the catalog (the Job
- * write). Gated at the seller as above, the second hire starts after the
- * first reached its seller or ended, and no seller answers before both
- * hires got there or ended: both preflights come before either Job
- * transaction. Then the `holder`'s seller answers first and its hire ends
- * before the other's seller answers.
- */
-async function splitRace(payer: Payer, holder: 0 | 1) {
-  const entered = [gate(), gate()];
-  const answers = [gate(), gate()];
-  let sellerCalls = 0;
-  outside.seller.during = async () => {
-    const call = sellerCalls;
-    sellerCalls += 1;
-    entered[call]?.open();
-    await answers[call]?.opened;
-  };
-  const hires: Promise<unknown>[] = [];
-  try {
-    const observed = await observe(payer, async () => {
-      hires.push(hire(payer, "paid"));
-      await Promise.race([
-        entered[0]?.opened,
-        hires[0]?.catch(() => undefined),
-      ]);
-      hires.push(hire(payer, "paid"));
-      await Promise.race([
-        entered[1]?.opened,
-        hires[1]?.catch(() => undefined),
-      ]);
-      // Hire `n` reached the `n`th seller call: the first one in started first.
-      answers[holder]?.open();
-      await hires[holder]?.catch(() => undefined);
-      answers[1 - holder]?.open();
-      return (await Promise.allSettled(hires)).map(settled);
-    });
-    // Both stopped before their sellers, or both reached them: never one.
-    expect([0, 2]).toContain(sellerCalls);
-    return observed;
-  } finally {
-    for (const opened of [...entered, ...answers]) opened.open();
-    await Promise.allSettled(hires);
     outside.seller.during = undefined;
   }
 }
@@ -955,6 +908,47 @@ function jobHistory(
   );
 }
 
+/** origin/main's recording of a case on today's layout. */
+function todayOnMain(name: string): unknown {
+  const recorded = JSON.parse(readFileSync(BASE_PATH, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const base = recorded[`today: ${name}`];
+  if (!base) throw new Error(`The base file has no case "today: ${name}"`);
+  return base;
+}
+
+/**
+ * A case without its statements, which differ between the layouts by
+ * design: what the hire answered, what it reached outside the database, the
+ * rows it left and their time and id relations. Keys sorted, and the run's
+ * ids renumbered in that order, so two layouts compare by structure.
+ */
+function asSeen(observed: unknown): unknown {
+  const { statements: _statements, ...seen } = observed as Record<
+    string,
+    unknown
+  >;
+  const sorted = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(sorted)
+      : value !== null && typeof value === "object"
+        ? Object.fromEntries(
+            Object.entries(value)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([key, item]) => [key, sorted(item)]),
+          )
+        : value;
+  const ids = new Map<string, string>();
+  return JSON.parse(
+    JSON.stringify(sorted(seen)).replace(/<id \d+>/g, (id) => {
+      if (!ids.has(id)) ids.set(id, `<id ${ids.size + 1}>`);
+      return ids.get(id) ?? id;
+    }),
+  );
+}
+
 /** `rewrite` for `expectAsOnBase`: each transaction's debit as head writes it. */
 const asOnHead = (transactions: Statement[][]) =>
   transactions.map(withTheDebitWrittenFirst);
@@ -1024,8 +1018,14 @@ describe.skipIf(!enabled)(
       await prisma.user.deleteMany({ where: { id: { in: created.userIds } } });
     }, SETUP_TIMEOUT);
 
-    const expectCase = (name: string, observed: unknown) =>
+    const expectCase = (name: string, observed: unknown) => {
       expectAsOnBase(`${layout}: ${name}`, observed, asOnHead);
+      // The split layout's answer, calls, rows and time relations are
+      // today's, as origin/main recorded them.
+      if (onSplitLayout) {
+        expect(asSeen(observed)).toEqual(asSeen(todayOnMain(name)));
+      }
+    };
 
     it(
       "hires a free Agent with no debit",
@@ -1052,29 +1052,6 @@ describe.skipIf(!enabled)(
           "a person's paid hire",
           await observe(payer, () => hire(payer, "paid")),
         );
-      },
-      CASE_TIMEOUT,
-    );
-
-    // The hazard named at the top of this file, until ticket 25.
-    it.runIf(onSplitLayout)(
-      "reaches the seller, then fails at the Job write, on the split layout",
-      async () => {
-        const payer = await person("split hazard person", [
-          { name: "only bucket", cents: 5n * CREDIT, expiresInDays: 20 },
-        ]);
-        outside.calls = [];
-        await expect(hire(payer, "paid")).rejects.toThrow("P2021 on Job");
-        expect(outside.calls.map(({ call }) => call)).toEqual([
-          "startPaidAgentJob",
-        ]);
-        const left = await rows(payer);
-        expect(left.jobs).toEqual([]);
-        expect(left.transactions).toEqual([]);
-        expect(left.consumptions).toEqual([]);
-        expect(left.buckets.map((bucket) => bucket.amount)).toEqual([
-          5n * CREDIT,
-        ]);
       },
       CASE_TIMEOUT,
     );
@@ -1266,8 +1243,7 @@ describe.skipIf(!enabled)(
       CASE_TIMEOUT,
     );
 
-    // Not recorded: on the split layout a hire fails at its Job write.
-    it.skipIf(onSplitLayout)(
+    it(
       "keeps a hire paid by the bot's Project and the pool in that Project's history, for a Job with no Project",
       async () => {
         const seen = [];
@@ -1286,7 +1262,7 @@ describe.skipIf(!enabled)(
       HISTORY_ROUNDS * CASE_TIMEOUT,
     );
 
-    it.skipIf(onSplitLayout)(
+    it(
       "finds a hire's spend in the history from its Job's creation time",
       async () => {
         const seen = [];
@@ -1305,7 +1281,7 @@ describe.skipIf(!enabled)(
       HISTORY_ROUNDS * CASE_TIMEOUT,
     );
 
-    it.skipIf(onSplitLayout)(
+    it(
       "stores a failed debit write's database error in a Soko Bot receipt, and writes nothing",
       async () => {
         const payer = await organizationMember("failed write Organization");
@@ -1318,6 +1294,7 @@ describe.skipIf(!enabled)(
         let thrown: unknown;
         try {
           await createAgentJobForUser({
+            scope: createNetworkScope("mainnet"),
             owner: payer.owner,
             creator: { kind: "user", userId: payer.owner.ownerId },
             agentInput: {
@@ -1355,6 +1332,36 @@ describe.skipIf(!enabled)(
           debits: left.transactions.length,
           consumptions: left.consumptions.length,
         }).toEqual({ jobs: 0, debits: 0, consumptions: 0 });
+      },
+      CASE_TIMEOUT,
+    );
+
+    // Replaces the pin of the hazard ticket 25 removed: origin/main on this
+    // layout reached the seller, then threw P2021 on Job and rolled back.
+    // Last, so the paid Agent's counter in the compared cases is as recorded.
+    it.runIf(onSplitLayout)(
+      "commits the Job with its debit after the seller, on the split layout",
+      async () => {
+        const payer = await person("split hazard person", [
+          { name: "only bucket", cents: 5n * CREDIT, expiresInDays: 20 },
+        ]);
+        outside.calls = [];
+        const job = (await hire(payer, "paid")) as { id: string };
+        expect(outside.calls.map(({ call }) => call)).toEqual([
+          "startPaidAgentJob",
+          "notifyLowBalanceAfterCharge",
+          "registerJobPurchase",
+        ]);
+        const left = await rows(payer);
+        expect(left.jobs.map(({ id }) => id)).toEqual([job.id]);
+        expect(left.jobs[0]?.transactionId).toBe(left.transactions[0]?.id);
+        expect(left.transactions.map(({ amount }) => amount)).toEqual([-PRICE]);
+        expect(left.buckets.map((bucket) => bucket.amount)).toEqual([
+          5n * CREDIT,
+        ]);
+        expect(left.buckets[0]?.consumptions).toEqual([
+          { amount: PRICE, transactionId: left.transactions[0]?.id },
+        ]);
       },
       CASE_TIMEOUT,
     );

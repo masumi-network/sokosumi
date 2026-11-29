@@ -173,13 +173,7 @@ export async function networkStamp(
         CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
       );
     }
-    throw serviceUnavailable(
-      "Preprod's state could not be read; try again later",
-      {
-        kind: CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
-        reportToSentry: false,
-      },
-    );
+    throw controlUnavailable();
   }
   if (expected !== undefined && control.generation !== expected) {
     throw new DetachedNetworkRefusal(
@@ -191,13 +185,46 @@ export async function networkStamp(
     if (expected !== undefined) {
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
     }
-    throw serviceUnavailable("Preprod is paused; try again later", {
-      kind: CORE_API_ERROR_KINDS.PREPROD_PAUSED,
-      reportToSentry: false,
-    });
+    throw paused();
   }
   return { network, preprodGeneration: control.generation };
 }
+
+/**
+ * Preprod's generation, read now, for work that may start only while Preprod
+ * is open (a hire, before its catalog and again before the seller). One
+ * statement reads the pause and the generation, so both are one moment's.
+ * Paused or unavailable throws `networkStamp`'s retryable 503. Locks
+ * nothing: the transaction that writes the work stamps it, and that stamp is
+ * the fence. Mainnet gets `undefined` at once, not a promise: no statement
+ * and nothing to await.
+ */
+export function requireOpenPreprod(
+  network: Network,
+): Promise<number> | undefined {
+  return network === "mainnet" ? undefined : openPreprodGeneration();
+}
+
+async function openPreprodGeneration(): Promise<number> {
+  const control = await readPreprodControl();
+  if (control.state === "unavailable") throw controlUnavailable();
+  if (control.state === "paused") throw paused();
+  return control.generation;
+}
+
+// Recorded where read; a planned refusal is no Sentry Issue.
+const controlUnavailable = () =>
+  serviceUnavailable("Preprod's state could not be read; try again later", {
+    kind: CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
+    reportToSentry: false,
+  });
+
+// An operator's pause: planned, so no Sentry Issue.
+const paused = () =>
+  serviceUnavailable("Preprod is paused; try again later", {
+    kind: CORE_API_ERROR_KINDS.PREPROD_PAUSED,
+    reportToSentry: false,
+  });
 
 /**
  * The fence every operator action takes first: the pause row exists (a

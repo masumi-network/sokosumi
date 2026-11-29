@@ -1,5 +1,6 @@
 import { err, ok } from "neverthrow";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { REDACTED_SECRET } from "@/lib/secret-redaction";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import {
@@ -10,9 +11,14 @@ import {
 const {
   createJobPurchaseMock,
   createPurchaseMock,
+  layout,
+  paymentNetworks,
   sentryCaptureExceptionMock,
   transformPurchaseToJobUpdateMock,
 } = vi.hoisted(() => ({
+  layout: { shared: true },
+  /** The Network of each payment client asked for, in order. */
+  paymentNetworks: [] as string[],
   createJobPurchaseMock: vi.fn(),
   createPurchaseMock: vi.fn(),
   sentryCaptureExceptionMock: vi.fn(),
@@ -24,11 +30,18 @@ vi.mock("@sentry/node", () => ({
 }));
 
 vi.mock("@/clients/masumi", () => ({
-  masumiClients: () => ({
-    payment: {
-      createPurchase: createPurchaseMock,
-    },
-  }),
+  masumiClients: (network: string) => {
+    paymentNetworks.push(network);
+    return {
+      payment: {
+        createPurchase: createPurchaseMock,
+      },
+    };
+  },
+}));
+
+vi.mock("@/lib/db/network-scope", () => ({
+  networkUsesSharedSchema: () => layout.shared,
 }));
 
 vi.mock("@sokosumi/database/repositories", () => ({
@@ -55,6 +68,17 @@ const params = {
   amounts: [{ amount: "1000000", unit: "" }],
 } as unknown as Parameters<typeof registerJobPurchase>[0];
 
+/** A Network's client, told apart from the default one (`{}`) by identity. */
+const preprodDb = { jobPurchase: {} };
+const mainnetScope = {
+  network: "mainnet",
+  networkDb: { jobPurchase: {} },
+} as unknown as NetworkScope;
+const preprodScope = {
+  network: "preprod",
+  networkDb: preprodDb,
+} as unknown as NetworkScope;
+
 function createSleepSpy() {
   const delays: number[] = [];
   return {
@@ -67,6 +91,8 @@ function createSleepSpy() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  layout.shared = true;
+  paymentNetworks.length = 0;
   transformPurchaseToJobUpdateMock.mockReturnValue({
     blockchainIdentifier: "chain-id",
   });
@@ -90,7 +116,7 @@ describe("registerJobPurchase", () => {
     createPurchaseMock.mockResolvedValue(ok({ id: "node-purchase" }));
     const { sleep, delays } = createSleepSpy();
 
-    await registerJobPurchase(params, { sleep });
+    await registerJobPurchase(params, mainnetScope, { sleep });
 
     expect(createPurchaseMock).toHaveBeenCalledTimes(1);
     expect(createPurchaseMock).toHaveBeenCalledWith(
@@ -119,7 +145,7 @@ describe("registerJobPurchase", () => {
       .mockResolvedValueOnce(ok({ id: "node-purchase" }));
     const { sleep, delays } = createSleepSpy();
 
-    await registerJobPurchase(params, { sleep });
+    await registerJobPurchase(params, mainnetScope, { sleep });
 
     expect(createPurchaseMock).toHaveBeenCalledTimes(2);
     expect(delays).toEqual([250]);
@@ -142,7 +168,9 @@ describe("registerJobPurchase", () => {
       PRICE_DRIFT_WHY,
     ]);
 
-    await registerJobPurchase(params, { sleep: createSleepSpy().sleep });
+    await registerJobPurchase(params, mainnetScope, {
+      sleep: createSleepSpy().sleep,
+    });
 
     expect(warnings[0]?.cause).toBeUndefined();
     const drained = JSON.stringify(coreLogEvents());
@@ -158,7 +186,9 @@ describe("registerJobPurchase", () => {
     const warnings = expectCoreLogWhys("warn", PURCHASE_NOT_REGISTERED, [
       PRICE_DRIFT_WHY,
     ]);
-    await registerJobPurchase(params, { sleep: createSleepSpy().sleep });
+    await registerJobPurchase(params, mainnetScope, {
+      sleep: createSleepSpy().sleep,
+    });
     expect(warnings[0]?.event).toMatchObject({
       operation: "job_purchase_registration",
       purchaseRegistration: { attempts: 1, kind: "permanent", status: 400 },
@@ -175,7 +205,7 @@ describe("registerJobPurchase", () => {
     );
     const { sleep, delays } = createSleepSpy();
 
-    await registerJobPurchase(params, { sleep });
+    await registerJobPurchase(params, mainnetScope, { sleep });
 
     expect(createPurchaseMock).toHaveBeenCalledTimes(1);
     expect(delays).toEqual([]);
@@ -198,7 +228,7 @@ describe("registerJobPurchase", () => {
     );
     const { sleep, delays } = createSleepSpy();
 
-    await registerJobPurchase(params, { sleep });
+    await registerJobPurchase(params, mainnetScope, { sleep });
 
     expect(createPurchaseMock).toHaveBeenCalledTimes(
       PURCHASE_REGISTRATION_ATTEMPTS,
@@ -216,12 +246,41 @@ describe("registerJobPurchase", () => {
     createJobPurchaseMock.mockRejectedValue(new Error("unique violation"));
     const { sleep } = createSleepSpy();
 
-    await registerJobPurchase(params, { sleep });
+    await registerJobPurchase(params, mainnetScope, { sleep });
 
     expect(createPurchaseMock).toHaveBeenCalledTimes(1);
     expect(sentryCaptureExceptionMock).toHaveBeenCalledTimes(1);
     expect(sentryCaptureExceptionMock.mock.calls[0]?.[0]).toMatchObject({
       message: "unique violation",
     });
+  });
+
+  it("posts every attempt to the Job's Network and keeps the answer there on the split layout", async () => {
+    layout.shared = false;
+    createPurchaseMock
+      .mockResolvedValueOnce(
+        err({ kind: "ambiguous", message: "socket hang up" }),
+      )
+      .mockResolvedValueOnce(ok({ id: "node-purchase" }));
+    const { sleep } = createSleepSpy();
+
+    await registerJobPurchase(params, preprodScope, { sleep });
+
+    expect(paymentNetworks).toEqual(["preprod", "preprod"]);
+    expect(createJobPurchaseMock).toHaveBeenCalledTimes(1);
+    expect(createJobPurchaseMock.mock.calls[0]?.[1]).toBe(preprodDb);
+  });
+
+  it("keeps the answer on the default client on today's layout", async () => {
+    createPurchaseMock.mockResolvedValue(ok({ id: "node-purchase" }));
+    const { sleep } = createSleepSpy();
+
+    await registerJobPurchase(params, mainnetScope, { sleep });
+
+    expect(paymentNetworks).toEqual(["mainnet"]);
+    expect(createJobPurchaseMock.mock.calls[0]?.[1]).toEqual({});
+    expect(createJobPurchaseMock.mock.calls[0]?.[1]).not.toBe(
+      (mainnetScope as unknown as { networkDb: unknown }).networkDb,
+    );
   });
 });

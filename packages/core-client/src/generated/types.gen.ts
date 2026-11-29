@@ -29994,6 +29994,21 @@ export type PostAgentsByIdJobsErrors = {
             method: string;
         };
     };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type PostAgentsByIdJobsError = PostAgentsByIdJobsErrors[keyof PostAgentsByIdJobsErrors];
@@ -116077,6 +116092,21 @@ export type PostTasksByIdJobsErrors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
