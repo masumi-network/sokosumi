@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type MarketingStrategy,
   type Prisma,
@@ -609,9 +610,30 @@ export function cmoAlsoOnProblem(
     : null;
 }
 
-/** The planning id of a talking video's post on another network. */
+const MAX_CALENDAR_ENTRY_ID_LENGTH = 64;
+
+/** Legacy truncated planning id format for existing linked copies. */
+function legacyVideoCopyId(entryId: string, network: string): string {
+  return `${entryId.slice(0, MAX_CALENDAR_ENTRY_ID_LENGTH - 1 - network.length)}@${network}`;
+}
+
+/**
+ * The planning id of a video's linked copy on another network.
+ * Keeps `${entryId}@${network}` when it fits within 64 characters, and appends
+ * a deterministic hash of the full `(entryId, network)` pair when truncation
+ * would otherwise collide across long parent ids.
+ */
 function videoCopyId(entryId: string, network: string): string {
-  return `${entryId.slice(0, 63 - network.length)}@${network}`;
+  const direct = `${entryId}@${network}`;
+  if (direct.length <= MAX_CALENDAR_ENTRY_ID_LENGTH) {
+    return direct;
+  }
+  const hash = createHash("sha256")
+    .update(`${entryId}\0${network}`)
+    .digest("hex")
+    .slice(0, 8);
+  const suffix = `-${hash}@${network}`;
+  return `${entryId.slice(0, MAX_CALENDAR_ENTRY_ID_LENGTH - suffix.length)}${suffix}`;
 }
 
 /**
@@ -640,6 +662,7 @@ function withoutUndefined<T extends object>(value: T): Partial<T> {
 
 const PLAN_POST_SELECT = {
   id: true,
+  marketingStrategyId: true,
   status: true,
   provider: true,
   text: true,
@@ -765,12 +788,19 @@ export async function planMarketingStrategyPosts(
   const connectionById = new Map(connections.map((item) => [item.id, item]));
   const timeZone = await planTimeZone(version.projectId, db);
   // An entry is found by its post's id or by the plan's entry id; the
-  // newest post of an entry wins.
+  // newest post of an entry wins. Linked copies are also indexed by full
+  // parent planning id so truncated legacy copy ids never collide across parents.
   const byEntry = new Map<string, PlannedPostRow>();
+  const existingCopiesByParent = new Map<string, PlannedPostRow[]>();
   for (const post of posts) {
     byEntry.set(post.id, post);
-    const entryId = parseSocialPostPlanning(post.planning)?.id;
-    if (entryId) byEntry.set(entryId, post);
+    const postPlanning = parseSocialPostPlanning(post.planning);
+    if (postPlanning?.id) byEntry.set(postPlanning.id, post);
+    if (postPlanning?.videoOf) {
+      const siblings = existingCopiesByParent.get(postPlanning.videoOf) ?? [];
+      siblings.push(post);
+      existingCopiesByParent.set(postPlanning.videoOf, siblings);
+    }
   }
   const now = new Date();
   const drafts: Prisma.SocialPostCreateManyInput[] = [];
@@ -791,12 +821,64 @@ export async function planMarketingStrategyPosts(
   // Read once, on the first video with alsoOn.
   let shapes: boolean | undefined;
 
+  function findExistingCopy(
+    parentCopies: readonly PlannedPostRow[],
+    claimedCopyPostIds: ReadonlySet<string>,
+    desiredId: string,
+    legacyId: string,
+    target: VideoCopy,
+  ): PlannedPostRow | undefined {
+    // Walk newest-first to match byEntry's newest-wins ordering.
+    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+      const candidate = parentCopies[index];
+      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
+      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+      if (candidatePlanning?.id === desiredId) return candidate;
+    }
+    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+      const candidate = parentCopies[index];
+      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
+      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+      if (
+        candidatePlanning?.id === legacyId &&
+        candidate.provider === target.channel &&
+        candidatePlanning.format === target.format
+      ) {
+        return candidate;
+      }
+    }
+    for (let index = parentCopies.length - 1; index >= 0; index -= 1) {
+      const candidate = parentCopies[index];
+      if (!candidate || claimedCopyPostIds.has(candidate.id)) continue;
+      const candidatePlanning = parseSocialPostPlanning(candidate.planning);
+      if (
+        candidate.provider === target.channel &&
+        candidatePlanning?.format === target.format
+      ) {
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
   for (const entry of input.entries) {
     const provider = socialPostProvider(entry.channel);
     if (!provider) continue;
     const post = byEntry.get(entry.id);
     const stored = parseSocialPostPlanning(post?.planning);
-    const key = post ? `post:${post.id}` : `new:${entry.id}`;
+    let key = post ? `post:${post.id}` : `new:${entry.id}`;
+    if (!post && entry.videoOf) {
+      for (const [candidateKey, candidate] of plannedByKey.entries()) {
+        if (
+          !candidate.post &&
+          candidate.derivedCopy?.id === entry.id &&
+          candidate.derivedCopy.videoOf === entry.videoOf
+        ) {
+          key = candidateKey;
+          break;
+        }
+      }
+    }
     const existingPlanned = plannedByKey.get(key);
     if (existingPlanned) {
       existingPlanned.explicit = existingPlanned.explicit
@@ -823,7 +905,8 @@ export async function planMarketingStrategyPosts(
           ? (shapes ??= await cusoPostsVideoShapes(version.projectId, db))
           : false,
       );
-      const wantedIds = new Set<string>();
+      const parentCopies = existingCopiesByParent.get(planning.id) ?? [];
+      const matchedCopyPostIds = new Set<string>();
       const {
         applyOpId: _applyOpId,
         applyCreateOpId: _applyCreateOpId,
@@ -831,10 +914,26 @@ export async function planMarketingStrategyPosts(
         ...copyPlanning
       } = planning;
       for (const target of wanted) {
+        const desiredId = videoCopyId(planning.id, target.name);
+        const legacyId = legacyVideoCopyId(planning.id, target.name);
+        const copyPost = findExistingCopy(
+          parentCopies,
+          matchedCopyPostIds,
+          desiredId,
+          legacyId,
+          target,
+        );
+        if (copyPost) {
+          matchedCopyPostIds.add(copyPost.id);
+        }
+        const copyPostStored = parseSocialPostPlanning(copyPost?.planning);
         const copy: CmoCalendarEntry = {
           ...entry,
           ...copyPlanning,
-          id: videoCopyId(planning.id, target.name),
+          id:
+            copyPost && copyPost.status !== "CANCELED" && copyPostStored?.id
+              ? copyPostStored.id
+              : desiredId,
           channel: target.channel,
           format: target.format,
           alsoOn: undefined,
@@ -845,9 +944,17 @@ export async function planMarketingStrategyPosts(
           draft: undefined,
           socialPostId: undefined,
         };
-        wantedIds.add(copy.id);
-        const copyPost = byEntry.get(copy.id);
-        const copyKey = copyPost ? `post:${copyPost.id}` : `new:${copy.id}`;
+        const explicitNewKey = `new:${copy.id}`;
+        const explicitNew = !copyPost
+          ? plannedByKey.get(explicitNewKey)
+          : undefined;
+        const copyKey = copyPost
+          ? `post:${copyPost.id}`
+          : explicitNew &&
+              (!explicitNew.explicit?.videoOf ||
+                explicitNew.explicit.videoOf === planning.id)
+            ? explicitNewKey
+            : `new-copy:${planning.id}\0${target.name}`;
         const existingCopy = plannedByKey.get(copyKey);
         if (existingCopy) {
           existingCopy.derivedCopy = copy;
@@ -860,15 +967,11 @@ export async function planMarketingStrategyPosts(
           });
         }
       }
-      // A copy is its planning id: a network can carry two (a Reel and a
-      // feed video), and taking one off the list cancels only that one.
-      for (const copy of posts) {
-        const copyPlanning = parseSocialPostPlanning(copy.planning);
-        if (
-          copyPlanning?.videoOf === planning.id &&
-          !wantedIds.has(copyPlanning.id ?? "") &&
-          unpublished(copy.status)
-        ) {
+      // Cancel any unpublished copy of this parent that no wanted destination
+      // matched: a network can carry two (a Reel and a feed video), and taking
+      // one off the list cancels only that one.
+      for (const copy of parentCopies) {
+        if (!matchedCopyPostIds.has(copy.id) && unpublished(copy.status)) {
           canceledCopies.set(copy.id, copy);
         }
       }
@@ -877,14 +980,49 @@ export async function planMarketingStrategyPosts(
 
   for (const copy of canceledCopies.values()) {
     plannedByKey.delete(`post:${copy.id}`);
-    await db.socialPost.updateMany({
-      where: {
-        id: copy.id,
-        revision: copy.revision,
-        status: { in: [...UNPUBLISHED_POST_STATUSES] },
-      },
-      data: canceledPost(now),
-    });
+    let current: PlannedPostRow = copy;
+    let canceled = false;
+    for (
+      let attempt = 0;
+      attempt < MAX_PLAN_POST_UPDATE_RETRIES;
+      attempt += 1
+    ) {
+      if (!unpublished(current.status)) {
+        canceled = true;
+        break;
+      }
+      const written = await db.socialPost.updateMany({
+        where: {
+          id: current.id,
+          marketingStrategyId: version.id,
+          revision: current.revision,
+          status: { in: [...UNPUBLISHED_POST_STATUSES] },
+        },
+        data: canceledPost(now),
+      });
+      if (written.count === 1) {
+        canceled = true;
+        break;
+      }
+      const fresh = await db.socialPost.findUnique({
+        where: { id: current.id },
+        select: PLAN_POST_SELECT,
+      });
+      if (
+        !fresh ||
+        fresh.marketingStrategyId !== version.id ||
+        !unpublished(fresh.status)
+      ) {
+        canceled = true;
+        break;
+      }
+      current = fresh;
+    }
+    if (!canceled) {
+      throw conflict(
+        "A linked video copy changed concurrently while updating the strategy; please retry",
+      );
+    }
   }
 
   for (const item of plannedByKey.values()) {
@@ -908,7 +1046,11 @@ export async function planMarketingStrategyPosts(
         stored,
         isDerivedCopy,
       );
-      const { textAuthored: _ignored, ...draftPlanning } = planning;
+      const { textAuthored: _ignored, ...draftPlanningBase } = planning;
+      const draftPlanning =
+        isDerivedCopy && post?.status === "CANCELED"
+          ? { ...draftPlanningBase, id: entry.id }
+          : draftPlanningBase;
       drafts.push({
         projectId: version.projectId,
         workspaceId: input.workspaceId,
@@ -931,10 +1073,13 @@ export async function planMarketingStrategyPosts(
       continue;
     }
     if (!unpublished(post.status)) continue;
+    const initialText = post.text;
+    const initialStored = parseSocialPostPlanning(post.planning);
     const initialWritten = postWritten(
       { text: post.text, provider: post.provider },
-      parseSocialPostPlanning(post.planning),
+      initialStored,
     );
+    const initialTextAuthored = initialStored?.textAuthored;
     let current: PlannedPostRow = post;
     let updated = false;
     for (
@@ -964,24 +1109,41 @@ export async function planMarketingStrategyPosts(
         { text: current.text, provider: current.provider },
         currentStored,
       );
-      // If a concurrent edit authored this draft after our initial read, never
-      // overwrite the newly saved caption with either a refreshed brief or a
-      // stale piece draft.
-      const keepConcurrentCaption =
-        attempt > 0 && !initialWritten && existingWritten;
+      // If a concurrent edit changed the caption or authorship after our initial
+      // read, keep the live caption and authorship instead of overwriting with
+      // either a refreshed brief or a stale piece draft.
+      const concurrentCaptionChanged =
+        attempt > 0 &&
+        (current.text !== initialText ||
+          existingWritten !== initialWritten ||
+          currentStored?.textAuthored !== initialTextAuthored);
+      const applyEntryDraft = Boolean(
+        draft && entryDraft && !concurrentCaptionChanged,
+      );
+      const refreshPlaceholder = Boolean(
+        draft &&
+          !applyEntryDraft &&
+          !concurrentCaptionChanged &&
+          !existingWritten,
+      );
       const { textAuthored: _ignoredAuthored, ...cleanPlanning } = planning;
       const updatedPlanning =
-        (draft && Boolean(entryDraft) && !keepConcurrentCaption) ||
-        existingWritten
+        applyEntryDraft || existingWritten
           ? { ...cleanPlanning, textAuthored: true }
-          : cleanPlanning;
+          : !refreshPlaceholder && current.text.trim() !== ""
+            ? { ...cleanPlanning, textAuthored: false }
+            : cleanPlanning;
       const postSubscriptionType = current.socialConnectionId
         ? (connectionById.get(current.socialConnectionId)?.subscriptionType ??
           current.socialConnection?.subscriptionType ??
           null)
         : null;
       const written = await db.socialPost.updateMany({
-        where: { id: current.id, revision: current.revision },
+        where: {
+          id: current.id,
+          marketingStrategyId: version.id,
+          revision: current.revision,
+        },
         data:
           entry.status === "skipped"
             ? canceledPost(now)
@@ -998,15 +1160,15 @@ export async function planMarketingStrategyPosts(
                 ...(draft
                   ? {
                       scheduledAt: plannedAt(entry, timeZone),
-                      ...(entryDraft && !keepConcurrentCaption
+                      ...(applyEntryDraft
                         ? {
                             text: clipText(
-                              entryDraft,
+                              entryDraft!,
                               current.provider,
                               postSubscriptionType,
                             ),
                           }
-                        : !existingWritten
+                        : refreshPlaceholder
                           ? {
                               text: placeholderText(
                                 {
@@ -1030,7 +1192,12 @@ export async function planMarketingStrategyPosts(
         where: { id: current.id },
         select: PLAN_POST_SELECT,
       });
-      if (!fresh || fresh.status === "CANCELED" || !unpublished(fresh.status)) {
+      if (
+        !fresh ||
+        fresh.marketingStrategyId !== version.id ||
+        fresh.status === "CANCELED" ||
+        !unpublished(fresh.status)
+      ) {
         updated = true;
         break;
       }

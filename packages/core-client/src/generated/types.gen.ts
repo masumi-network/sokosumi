@@ -9875,6 +9875,8 @@ export type MarketingStrategy = MarketingStrategyVersion & {
         applyLog?: {
             baseVersionId: string;
             baseUpdatedAt: string;
+            candidateDigest?: string;
+            actorUserId?: string;
             state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
             startedAt: string;
             updatedAt: string;
@@ -9887,16 +9889,101 @@ export type MarketingStrategy = MarketingStrategyVersion & {
                 prior: {
                     status: string;
                     scheduledAt: string | null;
+                    timezone?: string | null;
                     text: string;
+                    media?: string;
                     planning: string | null;
                     socialConnectionId: string | null;
+                    scheduledByUserId?: string | null;
+                    scheduledByCoworkerId?: string | null;
+                    nextAttemptAt?: string | null;
                     revision: number;
                 } | null;
+                targetScheduledAt?: string | null;
+                copyPriors?: Array<{
+                    postId: string;
+                    status: string;
+                    media: string;
+                    planning: string | null;
+                    scheduledByUserId: string | null;
+                    scheduledByCoworkerId: string | null;
+                    nextAttemptAt: string | null;
+                    lastError?: string | null;
+                    needsAttentionReason?: string | null;
+                    revision: number;
+                }>;
+                quotePriors?: Array<{
+                    postId: string;
+                    scheduledAt: string | null;
+                    targetScheduledAt: string;
+                    nextAttemptAt: string | null;
+                    revision: number;
+                }>;
+                flaggedQuotePriors?: Array<{
+                    postId: string;
+                    status: string;
+                    nextAttemptAt: string | null;
+                    lastError: string | null;
+                    needsAttentionReason: string | null;
+                    revision: number;
+                }>;
                 state: 'intent' | 'done' | 'refused';
                 reason?: string;
                 after?: {
                     revision: number | null;
                     postId: string | null;
+                    createdRevision?: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            media: string;
+                            planning: string | null;
+                            scheduledByUserId: string | null;
+                            scheduledByCoworkerId: string | null;
+                            nextAttemptAt: string | null;
+                            lastError?: string | null;
+                            needsAttentionReason?: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        prior: {
+                            scheduledAt: string | null;
+                            targetScheduledAt: string;
+                            nextAttemptAt: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            nextAttemptAt: string | null;
+                            lastError: string | null;
+                            needsAttentionReason: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                };
+                undone?: {
+                    revision: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
                 };
             }>;
         };
@@ -10255,6 +10342,8 @@ export type MarketingStrategyRequest = {
         applyLog?: {
             baseVersionId: string;
             baseUpdatedAt: string;
+            candidateDigest?: string;
+            actorUserId?: string;
             state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
             startedAt: string;
             updatedAt: string;
@@ -10267,16 +10356,101 @@ export type MarketingStrategyRequest = {
                 prior: {
                     status: string;
                     scheduledAt: string | null;
+                    timezone?: string | null;
                     text: string;
+                    media?: string;
                     planning: string | null;
                     socialConnectionId: string | null;
+                    scheduledByUserId?: string | null;
+                    scheduledByCoworkerId?: string | null;
+                    nextAttemptAt?: string | null;
                     revision: number;
                 } | null;
+                targetScheduledAt?: string | null;
+                copyPriors?: Array<{
+                    postId: string;
+                    status: string;
+                    media: string;
+                    planning: string | null;
+                    scheduledByUserId: string | null;
+                    scheduledByCoworkerId: string | null;
+                    nextAttemptAt: string | null;
+                    lastError?: string | null;
+                    needsAttentionReason?: string | null;
+                    revision: number;
+                }>;
+                quotePriors?: Array<{
+                    postId: string;
+                    scheduledAt: string | null;
+                    targetScheduledAt: string;
+                    nextAttemptAt: string | null;
+                    revision: number;
+                }>;
+                flaggedQuotePriors?: Array<{
+                    postId: string;
+                    status: string;
+                    nextAttemptAt: string | null;
+                    lastError: string | null;
+                    needsAttentionReason: string | null;
+                    revision: number;
+                }>;
                 state: 'intent' | 'done' | 'refused';
                 reason?: string;
                 after?: {
                     revision: number | null;
                     postId: string | null;
+                    createdRevision?: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            media: string;
+                            planning: string | null;
+                            scheduledByUserId: string | null;
+                            scheduledByCoworkerId: string | null;
+                            nextAttemptAt: string | null;
+                            lastError?: string | null;
+                            needsAttentionReason?: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        prior: {
+                            scheduledAt: string | null;
+                            targetScheduledAt: string;
+                            nextAttemptAt: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        prior: {
+                            status: string;
+                            nextAttemptAt: string | null;
+                            lastError: string | null;
+                            needsAttentionReason: string | null;
+                            revision: number;
+                        };
+                        revision: number;
+                    }>;
+                };
+                undone?: {
+                    revision: number | null;
+                    copies?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    quotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
+                    flaggedQuotes?: Array<{
+                        postId: string;
+                        revision: number;
+                    }>;
                 };
             }>;
         };
@@ -12057,6 +12231,7 @@ export type SocialPost = {
         claim?: string;
         applyOpId?: string;
         applyCreateOpId?: string;
+        textAuthored?: boolean;
     } | null;
     createdAt: Date;
     updatedAt: Date;
@@ -16265,6 +16440,8 @@ export type CmoPlan = {
     applyLog?: {
         baseVersionId: string;
         baseUpdatedAt: string;
+        candidateDigest?: string;
+        actorUserId?: string;
         state: 'applying' | 'applied' | 'undoing' | 'undone' | 'left';
         startedAt: string;
         updatedAt: string;
@@ -16277,16 +16454,101 @@ export type CmoPlan = {
             prior: {
                 status: string;
                 scheduledAt: string | null;
+                timezone?: string | null;
                 text: string;
+                media?: string;
                 planning: string | null;
                 socialConnectionId: string | null;
+                scheduledByUserId?: string | null;
+                scheduledByCoworkerId?: string | null;
+                nextAttemptAt?: string | null;
                 revision: number;
             } | null;
+            targetScheduledAt?: string | null;
+            copyPriors?: Array<{
+                postId: string;
+                status: string;
+                media: string;
+                planning: string | null;
+                scheduledByUserId: string | null;
+                scheduledByCoworkerId: string | null;
+                nextAttemptAt: string | null;
+                lastError?: string | null;
+                needsAttentionReason?: string | null;
+                revision: number;
+            }>;
+            quotePriors?: Array<{
+                postId: string;
+                scheduledAt: string | null;
+                targetScheduledAt: string;
+                nextAttemptAt: string | null;
+                revision: number;
+            }>;
+            flaggedQuotePriors?: Array<{
+                postId: string;
+                status: string;
+                nextAttemptAt: string | null;
+                lastError: string | null;
+                needsAttentionReason: string | null;
+                revision: number;
+            }>;
             state: 'intent' | 'done' | 'refused';
             reason?: string;
             after?: {
                 revision: number | null;
                 postId: string | null;
+                createdRevision?: number | null;
+                copies?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        media: string;
+                        planning: string | null;
+                        scheduledByUserId: string | null;
+                        scheduledByCoworkerId: string | null;
+                        nextAttemptAt: string | null;
+                        lastError?: string | null;
+                        needsAttentionReason?: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    prior: {
+                        scheduledAt: string | null;
+                        targetScheduledAt: string;
+                        nextAttemptAt: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    prior: {
+                        status: string;
+                        nextAttemptAt: string | null;
+                        lastError: string | null;
+                        needsAttentionReason: string | null;
+                        revision: number;
+                    };
+                    revision: number;
+                }>;
+            };
+            undone?: {
+                revision: number | null;
+                copies?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                quotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
+                flaggedQuotes?: Array<{
+                    postId: string;
+                    revision: number;
+                }>;
             };
         }>;
     };

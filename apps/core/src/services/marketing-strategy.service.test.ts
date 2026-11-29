@@ -635,6 +635,7 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
         },
         findUnique: async () => ({
           id: "post-race",
+          marketingStrategyId: "version-1",
           status: "DRAFT",
           provider: "linkedin",
           text: "Owner saved final caption",
@@ -675,12 +676,486 @@ describe("planMarketingStrategyPosts concurrent caption protection", () => {
     });
 
     expect(calls).toHaveLength(2);
-    expect(calls[0]?.where).toEqual({ id: "post-race", revision: 0 });
-    expect(calls[1]?.where).toEqual({ id: "post-race", revision: 1 });
+    expect(calls[0]?.where).toEqual({
+      id: "post-race",
+      marketingStrategyId: "version-1",
+      revision: 0,
+    });
+    expect(calls[1]?.where).toEqual({
+      id: "post-race",
+      marketingStrategyId: "version-1",
+      revision: 1,
+    });
     expect(calls[1]?.data).not.toHaveProperty("text");
     expect(calls[1]?.data.planning).toMatchObject({
       brief: "Updated planning brief",
       textAuthored: true,
+    });
+  });
+
+  it("preserves a newer edit to an already-authored caption on retry", async () => {
+    const calls: {
+      where: { id: string; marketingStrategyId?: string; revision?: number };
+      data: Record<string, unknown>;
+    }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-authored",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "linkedin",
+            text: "Caption A",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "entry-authored",
+              title: "Launch note",
+              format: "post",
+              brief: "Original brief",
+              textAuthored: true,
+            },
+          },
+        ],
+        updateMany: async (input: (typeof calls)[number]) => {
+          calls.push(input);
+          return { count: input.where.revision === 0 ? 0 : 1 };
+        },
+        findUnique: async () => ({
+          id: "post-authored",
+          marketingStrategyId: "version-1",
+          status: "DRAFT",
+          provider: "linkedin",
+          text: "Caption B",
+          revision: 1,
+          socialConnectionId: null,
+          socialConnection: null,
+          media: [],
+          planning: {
+            id: "entry-authored",
+            title: "Launch note",
+            format: "post",
+            brief: "Original brief",
+            textAuthored: true,
+          },
+        }),
+        createMany: async () => undefined,
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-authored",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Launch note",
+          brief: "Updated brief",
+          draft: "Caption A",
+          status: "draft",
+        } as never,
+      ],
+    });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.where).toEqual({
+      id: "post-authored",
+      marketingStrategyId: "version-1",
+      revision: 1,
+    });
+    expect(calls[1]?.data).not.toHaveProperty("text");
+    expect(calls[1]?.data.planning).toMatchObject({
+      brief: "Updated brief",
+      textAuthored: true,
+    });
+  });
+
+  it("stops without writing when a post moved to a replacement strategy before write", async () => {
+    const calls: {
+      where: { id: string; marketingStrategyId?: string; revision?: number };
+      data: Record<string, unknown>;
+    }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-transferred",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "linkedin",
+            text: "Old brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "entry-transferred",
+              title: "Launch note",
+              format: "post",
+              brief: "Old brief",
+            },
+          },
+        ],
+        updateMany: async (input: (typeof calls)[number]) => {
+          calls.push(input);
+          return { count: 0 };
+        },
+        findUnique: async () => ({
+          id: "post-transferred",
+          marketingStrategyId: "version-2",
+          status: "DRAFT",
+          provider: "linkedin",
+          text: "Replacement version caption",
+          revision: 1,
+          socialConnectionId: null,
+          socialConnection: null,
+          media: [],
+          planning: {
+            id: "entry-transferred",
+            title: "Launch note",
+            format: "post",
+            brief: "Replacement version brief",
+          },
+        }),
+        createMany: async () => undefined,
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-transferred",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Launch note",
+          brief: "Stale v1 brief",
+          status: "idea",
+        } as never,
+      ],
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.where).toEqual({
+      id: "post-transferred",
+      marketingStrategyId: "version-1",
+      revision: 0,
+    });
+  });
+
+  it("retries video-copy cancellation on revision conflict and throws conflict if contention persists", async () => {
+    const cancelRevisions: number[] = [];
+    const makeTx = (succeedAtRevision: number | null) =>
+      ({
+        socialPost: {
+          findMany: async () => [
+            {
+              id: "post-parent",
+              marketingStrategyId: "version-1",
+              status: "DRAFT",
+              provider: "instagram",
+              text: "Video brief",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "vid-1",
+                title: "Video",
+                format: "reel",
+                brief: "Video brief",
+                alsoOn: ["tiktok"],
+              },
+            },
+            {
+              id: "post-copy",
+              marketingStrategyId: "version-1",
+              status: "SCHEDULED",
+              provider: "tiktok",
+              text: "Scheduled TikTok copy",
+              revision: 0,
+              socialConnectionId: null,
+              socialConnection: null,
+              media: [],
+              planning: {
+                id: "vid-1@tiktok",
+                title: "Video",
+                format: "video",
+                videoOf: "vid-1",
+              },
+            },
+          ],
+          updateMany: async (input: {
+            where: {
+              id: string;
+              marketingStrategyId?: string;
+              revision?: number;
+            };
+          }) => {
+            if (input.where.id === "post-copy") {
+              cancelRevisions.push(input.where.revision ?? -1);
+              return {
+                count:
+                  succeedAtRevision !== null &&
+                  input.where.revision === succeedAtRevision
+                    ? 1
+                    : 0,
+              };
+            }
+            return { count: 1 };
+          },
+          findUnique: async () => ({
+            id: "post-copy",
+            marketingStrategyId: "version-1",
+            status: "SCHEDULED",
+            provider: "tiktok",
+            text: "Concurrently edited copy",
+            revision: cancelRevisions.length,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "vid-1@tiktok",
+              title: "Video",
+              format: "video",
+              videoOf: "vid-1",
+            },
+          }),
+          createMany: async () => undefined,
+        },
+        projectSocialConnection: { findMany: async () => [] },
+        sokoBotSchedule: { findMany: async () => [] },
+      }) as unknown as Prisma.TransactionClient;
+
+    const parentWithoutAlsoOn = {
+      id: "vid-1",
+      date: "2026-11-30",
+      time: "11:00",
+      channel: "instagram",
+      format: "reel",
+      title: "Video",
+      brief: "Video brief",
+      alsoOn: [],
+      status: "idea",
+    } as never;
+
+    await planMarketingStrategyPosts(makeTx(1), {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [parentWithoutAlsoOn],
+    });
+    expect(cancelRevisions).toEqual([0, 1]);
+
+    cancelRevisions.length = 0;
+    await expect(
+      planMarketingStrategyPosts(makeTx(null), {
+        version: { id: "version-1", projectId: "project-1" },
+        workspaceId: "workspace-1",
+        creator: { userId: "user-1" },
+        entries: [parentWithoutAlsoOn],
+      }),
+    ).rejects.toThrow(/changed concurrently/i);
+    expect(cancelRevisions).toEqual([0, 1, 2]);
+  });
+
+  it("creates distinct TikTok copies for two 62-char videos sharing a 57-char prefix and keeps legacy copies matched", async () => {
+    const prefix = "a".repeat(57);
+    const idA = `${prefix}alpha`;
+    const idB = `${prefix}bravo`;
+    const created: {
+      provider: string;
+      planning: { id: string; videoOf?: string; format: string };
+    }[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [],
+        updateMany: async () => ({ count: 1 }),
+        createMany: async ({
+          data,
+        }: {
+          data: {
+            provider: string;
+            planning: { id: string; videoOf?: string; format: string };
+          }[];
+        }) => {
+          created.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    const makeVideo = (id: string) =>
+      ({
+        id,
+        date: "2026-11-30",
+        time: "11:00",
+        channel: "instagram",
+        format: "reel",
+        title: `Video ${id.slice(-5)}`,
+        brief: `Brief ${id.slice(-5)}`,
+        alsoOn: ["tiktok"],
+        status: "idea",
+      }) as never;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [makeVideo(idA), makeVideo(idB)],
+    });
+
+    const ttCopies = created.filter((row) => row.provider === "tiktok");
+    expect(ttCopies).toHaveLength(2);
+    expect(ttCopies.map((row) => row.planning.videoOf)).toEqual([idA, idB]);
+    expect(ttCopies[0]?.planning.id).not.toBe(ttCopies[1]?.planning.id);
+    expect(ttCopies[0]?.planning.id.length).toBeLessThanOrEqual(64);
+    expect(ttCopies[1]?.planning.id.length).toBeLessThanOrEqual(64);
+
+    // Existing legacy truncated copy stays matched in place (not duplicated or canceled).
+    const updatedIds: string[] = [];
+    const createdSecond: unknown[] = [];
+    const legacyTx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-a",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "instagram",
+            text: "Brief alpha",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: idA,
+              title: "Video alpha",
+              format: "reel",
+              brief: "Brief alpha",
+              alsoOn: ["tiktok"],
+            },
+          },
+          {
+            id: "post-a-legacy-tt",
+            marketingStrategyId: "version-1",
+            status: "DRAFT",
+            provider: "tiktok",
+            text: "Legacy caption",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: `${prefix}@tiktok`,
+              title: "Video alpha",
+              format: "video",
+              videoOf: idA,
+            },
+          },
+        ],
+        updateMany: async (input: {
+          where: { id: string };
+          data: { status?: string; planning?: { id?: string } };
+        }) => {
+          expect(input.data.status).not.toBe("CANCELED");
+          updatedIds.push(`${input.where.id}:${input.data.planning?.id ?? ""}`);
+          return { count: 1 };
+        },
+        createMany: async ({ data }: { data: unknown[] }) => {
+          createdSecond.push(...data);
+        },
+      },
+      sokoBot: { findFirst: async () => ({ versionId: "cmo-v24" }) },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(legacyTx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [makeVideo(idA)],
+    });
+
+    expect(createdSecond).toHaveLength(0);
+    expect(updatedIds).toContain(`post-a-legacy-tt:${prefix}@tiktok`);
+  });
+
+  it("persists textAuthored: false when a scheduled unwritten draft receives a new brief", async () => {
+    const writes: Record<string, unknown>[] = [];
+    const tx = {
+      socialPost: {
+        findMany: async () => [
+          {
+            id: "post-sched",
+            marketingStrategyId: "version-1",
+            status: "SCHEDULED",
+            provider: "linkedin",
+            text: "Old planning brief",
+            revision: 0,
+            socialConnectionId: null,
+            socialConnection: null,
+            media: [],
+            planning: {
+              id: "entry-sched",
+              title: "Launch note",
+              format: "post",
+              brief: "Old planning brief",
+            },
+          },
+        ],
+        updateMany: async (input: { data: Record<string, unknown> }) => {
+          writes.push(input.data);
+          return { count: 1 };
+        },
+        createMany: async () => undefined,
+      },
+      projectSocialConnection: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    } as unknown as Prisma.TransactionClient;
+
+    await planMarketingStrategyPosts(tx, {
+      version: { id: "version-1", projectId: "project-1" },
+      workspaceId: "workspace-1",
+      creator: { userId: "user-1" },
+      entries: [
+        {
+          id: "entry-sched",
+          date: "2026-11-30",
+          time: "11:00",
+          channel: "linkedin",
+          format: "post",
+          title: "Launch note",
+          brief: "New planning brief",
+          status: "scheduled",
+        } as never,
+      ],
+    });
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).not.toHaveProperty("text");
+    expect(writes[0]?.planning).toMatchObject({
+      brief: "New planning brief",
+      textAuthored: false,
     });
   });
 });

@@ -661,3 +661,104 @@ export function validateSocialPostMedia(
   }
   return { ok: true };
 }
+
+/**
+ * Clips text to a provider's effective text limit (using X v3 grapheme-safe
+ * weighted length on X, and UTF-16 length on other providers).
+ */
+export function clipSocialPostText(
+  text: string,
+  provider: string,
+  subscriptionType?: string | null,
+): string {
+  const trimmed = text.trim();
+  const scoped = provider as SocialPostProvider;
+  const limit =
+    scoped in SOCIAL_POST_TEXT_LIMITS
+      ? socialPostTextLimit(scoped, subscriptionType)
+      : 280;
+  if (scoped !== "x") {
+    if (trimmed.length <= limit) return trimmed;
+    const sliced = trimmed.slice(0, limit);
+    const lastCode = sliced.charCodeAt(sliced.length - 1);
+    return lastCode >= 0xd800 && lastCode <= 0xdbff
+      ? sliced.slice(0, -1)
+      : sliced;
+  }
+  if (socialPostTextLength("x", trimmed) <= limit) {
+    return trimmed;
+  }
+  const graphemes = Array.from(
+    X_GRAPHEMES.segment(trimmed),
+    ({ segment }) => segment,
+  );
+  let low = 0;
+  let high = graphemes.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    const candidate = graphemes.slice(0, mid).join("").trimEnd();
+    if (socialPostTextLength("x", candidate) <= limit) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  let result = graphemes.slice(0, low).join("").trimEnd();
+  while (low > 0 && socialPostTextLength("x", result) > limit) {
+    low -= 1;
+    result = graphemes.slice(0, low).join("").trimEnd();
+  }
+  return result;
+}
+
+/** Planning-placeholder text for a planned post before copy is authored. */
+export function socialPostPlaceholderText(
+  entry: { brief?: string; title: string },
+  provider: string,
+): string {
+  return clipSocialPostText(entry.brief ?? entry.title, provider);
+}
+
+function legacyClipSocialPostText(text: string, provider: string): string {
+  return text
+    .trim()
+    .slice(0, SOCIAL_POST_TEXT_LIMITS[provider as SocialPostProvider] ?? 280);
+}
+
+function matchesSocialPostPlaceholder(
+  text: string,
+  value: string | undefined,
+  provider: string,
+): boolean {
+  if (value === undefined) return false;
+  const trimmed = value.trim();
+  if (trimmed === "") return false;
+  return (
+    text === trimmed ||
+    text === clipSocialPostText(trimmed, provider) ||
+    text === legacyClipSocialPostText(trimmed, provider)
+  );
+}
+
+export interface SocialPostPlanningTextMeta {
+  brief?: string;
+  title?: string;
+  textAuthored?: boolean;
+}
+
+/** Whether a planned post's text is authored copy rather than an unwritten placeholder. */
+export function isSocialPostWritten(
+  post: { text: string; provider: string },
+  planning: SocialPostPlanningTextMeta | null | undefined,
+): boolean {
+  if (post.text.trim() === "") return false;
+  if (!planning || planning.textAuthored === true) return true;
+  if (planning.textAuthored === false) return false;
+  if (matchesSocialPostPlaceholder(post.text, planning.brief, post.provider)) {
+    return false;
+  }
+  if (matchesSocialPostPlaceholder(post.text, planning.title, post.provider)) {
+    return false;
+  }
+  return true;
+}

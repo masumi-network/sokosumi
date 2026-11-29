@@ -1246,7 +1246,7 @@ describe("saving versions", () => {
     );
 
     expect(postUpdateMany).toHaveBeenCalledWith({
-      where: { id: postId, revision: 0 },
+      where: { id: postId, marketingStrategyId: running.id, revision: 0 },
       data: {
         planning: {
           id: "a",
@@ -1517,11 +1517,19 @@ describe("saving versions", () => {
       );
 
       expect(postUpdateMany).toHaveBeenCalledWith({
-        where: expect.objectContaining({ id: "p-fb", revision: 0 }),
+        where: expect.objectContaining({
+          id: "p-fb",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        }),
         data: expect.objectContaining({ status: "CANCELED" }),
       });
       expect(postUpdateMany).toHaveBeenCalledWith({
-        where: { id: "p-yt", revision: 0 },
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({ videoOf: "tv", script }),
         }),
@@ -1557,7 +1565,11 @@ describe("saving versions", () => {
       );
 
       expect(postUpdateMany).toHaveBeenCalledWith({
-        where: { id: "p-yt", revision: 0 },
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({
             videoOf: "tv",

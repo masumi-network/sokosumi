@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  clipSocialPostText,
+  isSocialPostWritten,
   isXLongPostSubscription,
   SOCIAL_POST_FIRST_COMMENT_LIMITS,
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -19,6 +21,7 @@ import {
   socialPostMediaRequirementMessage,
   socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
@@ -639,5 +642,49 @@ describe("validateSocialPostMedia", () => {
         { ...video, size: 100 * 1024 * 1024 + 1 },
       ]),
     ).toEqual({ ok: false, reason: "too_large" });
+  });
+});
+
+describe("socialPostPlaceholderText and isSocialPostWritten", () => {
+  it("clips weighted X placeholders and avoids splitting UTF-16 surrogate pairs on other networks", () => {
+    const han141 = "汉".repeat(141);
+    expect(socialPostPlaceholderText({ brief: han141, title: "T" }, "x")).toBe(
+      "汉".repeat(140),
+    );
+    expect(
+      socialPostPlaceholderText({ brief: han141, title: "T" }, "linkedin"),
+    ).toBe(han141);
+    const emojiEdge = `${"a".repeat(2999)}🚀`;
+    const clipped = clipSocialPostText(emojiEdge, "linkedin");
+    expect(clipped).toBe("a".repeat(2999));
+  });
+
+  it("distinguishes authored copy from placeholders per provider and honors explicit textAuthored flags", () => {
+    const han141 = "汉".repeat(141);
+    const han140 = "汉".repeat(140);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "linkedin" },
+        { brief: han141, title: "T" },
+      ),
+    ).toBe(true);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "x" },
+        { brief: han141, title: "T" },
+      ),
+    ).toBe(false);
+    expect(
+      isSocialPostWritten(
+        { text: han140, provider: "x" },
+        { brief: han141, title: "T", textAuthored: true },
+      ),
+    ).toBe(true);
+    expect(
+      isSocialPostWritten(
+        { text: "Old brief", provider: "linkedin" },
+        { brief: "New brief", title: "T", textAuthored: false },
+      ),
+    ).toBe(false);
   });
 });

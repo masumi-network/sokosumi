@@ -9,12 +9,14 @@ import type {
   TikTokPostSettings,
 } from "@sokosumi/core-client";
 import {
+  isSocialPostWritten,
   SOCIAL_POST_FIRST_COMMENT_MAX,
   SOCIAL_POST_MEDIA_RULES,
   SOCIAL_POST_MIN_SCHEDULE_LEAD_MS,
   type SocialPostMediaValidationReason,
   socialPostFirstCommentLimit,
   socialPostMeetsMediaRequirement,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
@@ -604,6 +606,33 @@ export function SocialPostComposerDialog({
     );
   }
   const displayedText = textFor(previewConnection?.id);
+  const trimmedText = displayedText.trim();
+  const editTextChanged =
+    mode.kind === "edit" &&
+    (textEdited || trimmedText !== mode.post.text.trim());
+  const editPlanning = mode.kind === "edit" ? mode.post.planning : null;
+  const editUntouchedPlaceholder =
+    mode.kind === "edit" &&
+    !editTextChanged &&
+    editPlanning !== null &&
+    editPlanning !== undefined &&
+    mode.post.text.trim() !== "" &&
+    !isSocialPostWritten(
+      { text: mode.post.text, provider: mode.post.provider },
+      editPlanning,
+    );
+  const effectiveEditText = (
+    targetProvider: SocialPost["provider"],
+    rawText: string,
+  ): string =>
+    editUntouchedPlaceholder &&
+    editPlanning &&
+    targetProvider !== mode.post.provider
+      ? socialPostPlaceholderText(
+          { brief: editPlanning.brief, title: editPlanning.title },
+          targetProvider,
+        )
+      : rawText;
   const isThread = threadParts.length > 0;
   const threadAccountsInvalid =
     isThread && providers.some((candidate) => candidate !== "x");
@@ -617,24 +646,25 @@ export function SocialPostComposerDialog({
             connection.provider,
             connection.subscriptionType,
           ),
-          text: textFor(connection.id),
+          text: effectiveEditText(connection.provider, textFor(connection.id)),
         }))
       : providers.map((candidate) => ({
           provider: candidate,
           limit: socialPostTextLimit(candidate),
-          text: copy.shared,
+          text: effectiveEditText(candidate, copy.shared),
         }));
   // Media errors still name the strictest selected provider.
   const provider = accountTexts.reduce((strictest, candidate) =>
     candidate.limit < strictest.limit ? candidate : strictest,
   ).provider;
+  const displayedProvider = previewConnection ? previewProvider : provider;
   const displayedLimit = socialPostTextLimit(
-    previewConnection ? previewProvider : provider,
+    displayedProvider,
     previewConnection?.subscriptionType,
   );
   const displayedLength = socialPostTextLength(
-    previewConnection ? previewProvider : provider,
-    displayedText,
+    displayedProvider,
+    effectiveEditText(displayedProvider, displayedText),
   );
   const displayedOverLimit = displayedLength > displayedLimit;
   // Every part follows the main post's per-account X limit.
@@ -667,10 +697,6 @@ export function SocialPostComposerDialog({
       )
     : null;
   const requirementHints = socialPostComposerRequirements(accountTexts, media);
-  const trimmedText = displayedText.trim();
-  const editTextChanged =
-    mode.kind === "edit" &&
-    (textEdited || trimmedText !== mode.post.text.trim());
   const overLimit = accountTexts.some(
     (account) =>
       socialPostTextLength(account.provider, account.text) > account.limit,

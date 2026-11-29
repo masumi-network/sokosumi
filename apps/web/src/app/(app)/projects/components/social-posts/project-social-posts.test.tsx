@@ -10101,4 +10101,141 @@ describe("ProjectSocialPosts", () => {
     });
     expect(payload).not.toHaveProperty("text");
   });
+
+  it("keeps Save draft enabled when moving an untouched 141-Han LinkedIn placeholder to Basic X, but blocks authored text over the X limit", async () => {
+    const user = userEvent.setup();
+    const han141 = "汉".repeat(141);
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const placeholderDraft = buildPost({
+      id: "post-li-han-placeholder",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-placeholder",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    const authoredDraft = buildPost({
+      id: "post-li-han-authored",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-authored",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+        textAuthored: true,
+      },
+    });
+    const touchedDraft = buildPost({
+      id: "post-li-han-touched",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-touched",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...placeholderDraft,
+        provider: "x",
+        text: "汉".repeat(140),
+        socialConnection: basicX,
+        revision: 2,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn, basicX]}
+        posts={[placeholderDraft, authoredDraft, touchedDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // 1. Untouched LinkedIn placeholder moved to Basic X keeps Save draft enabled and omits `text`.
+    await openRowMenu(user, placeholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog1 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog1).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    const saveButton1 = within(dialog1).getByRole("button", {
+      name: "Save draft",
+    });
+    expect(saveButton1).toBeEnabled();
+    await user.click(saveButton1);
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: placeholderDraft.id,
+      socialConnectionId: basicX.id,
+      revision: 1,
+    });
+    expect(payload).not.toHaveProperty("text");
+
+    // 2. Authored 141-Han LinkedIn copy moved to Basic X keeps the strict Basic X limit.
+    await openRowMenu(user, authoredDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog2 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog2).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    expect(
+      within(dialog2).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    await user.click(within(dialog2).getByRole("button", { name: "Cancel" }));
+    await user
+      .click(screen.getByRole("button", { name: "Discard" }))
+      .catch(() => undefined);
+
+    // 3. Touching the placeholder caption re-enforces the strict Basic X limit.
+    await openRowMenu(user, touchedDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog3 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog3).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    expect(
+      within(dialog3).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    const textarea3 = within(dialog3).getByLabelText("Text");
+    fireEvent.change(textarea3, { target: { value: `${han141} ` } });
+    fireEvent.change(textarea3, { target: { value: han141 } });
+    expect(
+      within(dialog3).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+  });
 });
