@@ -1,0 +1,57 @@
+/* Native form controls and Markdown tasks use the same dimensions as the Radix checkbox.
+ * Two strokes draw the check in the theme’s foreground color. In forced colors the OS draws it. */
+@layer base {
+  input[type="checkbox"] {
+    @apply size-[18px] shrink-0 rounded-[calc(var(--radius)-6px)] border border-input bg-background transition-[background-color] duration-150 ease-out outline-none dark:bg-quinary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 checked:border-transparent checked:bg-primary indeterminate:border-transparent indeterminate:bg-primary dark:checked:bg-primary dark:indeterminate:bg-primary;
+
+    vertical-align: middle;
+
+    @media (forced-colors: active) {
+      appearance: auto;
+      background-image: none;
+      &:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: 2px;
+      }
+    }
+
+    @media (forced-colors: none) {
+      appearance: none;
+
+      &:checked {
+        background-image:
+          linear-gradient(
+            45deg,
+            transparent calc(50% - 0.6px),
+            var(--primary-foreground) calc(50% - 0.6px),
+            var(--primary-foreground) calc(50% + 0.6px),
+            transparent calc(50% + 0.6px)
+          ),
+          linear-gradient(
+            135deg,
+            transparent calc(50% - 0.6px),
+            var(--primary-foreground) calc(50% - 0.6px),
+            var(--primary-foreground) calc(50% + 0.6px),
+            transparent calc(50% + 0.6px)
+          );
+        background-position:
+          3px 8px,
+          6px 4px;
+        background-size:
+          4px 4px,
+          7px 7px;
+        background-repeat: no-repeat;
+      }
+
+      &:indeterminate {
+        background-image: linear-gradient(
+          var(--primary-foreground),
+          var(--primary-foreground)
+        );
+        background-position: center;
+        background-size: 9px 1.2px;
+        background-repeat: no-repeat;
+      }
+    }
+  }
+}
