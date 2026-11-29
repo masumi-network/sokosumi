@@ -10,7 +10,6 @@ import {
 } from "@/lib/evals/fake-coworker";
 import { recordCoreWarning } from "@/lib/evlog";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
 import { planJevMode, planJevStandInDuring } from "@/lib/plan-jev";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { effectiveSokoBotRuntimeAdapter } from "@/lib/soko-bot/factory";
@@ -223,7 +222,7 @@ async function askInRoom(
         create: {
           sokoBotId: botId,
           coworkerId: null,
-          network: DETACHED_SOKO_BOT_NETWORK,
+          network: "mainnet",
         } satisfies NewChatRoomMention,
       },
     },

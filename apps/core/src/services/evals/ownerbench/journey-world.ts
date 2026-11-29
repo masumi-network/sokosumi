@@ -15,7 +15,7 @@ import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-social-account";
 import { EVAL_AGENT_BASE_URL } from "@/lib/evals/fake-agent";
 import { EVAL_COWORKER } from "@/lib/evals/fake-coworker";
 import { leaseNextFileIndexJob } from "@/lib/files/index-jobs";
-import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
+import type { Network } from "@/lib/network";
 import { runExtractionJob } from "@/services/file-index.service";
 import { writeOwnerDriveFile } from "@/services/image-studio-drive.service";
 import { sokoBotControlPlane } from "@/services/soko-bot-control-plane.service";
@@ -257,7 +257,7 @@ async function seedWorkspaceSchedules(
     const { botId, userId } = bots[schedule.who];
     const row = await prisma.sokoBotSchedule.create({
       data: {
-        network: DETACHED_SOKO_BOT_NETWORK,
+        network: "mainnet" satisfies Network,
         sokoBotId: botId,
         requestedByUserId: userId,
         workspaceId: lane.workspaceId,
