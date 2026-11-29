@@ -1,17 +1,14 @@
 import { sharedTable } from "@sokosumi/database/sql-tables";
 import { convertCentsToCredits } from "@sokosumi/utils";
 
-import { createNetworkScope } from "@/lib/db/network-scope";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 
-/**
- * Credits actually charged on each Task, from the debits its events carry
- * (the same sum the Task page shows). A bot compares this with what the owner
- * approved; nothing on the platform stops a Coworker at a stated cap.
- */
-export async function taskCreditsCharged(
-  taskIds: readonly string[],
-): Promise<Map<string, number>> {
-  const charged = new Map<string, number>();
+export async function splitTaskChargeUnits(taskIds: readonly string[]) {
+  const charged = new Map<string, bigint>();
   if (taskIds.length === 0) return charged;
   const scope = createNetworkScope("mainnet");
   const events = await scope.networkDb.$queryRaw<
@@ -25,9 +22,37 @@ export async function taskCreditsCharged(
       AND debit.amount < 0
   `;
   for (const { taskId, amount } of events) {
+    charged.set(taskId, (charged.get(taskId) ?? 0n) - amount);
+  }
+  return charged;
+}
+
+/**
+ * Credits actually charged on each Task, from the debits its events carry
+ * (the same sum the Task page shows). A bot compares this with what the owner
+ * approved; nothing on the platform stops a Coworker at a stated cap.
+ */
+export async function taskCreditsCharged(
+  taskIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (!networkUsesSharedSchema()) {
+    const totals = await splitTaskChargeUnits(taskIds);
+    return new Map(
+      [...totals].map(([id, units]) => [id, convertCentsToCredits(units)]),
+    );
+  }
+  const charged = new Map<string, number>();
+  if (taskIds.length === 0) return charged;
+  const events = await prisma.taskEvent.findMany({
+    where: { taskId: { in: [...taskIds] }, transaction: { amount: { lt: 0 } } },
+    select: { taskId: true, transaction: { select: { amount: true } } },
+  });
+  for (const event of events) {
+    const amount = event.transaction?.amount;
+    if (amount == null) continue;
     charged.set(
-      taskId,
-      (charged.get(taskId) ?? 0) + convertCentsToCredits(-amount),
+      event.taskId,
+      (charged.get(event.taskId) ?? 0) + convertCentsToCredits(-amount),
     );
   }
   return charged;

@@ -7,7 +7,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createNestedOpenAPIHono } from "@/lib/hono";
-import { taskCreditsCharged } from "@/lib/soko-bot/task-charges";
+import { roundCredits, taskCreditsCharged } from "@/lib/soko-bot/task-charges";
 import mountAction from "@/routes/v1/admin/soko-bots/[sokoBotId]/actions/post";
 import mountDetail from "@/routes/v1/admin/soko-bots/[sokoBotId]/get";
 import mountUsage, { mountById } from "@/routes/v1/soko-bots/me/usage/get";
@@ -236,19 +236,79 @@ async function moneyFixture() {
     orgId: org.id,
     assigned,
     unassigned,
+    task,
     main,
     job,
     jobReceipt,
     refundPart,
     event,
     transaction,
+    taskReceipt,
     receipt,
     dbs,
   };
 }
 
 describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
-  it("keeps legacy and Mainnet spend when Preprod receipts name the same Job and transaction", async () => {
+  it("excludes zero debits and the end of the activity window", async () => {
+    const f = await moneyFixture();
+    const zero = await f.task(f.bot.userId, null);
+    const start = new Date("1980-01-01");
+    const end = new Date("1981-01-01");
+    for (const [taskId, amount, createdAt] of [
+      [zero.id, 0, start],
+      [f.assigned.id, -4, end],
+    ] as const) {
+      const debit = await f.transaction(f.main, amount);
+      await prisma.taskEvent.create({
+        data: { taskId, transactionId: debit.id, createdAt },
+      });
+    }
+    expect(await taskCreditsCharged([zero.id])).toEqual(new Map());
+    expect((await activityStats(f.bot, start, end)).coworkerCredits).toEqual(
+      [],
+    );
+  });
+
+  it.skipIf(!onSplitLayout).each([
+    [1.235, 0.005, 0.005],
+    [0.005, 0.005, 1.235],
+  ])(
+    "rounds the exact Task total with debits inserted as %s, %s, %s",
+    async (...amounts) => {
+      const f = await moneyFixture();
+      const task = await f.task(f.bot.userId, f.assigned.assigneeId);
+      const start = new Date("1990-01-01");
+      const end = new Date("1991-01-01");
+      for (const amount of amounts) {
+        const debit = await f.transaction(f.main, -amount);
+        await prisma.taskEvent.create({
+          data: { taskId: task.id, transactionId: debit.id, createdAt: start },
+        });
+      }
+      const charged = await taskCreditsCharged([task.id]);
+      expect(charged.get(task.id)).toBe(1.245);
+      expect(roundCredits(charged.get(task.id)!)).toBe(1.25);
+      expect((await activityStats(f.bot, start, end)).coworkerCredits).toEqual([
+        { name: "Reader", credits: 1.25 },
+      ]);
+
+      // A second half-hundredth comes from subtracting a linked refund.
+      const job = await f.job(f.main, 10, 8.755);
+      await f.jobReceipt(job.id, "mainnet");
+      expect(await sokoBotUsageTotals(f.bot.id)).toMatchObject({
+        delegatedCredits: 17.25,
+        totalCredits: 24.25,
+      });
+      await f.taskReceipt(task.id, "create_task");
+      expect(await sokoBotUsageTotals(f.bot.id)).toMatchObject({
+        delegatedCredits: 18.49,
+        totalCredits: 25.49,
+      });
+    },
+  );
+
+  it("keeps today's Prisma loads and isolates equal IDs on the split layout", async () => {
     const f = await moneyFixture();
     const { bot, main, assigned, unassigned } = f;
     const ids = [assigned.id, unassigned.id];
@@ -259,7 +319,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
         credits: 7,
         totalCredits: 23,
       });
-      expect(usage.log).toHaveLength(5);
+      expect(usage.log).toHaveLength(onSplitLayout ? 5 : 9);
       if (excludedRefund)
         expect(usage.log.flatMap((row) => row.values)).not.toContain(
           excludedRefund + "#",
@@ -271,7 +331,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           [unassigned.id, 2],
         ]),
       );
-      expect(tasks.log).toHaveLength(1);
+      expect(tasks.log).toHaveLength(onSplitLayout ? 1 : 2);
       const stats = await observing(() => activityStats(bot, since, until));
       expect(stats.outcome).toMatchObject({
         botCredits: 7,
@@ -280,7 +340,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
           { name: "Unassigned", credits: 2 },
         ],
       });
-      expect(stats.log).toHaveLength(15);
+      expect(stats.log).toHaveLength(onSplitLayout ? 15 : 17);
       return {
         usage: usage.outcome,
         tasks: tasks.outcome,
@@ -301,9 +361,9 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
         [],
       );
     }
-    const collisionJob = await f.job(main, 10, 0);
-    const collisionDebit = await f.transaction(main, -3);
     if (onSplitLayout) {
+      const collisionJob = await f.job(main, 10, 0);
+      const collisionDebit = await f.transaction(main, -3);
       vi.spyOn(env, "getEnv").mockReturnValue({
         ...env.getEnv(),
         NETWORK_PREPROD_ENABLED: true,
@@ -311,20 +371,26 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
       const preprod = createNetworkScope("preprod").networkDb;
       f.dbs.push(preprod);
       await f.job(preprod, 1, 0, collisionJob.id);
+      const mainFree = await f.job(main, 0, 0);
+      const mainZero = await f.transaction(main, 0);
+      await f.job(preprod, 19, 0, mainFree.id);
+      await f.transaction(preprod, -17, mainZero.id);
+      await f.jobReceipt(mainFree.id, "mainnet");
+      await f.event(assigned.id, mainZero.id, "mainnet");
       await f.transaction(preprod, 0, collisionDebit.id);
-    }
-    await f.jobReceipt(collisionJob.id, "preprod");
-    await f.event(assigned.id, collisionDebit.id, "preprod");
-    await prisma.sokoBotDelegation.update({
-      where: { id: f.receipt.id },
-      data: { network: "preprod" },
-    });
-    expect(await read()).toEqual(clean);
+      await f.jobReceipt(collisionJob.id, "preprod");
+      await f.event(assigned.id, collisionDebit.id, "preprod");
+      await prisma.sokoBotDelegation.update({
+        where: { id: f.receipt.id },
+        data: { network: "preprod" },
+      });
+      expect(await read()).toEqual(clean);
 
-    const refunded = await f.job(main, 10, 3);
-    await f.refundPart(refunded.id);
-    await f.jobReceipt(refunded.id, "preprod");
-    expect(await read(refunded.id)).toEqual(clean);
+      const refunded = await f.job(main, 10, 3);
+      await f.refundPart(refunded.id);
+      await f.jobReceipt(refunded.id, "preprod");
+      expect(await read(refunded.id)).toEqual(clean);
+    }
 
     const app = createNestedOpenAPIHono().onError(errorHandler);
     app.use("*", async (c, next) => {
@@ -363,7 +429,7 @@ describe.skipIf(!enabled)("Mainnet Soko Bot money readers", () => {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify({
-                operationId: "pause",
+                operationId: bot.id,
                 action: "PAUSE",
                 reason: "reader fixture",
               }),
