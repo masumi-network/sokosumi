@@ -1,4 +1,4 @@
-import { type Prisma } from "@sokosumi/database";
+import { type Prisma, type SocialPostStatus } from "@sokosumi/database";
 import {
   getSokoBotVersion,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -14,6 +14,7 @@ import { z } from "zod";
 import { socialProviderWorkspaceForProject } from "@/config/social-providers";
 import { badRequest } from "@/helpers/error";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { DisallowedMovedQuoteStatusError } from "@/helpers/social-post-quote";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { EMBEDDING_MODEL } from "@/lib/embeddings";
@@ -143,6 +144,14 @@ const savedPostSchema = z.object({
   id: z.string(),
   revision: z.number(),
   status: z.string(),
+  movedQuotes: z
+    .array(
+      z.object({
+        id: z.string(),
+        scheduledAt: z.union([z.string(), z.date()]),
+      }),
+    )
+    .optional(),
 });
 
 /** Inside the tool's 115 seconds (`sokoBotToolCallTimeoutMs`), with room to answer. */
@@ -153,7 +162,7 @@ const BATCH_BUDGET_MS = 100_000;
  * command; approved/scheduled posts stay locked until the owner asks in a
  * clean turn.
  */
-const TAINTED_EDITABLE_POST_STATUSES: ReadonlySet<string> = new Set([
+const TAINTED_EDITABLE_POST_STATUSES: ReadonlySet<SocialPostStatus> = new Set([
   "DRAFT",
   "NEEDS_APPROVAL",
 ]);
@@ -199,23 +208,32 @@ async function enforceSocialWriteAuthority(
   return { requireUnapprovedDraft: decision.requireUnapprovedDraft };
 }
 
-async function requireEditableSocialPostStatus(
+const DRAFT_TIME_UPDATE_ERROR =
+  "update_social_post can only change scheduledAt or timezone on DRAFT or NEEDS_APPROVAL posts; use schedule_social_post to reschedule a SCHEDULED post.";
+
+async function requireDraftPostForUpdate(
   authorized: AuthorizedSokoBotRuntime,
   post: { projectId: string; postId: string },
+  options: { requireUnapprovedDraft: boolean; hasTimeUpdate: boolean },
   tx?: Prisma.TransactionClient,
 ): Promise<void> {
-  const { SokoBotTaintedActionError } = await import(
-    "@/lib/soko-bot/turn-loop"
-  );
   const existing = await getSocialPost(
     { ...post, workspaceId: authorized.turn.workspaceId },
     tx,
   );
   if (!TAINTED_EDITABLE_POST_STATUSES.has(existing.status)) {
-    throw new SokoBotTaintedActionError(
-      "update_social_post",
-      TAINTED_SOCIAL_UPDATE_DETAIL,
-    );
+    if (options.requireUnapprovedDraft) {
+      const { SokoBotTaintedActionError } = await import(
+        "@/lib/soko-bot/turn-loop"
+      );
+      throw new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_UPDATE_DETAIL,
+      );
+    }
+    if (options.hasTimeUpdate) {
+      throw new SokoBotRuntimeValidationError(DRAFT_TIME_UPDATE_ERROR);
+    }
   }
 }
 
@@ -268,7 +286,12 @@ async function updateSocialPosts(
   const unsaved = new Set(
     posts.flatMap((post) => (post.text === undefined ? [] : [post.postId])),
   );
-  const saved: { postId: string; revision: number; status: string }[] = [];
+  const saved: {
+    postId: string;
+    revision: number;
+    status: string;
+    movedQuotes?: { postId: string; scheduledAt: string }[];
+  }[] = [];
   const refused: { postId: string; problem: string }[] = [];
   const notTried: string[] = [];
   const timedOut: { postId?: string } = {};
@@ -300,10 +323,21 @@ async function updateSocialPosts(
               deadline,
             ),
           );
+          const movedQuotes =
+            result.movedQuotes && result.movedQuotes.length > 0
+              ? result.movedQuotes.map((quote) => ({
+                  postId: quote.id,
+                  scheduledAt:
+                    quote.scheduledAt instanceof Date
+                      ? quote.scheduledAt.toISOString()
+                      : quote.scheduledAt,
+                }))
+              : undefined;
           saved.push({
             postId: result.id,
             revision: result.revision,
             status: result.status,
+            ...(movedQuotes ? { movedQuotes } : {}),
           });
           unsaved.delete(post.postId);
         } catch (error) {
@@ -574,17 +608,27 @@ export async function executeSocialTool(
     case "update_social_post":
     case "schedule_social_post":
     case "cancel_social_post": {
-      if (
-        input.capability === "update_social_post" &&
-        writeAuthority?.requireUnapprovedDraft
-      ) {
+      if (input.capability === "update_social_post") {
         const params = SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
           input.input,
         );
-        await requireEditableSocialPostStatus(authorized, {
-          projectId: params.projectId,
-          postId: params.postId,
-        });
+        const hasTimeUpdate =
+          params.scheduledAt !== undefined || params.timezone !== undefined;
+        if (writeAuthority?.requireUnapprovedDraft || hasTimeUpdate) {
+          if (hasTimeUpdate) {
+            await runtime.requireSocialAccess(authorized);
+          }
+          await requireDraftPostForUpdate(
+            authorized,
+            { projectId: params.projectId, postId: params.postId },
+            {
+              requireUnapprovedDraft: Boolean(
+                writeAuthority?.requireUnapprovedDraft,
+              ),
+              hasTimeUpdate,
+            },
+          );
+        }
       }
       const { answersQuestionId, answeringTurnId } =
         input.capability === "create_social_post"
@@ -737,14 +781,23 @@ export async function executeSocialTool(
                 return created;
               }
               case "update_social_post": {
-                const params =
+                const { scheduledAt, ...params } =
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.update_social_post.parse(
                     input.input,
                   );
-                if (txWriteAuthority.requireUnapprovedDraft) {
-                  await requireEditableSocialPostStatus(
+                const hasTimeUpdate =
+                  scheduledAt !== undefined || params.timezone !== undefined;
+                const restrictToDrafts =
+                  txWriteAuthority.requireUnapprovedDraft || hasTimeUpdate;
+                if (restrictToDrafts) {
+                  await requireDraftPostForUpdate(
                     authorized,
                     { projectId: params.projectId, postId: params.postId },
+                    {
+                      requireUnapprovedDraft:
+                        txWriteAuthority.requireUnapprovedDraft,
+                      hasTimeUpdate,
+                    },
                     tx,
                   );
                 }
@@ -758,16 +811,41 @@ export async function executeSocialTool(
                   )) !== checkedAgainst.stamp
                 )
                   throw new MonthPostsChangedError();
-                return updateSocialPost(
-                  {
-                    ...params,
-                    ...scope,
-                    media,
-                    threadParts,
-                    sokoBotId: authorized.turn.sokoBotId,
-                  },
-                  tx,
-                );
+                try {
+                  return await updateSocialPost(
+                    {
+                      ...params,
+                      ...scope,
+                      media,
+                      threadParts,
+                      sokoBotId: authorized.turn.sokoBotId,
+                      ...(scheduledAt !== undefined
+                        ? { scheduledAt: new Date(scheduledAt) }
+                        : {}),
+                      ...(restrictToDrafts
+                        ? {
+                            allowedQuoteStatuses:
+                              TAINTED_EDITABLE_POST_STATUSES,
+                          }
+                        : {}),
+                    },
+                    tx,
+                  );
+                } catch (error) {
+                  if (error instanceof DisallowedMovedQuoteStatusError) {
+                    if (txWriteAuthority.requireUnapprovedDraft) {
+                      const { SokoBotTaintedActionError } = await import(
+                        "@/lib/soko-bot/turn-loop"
+                      );
+                      throw new SokoBotTaintedActionError(
+                        "update_social_post",
+                        TAINTED_SOCIAL_UPDATE_DETAIL,
+                      );
+                    }
+                    throw new SokoBotRuntimeValidationError(error.message);
+                  }
+                  throw error;
+                }
               }
               case "schedule_social_post": {
                 const params =

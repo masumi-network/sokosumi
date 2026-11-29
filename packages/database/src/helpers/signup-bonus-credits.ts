@@ -6,10 +6,15 @@ import {
 } from "../generated/prisma/client.js";
 import { isPrismaUniqueConstraintError } from "../prisma-errors.js";
 import { buildSignupBonusCreditReferenceId } from "./credit.js";
+import {
+  findCreditBucketByReference,
+  insertCreditGrant,
+} from "./credit-grant-sql.js";
 
 interface GrantSignupBonusCreditsParams {
   credits: number;
   expiresAt: Date | null;
+  splitSql?: boolean;
   userId: string;
 }
 
@@ -21,7 +26,19 @@ interface GrantSignupBonusCreditsResult {
 async function findSignupBonusBucket(
   referenceId: string,
   tx: Prisma.TransactionClient,
+  options?: { splitSql?: boolean },
 ): Promise<{ id: string } | null> {
+  if (options?.splitSql) {
+    const found = await findCreditBucketByReference(
+      {
+        referenceId,
+        referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
+      },
+      tx,
+    );
+    return found ? { id: found.id } : null;
+  }
+
   return await tx.creditBucket.findUnique({
     where: {
       referenceId_referenceType: {
@@ -45,8 +62,11 @@ export async function grantSignupBonusCredits(
     throw new Error("Signup bonus credits must be a positive integer");
   }
 
+  const splitSql = params.splitSql === true;
   const referenceId = buildSignupBonusCreditReferenceId(params.userId);
-  const existingBucket = await findSignupBonusBucket(referenceId, tx);
+  const existingBucket = await findSignupBonusBucket(referenceId, tx, {
+    splitSql,
+  });
 
   if (existingBucket) {
     return { bucketId: existingBucket.id, created: false };
@@ -55,35 +75,52 @@ export async function grantSignupBonusCredits(
   const amount = convertCreditsToCents(params.credits);
 
   try {
-    const transaction = await tx.transaction.create({
-      data: {
-        amount,
-        sourceCreditBucket: {
-          create: {
-            amount,
-            expiresAt: params.expiresAt,
-            organizationId: null,
-            referenceId,
-            referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
-            userId: params.userId,
+    let bucketId: string;
+    if (splitSql) {
+      ({ bucketId } = await insertCreditGrant(
+        {
+          amount,
+          expiresAt: params.expiresAt,
+          organizationId: null,
+          referenceId,
+          referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
+          requireConnectedUser: true,
+          userId: params.userId,
+        },
+        tx,
+      ));
+    } else {
+      const transaction = await tx.transaction.create({
+        data: {
+          amount,
+          sourceCreditBucket: {
+            create: {
+              amount,
+              expiresAt: params.expiresAt,
+              organizationId: null,
+              referenceId,
+              referenceType: CreditBucketReferenceType.SIGNUP_BONUS,
+              userId: params.userId,
+            },
+          },
+          user: {
+            connect: {
+              id: params.userId,
+            },
           },
         },
-        user: {
-          connect: {
-            id: params.userId,
+        select: {
+          sourceCreditBucket: {
+            select: { id: true },
           },
         },
-      },
-      select: {
-        sourceCreditBucket: {
-          select: { id: true },
-        },
-      },
-    });
+      });
 
-    const bucketId = transaction.sourceCreditBucket?.id;
-    if (!bucketId) {
-      throw new Error("Failed to create signup bonus credit bucket");
+      const createdBucketId = transaction.sourceCreditBucket?.id;
+      if (!createdBucketId) {
+        throw new Error("Failed to create signup bonus credit bucket");
+      }
+      bucketId = createdBucketId;
     }
 
     return { bucketId, created: true };
@@ -92,7 +129,9 @@ export async function grantSignupBonusCredits(
       throw error;
     }
 
-    const racedBucket = await findSignupBonusBucket(referenceId, tx);
+    const racedBucket = await findSignupBonusBucket(referenceId, tx, {
+      splitSql,
+    });
     if (racedBucket) {
       return { bucketId: racedBucket.id, created: false };
     }
