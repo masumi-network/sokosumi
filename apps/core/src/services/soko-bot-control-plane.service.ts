@@ -686,42 +686,30 @@ export function safeEventProjection(
 /**
  * Who asked and where, for chat-started turns, and the schedule a scheduled
  * turn ran for (console attribution). The asking message comes with what
- * `mapTurn` needs to show it only as it stood when the bot was asked, and only
- * to a `viewerUserId` who is in its room.
+ * `mapTurn` needs to check it against the prompt dispatch stored.
  */
-function turnChatAttributionInclude(viewerUserId: string) {
-  return {
-    askedBy: { select: { id: true, name: true, image: true } },
-    scheduleRun: {
-      select: { schedule: { select: { name: true, systemKey: true } } },
-    },
-    chatMention: {
-      select: {
-        message: {
-          // `content` is what the person wrote; the turn's `userMessage` is
-          // the prompt built around it (room context, who asked).
-          select: {
-            content: true,
-            editedAt: true,
-            deletedAt: true,
-            room: {
-              select: {
-                id: true,
-                name: true,
-                kind: true,
-                userMembers: {
-                  where: { userId: viewerUserId },
-                  select: { userId: true },
-                  take: 1,
-                },
-              },
-            },
-          },
+const TURN_CHAT_ATTRIBUTION_INCLUDE = {
+  askedBy: { select: { id: true, name: true, image: true } },
+  scheduleRun: {
+    select: { schedule: { select: { name: true, systemKey: true } } },
+  },
+  chatMention: {
+    select: {
+      message: {
+        // `content` and `metadata` rebuild what dispatch put at the end of
+        // the turn's `userMessage`; `editedAt` and `deletedAt` say why it no
+        // longer matches.
+        select: {
+          content: true,
+          metadata: true,
+          editedAt: true,
+          deletedAt: true,
+          room: { select: { id: true, name: true, kind: true } },
         },
       },
     },
-  } as const;
-}
+  },
+} as const;
 
 /**
  * Whether the turn was for a change. Chat turns a person asked for carry every
@@ -1705,7 +1693,7 @@ export class SokoBotControlPlane {
         ? { cursor: { id: options.cursor }, skip: 1 }
         : undefined),
       include: {
-        ...turnChatAttributionInclude(userId),
+        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
         toolCalls: {
           where: { capability: "preview_result", status: "COMPLETED" },
           select: { result: true },
@@ -1768,7 +1756,7 @@ export class SokoBotControlPlane {
         },
         toolCalls: { orderBy: { createdAt: "asc" } },
         contextSnapshot: { select: { packet: true } },
-        ...turnChatAttributionInclude(userId),
+        ...TURN_CHAT_ATTRIBUTION_INCLUDE,
       },
     });
     if (!turn) throw new SokoBotNotFoundError("Soko Bot turn not found");

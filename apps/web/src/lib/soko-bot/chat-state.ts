@@ -100,11 +100,11 @@ export interface ChatTurn {
   chatRoom: { id: string; name: string | null; kind: string } | null;
   /**
    * What the person wrote in chat; `userMessage` is the prompt Core built
-   * around it. Null for turns no chat message started, and for a viewer
-   * outside the chat it was written in.
+   * around it. Null for turns no chat message started, and when Core cannot
+   * match the message to what the bot got.
    */
   askedMessage?: string | null;
-  /** The chat message was edited or deleted after the bot was asked. */
+  /** The chat message was edited or deleted and no longer matches what the bot got. */
   askedMessageChanged?: boolean;
   /** Schedule a scheduled turn ran for; null otherwise or once deleted. */
   schedule: { name: string; systemKey: string | null } | null;

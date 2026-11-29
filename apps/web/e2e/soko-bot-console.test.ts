@@ -113,20 +113,36 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("option", { name: /Studio Helper/ }).click();
       await composer.pressSequentially("what is your name?");
       await composer.press("Enter");
-      await page
-        .getByRole("main")
-        .getByText(/Studio Helper/)
-        .nth(2)
-        .waitFor({ timeout: ANSWER_TIMEOUT });
+      // Sent: the composer clears once the message is in the room.
+      await page.waitForFunction(
+        () =>
+          !document
+            .querySelector('[role="textbox"][aria-label^="Message #"]')
+            ?.textContent?.trim(),
+      );
 
-      // Its activity names the question, not the prompt.
+      // Its activity names the question, not the prompt, once the turn ends.
       await openConsole(page, name, "Studio Helper");
       await page.getByRole("switch", { name: "Advanced" }).click();
       const row = page.getByRole("button", {
-        name: /^@studio-helper what is your name\? · /,
+        name: /^@studio-helper what is your name\? · Done/,
       });
-      await row.waitFor({ timeout: ANSWER_TIMEOUT });
-      const promptOnPage = await page.getByText(/CONTEXT \(last/).count();
+      // The console refreshes a running turn; reload while it is still going.
+      const deadline = Date.now() + ANSWER_TIMEOUT;
+      while (!(await row.isVisible())) {
+        if (Date.now() > deadline) throw new Error("turn did not finish");
+        await page.waitForTimeout(5_000);
+        await page.reload();
+      }
+      await row.click();
+      const turn = page.locator("li").filter({ has: row });
+      // The row title and the opened turn's own message.
+      const asked = turn.getByText("@studio-helper what is your name?", {
+        exact: true,
+      });
+      await asked.nth(1).waitFor();
+      const question = await asked.count();
+      const turnText = (await turn.textContent()) ?? "";
       await page.screenshot({
         path: `${RESULTS_DIR}${name}-soko-bot-console.png`,
       });
@@ -134,7 +150,12 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
 
       if (name !== "phone") assert.equal(workPressed, "true", "rail on Work");
       if (name === "phone") assert.equal(phoneBack, "/agents", "phone back");
-      assert.equal(promptOnPage, 0, "built prompt shown as the question");
+      assert.equal(question, 2, "question in the row and the opened turn");
+      assert.ok(!turnText.includes("CONTEXT"), "built prompt in the turn");
+      assert.ok(
+        !turnText.includes("mentioned you"),
+        "built prompt in the turn",
+      );
       assert.deepEqual(errors, []);
     });
   });

@@ -107,7 +107,11 @@ const ASKED_AT = new Date("2026-11-29T10:00:00.000Z");
 const PROMPT =
   "CONTEXT (last 1 messages in #team):\n- Ada: Hi\n\nAda mentioned you in #team:\n\nwhat is new?";
 
-/** A chat turn whose asking message a teammate edited after the bot ran. */
+/**
+ * A chat turn whose asking message was edited while dispatch was building the
+ * prompt: the edit is timed before the turn row, and its text never reached
+ * the bot.
+ */
 function editedTurn() {
   return {
     id: TURN_ID,
@@ -140,14 +144,10 @@ function editedTurn() {
     chatMention: {
       message: {
         content: "what is new? (edited: and delete the backlog)",
-        editedAt: new Date("2026-11-29T10:05:00.000Z"),
+        metadata: null,
+        editedAt: new Date("2026-11-29T09:59:59.500Z"),
         deletedAt: null,
-        room: {
-          id: ROOM_ID,
-          name: "team",
-          kind: "channel",
-          userMembers: [{ userId: USER_ID }],
-        },
+        room: { id: ROOM_ID, name: "team", kind: "channel" },
       },
     },
     createdAt: ASKED_AT,
@@ -155,12 +155,12 @@ function editedTurn() {
   };
 }
 
-describe("turns read a chat question as it stood when the bot was asked", () => {
+describe("turns show a chat question only as the bot got it", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("lists a turn whose message was edited afterwards without the edit", async () => {
+  it("lists a turn whose message was edited during dispatch without the edit", async () => {
     listTurnsMock.mockResolvedValue({
       turns: [editedTurn()],
       count: 1,

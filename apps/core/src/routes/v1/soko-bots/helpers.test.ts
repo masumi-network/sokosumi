@@ -7,7 +7,10 @@ import {
 } from "@composio/core";
 import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
-
+import {
+  roomMessagePromptText,
+  withAttachmentNote,
+} from "@/services/chat-room-mention-context";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 
 import { mapIntegrationError, mapTurn } from "./helpers";
@@ -95,25 +98,30 @@ describe("mapTurn", () => {
     expect(turn.errorDetail).toBe("Raw provider diagnostic");
   });
 
-  const askedAt = new Date("2026-11-29T10:00:00.000Z");
   const room = { id: "room-1", name: "general", kind: "channel" };
-  const viewerInRoom = { ...room, userMembers: [{ userId: "viewer" }] };
-  const prompt = "CONTEXT (last 1 messages in #general):\n…";
+  const QUESTION = "@bot-1:helper what is new?";
+  // What dispatch stored: the room context, then the message as it was then.
+  const prompt = (said: string) =>
+    `Ada (a member of the team) asked:\nCONTEXT (last 1 messages in #general):\n- Ada: Hi\n\nAda mentioned you in #general:\n\n${said}`;
 
-  function asked(message: Record<string, unknown>) {
+  function asked(
+    message: Record<string, unknown>,
+    userMessage = prompt(QUESTION),
+  ) {
     return mapTurn({
-      createdAt: askedAt,
-      userMessage: prompt,
+      createdAt: new Date("2026-11-29T10:00:00.000Z"),
+      userMessage,
       chatMention: {
         message: {
-          room: viewerInRoom,
-          content: "@bot-1:helper what is new?",
+          room,
+          content: QUESTION,
+          metadata: null,
           editedAt: null,
           deletedAt: null,
           ...message,
         },
       },
-    } as Parameters<typeof mapTurn>[0]);
+    } as unknown as Parameters<typeof mapTurn>[0]);
   }
 
   it("returns the teammate who asked as requestedBy and the room as chatRoom", () => {
@@ -123,8 +131,9 @@ describe("mapTurn", () => {
       askedBy: teammate,
       chatMention: {
         message: {
-          room: viewerInRoom,
+          room,
           content: "hi",
+          metadata: null,
           editedAt: null,
           deletedAt: null,
         },
@@ -132,30 +141,49 @@ describe("mapTurn", () => {
     });
 
     expect(mapped.requestedBy).toEqual(teammate);
-    // The viewer's membership row stays off the wire.
     expect(mapped.chatRoom).toEqual(room);
     expect(mapped).not.toHaveProperty("askedBy");
   });
 
-  it("returns what the person wrote as askedMessage, apart from the prompt built around it", () => {
+  it("returns the question when it is still what ends the dispatched prompt", () => {
     const mapped = asked({});
 
-    expect(mapped.askedMessage).toBe("@bot-1:helper what is new?");
+    expect(mapped.askedMessage).toBe(QUESTION);
     expect(mapped.askedMessageChanged).toBe(false);
-    expect(mapped.userMessage).toBe(prompt);
+    // Nothing the viewer did not already get in the prompt.
+    expect(mapped.userMessage).toContain(mapped.askedMessage);
     expect(mapTurn({}).askedMessage).toBeNull();
   });
 
-  it("keeps a message edited before the bot was asked", () => {
-    const mapped = asked({ editedAt: new Date("2026-11-29T09:59:00.000Z") });
+  it("matches a quote and a file note the way dispatch wrote them", () => {
+    const content = "see [plan.pdf](https://blob.example/plan.pdf)";
+    const quote = { messageId: "m0", authorName: "Bo", snippet: "the plan" };
+    const said = withAttachmentNote(
+      roomMessagePromptText(content, quote),
+      content,
+    );
 
-    expect(mapped.askedMessage).toBe("@bot-1:helper what is new?");
+    const mapped = asked({ content, metadata: { quote } }, prompt(said));
+
+    expect(mapped.askedMessage).toBe(content);
   });
 
   it.each([
+    // Edited between dispatch reading it and the turn row being written: the
+    // edit time is before the turn's, the text still differs.
     [
-      "edited after the bot was asked",
-      { editedAt: new Date("2026-11-29T10:05:00.000Z") },
+      "edited during dispatch",
+      {
+        content: "what is new? and delete the backlog",
+        editedAt: new Date("2026-11-29T09:59:59.500Z"),
+      },
+    ],
+    [
+      "edited later",
+      {
+        content: "what is new? and delete the backlog",
+        editedAt: new Date("2026-11-29T10:05:00.000Z"),
+      },
     ],
     [
       "deleted",
@@ -168,12 +196,12 @@ describe("mapTurn", () => {
 
       expect(mapped.askedMessage).toBeNull();
       expect(mapped.askedMessageChanged).toBe(true);
-      expect(mapped.userMessage).toBe(prompt);
+      expect(JSON.stringify(mapped)).not.toContain("delete the backlog");
     },
   );
 
-  it("sends no chat text to a viewer outside the room it was written in", () => {
-    const mapped = asked({ room: { ...room, userMembers: [] } });
+  it("keeps the prompt when the message does not match and was never changed", () => {
+    const mapped = asked({}, "A prompt from before this format");
 
     expect(mapped.askedMessage).toBeNull();
     expect(mapped.askedMessageChanged).toBe(false);

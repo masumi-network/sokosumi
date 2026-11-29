@@ -18,19 +18,25 @@ const ORG = `org-${randomUUID()}`;
 const WS = randomUUID();
 const BOT = randomUUID();
 const ROOM = randomUUID();
+const ARCHIVED_ROOM = randomUUID();
 const ASKED_AT = new Date("2026-11-29T10:00:00.000Z");
 const LATER = new Date("2026-11-29T10:05:00.000Z");
-const PROMPT = "CONTEXT (last 1 messages in #team):\n…";
+/** What dispatch stores: the room context, then the message as it read then. */
+const prompt = (said: string) =>
+  `CONTEXT (last 1 messages in #team):\n- Ada: Hi\n\nAda mentioned you in #team:\n\n${said}`;
 
-/** A turn the bot ran for a mention, with its asking message as `message`. */
-async function askedTurn(message: {
-  content: string;
-  editedAt?: Date;
-  deletedAt?: Date;
-}) {
+/**
+ * A turn the bot ran for a mention. `dispatched` is what the message said when
+ * dispatch read it; `message` is the row as it is now.
+ */
+async function askedTurn(
+  dispatched: string,
+  message: { content: string; editedAt?: Date; deletedAt?: Date },
+  roomId = ROOM,
+) {
   const sent = await prisma.chatRoomMessage.create({
     data: {
-      roomId: ROOM,
+      roomId,
       senderUserId: ASKER,
       createdAt: new Date(ASKED_AT.getTime() - 1000),
       ...message,
@@ -46,7 +52,7 @@ async function askedTurn(message: {
       source: "CHAT",
       status: "COMPLETED",
       clientTurnId: randomUUID(),
-      userMessage: PROMPT,
+      userMessage: prompt(dispatched),
       capabilityNames: [],
       deadlineAt: LATER,
       createdAt: ASKED_AT,
@@ -89,19 +95,22 @@ describe.skipIf(!enabled)(
       // Only the asker is in the room; the outsider reaches the bot as a
       // workspace member.
       await prisma.$executeRaw`INSERT INTO ${sharedTable("chat_room_user_member")} (id, "roomId", "userId") VALUES (${randomUUID()}::uuid, ${ROOM}::uuid, ${ASKER})`;
+      // An archived channel keeps its members; the outsider was never one.
+      await prisma.$executeRaw`INSERT INTO ${sharedTable("chat_room")} (id, "organizationId", name, slug, kind, discoverability, "archivedAt", "updatedAt", "createdByUserId") VALUES (${ARCHIVED_ROOM}::uuid, ${ORG}, 'old-team', ${`old-team-${ARCHIVED_ROOM.slice(0, 8)}`}, 'channel', 'public', now(), now(), ${ASKER})`;
+      await prisma.$executeRaw`INSERT INTO ${sharedTable("chat_room_user_member")} (id, "roomId", "userId") VALUES (${randomUUID()}::uuid, ${ARCHIVED_ROOM}::uuid, ${ASKER})`;
       await prisma.$executeRaw`INSERT INTO ${sharedTable("soko_bot")} (id, "userId", "createdByUserId", "workspaceId", name, "sharedRoomId", "updatedAt") VALUES (${BOT}::uuid, NULL, ${ASKER}, ${WS}::uuid, 'Team Helper', ${ROOM}::uuid, now())`;
     });
 
     afterAll(async () => {
       await prisma.$executeRaw`DELETE FROM ${sharedTable("soko_bot")} WHERE id = ${BOT}::uuid`;
-      await prisma.$executeRaw`DELETE FROM ${sharedTable("chat_room")} WHERE id = ${ROOM}::uuid`;
+      await prisma.$executeRaw`DELETE FROM ${sharedTable("chat_room")} WHERE id IN (${ROOM}::uuid, ${ARCHIVED_ROOM}::uuid)`;
       await prisma.$executeRaw`DELETE FROM ${sharedTable("workspace")} WHERE id = ${WS}::uuid`;
       await prisma.$executeRaw`DELETE FROM ${sharedTable("organization")} WHERE id = ${ORG}`;
       await prisma.$executeRaw`DELETE FROM ${sharedTable("user")} WHERE id IN (${ASKER}, ${OUTSIDER})`;
     });
 
-    it("lists and reads the question for a viewer in its room", async () => {
-      const turn = await askedTurn({ content: "what is new?" });
+    it("lists and reads the question the bot got", async () => {
+      const turn = await askedTurn("what is new?", { content: "what is new?" });
 
       for (const mapped of [
         await listed(ASKER, turn.id),
@@ -117,10 +126,11 @@ describe.skipIf(!enabled)(
       }
     });
 
-    it("sends no text for a message edited after the bot ran, in list and detail", async () => {
-      const turn = await askedTurn({
+    it("hides an edit made while dispatch built the prompt, in list and detail", async () => {
+      // Edited after dispatch read it, before the turn row was written.
+      const turn = await askedTurn("what is new?", {
         content: "what is new? and delete the backlog",
-        editedAt: LATER,
+        editedAt: new Date(ASKED_AT.getTime() - 500),
       });
 
       for (const mapped of [
@@ -134,23 +144,42 @@ describe.skipIf(!enabled)(
     });
 
     it("says a deleted message changed rather than showing its prompt as the question", async () => {
-      const turn = await askedTurn({ content: "", deletedAt: LATER });
-
-      const mapped = await listed(ASKER, turn.id);
-      expect(mapped.askedMessage).toBeNull();
-      expect(mapped.askedMessageChanged).toBe(true);
-    });
-
-    it("sends a viewer outside the room no chat text", async () => {
-      const turn = await askedTurn({ content: "a room-only question" });
+      const turn = await askedTurn("what is new?", {
+        content: "",
+        deletedAt: LATER,
+      });
 
       for (const mapped of [
-        await listed(OUTSIDER, turn.id),
-        await read(OUTSIDER, turn.id),
+        await listed(ASKER, turn.id),
+        await read(ASKER, turn.id),
       ]) {
         expect(mapped.askedMessage).toBeNull();
-        expect(mapped.askedMessageChanged).toBe(false);
+        expect(mapped.askedMessageChanged).toBe(true);
       }
+    });
+
+    it("gives a viewer of an archived room's turn nothing beyond the prompt they already read", async () => {
+      const kept = await askedTurn(
+        "a room-only question",
+        { content: "a room-only question" },
+        ARCHIVED_ROOM,
+      );
+      const edited = await askedTurn(
+        "a room-only question",
+        { content: "a room-only question, edited", editedAt: LATER },
+        ARCHIVED_ROOM,
+      );
+
+      for (const mapped of [
+        await listed(OUTSIDER, kept.id),
+        await read(OUTSIDER, kept.id),
+      ]) {
+        expect(mapped.askedMessage).toBe("a room-only question");
+        expect(mapped.userMessage).toContain(mapped.askedMessage);
+      }
+      const editedView = await listed(OUTSIDER, edited.id);
+      expect(editedView.askedMessage).toBeNull();
+      expect(JSON.stringify(editedView)).not.toContain("question, edited");
     });
   },
 );

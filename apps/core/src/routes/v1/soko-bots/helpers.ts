@@ -15,7 +15,12 @@ import {
 } from "@/helpers/error";
 import type { EnvVariables } from "@/lib/hono";
 import { isSokoBotAuthContext, isUserAuthContext } from "@/middleware/auth";
+import { readQuoteFromMetadata } from "@/routes/v1/chats/rooms/helpers";
 import { cursorPaginationQuerySchema } from "@/schemas/pagination.schema";
+import {
+  roomMessagePromptText,
+  withAttachmentNote,
+} from "@/services/chat-room-mention-context";
 import { SokoBotIntegrationError } from "@/services/composio-integration-tools.service";
 import { getSokoBotAvailability } from "@/services/soko-bot-availability.service";
 import { SokoBotBillingAccessError } from "@/services/soko-bot-billing.service";
@@ -113,23 +118,30 @@ type AskingMessage = NonNullable<
 >;
 
 /**
- * What the person wrote, as it stood when the bot was asked, for a viewer in
- * the room it was written in. `changed` when it was deleted or edited since:
- * the live text is no longer what the bot answered. A viewer outside the room
- * gets neither, and reads the turn's own prompt as before.
+ * The person's own words, from the turn's stored prompt. Dispatch ends that
+ * prompt with what the asking message said (its quote, its text, a note on
+ * its files); rebuilt from the message, the same words must still end it.
+ * Then the message's text is shown, which is part of the prompt every viewer
+ * of the turn already reads. Anything else shows no message text: `changed`
+ * when the message was edited or deleted, which is why it no longer matches;
+ * otherwise the prompt stays as it was.
  */
 function askedFrom(
+  userMessage: string | undefined,
   message: Partial<AskingMessage> | null | undefined,
-  askedAt: Date | undefined,
 ): { askedMessage: string | null; askedMessageChanged: boolean } {
   const none = { askedMessage: null, askedMessageChanged: false };
-  if (!message?.room?.userMembers?.length) return none;
-  const changed =
-    message.deletedAt != null ||
-    (message.editedAt != null &&
-      (askedAt === undefined || message.editedAt > askedAt));
-  if (changed) return { askedMessage: null, askedMessageChanged: true };
-  return { ...none, askedMessage: message.content ?? null };
+  if (!message || userMessage === undefined) return none;
+  const content = message.content ?? "";
+  const said = withAttachmentNote(
+    roomMessagePromptText(content, readQuoteFromMetadata(message.metadata)),
+    content,
+  ).trim();
+  if (said && userMessage.endsWith(said)) {
+    return { ...none, askedMessage: content.trim() || said };
+  }
+  const changed = message.deletedAt != null || message.editedAt != null;
+  return { ...none, askedMessageChanged: changed };
 }
 
 /**
@@ -150,7 +162,7 @@ export function mapTurn<T extends Partial<TurnWithAttribution>>(
       toolCalls: toolCalls.map((call) => ({ ...call, errorDetail: null })),
     }),
     chatRoom: room ? { id: room.id, name: room.name, kind: room.kind } : null,
-    ...askedFrom(chatMention?.message, turn.createdAt),
+    ...askedFrom(turn.userMessage, chatMention?.message),
     schedule: scheduleRun?.schedule ?? null,
     requestedBy: askedBy,
   };
