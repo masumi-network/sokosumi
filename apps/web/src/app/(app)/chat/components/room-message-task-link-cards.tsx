@@ -41,7 +41,14 @@ function TaskLinkCard({ taskRef }: { taskRef: string }) {
     retry: false,
   });
   if (!data) return null;
-  return <TaskCard task={data} compact statusLabels={statusLabels} />;
+  return (
+    <TaskCard
+      task={data}
+      compact
+      statusLabels={statusLabels}
+      headingLevel={2}
+    />
+  );
 }
 
 /**
