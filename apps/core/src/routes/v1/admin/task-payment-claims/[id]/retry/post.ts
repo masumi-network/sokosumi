@@ -3,6 +3,7 @@ import { conflict } from "@/helpers/error";
 import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { ok } from "@/helpers/response";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import { requireAdminAuthContext } from "@/middleware/auth";
 import {
@@ -52,11 +53,15 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const operator = requireAdminAuthContext(c.var.authContext);
     requireMainnetMasumiPayment(c.var.networkScope);
     if (
-      !(await retryReviewedTaskPaymentClaim({
-        claimId: id,
-        operatorId: operator.userId,
-        reason,
-      }))
+      !(await retryReviewedTaskPaymentClaim(
+        // shortcut: operator tools act on Mainnet's claims; 29-4 gives them the request's Network.
+        createNetworkScope("mainnet"),
+        {
+          claimId: id,
+          operatorId: operator.userId,
+          reason,
+        },
+      ))
     ) {
       throw conflict("Task payment claim is not available for review");
     }

@@ -32,6 +32,10 @@
 #    script mirrors the window: until the old keys are gone, a second
 #    Network's row with the same id is refused, and once they are gone the
 #    migrations' History bodies fail on their conflict target.
+#    Also dropped, in this test layout only: `taskEvent_transactionId_fkey`
+#    from shared `taskEvent` to Mainnet's `Transaction`, so a Task event can
+#    link a Preprod debit (ticket 29, slice 3). Production keeps the key until
+#    ticket 54.
 #    `prisma/network-layout/shared-trigger-bodies.sql` replaces the bodies of
 #    the functions behind the triggers on shared tables, with every name given
 #    its schema. Its guard refuses when a migration changed one of them since
@@ -188,6 +192,10 @@ SQL
   cat <<'SQL'
 DROP INDEX shared."history_kind_entityId_key";
 DROP INDEX shared."notification_userId_kind_referenceId_eventId_messageKey_key";
+-- Test only, never in production (ticket 29, slice 3): a shared Task event
+-- links the debit of its own Network, and a Preprod debit has no Mainnet row.
+-- Ticket 54 owns the production drop and what replaces the key.
+ALTER TABLE shared."taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey";
 SQL
   cat "$bodies"
   sed 's/@network@/mainnet/g' "$network_bodies"

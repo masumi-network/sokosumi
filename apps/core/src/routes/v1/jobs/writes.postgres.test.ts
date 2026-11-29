@@ -3290,7 +3290,6 @@ describe.runIf(enabled && onSplitLayout)(
       "holds the %s Job projection inside the no-op Task Workspace transaction",
       { timeout: 30_000 },
       async (network) => {
-        expectCoreLog("error", "Kept a database schema mismatch out of Sentry");
         const locker = new Client({ connectionString: world.database.url });
         const observer = new Client({ connectionString: world.database.url });
         await locker.connect();
@@ -3330,8 +3329,9 @@ describe.runIf(enabled && onSplitLayout)(
           await locker.query("ROLLBACK");
           const answer = await request;
           expect(blockedQuery).toBeDefined();
-          expect(answer.status, answer.body).toBe(500);
-          expect(answer.publishedInvalidations).toEqual([]);
+          // The response's event debits read their own Network's table
+          // since 29-3, so the no-op move answers and commits.
+          expect(answer.status, answer.body).toBe(200);
           const read = answer.statements.find(
             ({ text }) => text === blockedQuery,
           );
@@ -3342,7 +3342,7 @@ describe.runIf(enabled && onSplitLayout)(
           expect(tx.map(({ text }) => text)).toContain(
             "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
           );
-          expect(tx.at(-1)?.text).toBe("ROLLBACK");
+          expect(tx.at(-1)?.text).toBe("COMMIT");
         } finally {
           await locker.end();
           await observer.end();

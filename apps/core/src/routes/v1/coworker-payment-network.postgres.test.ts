@@ -109,33 +109,6 @@ vi.mock("@/clients/masumi", async (load) => {
   };
 });
 
-// shortcut: the event's response read joins Transaction on the default client,
-// which has no Network table on the split layout until ticket 27. There this
-// reads the same event without that join; drop it when that read moves.
-vi.mock(
-  "@/routes/v1/tasks/[id]/events/map-created-event",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@/routes/v1/tasks/[id]/events/map-created-event")
-      >();
-    if (!onSplitLayout) return actual;
-    const { mapTaskEvent } = await import("@/helpers/task");
-    const { taskEventApiInclude } = await import("@/types/task");
-    const { transaction: _joined, ...include } = taskEventApiInclude;
-    return {
-      mapCreatedTaskEventForResponse: (async (tx, eventId) =>
-        mapTaskEvent({
-          ...(await tx.taskEvent.findUniqueOrThrow({
-            where: { id: eventId },
-            include,
-          })),
-          transaction: null,
-        })) satisfies typeof actual.mapCreatedTaskEventForResponse,
-    };
-  },
-);
-
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -511,6 +484,12 @@ function createWorld(loaded: Loaded, networks: readonly NetworkName[]) {
         await db.taskPaymentClaim.deleteMany({
           where: { transaction: billedTo },
         });
+      }
+      // The Tasks and their events before the debits they link: the split
+      // test layout has no key that would empty the link (ticket 29, slice 3).
+      await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
+      for (const network of networks) {
+        const db = networkDb(network);
         await db.coworkerUsage.deleteMany({
           where: { userId: { in: userIds } },
         });
@@ -521,7 +500,6 @@ function createWorld(loaded: Loaded, networks: readonly NetworkName[]) {
         await db.transaction.deleteMany({ where: billedTo });
       }
       for (const removal of removals.reverse()) await removal();
-      await prisma.task.deleteMany({ where: { id: { in: taskIds } } });
       await prisma.coworker.deleteMany({
         where: { vendorId: { in: vendorIds } },
       });
@@ -1301,10 +1279,10 @@ describe.runIf(enabled && onSplitLayout)(
       body: { kind: "insufficient_balance" },
     };
     // Preprod costs no credits: the charge is recorded at its price on
-    // Preprod's Transaction, and the event's write refuses it, because
-    // `taskEvent.transactionId` has a foreign key to Mainnet's Transaction
-    // (ticket 29). The request rolls back: nothing stays on either Network.
-    const crossingKey = { status: 500 };
+    // Preprod's Transaction, and its shared event links that debit. The test
+    // layout has no foreign key from `taskEvent.transactionId` to Mainnet's
+    // Transaction (ticket 29, slice 3; production keeps it until ticket 54).
+    const recordedOnPreprod = { status: 201 };
 
     it(
       "routes authenticated registry browsing and refuses deferred Preprod payments before booking or sending",
@@ -1316,10 +1294,8 @@ describe.runIf(enabled && onSplitLayout)(
             true,
           );
           const task = await world.task(owner);
-          const payment = (await masumiPayments(loaded, world))(
-            "preprod claim",
-            { network: "Preprod" },
-          );
+          // A Cardano Task payment on Preprod is no longer refused (29-3):
+          // `routes/v1/tasks/[id]/events/post-network.postgres.test.ts`.
           const agent = await x402Agent(loaded, world, "Preprod");
           const stored = (await x402Agent(loaded, world, "Mainnet")).pay(
             "verified-replay",
@@ -1417,12 +1393,6 @@ describe.runIf(enabled && onSplitLayout)(
                 "preprod_access_required",
               ],
               [
-                `/v1/tasks/${task}/events`,
-                { masumiPayment: payment },
-                (await world.coworker()).token,
-                "network_mismatch",
-              ],
-              [
                 `/v1/tasks/${task}/x402-payments`,
                 agent.pay("preprod-proof"),
                 (await world.coworker()).token,
@@ -1494,15 +1464,16 @@ describe.runIf(enabled && onSplitLayout)(
           const { stubMasumiSyncHttp } = await import(
             "@/test/masumi-sync-http"
           );
-          const node = stubMasumiSyncHttp();
+          stubMasumiSyncHttp();
           outside.useNode = true;
           try {
+            // The x402 payment still reads Network rows through the shared
+            // client (29-5); the Cardano claim commits on Mainnet (29-3).
             expectCoreLog(
               "error",
               "Kept a database schema mismatch out of Sentry",
-              2,
+              1,
             );
-            const before = await world.ledger();
             const claim = await send(
               loaded,
               world,
@@ -1517,9 +1488,14 @@ describe.runIf(enabled && onSplitLayout)(
               agent.pay("split-mainnet"),
               mainnet,
             );
-            expect([claim.status, x402.status]).toEqual([500, 500]);
-            expect(node.requests).toEqual([]);
-            expect(await world.ledger()).toEqual(before);
+            expect([claim.status, x402.status]).toEqual([201, 500]);
+            expect(spent(claim, "mainnet")).toEqual([
+              `-${convertCreditsToCents(2)}`,
+            ]);
+            expect(spent(claim, "preprod")).toEqual([]);
+            expect(claim.rows.mainnet.claims).toHaveLength(1);
+            expect(claim.rows.preprod.claims).toEqual([]);
+            expect(claim.rows.events.at(-1)?.network).toBe("mainnet");
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();
@@ -1538,10 +1514,9 @@ describe.runIf(enabled && onSplitLayout)(
       expect(answer.rows.events).toEqual([]);
     }
 
-    // A Preprod charge cannot commit here yet (`crossingKey`). So the proof is
-    // which Network the charge goes to: Preprod's rolls back and leaves
-    // Mainnet's credits untouched, and a Mainnet charge without Mainnet
-    // credits pauses the Task as out of credits.
+    // The proof is which Network the charge goes to: Preprod's is recorded at
+    // its price there and leaves Mainnet's credits untouched, and a Mainnet
+    // charge without Mainnet credits pauses the Task as out of credits.
     it(
       "charges a Task event's credits on the Network the request names, and only there",
       {
@@ -1572,13 +1547,16 @@ describe.runIf(enabled && onSplitLayout)(
             );
 
           const namedPreprod = await charge(onMainnet, preprod);
-          expect(namedPreprod).toMatchObject(crossingKey);
-          expectNothingWritten(namedPreprod);
+          expect(namedPreprod).toMatchObject(recordedOnPreprod);
+          expect(spent(namedPreprod, "preprod")).toEqual([ONE_CREDIT]);
+          expect(spent(namedPreprod, "mainnet")).toEqual([]);
+          expect(namedPreprod.rows.events.at(-1)?.network).toBe("preprod");
 
           for (const headers of [undefined, mainnet]) {
             const answer = await charge(onPreprod, headers);
             expect(answer).toMatchObject(outOfCredits);
-            expect(spent(answer, "preprod")).toEqual([]);
+            // Only the Preprod charge above.
+            expect(spent(answer, "preprod")).toEqual([ONE_CREDIT]);
           }
 
           const noHeader = await charge(onMainnet);
@@ -1591,7 +1569,8 @@ describe.runIf(enabled && onSplitLayout)(
             ONE_CREDIT,
             ONE_CREDIT,
           ]);
-          expect(spent(namedMainnet, "preprod")).toEqual([]);
+          // Still only the Preprod charge of the first request.
+          expect(spent(namedMainnet, "preprod")).toEqual([ONE_CREDIT]);
         }),
     );
 
@@ -1630,7 +1609,7 @@ describe.runIf(enabled && onSplitLayout)(
           expectNothingWritten(inClosed);
 
           // The Organization's flag is on; its member needs none. The charge
-          // passes the access check and reaches the event (`crossingKey`).
+          // passes the access check and is recorded on Preprod.
           const open = await world.organization(
             plain.id,
             { mainnet: 10 },
@@ -1643,8 +1622,9 @@ describe.runIf(enabled && onSplitLayout)(
             { credits: 1 },
             preprod,
           );
-          expect(inOpen).toMatchObject(crossingKey);
-          expectNothingWritten(inOpen);
+          expect(inOpen).toMatchObject(recordedOnPreprod);
+          expect(spent(inOpen, "preprod")).toEqual([ONE_CREDIT]);
+          expect(spent(inOpen, "mainnet")).toEqual([]);
         }),
     );
 

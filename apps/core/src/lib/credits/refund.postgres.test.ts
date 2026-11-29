@@ -141,7 +141,11 @@ async function load(env: Record<string, string>) {
           JOB_SYNC_TRANSACTION_OPTIONS,
         ),
       claim: (claimId: string) =>
-        refundFailedTaskPaymentClaim(claimId, "fixture: permanently failed"),
+        refundFailedTaskPaymentClaim(
+          createNetworkScope("mainnet"),
+          claimId,
+          "fixture: permanently failed",
+        ),
       x402Refusal: (paymentId: string) =>
         x402.refundRefusedTaskX402Payment(
           paymentId,

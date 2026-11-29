@@ -40,6 +40,8 @@ const prisma = databaseUrl?.startsWith("postgres")
 const { processTaskPaymentClaim, refundFailedTaskPaymentClaim } = await import(
   "./task-payment-claim.service"
 );
+const { createNetworkScope } = await import("@/lib/db/network-scope");
+const mainnet = createNetworkScope("mainnet");
 
 interface SeedContext {
   userId: string;
@@ -269,8 +271,8 @@ describeDatabase("task payment claims database integration", () => {
       context.claimIds.push(claimId);
 
       const [first, second] = await Promise.all([
-        processTaskPaymentClaim(claimId),
-        processTaskPaymentClaim(claimId),
+        processTaskPaymentClaim(mainnet, claimId),
+        processTaskPaymentClaim(mainnet, claimId),
       ]);
 
       const outcomes = [first.status, second.status].sort();
@@ -312,8 +314,16 @@ describeDatabase("task payment claims database integration", () => {
       context.claimIds.push(claimId);
 
       const [first, second] = await Promise.all([
-        refundFailedTaskPaymentClaim(claimId, "integration concurrent refund"),
-        refundFailedTaskPaymentClaim(claimId, "integration concurrent refund"),
+        refundFailedTaskPaymentClaim(
+          mainnet,
+          claimId,
+          "integration concurrent refund",
+        ),
+        refundFailedTaskPaymentClaim(
+          mainnet,
+          claimId,
+          "integration concurrent refund",
+        ),
       ]);
 
       assert.equal(
@@ -346,6 +356,7 @@ describeDatabase("task payment claims database integration", () => {
 
       // Idempotent after terminal state.
       const third = await refundFailedTaskPaymentClaim(
+        mainnet,
         claimId,
         "integration concurrent refund",
       );

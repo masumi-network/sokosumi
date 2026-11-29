@@ -18,7 +18,6 @@ import {
   internalServerError,
   unprocessableEntity,
 } from "@/helpers/error";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
@@ -75,6 +74,7 @@ import { sourceImportService } from "@/services/source-import.service";
 import {
   createTaskPaymentClaim,
   processTaskPaymentClaim,
+  refuseTaskPaymentClaimOnOtherNetwork,
 } from "@/services/task-payment-claim.service";
 import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
 import { mapCreatedTaskEventForResponse } from "./map-created-event";
@@ -269,7 +269,13 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
-        if (masumiPayment) requireMainnetMasumiPayment(scope);
+        // Dedupe key only (lowercased, as the claim stores it below).
+        if (masumiPayment)
+          await refuseTaskPaymentClaimOnOtherNetwork(
+            scope,
+            tx,
+            masumiPayment.blockchainIdentifier.toLowerCase(),
+          );
         const settled = await settleTaskEventCharge({
           task,
           credits,
@@ -309,13 +315,14 @@ function mountTaskEventRoute(
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {
-        if (!transactionId) {
+        if (!transactionId || !chargedScope) {
           throw internalServerError(
             "Charged Masumi task payment has no transaction",
           );
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
-          network: getEnv().NETWORK,
+          scope: chargedScope,
+          deploymentNetwork: getEnv().NETWORK,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox
@@ -565,7 +572,7 @@ function mountTaskEventRoute(
       });
     }
 
-    if (masumiPayment != null && taskPaymentClaimId) {
+    if (masumiPayment != null && taskPaymentClaimId && chargedScope) {
       const taskEventId = event.id;
 
       Sentry.addBreadcrumb({
@@ -594,7 +601,10 @@ function mountTaskEventRoute(
       // lands on this request's event.
       const masumiPurchasePromise = runAsBackgroundWork(async () => {
         try {
-          const result = await processTaskPaymentClaim(taskPaymentClaimId);
+          const result = await processTaskPaymentClaim(
+            chargedScope,
+            taskPaymentClaimId,
+          );
           if (result.status === "purchased") {
             createCoreLogger({
               ...purchaseContext,

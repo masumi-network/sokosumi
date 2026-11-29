@@ -313,6 +313,9 @@ describe.skipIf(!enabled)("the network column", () => {
       ]);
 
       // Deleting a Transaction empties the pointer and leaves the Network.
+      // The split test layout has no key from the event to Mainnet's
+      // Transaction (ticket 29, slice 3; ticket 54 owns what replaces it):
+      // there the pointer stays.
       await tx.$executeRaw`
         DELETE FROM ${netTable("mainnet", "Transaction")}
         WHERE "id" IN (${oldCharge}, ${currentCharge})`;
@@ -323,8 +326,16 @@ describe.skipIf(!enabled)("the network column", () => {
       expect(events).toHaveLength(2);
       expect(events).toEqual(
         expect.arrayContaining([
-          { id: oldEventId, transactionId: null, network: null },
-          { id: currentEvent.id, transactionId: null, network: "mainnet" },
+          {
+            id: oldEventId,
+            transactionId: onSplitLayout ? oldCharge : null,
+            network: null,
+          },
+          {
+            id: currentEvent.id,
+            transactionId: onSplitLayout ? currentCharge : null,
+            network: "mainnet",
+          },
         ]),
       );
     });

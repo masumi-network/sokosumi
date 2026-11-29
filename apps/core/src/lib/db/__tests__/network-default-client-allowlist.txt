@@ -26,7 +26,6 @@ apps/core/src/services/soko-bot-events-sync.service.ts
 apps/core/src/services/soko-bot-runtime/decision-apply.ts
 apps/core/src/services/soko-bot-runtime/decision-claim.ts
 apps/core/src/services/soko-bot-schedule.service.ts
-apps/core/src/services/task-payment-claim.service.ts
 apps/core/src/services/task-x402-payment.finalize.ts
 apps/core/src/services/task-x402-payment.refund.ts
 apps/core/src/services/task-x402-payment.replay-demand.ts

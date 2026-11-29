@@ -337,6 +337,17 @@ describe.runIf(ON_POSTGRES)(
 
         await inWorld(async (tx, world) => {
           const { ada } = world;
+          // The split test layout drops this key (ticket 29, slice 3);
+          // production keeps it until ticket 54, so the rules are compared
+          // with it, back in this rolled-back transaction after each reset.
+          const withTheEventDebitKey = async () => {
+            if (!onSplitLayout) return;
+            const names = testSchemaNames();
+            await tx.$executeRawUnsafe(
+              `ALTER TABLE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "${names.DATABASE_SCHEMA_MAINNET}"."Transaction"(id) ON UPDATE CASCADE ON DELETE SET NULL NOT VALID`,
+            );
+          };
+          await withTheEventDebitKey();
           seeded = await tableDigests(tx);
           parents = await referencedParents(tx, networks);
 
@@ -345,12 +356,14 @@ describe.runIf(ON_POSTGRES)(
           byTheKeys = await tableDigests(tx);
           keysThatFired = await keysWithAParentGone(tx, parents);
           await backToTheWorld(tx);
+          await withTheEventDebitKey();
 
           await deleteAccount(tx, ada, { rules: true });
           changedBesideTheKeys = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreBesideTheKeys = await tableDigests(tx);
           await backToTheWorld(tx);
+          await withTheEventDebitKey();
 
           droppedKeys = await dropCrossingKeys(tx);
           await deleteAccount(tx, ada, { rules: true });

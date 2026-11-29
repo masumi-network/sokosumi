@@ -4147,17 +4147,49 @@
   "split layout": {
     "an Owner's personal credits": {
       "answer": {
-        "status": 500,
+        "status": 201,
         "body": {
-          "error": "InternalServerError",
-          "message": "An unexpected error occurred",
-          "meta": {
-            "path": "/v1/tasks/<funded person's Task>/events",
-            "method": "POST"
-          }
+          "data": {
+            "id": "<id 1>",
+            "taskId": "<funded person's Task>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "actor": {
+              "type": "coworker",
+              "id": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              }
+            },
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "coworker": {
+              "id": "<coworker>",
+              "name": "Fixture",
+              "image": null,
+              "slug": "<coworker slug>"
+            },
+            "sokoBotId": null,
+            "transactionId": "<id 2>",
+            "credits": 1,
+            "comment": null,
+            "authenticationUrl": null,
+            "channel": "SOKOSUMI",
+            "origin": "SOKOSUMI",
+            "status": "COMPLETED"
+          },
+          "meta": {}
         }
       },
-      "lowBalanceAlerts": [],
+      "lowBalanceAlerts": [
+        {
+          "userId": "<funded person>",
+          "organizationId": null
+        }
+      ],
       "statements": {
         "transactions": [
           [
@@ -4192,7 +4224,7 @@
             {
               "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
               "values": [
-                "<id 1>",
+                "<id 2>",
                 "<time>",
                 "<time>",
                 "-10000000000",
@@ -4204,8 +4236,8 @@
               "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
               "values": [
                 "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>"],
+                "<id 2>",
+                ["<id 3>", "<id 4>"],
                 ["5000000000", "5000000000"],
                 [
                   "<bucket expiring first of funded person>",
@@ -4216,7 +4248,7 @@
             {
               "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
-                "<id 4>",
+                "<id 1>",
                 "<time>",
                 "<time>",
                 "<funded person's Task>",
@@ -4226,7 +4258,7 @@
                 null,
                 "<coworker>",
                 null,
-                "<id 1>",
+                "<id 2>",
                 "mainnet"
               ]
             },
@@ -4241,7 +4273,7 @@
             },
             {
               "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 4>", "1", "0"]
+              "values": ["<id 1>", "1", "0"]
             },
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
@@ -4256,15 +4288,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ]
@@ -4285,7 +4313,12 @@
             "userId": "<funded person>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket expiring later of funded person>",
@@ -4293,19 +4326,61 @@
             "userId": "<funded person>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           }
         ],
-        "debits": [],
-        "consumptions": [],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": "<funded person>",
+            "organizationId": null
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 3>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring first of funded person>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring later of funded person>",
+            "transactionId": "<id 2>"
+          }
+        ],
         "claims": [],
         "tasks": [
           {
             "id": "<funded person's Task>",
-            "status": "RUNNING"
+            "status": "COMPLETED"
           }
         ],
-        "events": [],
+        "events": [
+          {
+            "id": "<id 1>",
+            "taskId": "<funded person's Task>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": "<id 2>",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          }
+        ],
         "contactSuggestions": [],
         "contactSearches": [],
         "studioJobs": [],
@@ -4314,17 +4389,49 @@
     },
     "an Owner in an Organization": {
       "answer": {
-        "status": 500,
+        "status": 201,
         "body": {
-          "error": "InternalServerError",
-          "message": "An unexpected error occurred",
-          "meta": {
-            "path": "/v1/tasks/<Organization Task>/events",
-            "method": "POST"
-          }
+          "data": {
+            "id": "<id 1>",
+            "taskId": "<Organization Task>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "actor": {
+              "type": "coworker",
+              "id": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              }
+            },
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "coworker": {
+              "id": "<coworker>",
+              "name": "Fixture",
+              "image": null,
+              "slug": "<coworker slug>"
+            },
+            "sokoBotId": null,
+            "transactionId": "<id 2>",
+            "credits": 1,
+            "comment": null,
+            "authenticationUrl": null,
+            "channel": "SOKOSUMI",
+            "origin": "SOKOSUMI",
+            "status": "COMPLETED"
+          },
+          "meta": {}
         }
       },
-      "lowBalanceAlerts": [],
+      "lowBalanceAlerts": [
+        {
+          "userId": "<Owner's Organization's member>",
+          "organizationId": "<Owner's Organization>"
+        }
+      ],
       "statements": {
         "transactions": [
           [
@@ -4447,7 +4554,7 @@
             {
               "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
               "values": [
-                "<id 1>",
+                "<id 2>",
                 "<time>",
                 "<time>",
                 "-10000000000",
@@ -4459,8 +4566,8 @@
               "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
               "values": [
                 "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>", "<id 4>"],
+                "<id 2>",
+                ["<id 3>", "<id 4>", "<id 5>"],
                 ["2500000000", "5000000000", "2500000000"],
                 [
                   "<bucket Project credits of Owner's Organization>",
@@ -4472,7 +4579,7 @@
             {
               "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
-                "<id 5>",
+                "<id 1>",
                 "<time>",
                 "<time>",
                 "<Organization Task>",
@@ -4482,7 +4589,7 @@
                 null,
                 "<coworker>",
                 null,
-                "<id 1>",
+                "<id 2>",
                 "mainnet"
               ]
             },
@@ -4497,7 +4604,7 @@
             },
             {
               "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 5>", "1", "0"]
+              "values": ["<id 1>", "1", "0"]
             },
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
@@ -4512,15 +4619,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ]
@@ -4540,7 +4643,12 @@
             "userId": null,
             "organizationId": "<Owner's Organization>",
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket pool later of Owner's Organization>",
@@ -4548,7 +4656,12 @@
             "userId": null,
             "organizationId": "<Owner's Organization>",
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "2500000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket Project credits of Owner's Organization>",
@@ -4556,19 +4669,68 @@
             "userId": null,
             "organizationId": "<Owner's Organization>",
             "projectId": "<Owner's Organization's Project>",
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "2500000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           }
         ],
-        "debits": [],
-        "consumptions": [],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": "<Owner's Organization's member>",
+            "organizationId": "<Owner's Organization>"
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket pool soon of Owner's Organization>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 5>",
+            "createdAt": "<time>",
+            "amount": "2500000000",
+            "bucketId": "<bucket pool later of Owner's Organization>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 3>",
+            "createdAt": "<time>",
+            "amount": "2500000000",
+            "bucketId": "<bucket Project credits of Owner's Organization>",
+            "transactionId": "<id 2>"
+          }
+        ],
         "claims": [],
         "tasks": [
           {
             "id": "<Organization Task>",
-            "status": "RUNNING"
+            "status": "COMPLETED"
           }
         ],
-        "events": [],
+        "events": [
+          {
+            "id": "<id 1>",
+            "taskId": "<Organization Task>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": "<id 2>",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          }
+        ],
         "contactSuggestions": [],
         "contactSearches": [],
         "studioJobs": [],
@@ -4577,17 +4739,49 @@
     },
     "an Organization pool with no Owner": {
       "answer": {
-        "status": 500,
+        "status": 201,
         "body": {
-          "error": "InternalServerError",
-          "message": "An unexpected error occurred",
-          "meta": {
-            "path": "/v1/tasks/<ownerless Task>/events",
-            "method": "POST"
-          }
+          "data": {
+            "id": "<id 1>",
+            "taskId": "<ownerless Task>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "actor": {
+              "type": "coworker",
+              "id": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              }
+            },
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "coworker": {
+              "id": "<coworker>",
+              "name": "Fixture",
+              "image": null,
+              "slug": "<coworker slug>"
+            },
+            "sokoBotId": null,
+            "transactionId": "<id 2>",
+            "credits": 1,
+            "comment": null,
+            "authenticationUrl": null,
+            "channel": "SOKOSUMI",
+            "origin": "SOKOSUMI",
+            "status": "COMPLETED"
+          },
+          "meta": {}
         }
       },
-      "lowBalanceAlerts": [],
+      "lowBalanceAlerts": [
+        {
+          "userId": null,
+          "organizationId": "<ownerless Organization>"
+        }
+      ],
       "statements": {
         "transactions": [
           [
@@ -4662,7 +4856,7 @@
             {
               "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
               "values": [
-                "<id 1>",
+                "<id 2>",
                 "<time>",
                 "<time>",
                 "-10000000000",
@@ -4674,8 +4868,8 @@
               "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
               "values": [
                 "<time>",
-                "<id 1>",
-                ["<id 2>", "<id 3>", "<id 4>"],
+                "<id 2>",
+                ["<id 3>", "<id 4>", "<id 5>"],
                 ["2500000000", "5000000000", "2500000000"],
                 [
                   "<bucket Project credits of ownerless Organization>",
@@ -4687,7 +4881,7 @@
             {
               "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
               "values": [
-                "<id 5>",
+                "<id 1>",
                 "<time>",
                 "<time>",
                 "<ownerless Task>",
@@ -4697,7 +4891,7 @@
                 null,
                 "<coworker>",
                 null,
-                "<id 1>",
+                "<id 2>",
                 "mainnet"
               ]
             },
@@ -4707,7 +4901,7 @@
             },
             {
               "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-              "values": ["<id 5>", "1", "0"]
+              "values": ["<id 1>", "1", "0"]
             },
             {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
@@ -4722,15 +4916,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ]
@@ -4750,7 +4940,12 @@
             "userId": null,
             "organizationId": "<ownerless Organization>",
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket pool later of ownerless Organization>",
@@ -4758,7 +4953,12 @@
             "userId": null,
             "organizationId": "<ownerless Organization>",
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "2500000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket Project credits of ownerless Organization>",
@@ -4766,19 +4966,68 @@
             "userId": null,
             "organizationId": "<ownerless Organization>",
             "projectId": "<ownerless Organization's Project>",
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "2500000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           }
         ],
-        "debits": [],
-        "consumptions": [],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": null,
+            "organizationId": "<ownerless Organization>"
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket pool soon of ownerless Organization>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 5>",
+            "createdAt": "<time>",
+            "amount": "2500000000",
+            "bucketId": "<bucket pool later of ownerless Organization>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 3>",
+            "createdAt": "<time>",
+            "amount": "2500000000",
+            "bucketId": "<bucket Project credits of ownerless Organization>",
+            "transactionId": "<id 2>"
+          }
+        ],
         "claims": [],
         "tasks": [
           {
             "id": "<ownerless Task>",
-            "status": "RUNNING"
+            "status": "COMPLETED"
           }
         ],
-        "events": [],
+        "events": [
+          {
+            "id": "<id 1>",
+            "taskId": "<ownerless Task>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": "<id 2>",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          }
+        ],
         "contactSuggestions": [],
         "contactSearches": [],
         "studioJobs": [],
@@ -4788,10 +5037,45 @@
     "short, paused, woken and charged": {
       "paused": {
         "answer": {
-          "status": 500,
+          "status": 422,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
+            "error": "UnprocessableEntity",
+            "message": "Insufficient balance",
+            "kind": "insufficient_balance",
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<short person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": null,
+              "credits": 2,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "OUT_OF_CREDITS"
+            },
+            "attemptedCredits": 2,
+            "requestedStatus": "COMPLETED",
             "meta": {
               "path": "/v1/tasks/<short person's Task>/events",
               "method": "POST"
@@ -4872,15 +5156,11 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": [null, "0"]
-              },
-              {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
               },
               {
-                "sql": "ROLLBACK",
+                "sql": "COMMIT",
                 "values": []
               }
             ]
@@ -4917,10 +5197,23 @@
           "tasks": [
             {
               "id": "<short person's Task>",
-              "status": "RUNNING"
+              "status": "OUT_OF_CREDITS"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 1>",
+              "taskId": "<short person's Task>",
+              "status": "OUT_OF_CREDITS",
+              "comment": null,
+              "cents": "20000000000",
+              "transactionId": null,
+              "network": null,
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -4982,6 +5275,43 @@
                 "values": ["<short person>", "OUT_OF_CREDITS", "0"]
               },
               {
+                "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\")) RETURNING \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\"",
+                "values": [
+                  "CREDITS_TOPPED_UP",
+                  "<time>",
+                  "<short person's Task>",
+                  "OUT_OF_CREDITS"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"channel\",\"userId\",\"coworkerId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),CAST($6::text AS \"shared\".\"Channel\"),$7,$8) RETURNING \"shared\".\"taskEvent\".\"id\"",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "<short person's Task>",
+                  "CREDITS_TOPPED_UP",
+                  "SOKOSUMI",
+                  "<short person>",
+                  null
+                ]
+              },
+              {
+                "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE \"shared\".\"task\".\"id\" = $1 LIMIT $2 OFFSET $3",
+                "values": ["<short person's Task>", "1", "0"]
+              },
+              {
+                "sql": "UPDATE \"shared\".\"notification\" SET \"isRead\" = $1, \"readAt\" = $2 WHERE (\"shared\".\"notification\".\"kind\" = CAST($3::text AS \"shared\".\"NotificationKind\") AND \"shared\".\"notification\".\"referenceId\" = $4 AND \"shared\".\"notification\".\"messageKey\" = $5 AND \"shared\".\"notification\".\"isRead\" = $6) RETURNING \"shared\".\"notification\".\"id\", \"shared\".\"notification\".\"emailId\", \"shared\".\"notification\".\"emailScheduledAt\"",
+                "values": [
+                  true,
+                  "<time>",
+                  "TASK",
+                  "<short person's Task>",
+                  "Notifications.Task.outOfCredits",
+                  false
+                ]
+              },
+              {
                 "sql": "COMMIT",
                 "values": []
               }
@@ -5022,10 +5352,35 @@
           "tasks": [
             {
               "id": "<short person's Task>",
-              "status": "RUNNING"
+              "status": "CREDITS_TOPPED_UP"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 2>",
+              "taskId": "<short person's Task>",
+              "status": "OUT_OF_CREDITS",
+              "comment": null,
+              "cents": "20000000000",
+              "transactionId": null,
+              "network": null,
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            },
+            {
+              "id": "<id 1>",
+              "taskId": "<short person's Task>",
+              "status": "CREDITS_TOPPED_UP",
+              "comment": null,
+              "cents": null,
+              "transactionId": null,
+              "network": null,
+              "userId": "<short person>",
+              "coworkerId": null,
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5034,17 +5389,49 @@
       },
       "charged": {
         "answer": {
-          "status": 500,
+          "status": 201,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
-            "meta": {
-              "path": "/v1/tasks/<short person's Task>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<short person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 2,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "COMPLETED"
+            },
+            "meta": {}
           }
         },
-        "lowBalanceAlerts": [],
+        "lowBalanceAlerts": [
+          {
+            "userId": "<short person>",
+            "organizationId": null
+          }
+        ],
         "statements": {
           "transactions": [
             [
@@ -5079,7 +5466,7 @@
               {
                 "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
                 "values": [
-                  "<id 1>",
+                  "<id 2>",
                   "<time>",
                   "<time>",
                   "-20000000000",
@@ -5091,8 +5478,8 @@
                 "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
                 "values": [
                   "<time>",
-                  "<id 1>",
-                  ["<id 2>", "<id 3>", "<id 4>"],
+                  "<id 2>",
+                  ["<id 3>", "<id 4>", "<id 5>"],
                   ["5000000000", "10000000000", "5000000000"],
                   [
                     "<bucket expiring first of short person>",
@@ -5104,7 +5491,7 @@
               {
                 "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
-                  "<id 5>",
+                  "<id 1>",
                   "<time>",
                   "<time>",
                   "<short person's Task>",
@@ -5114,7 +5501,7 @@
                   null,
                   "<coworker>",
                   null,
-                  "<id 1>",
+                  "<id 2>",
                   "mainnet"
                 ]
               },
@@ -5124,12 +5511,12 @@
                   "COMPLETED",
                   "<time>",
                   "<short person's Task>",
-                  "RUNNING"
+                  "CREDITS_TOPPED_UP"
                 ]
               },
               {
                 "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-                "values": ["<id 5>", "1", "0"]
+                "values": ["<id 1>", "1", "0"]
               },
               {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
@@ -5144,15 +5531,11 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": ["<id 1>", "0"]
-              },
-              {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
               },
               {
-                "sql": "ROLLBACK",
+                "sql": "COMMIT",
                 "values": []
               }
             ]
@@ -5172,7 +5555,12 @@
               "userId": "<short person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of short person>",
@@ -5180,7 +5568,12 @@
               "userId": "<short person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "10000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket top-up of short person>",
@@ -5188,19 +5581,92 @@
               "userId": "<short person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
+          "debits": [
+            {
+              "id": "<id 2>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-20000000000",
+              "userId": "<short person>",
+              "organizationId": null
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 3>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of short person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "amount": "10000000000",
+              "bucketId": "<bucket expiring later of short person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket top-up of short person>",
+              "transactionId": "<id 2>"
+            }
+          ],
           "claims": [],
           "tasks": [
             {
               "id": "<short person's Task>",
-              "status": "RUNNING"
+              "status": "COMPLETED"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 6>",
+              "taskId": "<short person's Task>",
+              "status": "OUT_OF_CREDITS",
+              "comment": null,
+              "cents": "20000000000",
+              "transactionId": null,
+              "network": null,
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            },
+            {
+              "id": "<id 7>",
+              "taskId": "<short person's Task>",
+              "status": "CREDITS_TOPPED_UP",
+              "comment": null,
+              "cents": null,
+              "transactionId": null,
+              "network": null,
+              "userId": "<short person>",
+              "coworkerId": null,
+              "channel": "SOKOSUMI"
+            },
+            {
+              "id": "<id 1>",
+              "taskId": "<short person's Task>",
+              "status": "COMPLETED",
+              "comment": null,
+              "cents": "20000000000",
+              "transactionId": "<id 2>",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5527,17 +5993,49 @@
       },
       "again": {
         "answer": {
-          "status": 500,
+          "status": 201,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
-            "meta": {
-              "path": "/v1/tasks/<rolled back person's Task>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<rolled back person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "COMPLETED"
+            },
+            "meta": {}
           }
         },
-        "lowBalanceAlerts": [],
+        "lowBalanceAlerts": [
+          {
+            "userId": "<rolled back person>",
+            "organizationId": null
+          }
+        ],
         "statements": {
           "transactions": [
             [
@@ -5577,7 +6075,7 @@
               {
                 "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
                 "values": [
-                  "<id 1>",
+                  "<id 2>",
                   "<time>",
                   "<time>",
                   "-10000000000",
@@ -5589,8 +6087,8 @@
                 "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
                 "values": [
                   "<time>",
-                  "<id 1>",
-                  ["<id 2>", "<id 3>"],
+                  "<id 2>",
+                  ["<id 3>", "<id 4>"],
                   ["5000000000", "5000000000"],
                   [
                     "<bucket expiring first of rolled back person>",
@@ -5601,7 +6099,7 @@
               {
                 "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
                 "values": [
-                  "<id 4>",
+                  "<id 1>",
                   "<time>",
                   "<time>",
                   "<rolled back person's Task>",
@@ -5611,7 +6109,7 @@
                   null,
                   "<coworker>",
                   null,
-                  "<id 1>",
+                  "<id 2>",
                   "mainnet"
                 ]
               },
@@ -5626,7 +6124,7 @@
               },
               {
                 "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-                "values": ["<id 4>", "1", "0"]
+                "values": ["<id 1>", "1", "0"]
               },
               {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
@@ -5641,15 +6139,11 @@
                 "values": [null, "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-                "values": ["<id 1>", "0"]
-              },
-              {
                 "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
               },
               {
-                "sql": "ROLLBACK",
+                "sql": "COMMIT",
                 "values": []
               }
             ]
@@ -5669,7 +6163,12 @@
               "userId": "<rolled back person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of rolled back person>",
@@ -5677,19 +6176,61 @@
               "userId": "<rolled back person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
+          "debits": [
+            {
+              "id": "<id 2>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<rolled back person>",
+              "organizationId": null
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 3>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of rolled back person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of rolled back person>",
+              "transactionId": "<id 2>"
+            }
+          ],
           "claims": [],
           "tasks": [
             {
               "id": "<rolled back person's Task>",
-              "status": "RUNNING"
+              "status": "COMPLETED"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 1>",
+              "taskId": "<rolled back person's Task>",
+              "status": "COMPLETED",
+              "comment": null,
+              "cents": "10000000000",
+              "transactionId": "<id 2>",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5700,17 +6241,49 @@
     "a Masumi payment and its claim": {
       "first": {
         "answer": {
-          "status": 500,
+          "status": 201,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
-            "meta": {
-              "path": "/v1/tasks/<paying person's Task>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": null
+            },
+            "meta": {}
           }
         },
-        "lowBalanceAlerts": [],
+        "lowBalanceAlerts": [
+          {
+            "userId": "<paying person>",
+            "organizationId": null
+          }
+        ],
         "statements": {
           "transactions": [
             [
@@ -5739,11 +6312,90 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"CreditCost\".\"id\", \"shared\".\"CreditCost\".\"createdAt\", \"shared\".\"CreditCost\".\"updatedAt\", \"shared\".\"CreditCost\".\"unit\", \"shared\".\"CreditCost\".\"centsPerUnit\" FROM \"shared\".\"CreditCost\" WHERE 1=1 OFFSET $1",
+                "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+                "values": []
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+                "values": [
+                  "<id 2>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 2>",
+                  ["<id 3>", "<id 4>"],
+                  ["5000000000", "5000000000"],
+                  [
+                    "<bucket expiring first of paying person>",
+                    "<bucket expiring later of paying person>"
+                  ]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "<id 2>",
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"task_payment_claim\" (id, \"createdAt\", \"updatedAt\", \"network\", \"blockchainIdentifier\", \"purchasePayload\", \"nextAttemptAt\", \"taskEventId\", \"transactionId\") VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) ON CONFLICT (\"network\", \"blockchainIdentifier\") DO NOTHING RETURNING id",
+                "values": [
+                  "<id 5>",
+                  "<time>",
+                  "<time>",
+                  "Preprod",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 1>\\\"}\"}",
+                  "<time>",
+                  "<id 1>",
+                  "<id 2>"
+                ]
+              },
+              {
+                "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+                "values": ["<id 1>", "1", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"name\", \"shared\".\"coworker\".\"image\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"vendorId\" FROM \"shared\".\"coworker\" WHERE \"shared\".\"coworker\".\"id\" = $1 OFFSET $2",
+                "values": ["<coworker>", "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"soko_bot\".\"id\", \"shared\".\"soko_bot\".\"name\", \"shared\".\"soko_bot\".\"avatarSeed\", \"shared\".\"soko_bot\".\"avatarImageUrl\", \"shared\".\"soko_bot\".\"versionId\", \"shared\".\"soko_bot\".\"userId\" FROM \"shared\".\"soko_bot\" WHERE \"shared\".\"soko_bot\".\"id\" = $1 OFFSET $2",
+                "values": [null, "0"]
+              },
+              {
+                "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
                 "values": ["0"]
               },
               {
-                "sql": "ROLLBACK",
+                "sql": "COMMIT",
                 "values": []
               }
             ]
@@ -5763,7 +6415,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -5771,19 +6428,99 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 2>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 2>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 3>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 2>"
+            },
+            {
+              "id": "<id 4>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 2>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Preprod",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 1>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 1>",
+              "transactionId": "<id 2>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 1>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "transactionId": "<id 2>",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5792,10 +6529,10 @@
       },
       "replay": {
         "answer": {
-          "status": 500,
+          "status": 409,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
+            "error": "Conflict",
+            "message": "A task payment with this blockchainIdentifier already exists",
             "meta": {
               "path": "/v1/tasks/<paying person's Task>/events",
               "method": "POST"
@@ -5831,8 +6568,64 @@
                 "values": ["<paying person's Task>", "1", "0"]
               },
               {
-                "sql": "SELECT \"shared\".\"CreditCost\".\"id\", \"shared\".\"CreditCost\".\"createdAt\", \"shared\".\"CreditCost\".\"updatedAt\", \"shared\".\"CreditCost\".\"unit\", \"shared\".\"CreditCost\".\"centsPerUnit\" FROM \"shared\".\"CreditCost\" WHERE 1=1 OFFSET $1",
-                "values": ["0"]
+                "sql": "SELECT id, \"createdAt\", \"updatedAt\", unit, \"centsPerUnit\" FROM \"mainnet\".\"CreditCost\"",
+                "values": []
+              },
+              {
+                "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+                "values": ["<paying person>", "<time>", "<time>", "10000000000"]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ($1, $2, $3, $4, $5, $6)",
+                "values": [
+                  "<id 1>",
+                  "<time>",
+                  "<time>",
+                  "-10000000000",
+                  "<paying person>",
+                  null
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"credit_consumption\" (id, \"createdAt\", amount, \"bucketId\", \"transactionId\") SELECT c.id, $1::timestamp(3), c.amount, c.\"bucketId\", $2::text FROM unnest($3::text[], $4::bigint[], $5::text[]) AS c(id, amount, \"bucketId\")",
+                "values": [
+                  "<time>",
+                  "<id 1>",
+                  ["<id 2>"],
+                  ["10000000000"],
+                  ["<bucket expiring later of paying person>"]
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\",\"network\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11,$12) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
+                "values": [
+                  "<id 3>",
+                  "<time>",
+                  "<time>",
+                  "<paying person's Task>",
+                  null,
+                  "10000000000",
+                  "SOKOSUMI",
+                  null,
+                  "<coworker>",
+                  null,
+                  "<id 1>",
+                  "mainnet"
+                ]
+              },
+              {
+                "sql": "INSERT INTO \"mainnet\".\"task_payment_claim\" (id, \"createdAt\", \"updatedAt\", \"network\", \"blockchainIdentifier\", \"purchasePayload\", \"nextAttemptAt\", \"taskEventId\", \"transactionId\") VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) ON CONFLICT (\"network\", \"blockchainIdentifier\") DO NOTHING RETURNING id",
+                "values": [
+                  "<id 4>",
+                  "<time>",
+                  "<time>",
+                  "Preprod",
+                  "<payment>",
+                  "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 3>\\\"}\"}",
+                  "<time>",
+                  "<id 3>",
+                  "<id 1>"
+                ]
               },
               {
                 "sql": "ROLLBACK",
@@ -5855,7 +6648,12 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             },
             {
               "id": "<bucket expiring later of paying person>",
@@ -5863,19 +6661,99 @@
               "userId": "<paying person>",
               "organizationId": null,
               "projectId": null,
-              "consumptions": []
+              "consumptions": [
+                {
+                  "amount": "5000000000",
+                  "transactionId": "<id 5>"
+                }
+              ]
             }
           ],
-          "debits": [],
-          "consumptions": [],
-          "claims": [],
+          "debits": [
+            {
+              "id": "<id 5>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "amount": "-10000000000",
+              "userId": "<paying person>",
+              "organizationId": null
+            }
+          ],
+          "consumptions": [
+            {
+              "id": "<id 6>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring first of paying person>",
+              "transactionId": "<id 5>"
+            },
+            {
+              "id": "<id 7>",
+              "createdAt": "<time>",
+              "amount": "5000000000",
+              "bucketId": "<bucket expiring later of paying person>",
+              "transactionId": "<id 5>"
+            }
+          ],
+          "claims": [
+            {
+              "id": "<id 8>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "network": "Preprod",
+              "blockchainIdentifier": "<payment>",
+              "purchasePayload": {
+                "Amounts": [
+                  {
+                    "unit": "<unit of payment>",
+                    "amount": "1"
+                  }
+                ],
+                "metadata": "{\"taskId\":\"<paying person's Task>\",\"taskEventId\":\"<id 9>\"}",
+                "inputHash": "3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1",
+                "payByTime": "1775737949000",
+                "sellerVkey": "0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd",
+                "unlockTime": "1775763149000",
+                "agentIdentifier": "7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74",
+                "submitResultTime": "1775681853000",
+                "blockchainIdentifier": "<payment>",
+                "identifierFromPurchaser": "aabbccddeeff00112233",
+                "externalDisputeUnlockTime": "1775784749000"
+              },
+              "status": "PENDING",
+              "externalPurchaseId": null,
+              "failureReason": null,
+              "attemptCount": 0,
+              "lastAttemptAt": null,
+              "nextAttemptAt": "<time>",
+              "processingStartedAt": null,
+              "processingToken": null,
+              "reviewRequiredAt": null,
+              "taskEventId": "<id 9>",
+              "transactionId": "<id 5>",
+              "refundTransactionId": null
+            }
+          ],
           "tasks": [
             {
               "id": "<paying person's Task>",
               "status": "RUNNING"
             }
           ],
-          "events": [],
+          "events": [
+            {
+              "id": "<id 9>",
+              "taskId": "<paying person's Task>",
+              "status": null,
+              "comment": null,
+              "cents": "10000000000",
+              "transactionId": "<id 5>",
+              "network": "mainnet",
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "channel": "SOKOSUMI"
+            }
+          ],
           "contactSuggestions": [],
           "contactSearches": [],
           "studioJobs": [],
@@ -5886,21 +6764,83 @@
     "two requests, the first commits first": {
       "answer": {
         "first": {
-          "status": 500,
+          "status": 201,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
-            "meta": {
-              "path": "/v1/tasks/<first racing Task, first first>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<first racing Task, first first>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "COMPLETED"
+            },
+            "meta": {}
           }
         },
         "second": {
-          "status": 500,
+          "status": 422,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
+            "error": "UnprocessableEntity",
+            "message": "Insufficient balance",
+            "kind": "insufficient_balance",
+            "data": {
+              "id": "<id 3>",
+              "taskId": "<second racing Task, first first>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": null,
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "OUT_OF_CREDITS"
+            },
+            "attemptedCredits": 1,
+            "requestedStatus": "COMPLETED",
             "meta": {
               "path": "/v1/tasks/<second racing Task, first first>/events",
               "method": "POST"
@@ -5908,7 +6848,12 @@
           }
         }
       },
-      "lowBalanceAlerts": [],
+      "lowBalanceAlerts": [
+        {
+          "userId": "<racing person, first first>",
+          "organizationId": null
+        }
+      ],
       "statements": {
         "transactions": [
           [
@@ -6016,15 +6961,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ],
@@ -6121,6 +7062,74 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
+              "sql": "ROLLBACK",
+              "values": []
+            }
+          ],
+          [
+            {
+              "sql": "BEGIN",
+              "values": []
+            },
+            {
+              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+              "values": ["<coworker>", ["tasks"], "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+              "values": ["<second racing Task, first first>", "DRAFT", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task, first first>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<second racing Task, first first>", "1", "0"]
+            },
+            {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": [
+                "<racing person, first first>",
+                "<time>",
+                "<time>",
+                "10000000000"
+              ]
+            },
+            {
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
+              "values": [
+                "<id 1>",
+                "<time>",
+                "<time>",
+                "<second racing Task, first first>",
+                "OUT_OF_CREDITS",
+                "10000000000",
+                "SOKOSUMI",
+                null,
+                "<coworker>",
+                null,
+                null
+              ]
+            },
+            {
+              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
+              "values": [
+                "OUT_OF_CREDITS",
+                "<time>",
+                "<second racing Task, first first>",
+                "RUNNING"
+              ]
+            },
+            {
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<id 1>", "1", "0"]
+            },
+            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
               "values": [null, "0"]
             },
@@ -6133,15 +7142,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ]
@@ -6161,7 +7166,12 @@
             "userId": "<racing person, first first>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket expiring later of racing person, first first>",
@@ -6169,23 +7179,77 @@
             "userId": "<racing person, first first>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           }
         ],
-        "debits": [],
-        "consumptions": [],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": "<racing person, first first>",
+            "organizationId": null
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring first of racing person, first first>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 5>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring later of racing person, first first>",
+            "transactionId": "<id 2>"
+          }
+        ],
         "claims": [],
         "tasks": [
           {
             "id": "<first racing Task, first first>",
-            "status": "RUNNING"
+            "status": "COMPLETED"
           },
           {
             "id": "<second racing Task, first first>",
-            "status": "RUNNING"
+            "status": "OUT_OF_CREDITS"
           }
         ],
-        "events": [],
+        "events": [
+          {
+            "id": "<id 1>",
+            "taskId": "<first racing Task, first first>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": "<id 2>",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          },
+          {
+            "id": "<id 3>",
+            "taskId": "<second racing Task, first first>",
+            "status": "OUT_OF_CREDITS",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": null,
+            "network": null,
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          }
+        ],
         "contactSuggestions": [],
         "contactSearches": [],
         "studioJobs": [],
@@ -6195,21 +7259,83 @@
     "two requests, the second commits first": {
       "answer": {
         "second": {
-          "status": 500,
+          "status": 201,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
-            "meta": {
-              "path": "/v1/tasks/<second racing Task, second first>/events",
-              "method": "POST"
-            }
+            "data": {
+              "id": "<id 1>",
+              "taskId": "<second racing Task, second first>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": "<id 2>",
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "COMPLETED"
+            },
+            "meta": {}
           }
         },
         "first": {
-          "status": 500,
+          "status": 422,
           "body": {
-            "error": "InternalServerError",
-            "message": "An unexpected error occurred",
+            "error": "UnprocessableEntity",
+            "message": "Insufficient balance",
+            "kind": "insufficient_balance",
+            "data": {
+              "id": "<id 3>",
+              "taskId": "<first racing Task, second first>",
+              "createdAt": "<time>",
+              "updatedAt": "<time>",
+              "actor": {
+                "type": "coworker",
+                "id": "<coworker>",
+                "coworker": {
+                  "id": "<coworker>",
+                  "name": "Fixture",
+                  "image": null,
+                  "slug": "<coworker slug>"
+                }
+              },
+              "userId": null,
+              "coworkerId": "<coworker>",
+              "coworker": {
+                "id": "<coworker>",
+                "name": "Fixture",
+                "image": null,
+                "slug": "<coworker slug>"
+              },
+              "sokoBotId": null,
+              "transactionId": null,
+              "credits": 1,
+              "comment": null,
+              "authenticationUrl": null,
+              "channel": "SOKOSUMI",
+              "origin": "SOKOSUMI",
+              "status": "OUT_OF_CREDITS"
+            },
+            "attemptedCredits": 1,
+            "requestedStatus": "COMPLETED",
             "meta": {
               "path": "/v1/tasks/<first racing Task, second first>/events",
               "method": "POST"
@@ -6217,7 +7343,12 @@
           }
         }
       },
-      "lowBalanceAlerts": [],
+      "lowBalanceAlerts": [
+        {
+          "userId": "<racing person, second first>",
+          "organizationId": null
+        }
+      ],
       "statements": {
         "transactions": [
           [
@@ -6313,6 +7444,74 @@
               "values": ["<id 4>", "1", "0"]
             },
             {
+              "sql": "ROLLBACK",
+              "values": []
+            }
+          ],
+          [
+            {
+              "sql": "BEGIN",
+              "values": []
+            },
+            {
+              "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+              "values": []
+            },
+            {
+              "sql": "SELECT \"shared\".\"coworker\".\"id\", \"shared\".\"coworker\".\"slug\", \"shared\".\"coworker\".\"baseURL\" FROM \"shared\".\"coworker\" WHERE (\"shared\".\"coworker\".\"id\" = $1 AND \"shared\".\"coworker\".\"archivedAt\" IS NULL AND \"shared\".\"coworker\".\"capabilities\" @> $2) LIMIT $3 OFFSET $4",
+              "values": ["<coworker>", ["tasks"], "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"task\".\"id\", \"shared\".\"task\".\"createdAt\", \"shared\".\"task\".\"updatedAt\", \"shared\".\"task\".\"archivedAt\", \"shared\".\"task\".\"ownerId\", \"shared\".\"task\".\"organizationId\", \"shared\".\"task\".\"name\", \"shared\".\"task\".\"description\", \"shared\".\"task\".\"automaticTags\", \"shared\".\"task\".\"previousAutomaticTags\", \"shared\".\"task\".\"manualTags\", \"shared\".\"task\".\"rejectedTags\", \"shared\".\"task\".\"tagContentRevision\", \"shared\".\"task\".\"tagClassificationState\", \"shared\".\"task\".\"tagClassificationAttempts\", \"shared\".\"task\".\"tagClassificationLease\", \"shared\".\"task\".\"tagClassificationAvailableAt\", \"shared\".\"task\".\"tagVocabularyVersion\", \"shared\".\"task\".\"status\"::text, \"shared\".\"task\".\"visibility\"::text, \"shared\".\"task\".\"priority\"::text, \"shared\".\"task\".\"assigneeId\", \"shared\".\"task\".\"assigneeSokoBotId\", \"shared\".\"task\".\"assigneeUserId\", \"shared\".\"task\".\"creatorUserId\", \"shared\".\"task\".\"creatorCoworkerId\", \"shared\".\"task\".\"creatorSokoBotId\", \"shared\".\"task\".\"workspaceId\", \"shared\".\"task\".\"pendingVendorGrantId\", \"shared\".\"task\".\"grantResumeStatus\"::text, \"shared\".\"task\".\"projectId\", \"shared\".\"task\".\"number\", \"shared\".\"task\".\"scheduleId\", \"shared\".\"task\".\"runAt\", \"shared\".\"task\".\"dueOn\", \"shared\".\"task\".\"parentTaskId\", \"shared\".\"task\".\"position\" FROM \"shared\".\"task\" WHERE (\"shared\".\"task\".\"id\" = $1 AND (\"shared\".\"task\".\"status\" <> CAST($2::text AS \"shared\".\"TaskStatus\") AND \"shared\".\"task\".\"archivedAt\" IS NULL)) LIMIT $3 OFFSET $4",
+              "values": ["<first racing Task, second first>", "DRAFT", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<first racing Task, second first>", "1", "0"]
+            },
+            {
+              "sql": "SELECT \"shared\".\"project_seo_analysis\".\"id\", \"shared\".\"project_seo_analysis\".\"kind\", \"shared\".\"project_seo_analysis\".\"request\" FROM \"shared\".\"project_seo_analysis\" WHERE (\"shared\".\"project_seo_analysis\".\"taskId\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<first racing Task, second first>", "1", "0"]
+            },
+            {
+              "sql": "WITH bucket_avail AS ( SELECT cb.id, cb.amount, (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS available, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.\"userId\" = $1 AND cb.\"organizationId\" IS NULL AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) AND (cb.\"activatesAt\" IS NULL OR cb.\"activatesAt\" <= $3) GROUP BY cb.id, cb.amount, cb.\"expiresAt\", cb.\"createdAt\", cb.\"projectId\" HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ), ordered AS ( SELECT id, amount, available, \"expiresAt\", \"createdAt\", \"projectId\", SUM(available) OVER ( ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC ) AS running_total FROM bucket_avail ) SELECT id, available FROM ordered WHERE running_total - available < $4 ORDER BY (\"projectId\" IS NULL) ASC, \"expiresAt\" ASC NULLS LAST, amount ASC, \"createdAt\" ASC, id ASC",
+              "values": [
+                "<racing person, second first>",
+                "<time>",
+                "<time>",
+                "10000000000"
+              ]
+            },
+            {
+              "sql": "INSERT INTO \"shared\".\"taskEvent\" (\"id\",\"createdAt\",\"updatedAt\",\"taskId\",\"status\",\"cents\",\"channel\",\"userId\",\"coworkerId\",\"sokoBotId\",\"transactionId\") VALUES ($1,$2,$3,$4,CAST($5::text AS \"shared\".\"TaskStatus\"),$6,CAST($7::text AS \"shared\".\"Channel\"),$8,$9,$10,$11) RETURNING \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\"",
+              "values": [
+                "<id 1>",
+                "<time>",
+                "<time>",
+                "<first racing Task, second first>",
+                "OUT_OF_CREDITS",
+                "10000000000",
+                "SOKOSUMI",
+                null,
+                "<coworker>",
+                null,
+                null
+              ]
+            },
+            {
+              "sql": "UPDATE \"shared\".\"task\" SET \"status\" = CAST($1::text AS \"shared\".\"TaskStatus\"), \"updatedAt\" = $2 WHERE (\"shared\".\"task\".\"id\" = $3 AND \"shared\".\"task\".\"status\" = CAST($4::text AS \"shared\".\"TaskStatus\"))",
+              "values": [
+                "OUT_OF_CREDITS",
+                "<time>",
+                "<first racing Task, second first>",
+                "RUNNING"
+              ]
+            },
+            {
+              "sql": "SELECT \"shared\".\"taskEvent\".\"id\", \"shared\".\"taskEvent\".\"createdAt\", \"shared\".\"taskEvent\".\"updatedAt\", \"shared\".\"taskEvent\".\"taskId\", \"shared\".\"taskEvent\".\"status\"::text, \"shared\".\"taskEvent\".\"comment\", \"shared\".\"taskEvent\".\"cents\", \"shared\".\"taskEvent\".\"authenticationUrl\", \"shared\".\"taskEvent\".\"channel\"::text, \"shared\".\"taskEvent\".\"userId\", \"shared\".\"taskEvent\".\"coworkerId\", \"shared\".\"taskEvent\".\"sokoBotId\", \"shared\".\"taskEvent\".\"transactionId\", \"shared\".\"taskEvent\".\"network\" FROM \"shared\".\"taskEvent\" WHERE (\"shared\".\"taskEvent\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+              "values": ["<id 1>", "1", "0"]
+            },
+            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" = $1 OFFSET $2",
               "values": [null, "0"]
             },
@@ -6325,15 +7524,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ],
@@ -6447,15 +7642,11 @@
               "values": [null, "0"]
             },
             {
-              "sql": "SELECT \"shared\".\"Transaction\".\"id\", \"shared\".\"Transaction\".\"amount\" FROM \"shared\".\"Transaction\" WHERE \"shared\".\"Transaction\".\"id\" = $1 OFFSET $2",
-              "values": ["<id 1>", "0"]
-            },
-            {
               "sql": "SELECT \"shared\".\"user\".\"id\", \"shared\".\"user\".\"name\", \"shared\".\"user\".\"image\" FROM \"shared\".\"user\" WHERE \"shared\".\"user\".\"id\" IN (NULL) OFFSET $1",
               "values": ["0"]
             },
             {
-              "sql": "ROLLBACK",
+              "sql": "COMMIT",
               "values": []
             }
           ]
@@ -6475,7 +7666,12 @@
             "userId": "<racing person, second first>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           },
           {
             "id": "<bucket expiring later of racing person, second first>",
@@ -6483,23 +7679,77 @@
             "userId": "<racing person, second first>",
             "organizationId": null,
             "projectId": null,
-            "consumptions": []
+            "consumptions": [
+              {
+                "amount": "5000000000",
+                "transactionId": "<id 2>"
+              }
+            ]
           }
         ],
-        "debits": [],
-        "consumptions": [],
+        "debits": [
+          {
+            "id": "<id 2>",
+            "createdAt": "<time>",
+            "updatedAt": "<time>",
+            "amount": "-10000000000",
+            "userId": "<racing person, second first>",
+            "organizationId": null
+          }
+        ],
+        "consumptions": [
+          {
+            "id": "<id 4>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring first of racing person, second first>",
+            "transactionId": "<id 2>"
+          },
+          {
+            "id": "<id 5>",
+            "createdAt": "<time>",
+            "amount": "5000000000",
+            "bucketId": "<bucket expiring later of racing person, second first>",
+            "transactionId": "<id 2>"
+          }
+        ],
         "claims": [],
         "tasks": [
           {
             "id": "<first racing Task, second first>",
-            "status": "RUNNING"
+            "status": "OUT_OF_CREDITS"
           },
           {
             "id": "<second racing Task, second first>",
-            "status": "RUNNING"
+            "status": "COMPLETED"
           }
         ],
-        "events": [],
+        "events": [
+          {
+            "id": "<id 3>",
+            "taskId": "<first racing Task, second first>",
+            "status": "OUT_OF_CREDITS",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": null,
+            "network": null,
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          },
+          {
+            "id": "<id 1>",
+            "taskId": "<second racing Task, second first>",
+            "status": "COMPLETED",
+            "comment": null,
+            "cents": "10000000000",
+            "transactionId": "<id 2>",
+            "network": "mainnet",
+            "userId": null,
+            "coworkerId": "<coworker>",
+            "channel": "SOKOSUMI"
+          }
+        ],
         "contactSuggestions": [],
         "contactSearches": [],
         "studioJobs": [],

@@ -14,7 +14,12 @@ import {
 import { convertCentsToCredits, removeSeoTaskRequest } from "@sokosumi/utils";
 
 import { getAgentName } from "@/helpers/agent";
+import { withTaskEventTransactions } from "@/helpers/task-event-transactions";
 import { taskEventCountsOn } from "@/lib/credits/policy";
+import {
+  createNetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializeJobDetails } from "@/types/job";
 
@@ -114,6 +119,74 @@ const publicTaskInclude = {
 type PublicTaskWithRelations = Prisma.TaskGetPayload<{
   include: typeof publicTaskInclude;
 }>;
+
+const {
+  jobs: publicTaskJobsInclude,
+  events: publicTaskEventsInclude,
+  ...publicTaskSharedInclude
+} = publicTaskInclude;
+const { share: _share, ...publicTaskJobNetworkInclude } =
+  publicTaskJobsInclude.include;
+const { transaction: _transaction, ...publicTaskEventSharedSelect } =
+  publicTaskEventsInclude.select;
+
+/**
+ * The split layout's read of a Task token: the shared rows first, with no
+ * relation into a Network's schema, then the Task's Jobs from Mainnet's (the
+ * public page shows only those until ticket 33 gives a share its Network)
+ * with their share tokens, and each event's debit from its own Network.
+ * "job" for a Job token, which keeps the read of today's layout.
+ */
+async function getSplitPublicSharedTask(token: string) {
+  const share = await prisma.publicShare.findUnique({
+    where: { token },
+    include: {
+      task: {
+        include: {
+          ...publicTaskSharedInclude,
+          events: {
+            ...publicTaskEventsInclude,
+            select: publicTaskEventSharedSelect,
+          },
+        },
+      },
+    },
+  });
+  if (!share) return null;
+  // shortcut: a Job token on the split layout reads as on today's layout; ticket 33.
+  if (share.jobId !== null) return "job" as const;
+  const { task, ...shareRow } = share;
+  if (!task) {
+    throw new Error(`Public share ${share.id} is missing a target resource`);
+  }
+  if (task.archivedAt || task.visibility === TaskVisibility.PRIVATE) {
+    return null;
+  }
+  const jobs = await createNetworkScope("mainnet").networkDb.job.findMany({
+    where: { taskId: task.id },
+    include: publicTaskJobNetworkInclude,
+    orderBy: publicTaskJobsInclude.orderBy,
+  });
+  const jobShares = jobs.length
+    ? await prisma.publicShare.findMany({
+        where: { jobId: { in: jobs.map((job) => job.id) } },
+      })
+    : [];
+  const shareByJob = new Map(jobShares.map((row) => [row.jobId, row]));
+  const withRelations: PublicTaskWithRelations = {
+    ...task,
+    jobs: jobs.map((job) => ({
+      ...job,
+      share: shareByJob.get(job.id) ?? null,
+    })),
+    events: await withTaskEventTransactions(prisma, task.events),
+  };
+  return {
+    kind: "task" as const,
+    share: { ...shareRow, job: null, task: withRelations },
+    task: mapPublicTask(withRelations),
+  };
+}
 
 function mapPublicTaskMilestone(
   event: PublicTaskWithRelations["events"][number],
@@ -225,6 +298,10 @@ function mapPublicTask(task: PublicTaskWithRelations) {
 }
 
 export async function getPublicSharedResourceByToken(token: string) {
+  if (!networkUsesSharedSchema()) {
+    const split = await getSplitPublicSharedTask(token);
+    if (split !== "job") return split;
+  }
   const share = await prisma.publicShare.findUnique({
     where: { token },
     include: {
