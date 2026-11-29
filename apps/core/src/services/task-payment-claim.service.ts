@@ -51,7 +51,7 @@ const taskPurchasePayloadSchema = z.object({
 interface CreateTaskPaymentClaimInput {
   /** The Network of the payment: the claim is written in its schema. */
   scope: NetworkScope;
-  /** The deployment's `NETWORK`, as the route reads it: a Mainnet claim's tag. */
+  /** The deployment's `NETWORK`, as the route reads it: the claim's tag on today's layout only. */
   deploymentNetwork: "Preprod" | "Mainnet";
   blockchainIdentifier: string;
   purchasePayload: MasumiTaskPurchaseInput;
@@ -72,23 +72,26 @@ function claimDb(scope: NetworkScope): NetworkDb {
 }
 
 /**
- * The `network` a claim stores: Mainnet's claims keep the deployment's value,
- * as before (the old Preprod deployment, with Preprod off, writes "Preprod"
- * into its own tables), and a Preprod claim says "Preprod".
+ * The `network` a claim stores on the split layout: the scope's own Network.
+ * Never the deployment's `NETWORK` there: on the one deployment it says
+ * nothing about the request's Network, and it defaults to "Preprod".
  */
 const CLAIM_NETWORK = {
-  mainnet: (deployment) => deployment,
-  preprod: () => "Preprod",
-} as const satisfies Record<
-  Network,
-  (deployment: "Preprod" | "Mainnet") => "Preprod" | "Mainnet"
->;
+  mainnet: "Mainnet",
+  preprod: "Preprod",
+} as const satisfies Record<Network, "Preprod" | "Mainnet">;
 
+/**
+ * Today's layout keeps `origin/main`'s tag, the deployment's `NETWORK` (the
+ * old Preprod deployment writes "Preprod" into its own tables); the route
+ * passes the value it reads, as before.
+ */
 function claimNetwork(
   scope: NetworkScope,
-  deployment: "Preprod" | "Mainnet" = getEnv().NETWORK,
+  deployment?: "Preprod" | "Mainnet",
 ): "Preprod" | "Mainnet" {
-  return CLAIM_NETWORK[scope.network](deployment);
+  if (!networkUsesSharedSchema()) return CLAIM_NETWORK[scope.network];
+  return deployment ?? getEnv().NETWORK;
 }
 
 /**

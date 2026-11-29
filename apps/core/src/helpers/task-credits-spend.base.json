@@ -6366,7 +6366,7 @@
                   "<id 5>",
                   "<time>",
                   "<time>",
-                  "Preprod",
+                  "Mainnet",
                   "<payment>",
                   "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 1>\\\"}\"}",
                   "<time>",
@@ -6467,7 +6467,7 @@
               "id": "<id 5>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
-              "network": "Preprod",
+              "network": "Mainnet",
               "blockchainIdentifier": "<payment>",
               "purchasePayload": {
                 "Amounts": [
@@ -6619,7 +6619,7 @@
                   "<id 4>",
                   "<time>",
                   "<time>",
-                  "Preprod",
+                  "Mainnet",
                   "<payment>",
                   "{\"blockchainIdentifier\":\"<payment>\",\"agentIdentifier\":\"7e8bdaf2b2b919a3a4b94002cafb50086c0c845fe535d07a77ab7f7773756d6d617279426f74\",\"sellerVkey\":\"0bde475ace6b116298363b268309fa62172f7208625a9a83eeaffdbd\",\"submitResultTime\":\"1775681853000\",\"payByTime\":\"1775737949000\",\"unlockTime\":\"1775763149000\",\"externalDisputeUnlockTime\":\"1775784749000\",\"inputHash\":\"3b2d456a720bf5b3e2cc2cebaea9f9a937cd8b4d64267da3271bca937cb56af1\",\"Amounts\":[{\"amount\":\"1\",\"unit\":\"<unit of payment>\"}],\"identifierFromPurchaser\":\"aabbccddeeff00112233\",\"metadata\":\"{\\\"taskId\\\":\\\"<paying person's Task>\\\",\\\"taskEventId\\\":\\\"<id 3>\\\"}\"}",
                   "<time>",
@@ -6700,7 +6700,7 @@
               "id": "<id 8>",
               "createdAt": "<time>",
               "updatedAt": "<time>",
-              "network": "Preprod",
+              "network": "Mainnet",
               "blockchainIdentifier": "<payment>",
               "purchasePayload": {
                 "Amounts": [
