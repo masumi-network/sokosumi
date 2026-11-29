@@ -116,6 +116,8 @@ function Row({
       </label>
       {radio ? (
         // One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
+        // Each item also chooses itself on focus: Radix only does while the
+        // arrow is still held, so an instant press moved focus but not the choice.
         <RadioGroupPrimitive.Root
           {...radio}
           aria-labelledby={labelId}
@@ -426,6 +428,7 @@ export function TaskScheduleWhen({
           <RadioGroupPrimitive.Item
             key={repeat}
             value={repeat}
+            onFocus={() => value.repeat !== repeat && set({ repeat })}
             className={chipClass(value.repeat === repeat)}
           >
             {t(`repeats.${repeat}`)}

@@ -88,7 +88,8 @@ function Swatches({
   const t = useTranslations("App.SokoBot.AvatarStudio.colours");
   return (
     <Group label={label}>
-      {/* One Tab stop; the arrow keys move the choice (WAI-ARIA radio group). */}
+      {/* One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
+          Focus chooses too: Radix only does when the arrow is still held. */}
       <RadioGroupPrimitive.Root
         value={value}
         onValueChange={(next) => onChange(next as AvatarColour)}
@@ -102,6 +103,7 @@ function Swatches({
             aria-label={t(colour)}
             title={t(colour)}
             disabled={isDisabled(colour)}
+            onFocus={() => colour !== value && onChange(colour)}
             style={{ backgroundColor: AVATAR_PALETTE[colour].hex }}
             className={cn(
               "border-border focus-visible:ring-ring size-8 rounded-full border outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:scale-[0.4] transition-transform",
@@ -359,6 +361,10 @@ export function AvatarStudio({
                   value={animal}
                   aria-label={t(`animals.${animal}`)}
                   title={t(`animals.${animal}`)}
+                  onFocus={() =>
+                    animal !== look.animal &&
+                    updateLook(withAnimal(look, animal))
+                  }
                   className={cn(
                     "focus-visible:ring-ring aspect-square overflow-hidden rounded-xl outline-none focus-visible:ring-2",
                     animal === look.animal &&

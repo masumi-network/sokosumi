@@ -45,13 +45,13 @@ async function openForm(
 }
 
 /**
- * Holds ArrowRight while Radix moves focus, which it does a tick later: a
- * radio is chosen when focus arrives with an arrow key down, as in a browser.
+ * Presses and releases ArrowRight at once, then lets Radix move focus a tick
+ * later. A release before that tick (scripted input, some assistive tech)
+ * must still choose the radio that takes focus.
  */
 async function pressArrowRight(user: ReturnType<typeof userEvent.setup>) {
-  await user.keyboard("{ArrowRight>}");
+  await user.keyboard("{ArrowRight}");
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  await user.keyboard("{/ArrowRight}");
 }
 
 describe("ScheduleForm", () => {
