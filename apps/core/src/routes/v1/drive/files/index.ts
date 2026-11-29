@@ -9,6 +9,7 @@ import mountGet from "./get.js";
 import mountGoogleSheets from "./google-sheets.js";
 import mountMove from "./move.js";
 import mountPost from "./post.js";
+import mountTranscript from "./transcript.js";
 
 const app = createNestedOpenAPIHono();
 
@@ -19,6 +20,7 @@ mountGet(app);
 mountContent(app);
 mountMove(app);
 mountCombinePdf(app);
+mountTranscript(app);
 mountPatch(app);
 mountDelete(app);
 

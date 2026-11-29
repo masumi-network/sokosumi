@@ -2251,6 +2251,24 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"scope":"me","folderPath":"drafts"}',
     ],
   },
+  "GET /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcript",
+      "--query",
+      "pathname=drive/users/u/call.m4a",
+    ],
+  },
+  "POST /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcribe",
+      "--input-json",
+      '{"pathname":"drive/users/u/call.m4a"}',
+    ],
+  },
   "PATCH /drive/files/move": {
     argv: [
       ...API,

@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 
-const { deleteMock, patchLabelMock, searchMock } = vi.hoisted(() => ({
-  deleteMock: vi.fn(),
-  patchLabelMock: vi.fn(),
-  searchMock: vi.fn(),
-}));
+const { deleteMock, patchLabelMock, searchMock, transcriptMock } = vi.hoisted(
+  () => ({
+    transcriptMock: vi.fn(),
+    deleteMock: vi.fn(),
+    patchLabelMock: vi.fn(),
+    searchMock: vi.fn(),
+  }),
+);
 vi.mock("@sokosumi/core-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@sokosumi/core-client")>()),
   deleteDriveFilesDelete: deleteMock,
   patchDriveLabelsById: patchLabelMock,
   getDriveSearch: searchMock,
+  getDriveFilesTranscript: transcriptMock,
 }));
 vi.mock("@/lib/clients/core.browser.client", () => ({
   getBrowserCoreClient: () => ({}),
@@ -19,7 +23,8 @@ import {
   countActiveFileFilters,
   deleteDriveUploads,
   EMPTY_FILE_FILTERS,
-  fetchFolderReadme,
+  fetchDriveTranscript,
+  fetchFolderFile,
   setWorkspaceTagColor,
 } from "@/lib/utils/file-search.client";
 
@@ -73,8 +78,8 @@ describe("countActiveFileFilters", () => {
   });
 });
 
-describe("fetchFolderReadme", () => {
-  it("asks for the folder's README by name, sorted by name, so no model reranks it", async () => {
+describe("fetchFolderFile", () => {
+  it("asks for the file by name, sorted by name, so no model reranks it", async () => {
     searchMock.mockResolvedValue({
       data: {
         data: {
@@ -86,9 +91,10 @@ describe("fetchFolderReadme", () => {
       },
     });
 
-    const file = await fetchFolderReadme({
+    const file = await fetchFolderFile({
       store: { scope: "org", organizationId: "org-1" },
       folder: "Client work",
+      name: "README.md",
     });
 
     expect(file?.id).toBe("readme");
@@ -104,13 +110,41 @@ describe("fetchFolderReadme", () => {
     });
   });
 
-  it("answers null when the folder has no README", async () => {
+  it("answers null when the folder has no file by that name", async () => {
     searchMock.mockResolvedValue({
       data: { data: { items: [{ id: "a", displayName: "plan.md" }] } },
     });
     await expect(
-      fetchFolderReadme({ store: { scope: "me" }, folder: "" }),
+      fetchFolderFile({
+        store: { scope: "me" },
+        folder: "",
+        name: "README.md",
+      }),
     ).resolves.toBeNull();
     expect(searchMock.mock.lastCall?.[0].query.folder).toBeUndefined();
+  });
+});
+
+describe("fetchDriveTranscript", () => {
+  const PATH = "drive/users/u/Calls/Kickoff_call.wav";
+
+  it("asks Core for the transcript beside the recording by its path", async () => {
+    const file = {
+      id: "t-1",
+      name: "Kickoff call transcript.md",
+      pathname: "drive/users/u/Calls/Kickoff_call transcript.md",
+      sizeBytes: 40,
+      contentRevision: 2,
+    };
+    transcriptMock.mockResolvedValue({ data: { data: file } });
+    await expect(fetchDriveTranscript(PATH)).resolves.toEqual(file);
+    expect(transcriptMock.mock.lastCall?.[0].query).toEqual({ pathname: PATH });
+  });
+
+  it("answers null when the recording has none, and throws on anything else", async () => {
+    transcriptMock.mockResolvedValue({ response: { status: 404 } });
+    await expect(fetchDriveTranscript(PATH)).resolves.toBeNull();
+    transcriptMock.mockResolvedValue({ response: { status: 500 } });
+    await expect(fetchDriveTranscript(PATH)).rejects.toThrow();
   });
 });
