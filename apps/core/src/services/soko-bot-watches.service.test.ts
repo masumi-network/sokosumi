@@ -1015,5 +1015,157 @@ describe("syncSokoBotWatches", () => {
         data: { firedTurnId: "follow-1" },
       });
     });
+
+    it("defers ready watches as WAITING when isOwnerAuthorityRevoked hits a transient Prisma P2024 pool timeout and fires them on the recovery tick", async () => {
+      db.projectImageJob.findUnique.mockResolvedValue({
+        status: "SUCCEEDED",
+        kind: "GENERATE",
+      });
+
+      const ROOT_TURN_1 = "01960000-0000-7000-8000-000000000801";
+      const ROOT_TURN_2 = "01960000-0000-7000-8000-000000000802";
+      const store = new Map<
+        string,
+        ReturnType<typeof waiting> & {
+          status: "WAITING" | "FIRED" | "FAILED" | "EXPIRED";
+          firedAt: Date | null;
+          outcome: string | null;
+          firedTurnId: string | null;
+        }
+      >([
+        [
+          "watch-pool-1",
+          {
+            ...waiting({
+              id: "watch-pool-1",
+              authority: null,
+              projectId: "project-1",
+              turn: {
+                ...waiting().turn,
+                id: ROOT_TURN_1,
+                source: "CHAT",
+                sokoBot: { userId: "user-1", projectId: "project-1" },
+              },
+            }),
+            status: "WAITING",
+            firedAt: null,
+            outcome: null,
+            firedTurnId: null,
+          },
+        ],
+        [
+          "watch-pool-2",
+          {
+            ...waiting({
+              id: "watch-pool-2",
+              authority: null,
+              projectId: "project-1",
+              turn: {
+                ...waiting().turn,
+                id: ROOT_TURN_2,
+                source: "CHAT",
+                sokoBot: { userId: "user-1", projectId: "project-1" },
+              },
+            }),
+            status: "WAITING",
+            firedAt: null,
+            outcome: null,
+            firedTurnId: null,
+          },
+        ],
+      ]);
+
+      db.sokoBotWatch.findMany.mockImplementation(
+        async (args?: { where?: { status?: string } }) =>
+          [...store.values()].filter(
+            (row) => !args?.where?.status || row.status === args.where.status,
+          ),
+      );
+      db.sokoBotWatch.updateMany.mockImplementation(
+        async (args: {
+          where: { id: string; status: string };
+          data: {
+            status: "FIRED" | "EXPIRED";
+            firedAt?: Date;
+            outcome?: string;
+          };
+        }) => {
+          const row = store.get(args.where.id);
+          if (!row || row.status !== args.where.status) return { count: 0 };
+          row.status = args.data.status;
+          row.firedAt = args.data.firedAt ?? row.firedAt;
+          row.outcome = args.data.outcome ?? row.outcome;
+          return { count: 1 };
+        },
+      );
+      db.sokoBotWatch.update.mockImplementation(
+        async (args: {
+          where: { id: string };
+          data: Partial<{
+            status: "WAITING" | "FIRED" | "FAILED" | "EXPIRED";
+            firedAt: Date | null;
+            outcome: string | null;
+            firedTurnId: string | null;
+          }>;
+        }) => {
+          const row = store.get(args.where.id);
+          if (row) Object.assign(row, args.data);
+          return row;
+        },
+      );
+
+      // Tick 1: simulate a temporary Prisma P2024 connection-pool timeout during
+      // `isOwnerAuthorityRevoked` (`sokoBotTurn.findMany`).
+      const poolTimeout = Object.assign(
+        new Error(
+          "Timed out fetching a new connection from the connection pool.",
+        ),
+        { name: "PrismaClientKnownRequestError", code: "P2024" },
+      );
+      db.sokoBotTurn.findMany.mockRejectedValue(poolTimeout);
+
+      const outageTick = await sync();
+
+      expect(outageTick).toEqual({
+        checked: 2,
+        fired: 0,
+        deferred: 2,
+        failed: 0,
+      });
+      expect(db.sokoBotTurn.findMany).toHaveBeenCalledTimes(2);
+      expect(startTurnMock).not.toHaveBeenCalled();
+      expect(store.get("watch-pool-1")?.status).toBe("WAITING");
+      expect(store.get("watch-pool-2")?.status).toBe("WAITING");
+      expect(db.sokoBotWatch.updateMany).not.toHaveBeenCalled();
+      expect(db.sokoBotWatch.update).not.toHaveBeenCalled();
+
+      // Tick 2: pool recovers; both WAITING watches are checked and fired.
+      db.sokoBotTurn.findMany.mockResolvedValue([]);
+      startTurnMock
+        .mockResolvedValueOnce({ turnId: "follow-pool-1", status: "COMPLETED" })
+        .mockResolvedValueOnce({
+          turnId: "follow-pool-2",
+          status: "COMPLETED",
+        });
+
+      const recoveryTick = await sync();
+
+      expect(recoveryTick).toEqual({
+        checked: 2,
+        fired: 2,
+        deferred: 0,
+        failed: 0,
+      });
+      expect(db.sokoBotTurn.findMany).toHaveBeenCalledTimes(4);
+      expect(startTurnMock).toHaveBeenCalledTimes(2);
+      expect(startTurnMock.mock.calls.map((c) => c[0].clientTurnId)).toEqual([
+        "watch:watch-pool-1",
+        "watch:watch-pool-2",
+      ]);
+      expect(store.get("watch-pool-1")?.status).toBe("FIRED");
+      expect(store.get("watch-pool-1")?.firedTurnId).toBe("follow-pool-1");
+      expect(store.get("watch-pool-2")?.status).toBe("FIRED");
+      expect(store.get("watch-pool-2")?.firedTurnId).toBe("follow-pool-2");
+    });
   });
 });
