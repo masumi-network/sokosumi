@@ -6,6 +6,7 @@ import { HTTPException } from "hono/http-exception";
 import { err, ok } from "neverthrow";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { coreLogEvents, expectCoreLogWhys } from "@/test/core-log";
 import { createAgentJobForUser } from "./job";
 
@@ -251,6 +252,7 @@ function createInput(overrides: Record<string, unknown> = {}) {
   } satisfies InputSchemaSchemaType;
 
   return {
+    scope: createNetworkScope("mainnet"),
     owner: {
       ownerId: "user_1",
       organizationId: "org_1",

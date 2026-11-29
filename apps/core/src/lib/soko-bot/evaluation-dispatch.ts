@@ -534,6 +534,7 @@ export function evaluationClassifierContext(
   const binding = evaluationBinding();
   if (!binding) return context;
   return {
+    ...(context.cmoRouting ? { cmoRouting: true } : {}),
     projectIds: [],
     coworkerIds: [],
     agentIds: [],

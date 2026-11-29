@@ -2,7 +2,6 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { requireTaskCollaboration } from "@/helpers/access-control";
 import { forbidden } from "@/helpers/error";
 import { createAgentJobForUser } from "@/helpers/job";
-import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
@@ -42,6 +41,9 @@ const route = createRoute({
     409: jsonErrorResponse("Conflict"),
     422: jsonErrorResponse("Unprocessable Entity"),
     500: jsonErrorResponse("Internal Server Error"),
+    503: jsonErrorResponse(
+      "Service Unavailable - Preprod is paused or its state could not be read",
+    ),
   },
 });
 
@@ -65,8 +67,8 @@ export default function mount(app: OpenAPIHonoWithAuth) {
     const { agentId, inputData, inputSchema, maxCredits, name } =
       c.req.valid("json");
 
-    requireMainnetMasumiPayment(c.var.networkScope);
     const job = await createAgentJobForUser({
+      scope: c.var.networkScope,
       owner: {
         ownerId: task.ownerId,
         organizationId: task.organizationId,

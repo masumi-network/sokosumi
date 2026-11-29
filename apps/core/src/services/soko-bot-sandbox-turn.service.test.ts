@@ -1,3 +1,4 @@
+import { getSokoBotVersion } from "@sokosumi/soko-bot";
 import { createGateway, stepCountIs, tool } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -8,6 +9,7 @@ import {
   ModelStreamStalledError,
   streamModelCall,
 } from "@/lib/soko-bot/stream-model-call";
+import { resolveRunnableSokoBotVersion } from "@/services/soko-bot-version.service";
 import { expectCoreLog } from "@/test/core-log";
 
 const envState = vi.hoisted(() => ({
@@ -24,6 +26,7 @@ const {
   findFirstEventMock,
   countEventMock,
   fetchMock,
+  modelCallCreateMock,
   toolCallUpsertMock,
   toolCallUpdateManyMock,
   turnFindUniqueMock,
@@ -49,6 +52,7 @@ const {
   findFirstEventMock: vi.fn(),
   countEventMock: vi.fn(),
   fetchMock: vi.fn(),
+  modelCallCreateMock: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("@/config/env", () => ({
@@ -66,7 +70,7 @@ vi.mock("@/lib/db/prisma", () => {
       count: countEventMock,
     },
     evalLane: { findUnique: vi.fn().mockResolvedValue(null) },
-    sokoBotModelCall: { create: vi.fn().mockResolvedValue({}) },
+    sokoBotModelCall: { create: modelCallCreateMock },
     sokoBotTurn: {
       findUnique: turnFindUniqueMock,
       findUniqueOrThrow: storedTurnMock,
@@ -102,6 +106,9 @@ vi.mock("@/services/soko-bot-runtime.service", () => ({
     grantWorkspaceUpload: grantUploadMock,
   },
   WORKSPACE_UPLOAD_GRANTED_EVENT: "sandbox.upload_granted",
+}));
+vi.mock("@/services/cmo-hiring.service", () => ({
+  cmoTurnParts: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/services/soko-bot-version.service", () => ({
   resolveRunnableSokoBotVersion: vi.fn().mockResolvedValue({
@@ -235,6 +242,58 @@ describe("sandbox turn service", () => {
     expect(start.system).toContain("Recipient");
     expect(start.system).not.toContain("other-project");
     expect(start.capabilities).toEqual([]);
+    expect(start.deferredTools).toBeUndefined();
+    expect(start.partSystem).toBeUndefined();
+  });
+
+  it("sends both indexed system and pre-index partSystem when deferredTools is enabled", async () => {
+    vi.mocked(resolveRunnableSokoBotVersion).mockResolvedValueOnce({
+      ...getSokoBotVersion("cmo-v24"),
+      deferredTools: true,
+    });
+    authorizeMock.mockResolvedValueOnce({
+      turn: {
+        id: claims.turnId,
+        versionId: "cmo-v24",
+        source: "CHAT",
+        chainDepth: 0,
+      },
+      grant: {
+        capabilities: [
+          "search_exa",
+          "web_fetch",
+          "save_brand_brain",
+          "create_newsletter_issue",
+        ],
+      },
+    });
+    getContextMock.mockResolvedValueOnce({
+      version: {
+        id: "cmo-v24",
+        name: "cmo-v24",
+        systemPrompt: "You are Cuso.",
+      },
+      packet: { actor: { name: "Owner" }, memory: { version: 1 } },
+    });
+    storedTurnMock.mockResolvedValueOnce({
+      userMessage: "Onboard this brand",
+      createdAt: new Date(),
+      deadlineAt: new Date(Date.now() + 60_000),
+      parentTurnId: null,
+      sokoBotId: "bot_1",
+      source: "CHAT",
+      versionId: "cmo-v24",
+    });
+
+    const start = await startSandboxTurn(claims);
+    expect(start.system).toContain("# Deferred tools");
+    expect(start.system).toContain("- save_brand_brain:");
+    expect(start.partSystem).toBeDefined();
+    expect(start.partSystem).toContain("You are Cuso.");
+    expect(start.partSystem).not.toContain("# Deferred tools");
+    expect(start.partSystem).not.toContain("find_tool");
+    expect(start.partSystem).not.toContain("call_tool");
+    expect(start.deferredTools?.deferred).toContain("save_brand_brain");
   });
 
   it("marks the 409 of a turn that is no longer active, so the runner stops", async () => {
@@ -695,6 +754,196 @@ describe("sandbox turn service", () => {
     expect(simple.openai).toEqual({ reasoningEffort: "low" });
     expect(complex.openai).toBeUndefined();
     expect(scheduled.openai).toBeUndefined();
+  });
+
+  it("sets OpenAI parallelToolCalls only when version.parallelReads is true on an OpenAI model", async () => {
+    const { resolveRunnableSokoBotVersion } = await import(
+      "@/services/soko-bot-version.service"
+    );
+    const resolveMock = vi.mocked(resolveRunnableSokoBotVersion);
+    fetchMock.mockImplementation(async () => gatewayAnswer());
+    authorizeMock.mockResolvedValue({
+      turn: { id: claims.turnId, versionId: "v37" },
+      grant: { capabilities: [] },
+      complexity: "COMPLEX",
+    });
+
+    resolveMock
+      .mockResolvedValueOnce({
+        model: "openai/gpt-6-luna",
+        inferenceRegion: undefined,
+        skills: [],
+        parallelReads: true,
+      } as never)
+      .mockResolvedValueOnce({
+        model: "openai/gpt-6-luna",
+        inferenceRegion: undefined,
+        skills: [],
+      } as never)
+      .mockResolvedValueOnce({
+        model: "google/gemini-3.6-flash",
+        inferenceRegion: "eu",
+        skills: [],
+        parallelReads: true,
+      } as never);
+
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "openai/gpt-6-luna" }),
+    );
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "openai/gpt-6-luna" }),
+    );
+    await proxySandboxModelCall(
+      claims,
+      modelRequest({ "ai-language-model-id": "google/gemini-3.6-flash" }),
+    );
+
+    const [flaggedOpenAi, unflaggedOpenAi, flaggedGemini] =
+      fetchMock.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)).providerOptions,
+      );
+    expect(flaggedOpenAi.openai).toEqual({ parallelToolCalls: true });
+    expect(unflaggedOpenAi.openai).toBeUndefined();
+    expect(flaggedGemini.openai).toBeUndefined();
+  });
+
+  it("records agent toolCallCount on step.completed and omits it on provider-executed web_search steps", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-call",
+            toolCallId: "c1",
+            toolName: "list_tasks",
+            input: "{}",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c2",
+            toolName: "list_files",
+            input: "{}",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c3",
+            toolName: "provider_helper",
+            input: "{}",
+            providerExecuted: true,
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(gatewayAnswer([]))
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-call",
+            toolCallId: "search_1",
+            toolName: "web_search",
+            input: "{}",
+          },
+          {
+            type: "tool-result",
+            toolCallId: "search_1",
+            toolName: "web_search",
+            result: {},
+          },
+        ]),
+      );
+
+    await proxySandboxModelCall(claims, modelRequest());
+    await proxySandboxModelCall(claims, modelRequest());
+    await proxySandboxModelCall(claims, modelRequest());
+
+    const completed = events().filter(
+      (event) => event.type === "step.completed",
+    );
+    expect(completed).toHaveLength(3);
+    expect(completed[0]?.data.modelId).toBe("google/gemini-3.6-flash");
+    expect(completed[0]?.data.toolCallCount).toBe(2);
+    expect(completed[1]?.data.modelId).toBe("google/gemini-3.6-flash");
+    expect(completed[1]?.data.toolCallCount).toBe(0);
+    expect(completed[2]?.data.modelId).toBe("web_search");
+    expect(completed[2]?.data.toolCallCount).toBeUndefined();
+    expect(
+      modelCallCreateMock.mock.calls.map(([arg]) => arg.data.role),
+    ).toEqual(["agent", "agent", "search"]);
+  });
+
+  it("counts Core web_search alongside list_tasks as an agent step and preserves mixed provider-search steps", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-input-start",
+            id: "c1",
+            toolName: "web_search",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c1",
+            toolName: "web_search",
+            input: JSON.stringify({ query: "sokosumi" }),
+          },
+          {
+            type: "tool-input-start",
+            id: "c2",
+            toolName: "list_tasks",
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c2",
+            toolName: "list_tasks",
+            input: "{}",
+          },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        gatewayAnswer([
+          {
+            type: "tool-call",
+            toolCallId: "provider_search_1",
+            toolName: "web_search",
+            input: JSON.stringify({ query: "sokosumi" }),
+            providerExecuted: true,
+          },
+          {
+            type: "tool-result",
+            toolCallId: "provider_search_1",
+            toolName: "web_search",
+            result: { results: [] },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "c3",
+            toolName: "list_tasks",
+            input: "{}",
+          },
+        ]),
+      );
+
+    await proxySandboxModelCall(claims, modelRequest());
+    expect(
+      events().some((event) => event.type === "sandbox.untrusted_input"),
+    ).toBe(false);
+
+    await proxySandboxModelCall(claims, modelRequest());
+
+    const completed = events().filter(
+      (event) => event.type === "step.completed",
+    );
+    expect(completed).toHaveLength(2);
+    expect(completed[0]?.data.modelId).toBe("google/gemini-3.6-flash");
+    expect(completed[0]?.data.toolCallCount).toBe(2);
+    expect(completed[1]?.data.modelId).toBe("google/gemini-3.6-flash");
+    expect(completed[1]?.data.toolCallCount).toBe(1);
+    expect(
+      modelCallCreateMock.mock.calls.map(([arg]) => arg.data.role),
+    ).toEqual(["agent", "agent"]);
+    expect(events().map((event) => event.type)).toContain(
+      "sandbox.untrusted_input",
+    );
   });
 
   it("marks the turn once the Gateway ran a web search", async () => {

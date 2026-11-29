@@ -8,7 +8,7 @@ import { TaskTitleHeading } from "./task-title-heading";
 // heading makes screen readers read the task name on every open.
 describe("TaskTitleHeading", () => {
   it("focuses the task heading when the task opens", () => {
-    render(<TaskTitleHeading taskId="task-1" title="Spring menu" />);
+    render(<TaskTitleHeading focusKey="task-1" title="Spring menu" />);
     const heading = screen.getByRole("heading", {
       level: 1,
       name: "Spring menu",
@@ -19,7 +19,7 @@ describe("TaskTitleHeading", () => {
 
   // A keyboard user who opens a task with Enter must still see where focus is.
   it("keeps a visible focus ring for keyboard users", () => {
-    render(<TaskTitleHeading taskId="task-1" title="Spring menu" />);
+    render(<TaskTitleHeading focusKey="task-1" title="Spring menu" />);
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading).not.toHaveClass("outline-none");
     expect(heading).toHaveClass(
@@ -33,7 +33,7 @@ describe("TaskTitleHeading", () => {
   it("does not take focus back when the same task re-renders", () => {
     const { rerender } = render(
       <>
-        <TaskTitleHeading taskId="task-1" title="Spring menu" />
+        <TaskTitleHeading focusKey="task-1" title="Spring menu" />
         <button type="button">Status</button>
       </>,
     );
@@ -41,7 +41,7 @@ describe("TaskTitleHeading", () => {
     status.focus();
     rerender(
       <>
-        <TaskTitleHeading taskId="task-1" title="Spring menu, renamed" />
+        <TaskTitleHeading focusKey="task-1" title="Spring menu, renamed" />
         <button type="button">Status</button>
       </>,
     );
@@ -51,14 +51,14 @@ describe("TaskTitleHeading", () => {
   it("focuses the heading again when another task opens", () => {
     const { rerender } = render(
       <>
-        <TaskTitleHeading taskId="task-1" title="Spring menu" />
+        <TaskTitleHeading focusKey="task-1" title="Spring menu" />
         <button type="button">Status</button>
       </>,
     );
     screen.getByRole("button", { name: "Status" }).focus();
     rerender(
       <>
-        <TaskTitleHeading taskId="task-2" title="Autumn shoot" />
+        <TaskTitleHeading focusKey="task-2" title="Autumn shoot" />
         <button type="button">Status</button>
       </>,
     );
@@ -83,7 +83,7 @@ describe("TaskTitleHeading", () => {
     rerender(
       <>
         {other}
-        <TaskTitleHeading taskId="task-1" title="Spring menu" />
+        <TaskTitleHeading focusKey="task-1" title="Spring menu" />
       </>,
     );
     expect(target).toHaveFocus();
@@ -109,7 +109,7 @@ describe("TaskTitleHeading", () => {
       const { TaskTitleHeading: Heading } = await import(
         "./task-title-heading"
       );
-      render(<Heading taskId="task-1" title="Spring menu" />);
+      render(<Heading focusKey="task-1" title="Spring menu" />);
       expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
     });
 
@@ -120,9 +120,9 @@ describe("TaskTitleHeading", () => {
         "./task-title-heading"
       );
       const { rerender } = render(
-        <Heading taskId="task-1" title="Spring menu" />,
+        <Heading focusKey="task-1" title="Spring menu" />,
       );
-      rerender(<Heading taskId="task-2" title="Autumn shoot" />);
+      rerender(<Heading focusKey="task-2" title="Autumn shoot" />);
       expect(
         screen.getByRole("heading", { name: "Autumn shoot" }),
       ).toHaveFocus();
@@ -134,8 +134,17 @@ describe("TaskTitleHeading", () => {
       const { TaskTitleHeading: Heading } = await import(
         "./task-title-heading"
       );
-      render(<Heading taskId="task-1" title="Spring menu" />);
+      render(<Heading focusKey="task-1" title="Spring menu" />);
       expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
     });
+  });
+
+  it("takes extra classes, so the board can keep its heading for screen readers only", () => {
+    render(
+      <TaskTitleHeading focusKey="tasks" title="Tasks" className="sr-only" />,
+    );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Tasks" }),
+    ).toHaveClass("sr-only");
   });
 });

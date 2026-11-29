@@ -202,7 +202,9 @@ function TaskEditForm({
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col gap-4 border-t px-6 py-5 md:px-8">
-            {/* A textarea that grows, so a long title wraps on a phone instead of being cut off. */}
+            {/* A textarea that grows, so a long title wraps on a phone instead of being cut off.
+            Focus is a form-field border (DESIGN.md). Padding keeps it clear of the
+            glyphs; the negative margin keeps the text aligned with the details. */}
             <textarea
               id="task-name"
               rows={1}
@@ -223,7 +225,7 @@ function TaskEditForm({
                   event.preventDefault();
                 }
               }}
-              className="block w-full field-sizing-content resize-none border-0 bg-transparent p-0 text-xl leading-tight font-semibold tracking-tight outline-none shadow-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              className="-mx-2 -my-1 block w-[calc(100%+1rem)] field-sizing-content resize-none rounded-md border-2 border-transparent bg-transparent px-1.5 py-0.5 text-xl leading-tight font-semibold tracking-tight outline-none shadow-none placeholder:text-muted-foreground focus-visible:border-ring"
             />
 
             {/* Never shorter than the editor's own minimum: on a phone the
@@ -241,6 +243,9 @@ function TaskEditForm({
               >
                 <FileUploadDropzone
                   noClick
+                  // The editor inside takes focus; a focusable drop zone was a
+                  // dead Tab stop between the title and the details.
+                  tabIndex={-1}
                   className="data-dragging:bg-card-background min-h-0 w-full flex-1 items-stretch justify-start border-0 p-0 hover:bg-transparent"
                 >
                   <MarkdownEditor
@@ -262,6 +267,7 @@ function TaskEditForm({
                       type="button"
                       className="sr-only"
                       aria-label={labels.uploadFile}
+                      tabIndex={-1}
                     >
                       {labels.uploadFile}
                     </button>

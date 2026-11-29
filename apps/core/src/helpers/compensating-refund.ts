@@ -1,6 +1,8 @@
 import { CreditBucketReferenceType, type Prisma } from "@sokosumi/database";
+import { v7 as uuidv7 } from "uuid";
 
 import { writeOffUnlessLiveCuso } from "@/helpers/cuso-project-credits";
+import { networkUsesSharedSchema } from "@/lib/db/network-scope";
 
 export interface CompensatingRefundInput {
   /** Positive cents. Callers already negated the debit. */
@@ -86,14 +88,20 @@ export async function createCompensatingRefund(
   const isOrg = input.organizationId != null;
   const userId = isOrg ? null : input.actorUserId;
   const ids: string[] = [];
+  // On the split layout a write-off in this transaction mints its rows' ids
+  // with `uuidv7()` (`writeOff`): the refund's come from the same monotonic
+  // generator, so in one millisecond they still sort in write order.
+  const mintsIds = !networkUsesSharedSchema();
   for (const [index, { projectId, amount }] of parts.entries()) {
     const refund = await tx.transaction.create({
       data: {
+        ...(mintsIds && { id: uuidv7() }),
         amount,
         organizationId: input.organizationId,
         userId,
         sourceCreditBucket: {
           create: {
+            ...(mintsIds && { id: uuidv7() }),
             amount,
             referenceId: refundPartReferenceId(
               input.referenceId,

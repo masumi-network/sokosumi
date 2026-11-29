@@ -109,7 +109,11 @@ export function ViewModeSwitch({
         </Button>
       </PopoverTrigger>
       {isClient ? (
-        <PopoverContent align="end" className="w-60 space-y-4 p-4">
+        <PopoverContent
+          align="end"
+          className="w-60 space-y-4 p-4"
+          aria-label={labels.button}
+        >
           <div className="space-y-2.5">
             <p className="text-sm font-medium">{labels.layout}</p>
             <ToggleGroup
@@ -117,6 +121,7 @@ export function ViewModeSwitch({
               value={value}
               onValueChange={handleChange}
               className="grid w-full grid-cols-2"
+              aria-label={labels.layout}
             >
               <PopoverClose asChild>
                 <ToggleGroupItem
@@ -152,6 +157,7 @@ export function ViewModeSwitch({
               value={density}
               onValueChange={handleDensityChange}
               className="grid w-full grid-cols-2"
+              aria-label={labels.density}
             >
               <PopoverClose asChild>
                 <ToggleGroupItem

@@ -304,6 +304,26 @@ for (const { name, ...viewport } of PROJECTS) {
         .getByRole("button", { name: `${BOT} (Soko Bot)`, exact: true })
         .first()
         .waitFor();
+      // The room header shows who the Direct is with at every width, as the
+      // sidebar row does, not a generic chat icon.
+      const face = page
+        .locator("[data-testid=room-title-face]:visible")
+        .first();
+      await face.waitFor();
+      // The face fills its mark box and never spills toward the title.
+      const fits = await face.evaluate((mark) => {
+        const box = mark.getBoundingClientRect();
+        const img = mark.querySelector("[data-slot=avatar]");
+        const r = img?.getBoundingClientRect();
+        return (
+          !!r &&
+          r.left >= box.left - 0.5 &&
+          r.right <= box.right + 0.5 &&
+          r.top >= box.top - 0.5 &&
+          r.bottom <= box.bottom + 0.5
+        );
+      });
+      assert.ok(fits, "the header face fits inside its mark box");
       const banner = page.getByRole("banner");
       const globalSearch = banner.getByRole("button", {
         name: "Search",
@@ -356,16 +376,37 @@ for (const { name, ...viewport } of PROJECTS) {
         path: `${RESULTS_DIR}onboarding-${name}-5-home.png`,
       });
       // Every composer tool shows: on a phone Home's padding once pushed
-      // "Add a skill" out of the toolbar's visible width.
-      const skillShown = await saved
-        .getByRole("main")
-        .getByRole("button", { name: "Add a skill" })
-        .evaluate((button) => {
-          const bar = button.parentElement?.getBoundingClientRect();
-          const box = button.getBoundingClientRect();
-          return !!bar && box.left >= bar.left && box.right <= bar.right + 1;
-        });
-      assert.ok(skillShown, "Add a skill shows inside the composer toolbar");
+      // "Add a skill" out of the toolbar's visible width. On a phone the
+      // tools sit behind "More composer options" now (#8539), in its dialog.
+      const moreOptions =
+        viewport.width < 768
+          ? saved
+              .getByRole("main")
+              .getByRole("button", { name: "More composer options" })
+          : null;
+      await moreOptions?.click();
+      const skill = (
+        moreOptions
+          ? saved.getByRole("dialog", { name: "More composer options" })
+          : saved.getByRole("main")
+      ).getByRole("button", { name: "Add a skill" });
+      // Visible, with a real box: a zero-size button would sit "inside" a
+      // zero-size bar too.
+      await skill.waitFor({ state: "visible" });
+      const skillShown = await skill.evaluate((button) => {
+        const bar = button.parentElement?.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return (
+          !!bar &&
+          box.width > 0 &&
+          box.height > 0 &&
+          bar.width > 0 &&
+          box.left >= bar.left &&
+          box.right <= bar.right + 1
+        );
+      });
+      assert.ok(skillShown, "Add a skill shows inside the composer's tools");
+      if (moreOptions) await saved.keyboard.press("Escape");
       const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
       if (viewport.width >= 768 && (await showSidebar.isVisible())) {
         // With the sidebar folded, the rail's workspace button is a face

@@ -2,6 +2,7 @@ import { TaskStatus } from "@sokosumi/database";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthVariables } from "@/middleware/auth";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 
 import mountPostTaskJob from "./post";
@@ -33,6 +34,9 @@ vi.mock("@/types/job", () => ({
   flattenJob: flattenJobMock,
 }));
 
+/** The request's scope, told apart by identity. */
+const REQUEST_SCOPE = testNetworkScope();
+
 describe("POST /tasks/{id}/jobs", () => {
   function createApp(authContext: AuthVariables["authContext"]) {
     const app = new OpenAPIHonoWithAuth();
@@ -40,6 +44,7 @@ describe("POST /tasks/{id}/jobs", () => {
     app.use("*", async (c, next) => {
       c.set("isAuthenticated", true);
       c.set("authContext", authContext);
+      c.set("networkScope", REQUEST_SCOPE);
 
       return await next();
     });
@@ -153,6 +158,10 @@ describe("POST /tasks/{id}/jobs", () => {
         },
         creator: { kind: "coworker", coworkerId: "cow_123" },
       }),
+    );
+    // The request's own Network, not one the route names.
+    expect(createAgentJobForUserMock.mock.calls[0]?.[0].scope).toBe(
+      REQUEST_SCOPE,
     );
   });
 

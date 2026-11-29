@@ -127,4 +127,24 @@ describe("useTaskTitleHeadingFocus", () => {
 
     unmount();
   });
+
+  it.each(["/tasks", "/tasks/archived", "/tasks/archived/task-1"])(
+    "skips the first heading on a fresh load of %s",
+    async (path) => {
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+        { name: `https://app.test${path}` } as PerformanceEntry,
+      ]);
+      vi.resetModules();
+      const { useTaskTitleHeadingFocus } = await import(
+        "./use-task-title-heading-focus"
+      );
+      const HeadingHarness = createHarness(useTaskTitleHeadingFocus);
+
+      const { unmount } = render(<HeadingHarness taskId="task-1" />);
+      expect(
+        screen.getByRole("heading", { name: "Title task-1" }),
+      ).not.toHaveFocus();
+      unmount();
+    },
+  );
 });

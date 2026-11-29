@@ -7909,9 +7909,16 @@ export const EvalRunSchema = {
         models: {
             type: 'object',
             additionalProperties: {
-                type: [
-                    'string',
-                    'null'
+                anyOf: [
+                    {
+                        type: 'string'
+                    },
+                    {
+                        type: 'boolean'
+                    },
+                    {
+                        type: 'null'
+                    }
                 ]
             }
         }

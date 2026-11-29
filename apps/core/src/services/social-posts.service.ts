@@ -343,6 +343,10 @@ export interface UpdateSocialPostInput
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Refuse editing a SCHEDULED post if its slot is already due/missing or retry-delayed (prevents resetting scheduledAt to now or moving quotes). */
+  forbidOverdueScheduledReset?: boolean;
+  /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
+  allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -923,6 +927,16 @@ export class MonthPostsChangedError extends Error {
     super(
       "Another post of this month changed while this edit was checked: send it again, and its words are checked against the new ones.",
     );
+  }
+}
+
+/** A tainted in-place edit cannot reset an overdue or retry-delayed scheduled slot to now. */
+export class OverdueScheduledPostResetError extends Error {
+  constructor() {
+    super(
+      "Scheduled post is already due or awaiting retry; reschedule to a future time instead of resetting its slot.",
+    );
+    this.name = "OverdueScheduledPostResetError";
   }
 }
 
@@ -1927,6 +1941,19 @@ export async function updateSocialPost(
   requireRevision(post, input.revision);
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
+  const now = new Date();
+  if (
+    input.forbidOverdueScheduledReset &&
+    !repairingDisabledPost &&
+    post.status === "SCHEDULED" &&
+    !input.scheduledAt &&
+    (!post.scheduledAt ||
+      post.scheduledAt.getTime() <= now.getTime() ||
+      post.nextAttemptAt !== null)
+  ) {
+    throw new OverdueScheduledPostResetError();
+  }
+
   const data: Prisma.SocialPostUncheckedUpdateManyInput = repairingDisabledPost
     ? {
         status: "DRAFT",
@@ -1945,8 +1972,8 @@ export async function updateSocialPost(
           attemptCount: 0,
           nextAttemptAt: null,
           // Past-due + attemptCount 0 is marked MISSED. Keep the slot due now.
-          ...(post.scheduledAt && post.scheduledAt.getTime() < Date.now()
-            ? { scheduledAt: new Date() }
+          ...(post.scheduledAt && post.scheduledAt.getTime() < now.getTime()
+            ? { scheduledAt: now }
             : {}),
         }
       : post.status === "FAILED" || post.status === "MISSED"
@@ -2146,10 +2173,19 @@ export async function updateSocialPost(
             : post.scheduledAt,
       },
       tx,
-      input.expectedQuoteRevisions || input.onMovedQuotes
+      input.expectedQuoteRevisions ||
+        input.onMovedQuotes ||
+        input.allowedQuoteStatuses
         ? {
-            expectedQuoteRevisions: input.expectedQuoteRevisions,
-            onMoved: (audit) => quoteAudits.push(audit),
+            ...(input.expectedQuoteRevisions
+              ? { expectedQuoteRevisions: input.expectedQuoteRevisions }
+              : {}),
+            ...(input.onMovedQuotes
+              ? { onMoved: (audit) => quoteAudits.push(audit) }
+              : {}),
+            ...(input.allowedQuoteStatuses
+              ? { allowedStatuses: input.allowedQuoteStatuses }
+              : {}),
           }
         : undefined,
     );

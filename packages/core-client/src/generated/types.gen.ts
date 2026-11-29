@@ -1906,7 +1906,7 @@ export type EvalRun = {
     label: string | null;
     startedByUserId: string | null;
     models: {
-        [key: string]: string | null;
+        [key: string]: string | boolean | null;
     };
 };
 
@@ -30245,6 +30245,21 @@ export type PostAgentsByIdJobsErrors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -116339,6 +116354,21 @@ export type PostTasksByIdJobsErrors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;

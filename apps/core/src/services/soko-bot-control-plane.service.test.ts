@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  getSokoBotVersion,
   isSokoBotAnnouncementCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
@@ -21,12 +22,14 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import { recordCoreError } from "@/lib/evlog";
 import { buildActionResponse } from "@/lib/soko-bot/action-response";
 import { loadClassificationContext } from "@/lib/soko-bot/classification-context";
+import { CMO_CLASSIFIER_VERSION } from "@/lib/soko-bot/classifier";
 import {
   deliverSokoBotTurnOutbox,
   enqueueSokoBotDelivery,
 } from "@/services/soko-bot-delivery.service";
 import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service";
 import * as proactive from "@/services/soko-bot-proactive.service";
+import * as versionService from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
 import { expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
@@ -1384,6 +1387,175 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(capabilities).toContain("run_integration_tool");
     expect(capabilities).not.toContain("search_inbox");
     expect(capabilities).not.toContain("send_email_draft");
+  });
+
+  it("enables CMO-aware Jev routing only when version.cmoRouting is true and preserves CLARIFY telemetry on SokoBotTurn", async () => {
+    jevEvaluate.mockClear();
+    jevEvaluate.mockResolvedValue(jevRoute("CLARIFY"));
+    const cmoRoutingVersion = {
+      ...getSokoBotVersion("cmo-v25"),
+      id: "cmo-v25-r11a-test",
+      cmoRouting: true as const,
+    };
+    const spy = vi
+      .spyOn(versionService, "resolveRunnableSokoBotVersion")
+      .mockResolvedValue(cmoRoutingVersion);
+    onTestFinished(() => spy.mockRestore());
+
+    botFindFirstMock.mockResolvedValue(
+      adminBot({ versionId: cmoRoutingVersion.id }),
+    );
+    botFindUniqueMock.mockResolvedValue(
+      adminBot({ versionId: cmoRoutingVersion.id }),
+    );
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "cmo-r11a-turn",
+      leaseToken: "cmo-r11a-lease",
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "cmo-r11a-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    await new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo-r11a-client",
+      message: "What if we tried short videos next month?",
+    });
+
+    const jevCall = jevEvaluate.mock.calls.at(-1)?.[0] as {
+      questions?: { route?: { instructions?: string } };
+    };
+    expect(jevCall?.questions?.route?.instructions).toContain(
+      "Chief Marketing Officer",
+    );
+    const createdData = turnCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(createdData?.route).toBe("CLARIFY");
+    expect(createdData?.classifierVersion).toBe(CMO_CLASSIFIER_VERSION);
+    expect(createdData?.classification).toMatchObject({ route: "CLARIFY" });
+  });
+
+  it("runs direct Cuso owner chat turns on strongModel only when strongOwnerChat is enabled", async () => {
+    const baseCmo = getSokoBotVersion("cmo-v25");
+    const flaggedCmo = { ...baseCmo, strongOwnerChat: true as const };
+    const startWith = async (
+      version: typeof baseCmo,
+      overrides: Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]> = {},
+      botOverrides: Record<string, unknown> = {},
+    ) => {
+      turnCreateMock.mockClear();
+      jevEvaluate.mockResolvedValue(jevRoute("CLARIFY"));
+      const bot = adminBot({ versionId: version.id, ...botOverrides });
+      botFindFirstMock.mockResolvedValue(bot);
+      botFindUniqueMock.mockResolvedValue(bot);
+      botFindUniqueOrThrowMock.mockResolvedValue(bot);
+      turnFindUniqueMock.mockResolvedValue(null);
+      turnFindFirstMock.mockResolvedValue(null);
+      turnCreateMock.mockResolvedValue({
+        id: "cmo-strong-turn",
+        leaseToken: "cmo-strong-lease",
+      });
+      const runtime = runtimeWithReset(vi.fn());
+      runtime.createSession = vi.fn().mockResolvedValue({
+        sessionId: "cmo-session",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      });
+      const builder = {
+        build: vi.fn().mockResolvedValue(builtContext()),
+      } as ContextPacketBuilder;
+      const versionSpy = vi
+        .spyOn(versionService, "resolveRunnableSokoBotVersion")
+        .mockResolvedValue(version);
+      const proactiveSpy = vi
+        .spyOn(proactive, "proactiveGate")
+        .mockResolvedValue({ ok: true, usedToday: 0, limit: 10 });
+      try {
+        await new SokoBotControlPlane(
+          runtime,
+          builder,
+          new JevTurnClassifier(),
+        ).startTurn({
+          network: "mainnet",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          clientTurnId: "cmo-strong-client",
+          message: "Use this link in our upcoming posts",
+          ...overrides,
+        });
+      } finally {
+        proactiveSpy.mockRestore();
+        versionSpy.mockRestore();
+      }
+      return turnCreateMock.mock.calls[0]?.[0]?.data;
+    };
+
+    // Flagged CMO direct owner CHAT -> promoted to strongModel with owner_chat reason.
+    expect(await startWith(flaggedCmo)).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Shared Cuso direct member CHAT (userId === askedByUserId) -> promoted too.
+    expect(
+      await startWith(
+        flaggedCmo,
+        { sokoBotId: BOT_ID, chat: { askedByUserId: "user_1" } },
+        {
+          userId: null,
+          projectId: "project_1",
+          workspace: { organizationId: "org_1" },
+        },
+      ),
+    ).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Unflagged live CMO version stays untouched on its default model.
+    expect(await startWith(baseCmo)).toMatchObject({
+      modelId: baseCmo.model,
+      modelReason: "default",
+    });
+
+    // Assistant hops, teammate asks on a personal bot, and non-CHAT turns stay default.
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByBot: true, chainDepth: 1 },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByUserId: "teammate_2" },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        source: "SCHEDULE",
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
   });
 
   it("reserves a meeting brief without adding the CMO profile's tools", async () => {

@@ -49,4 +49,26 @@ describe("ViewModeSwitch sort", () => {
 
     expect(onSortChange).toHaveBeenCalledExactlyOnceWith("priority");
   });
+
+  it("names the dialog and its layout and density groups", async () => {
+    render(
+      <ViewModeSwitch
+        value="board"
+        onChange={vi.fn()}
+        density="normal"
+        onDensityChange={vi.fn()}
+        labels={labels}
+        sort="updatedAt"
+        onSortChange={vi.fn()}
+        showSubtasks={false}
+        onShowSubtasksChange={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "View options" }));
+
+    expect(screen.getByRole("dialog", { name: "View options" })).toBeVisible();
+    expect(screen.getByRole("radiogroup", { name: "Layout" })).toBeVisible();
+    expect(screen.getByRole("radiogroup", { name: "Density" })).toBeVisible();
+  });
 });

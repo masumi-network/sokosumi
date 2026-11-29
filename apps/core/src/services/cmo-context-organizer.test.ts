@@ -523,10 +523,11 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
       for (const name of tools) expect(isSokoBotCapability(name)).toBe(true);
   });
 
-  it("names the kind's tools in the core", async () => {
+  it("names the kind's tools in the core, including post-level statistics on chat turns", async () => {
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_post_statistics");
     const context = await organizeCmoContext({
       sources: sources(),
-      turn: chat("What goes out on Friday?"),
+      turn: chat("How did last week go, and what would you change?"),
       now: NOW,
       picker: answering(0.1),
       highlights: true,
@@ -534,6 +535,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(
       (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
     ).toBe(CMO_KIND_TOOLS.chat.join(", "));
+    expect(
+      (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
+    ).toContain("list_social_post_statistics");
   });
 
   it("gives a question short save tools and a change request the full ones", async () => {
