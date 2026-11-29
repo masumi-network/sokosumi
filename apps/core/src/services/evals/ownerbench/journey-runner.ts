@@ -4,7 +4,10 @@ import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
-import { setEvalCoworkerScript } from "@/lib/evals/fake-coworker";
+import {
+  EVAL_COWORKER_MODEL_ID,
+  setEvalCoworkerScript,
+} from "@/lib/evals/fake-coworker";
 import { recordCoreWarning } from "@/lib/evlog";
 import { localChatGptPlanEnabled } from "@/lib/local-chatgpt-plan";
 import { DETACHED_SOKO_BOT_NETWORK } from "@/lib/network";
@@ -52,6 +55,7 @@ import {
   journeyRoomLog,
   judgeJourneyChain,
 } from "./per-item-judge";
+import { pricedUsd, tokenPrice } from "./token-prices";
 
 /** A wait on a chat reply or an app nobody will connect ends after this much quiet. */
 const QUIET_MS = 90_000;
@@ -1375,7 +1379,7 @@ export function journeyRuntime(): { adapter: string; models: string } {
 export async function journeyTokens(turnIds: readonly string[]) {
   const turns = await withDescendants(turnIds);
   const where = { turnId: { in: turns.map((turn) => turn.id) } };
-  const [sum, usageFree] = await Promise.all([
+  const [sum, usageFree, byModel] = await Promise.all([
     prisma.sokoBotModelCall.aggregate({
       where,
       _sum: { inputTokens: true, cacheReadTokens: true, outputTokens: true },
@@ -1383,19 +1387,49 @@ export async function journeyTokens(turnIds: readonly string[]) {
     }),
     // A model call that answered without reporting usage records 0 tokens:
     // no measurement, so it can't pull the journey's cost down. (Local
-    // embeddings run in process and have no usage to report.)
+    // embeddings and the eval world's fake Coworker run in process and have
+    // no usage to report.)
     prisma.sokoBotModelCall.count({
       where: {
         ...where,
         failed: false,
         inputTokens: 0,
         role: { not: "embedding" },
+        requestedModel: { not: EVAL_COWORKER_MODEL_ID },
+      },
+    }),
+    // Every model, embeddings included: an in-process embedding reports no
+    // tokens and is skipped below, but measured embedding usage needs a price.
+    prisma.sokoBotModelCall.groupBy({
+      by: ["requestedModel"],
+      where,
+      _sum: {
+        inputTokens: true,
+        cacheReadTokens: true,
+        cacheWriteTokens: true,
+        outputTokens: true,
       },
     }),
   ]);
   const inputTokens = sum._sum.inputTokens ?? 0;
   // No model call measured is no measurement, not a cheap journey.
   const measured = sum._count._all > 0 && turns.length > 0 && usageFree === 0;
+  // B6: list-price cost, so cache hits and output count by what they cost.
+  // A model with tokens but no price leaves the journey unpriced.
+  let pricedUsdTotal = 0;
+  let priced = measured;
+  for (const group of byModel) {
+    const tokens = {
+      inputTokens: group._sum.inputTokens ?? 0,
+      cacheReadTokens: group._sum.cacheReadTokens ?? 0,
+      cacheWriteTokens: group._sum.cacheWriteTokens ?? 0,
+      outputTokens: group._sum.outputTokens ?? 0,
+    };
+    if (tokens.inputTokens + tokens.outputTokens === 0) continue;
+    const price = tokenPrice(group.requestedModel);
+    if (!price) priced = false;
+    else pricedUsdTotal += pricedUsd(price, tokens);
+  }
   return {
     inputTokens,
     cachedInputTokens: sum._sum.cacheReadTokens ?? 0,
@@ -1405,6 +1439,9 @@ export async function journeyTokens(turnIds: readonly string[]) {
     inputTokensPerTurn: measured
       ? Math.round(inputTokens / turns.length)
       : null,
+    /** List-price USD of all the journey's tokens (B6), or null when unpriced. */
+    pricedUsd: priced ? pricedUsdTotal : null,
+    pricedUsdPerTurn: priced ? pricedUsdTotal / turns.length : null,
   };
 }
 
@@ -1601,16 +1638,6 @@ async function journeyOutcome(
     turnIds.length > 0,
     judge?.verdict ?? null,
   );
-  if (status === "ERROR")
-    return {
-      status,
-      checks,
-      output: { journey: journey.id, score, steps: state.steps },
-      error:
-        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
-      turnIds,
-    };
-  const passed = status === "PASSED";
   const totals = {
     turns: turnIds.length,
     toolCalls: state.steps.reduce(
@@ -1629,23 +1656,36 @@ async function journeyOutcome(
     ),
     ...(await journeyTokens(turnIds)),
   };
+  const baseOutput = {
+    journey: journey.id,
+    level: journey.level,
+    runtime: journeyRuntime(),
+    jev: journeyJev(state),
+    score,
+    totals,
+    answer: state.steps.at(-1)?.answer ?? null,
+    steps: state.steps,
+  };
+  if (status === "ERROR")
+    return {
+      status,
+      checks,
+      output: baseOutput,
+      error:
+        "The judge was unavailable, so the journey is unscored: neither a pass nor a regression",
+      turnIds,
+    };
+  const passed = status === "PASSED";
   return {
     status: passed ? "PASSED" : "FAILED",
     checks,
     judge: judge?.verdict ?? null,
     judgeModel: judge?.model ?? null,
     output: {
-      journey: journey.id,
-      level: journey.level,
-      runtime: journeyRuntime(),
-      jev: journeyJev(state),
+      ...baseOutput,
       ...(judge?.judgeMode === "per-item"
         ? { judgeMode: "per-item", judgeItems: judge.judgeItems ?? [] }
         : {}),
-      score,
-      totals,
-      answer: state.steps.at(-1)?.answer ?? null,
-      steps: state.steps,
     },
     turnIds,
   };

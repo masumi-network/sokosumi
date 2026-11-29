@@ -227,6 +227,25 @@ describe("eval-world email", () => {
     expect(emailsCancelMock).toHaveBeenCalledWith("email_1");
   });
 
+  it("reuses the simulated receipt for an explicitly keyed retry", async () => {
+    const { sendEmail } = await import("./email.client");
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    await runInEvalWorld("ws-eval", async () => {
+      const first = {
+        ...email("member@example.org"),
+        idempotencyKey: "delivery-1",
+      };
+      const receipt = await sendEmail(first);
+      expect(await sendEmail({ ...first, subject: "Re-rendered" })).toEqual(
+        receipt,
+      );
+      expect(
+        await sendEmail({ ...first, idempotencyKey: "delivery-2" }),
+      ).not.toEqual(receipt);
+    });
+    expect(resendConstructorMock).not.toHaveBeenCalled();
+  });
+
   it("during a registered eval lane's turn, hands nothing to Resend", async () => {
     const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
     const { sendEmail, sendEmails, cancelEmail } = await import(

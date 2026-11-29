@@ -90,6 +90,7 @@ vi.mock("./jev", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./jev")>()),
   evaluateWithJev: () => Promise.reject(new Error("No Jev in tests")),
 }));
+vi.mock("./action-response", { spy: true });
 vi.mock("./active-background-runs", () => ({
   withActiveBackgroundRuns: activeRunsMock,
 }));
@@ -109,14 +110,16 @@ vi.mock("@/services/soko-bot-runtime.service", () => ({
   },
 }));
 
+import { getSokoBotVersion } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
+import * as versionService from "@/services/soko-bot-version.service";
 import {
   FOREGROUND_TIME_UP_PROMPT,
   KEEP_GOING_PROMPT,
   TIME_UP_PROMPT,
 } from "@/soko-bot-runner/rounds";
 import { expectCoreLog } from "@/test/core-log";
-import { REPLY_CHECK_NOTES } from "./action-response";
+import { buildActionResponse, REPLY_CHECK_NOTES } from "./action-response";
 import * as evaluation from "./evaluation-dispatch";
 import { InProcessSokoBotRuntime } from "./in-process-runtime";
 import { sokoBotRegionMiddleware } from "./model-policy";
@@ -185,6 +188,12 @@ describe("InProcessSokoBotRuntime", () => {
   it("runs the turn and records the events the drain settles on", async () => {
     // The canned reply claims a delegation no receipt backs, so it is held.
     claimsActionMock.mockResolvedValueOnce(true);
+    const scope = { network: "preprod" };
+    authorizeMock.mockResolvedValueOnce({
+      turn: { id: TURN_ID, versionId: "v11" },
+      grant: { capabilities: ["create_task"] },
+      scope,
+    });
     const withheld = expectCoreLog(
       "warn",
       "Cut a Soko Bot reply's claim of an unconfirmed change",
@@ -203,6 +212,7 @@ describe("InProcessSokoBotRuntime", () => {
     await Promise.all(pendingTurns);
 
     expect(ref.runtimeVersion).toBe("in-process-1");
+    expect(vi.mocked(buildActionResponse).mock.calls[0]?.[0]).toBe(scope);
     expect(recordedEvents().map((event) => event.type)).toEqual([
       "session.started",
       "turn.started",
@@ -368,6 +378,90 @@ describe("InProcessSokoBotRuntime", () => {
     expect(
       recordedEvents().filter((event) => event.type === "step.started"),
     ).toHaveLength(3);
+  });
+
+  it("gives a deferred-tools Cuso onboarding part the pre-index system prompt and direct save_brand_brain", async () => {
+    const versionSpy = vi
+      .spyOn(versionService, "resolveRunnableSokoBotVersion")
+      .mockResolvedValue({
+        ...getSokoBotVersion("cmo-v24"),
+        deferredTools: true,
+      });
+    try {
+      authorizeMock.mockResolvedValue({
+        turn: {
+          id: TURN_ID,
+          versionId: "cmo-v24",
+          source: "CHAT",
+          chainDepth: 0,
+        },
+        grant: {
+          capabilities: [
+            "search_exa",
+            "web_fetch",
+            "save_brand_brain",
+            "create_newsletter_issue",
+          ],
+        },
+      });
+      getContextMock.mockResolvedValue({
+        version: {
+          id: "cmo-v24",
+          name: "cmo-v24 test",
+          systemPrompt: "You are Cuso.",
+        },
+        packet: { memory: { version: 1 } },
+      });
+      cmoTurnPartsMock.mockResolvedValue([
+        {
+          key: "brand-brain",
+          title: "Brand Brain",
+          message: "Read the site and save essentials",
+          tools: ["web_fetch", "save_brand_brain"],
+        },
+      ]);
+      streamModelCallMock.mockImplementation(async (options) => {
+        const message = options.messages[0].content as string;
+        return {
+          text: message.includes("Read the site")
+            ? "Saved brand essentials."
+            : "Onboarding complete.",
+          finishReason: "stop",
+          steps: [],
+          responseMessages: [],
+        };
+      });
+
+      await new InProcessSokoBotRuntime().createSession({
+        sessionId: null,
+        turnId: TURN_ID,
+        message: "Onboard this brand",
+        userId: "user_1",
+        sokoBotId: "bot_1",
+        workspaceId: "workspace_1",
+      });
+      await Promise.all(pendingTurns);
+
+      const calls = streamModelCallMock.mock.calls.map((call) => call[0]);
+      expect(calls).toHaveLength(2);
+      // Part call: pre-index system prompt + direct save_brand_brain, no wrappers.
+      expect(calls[0].system).toContain("You are Cuso.");
+      expect(calls[0].system).not.toContain("# Deferred tools");
+      expect(calls[0].system).not.toContain("find_tool");
+      expect(calls[0].system).not.toContain("call_tool");
+      expect(Object.keys(calls[0].tools).sort()).toEqual([
+        "save_brand_brain",
+        "web_fetch",
+      ]);
+      // Main turn call: deferred index in system + find_tool/call_tool wrappers.
+      expect(calls[1].system).toContain("# Deferred tools");
+      expect(calls[1].system).toContain("- save_brand_brain:");
+      expect(Object.keys(calls[1].tools)).toContain("find_tool");
+      expect(Object.keys(calls[1].tools)).toContain("call_tool");
+      expect(Object.keys(calls[1].tools)).not.toContain("save_brand_brain");
+    } finally {
+      versionSpy.mockRestore();
+    }
   });
 
   it("gives the main call no tool to pick once a part spent the turn's allowance", async () => {

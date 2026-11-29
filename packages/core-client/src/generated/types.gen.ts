@@ -4646,6 +4646,7 @@ export type ContactList = {
         lastContactOlderThanDays?: number;
         createdWithinDays?: number;
         followUpDue?: boolean;
+        hasFollowUp?: boolean;
         hasChannel?: 'EMAIL' | 'PHONE' | 'SLACK' | 'LINKEDIN' | 'X' | 'WEBSITE' | 'TELEGRAM' | 'WHATSAPP' | 'GITHUB' | 'OTHER';
         hasInteractions?: boolean;
         organization?: string;
@@ -7728,6 +7729,10 @@ export type VendorGrant = {
     requestedByUserId: string | null;
     resolvedAt: Date | null;
     resolvedById: string | null;
+    /**
+     * True only when Sokosumi granted this access itself while creating the workspace. False when a person granted it, and for grants made before Sokosumi recorded this.
+     */
+    grantedOnWorkspaceCreate: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -38940,6 +38945,7 @@ export type PostContactListsData = {
             lastContactOlderThanDays?: number;
             createdWithinDays?: number;
             followUpDue?: boolean;
+            hasFollowUp?: boolean;
             hasChannel?: 'EMAIL' | 'PHONE' | 'SLACK' | 'LINKEDIN' | 'X' | 'WEBSITE' | 'TELEGRAM' | 'WHATSAPP' | 'GITHUB' | 'OTHER';
             hasInteractions?: boolean;
             organization?: string;
@@ -39227,6 +39233,7 @@ export type PatchContactListsByIdData = {
             lastContactOlderThanDays?: number;
             createdWithinDays?: number;
             followUpDue?: boolean;
+            hasFollowUp?: boolean;
             hasChannel?: 'EMAIL' | 'PHONE' | 'SLACK' | 'LINKEDIN' | 'X' | 'WEBSITE' | 'TELEGRAM' | 'WHATSAPP' | 'GITHUB' | 'OTHER';
             hasInteractions?: boolean;
             organization?: string;
@@ -40244,6 +40251,7 @@ export type GetContactsData = {
         lastContactOlderThanDays?: number;
         createdWithinDays?: number;
         followUpDue?: 'true' | 'false';
+        hasFollowUp?: 'true' | 'false';
         hasChannel?: ContactChannelType;
         hasInteractions?: 'true' | 'false';
         /**
@@ -40565,6 +40573,7 @@ export type GetContactsExportCsvData = {
         lastContactOlderThanDays?: number;
         createdWithinDays?: number;
         followUpDue?: 'true' | 'false';
+        hasFollowUp?: 'true' | 'false';
         hasChannel?: ContactChannelType;
         hasInteractions?: 'true' | 'false';
         /**
@@ -40726,6 +40735,7 @@ export type GetContactsMapData = {
         lastContactOlderThanDays?: number;
         createdWithinDays?: number;
         followUpDue?: 'true' | 'false';
+        hasFollowUp?: 'true' | 'false';
         hasChannel?: ContactChannelType;
         hasInteractions?: 'true' | 'false';
         /**
@@ -42858,6 +42868,7 @@ export type GetContactsBreakdownData = {
         lastContactOlderThanDays?: number;
         createdWithinDays?: number;
         followUpDue?: 'true' | 'false';
+        hasFollowUp?: 'true' | 'false';
         hasChannel?: ContactChannelType;
         hasInteractions?: 'true' | 'false';
         /**

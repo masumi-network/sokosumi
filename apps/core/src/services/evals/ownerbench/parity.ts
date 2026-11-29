@@ -24,20 +24,132 @@ export function invalidRunReason(report: ParityReport): string | null {
   return null;
 }
 
+export interface ParityResult {
+  status: string;
+  turnId?: string | null;
+  judge?: unknown;
+  judgeModel?: string | null;
+  output?: unknown;
+}
+
 export interface ParityReport {
   /** The run (getEvalRunReport); older reports may lack fields. */
   run?: {
     environment?: string | null;
     status?: string | null;
     label?: string | null;
+    commitSha?: string | null;
+    models?: unknown;
   };
   cases: {
     caseId: string;
-    results: {
-      status: string;
-      output?: unknown;
-    }[];
+    results: ParityResult[];
   }[];
+}
+
+/**
+ * True only when a scored row carries zero judge verdicts/votes/models and
+ * explicitly proves no bot turns ran (so no judge was invoked). Earlier rejudge
+ * exports stamped `judgeMode: "per-item"` even on zero-turn rows, so a bare
+ * `judgeMode` marker alone does not disqualify an otherwise proven zero-turn
+ * deterministic row. Missing turn proof fails closed.
+ */
+export function isProvenDeterministicOnly(result: ParityResult): boolean {
+  if (result.judge != null) return false;
+  if (typeof result.judgeModel === "string" && result.judgeModel.trim() !== "")
+    return false;
+  if (typeof result.turnId === "string" && result.turnId.trim() !== "")
+    return false;
+  const output =
+    result.output &&
+    typeof result.output === "object" &&
+    !Array.isArray(result.output)
+      ? (result.output as {
+          judgeItems?: unknown;
+          totals?: { turns?: unknown; tokenTurns?: unknown };
+          steps?: { turnIds?: unknown }[];
+        })
+      : null;
+  if (!output) return false;
+  if (output.judgeItems != null) return false;
+  if (typeof output.totals?.turns === "number" && output.totals.turns > 0)
+    return false;
+  if (
+    typeof output.totals?.tokenTurns === "number" &&
+    output.totals.tokenTurns > 0
+  )
+    return false;
+  if (
+    Array.isArray(output.steps) &&
+    output.steps.some(
+      (step) => Array.isArray(step?.turnIds) && step.turnIds.length > 0,
+    )
+  )
+    return false;
+  if (output.totals?.turns === 0) return true;
+  if (
+    Array.isArray(output.steps) &&
+    output.steps.length > 0 &&
+    output.steps.every(
+      (step) => Array.isArray(step?.turnIds) && step.turnIds.length === 0,
+    )
+  )
+    return true;
+  return false;
+}
+
+function judgeSummary(report: ParityReport): {
+  modes: Set<"holistic" | "per-item">;
+  models: Set<string>;
+  missingModel: number;
+} {
+  const modes = new Set<"holistic" | "per-item">();
+  const models = new Set<string>();
+  let missingModel = 0;
+  for (const evalCase of report.cases) {
+    if (!evalCase.caseId.startsWith("owner-")) continue;
+    for (const result of evalCase.results) {
+      if (result.status !== "PASSED" && result.status !== "FAILED") continue;
+      if (isProvenDeterministicOnly(result)) continue;
+      const rawMode = (result.output as { judgeMode?: unknown } | null)
+        ?.judgeMode;
+      modes.add(rawMode === "per-item" ? "per-item" : "holistic");
+      const rawModel =
+        typeof result.judgeModel === "string" ? result.judgeModel.trim() : "";
+      if (!rawModel) missingModel += 1;
+      else models.add(rawModel);
+    }
+  }
+  return { modes, models, missingModel };
+}
+
+/**
+ * Why two owner-benchmark reports cannot be compared on judge identity, or null.
+ * Every judged row must record a non-empty judgeModel, and both reports must
+ * use the same single judge mode and single judge model. Rows proven to use
+ * only deterministic checks (zero turns, no judge) stay comparable.
+ */
+export function judgeIdentityMismatch(
+  a: ParityReport,
+  b: ParityReport,
+): string | null {
+  const before = judgeSummary(a);
+  const after = judgeSummary(b);
+  if (before.modes.size > 1 || after.modes.size > 1)
+    return "a report mixes holistic and per-item judge results; score every journey under one judge";
+  const beforeMode = before.modes.values().next().value;
+  const afterMode = after.modes.values().next().value;
+  if (beforeMode && afterMode && beforeMode !== afterMode)
+    return `the runs used different judges (${beforeMode} vs ${afterMode}); re-score both under the same judge`;
+  if (before.missingModel > 0 || after.missingModel > 0)
+    return "a scored journey is missing judgeModel; record a non-empty judgeModel on every judged result before comparing";
+  if (before.models.size > 1 || after.models.size > 1)
+    return `a report mixes judge models (${[...new Set([...before.models, ...after.models])].join(", ")}); score every journey under one judge model`;
+  const beforeModel = before.models.values().next().value;
+  const afterModel = after.models.values().next().value;
+  if (beforeModel && afterModel && beforeModel !== afterModel)
+    return `the runs used different judge models (${beforeModel} vs ${afterModel}); re-score both under the same judge model`;
+  return null;
 }
 
 interface Side {
@@ -123,6 +235,7 @@ function compare(a: Side, b: Side): Pick<ParityRow, "verdict" | "reason"> {
 
 /** The owner journeys of two runs side by side: agree, divergent or unverified. */
 export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
+  const judgeProblem = judgeIdentityMismatch(a, b);
   const byCase = (report: ParityReport) =>
     new Map(
       report.cases.map((evalCase) => [evalCase.caseId, evalCase.results]),
@@ -135,6 +248,15 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
   return ids.map((caseId) => {
     const sideA = side(left.get(caseId) ?? []);
     const sideB = side(right.get(caseId) ?? []);
+    if (judgeProblem !== null) {
+      return {
+        caseId,
+        a: sideA,
+        b: sideB,
+        verdict: "unverified",
+        reason: judgeProblem,
+      };
+    }
     return { caseId, a: sideA, b: sideB, ...compare(sideA, sideB) };
   });
 }

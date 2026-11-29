@@ -130,6 +130,7 @@ describe("workspaceRepository", () => {
         resolvedAt: (grantCreateCall as { data: { resolvedAt: Date } }).data
           .resolvedAt,
         resolvedById: null,
+        grantedOnWorkspaceCreate: true,
       },
     });
 

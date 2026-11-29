@@ -8965,15 +8965,22 @@
       "AuthorizedClients": {
         "title": "Aplicaciones autorizadas",
         "description": "Aplicaciones con acceso a tu cuenta",
-        "loading": "Cargando...",
-        "error": "Error: {error}",
-        "noApplications": "No se ha autorizado ninguna aplicación.",
+        "loadErrorTitle": "No se pudieron cargar las apps conectadas",
+        "loadError": "Comprueba tu conexión e inténtalo de nuevo.",
+        "retry": "Reintentar",
+        "loadingStatus": "Cargando apps conectadas…",
+        "loadedStatus": "Apps conectadas cargadas",
+        "noApplications": "Aún no hay apps conectadas",
+        "noApplicationsDescription": "Aquí aparecen las apps a las que das acceso a tu cuenta, como un cliente MCP.",
+        "setUpMcp": "Configurar MCP",
         "authorized": "Autorizado: {date}",
         "revokeAccess": "Revocar acceso",
-        "confirmRevoke": "¿Seguro que quieres revocar el acceso a esta aplicación?",
+        "revokeTitle": "¿Revocar el acceso de {name}?",
+        "revokeDescription": "{name} pierde el acceso a tu cuenta de Sokosumi de inmediato. Puedes volver a conectarla más tarde.",
+        "revokeConfirm": "Revocar acceso",
+        "cancel": "Cancelar",
         "revokeSuccess": "Acceso revocado correctamente",
-        "revokeError": "No se pudo revocar el acceso",
-        "fetchError": "No se pudieron cargar los clientes autorizados"
+        "revokeError": "No se pudo revocar el acceso"
       },
       "OAuthConsent": {
         "invalidRequest": {
@@ -9238,6 +9245,7 @@
         "grantFormTitle": "Añadir un socio",
         "GrantForm": {
           "vendorLabel": "Socio",
+          "vendorPlaceholder": "Elige un socio",
           "workspaceAccessHint": "Concede acceso completo al espacio de trabajo: leer, comentar y crear tareas.",
           "submit": "Conceder acceso",
           "success": "Acceso de proveedor concedido",
@@ -9259,6 +9267,7 @@
         },
         "permissionWorkspace": "Puede leer, comentar, crear",
         "grantedSince": "Tiene acceso desde el {date}. Puedes quitarlo cuando quieras.",
+        "grantedOnWorkspaceCreate": "Añadido por Sokosumi al crear este espacio de trabajo, {date}. Puedes quitarlo cuando quieras.",
         "grantedOnRequest": "Pidió acceso, aprobado el {date}. Puedes quitarlo cuando quieras."
       },
       "CoworkerAccess": {
@@ -9415,6 +9424,7 @@
           "grantFormTitle": "Conceder acceso de forma proactiva",
           "GrantForm": {
             "vendorLabel": "Proveedor",
+            "vendorPlaceholder": "Elige un proveedor",
             "workspaceAccessHint": "Concede acceso completo al espacio de trabajo: leer, comentar y crear tareas.",
             "submit": "Conceder acceso",
             "success": "Acceso del proveedor concedido",
@@ -9436,6 +9446,7 @@
           },
           "permissionWorkspace": "Puede leer, comentar, crear",
           "grantedSince": "Tiene acceso desde el {date}.",
+          "grantedOnWorkspaceCreate": "Añadido por Sokosumi al crear este espacio de trabajo, {date}. Revócalo si no trabajas con ellos.",
           "grantedOnRequest": "Pidió acceso, aprobado el {date}."
         },
         "CoworkerAccess": {
@@ -10147,6 +10158,8 @@
         "replyBadge": "Respuesta del hilo"
       },
       "Toolbar": {
+        "more": "Más opciones de redacción",
+        "emojiAndStickers": "Emojis y pegatinas",
         "mention": "Mencionar coworker",
         "attach": "Adjuntar archivo",
         "dropToAttach": "Suelta archivos para adjuntar",
@@ -10357,6 +10370,9 @@
         "sendToSelfSuccess": "Enviado a ti",
         "sendToSelfError": "No se pudo enviar a ti",
         "sendToSelfOpen": "Abrir"
+      },
+      "ReplyPrivately": {
+        "action": "Responder en privado"
       },
       "Edit": {
         "action": "Editar",
@@ -12481,7 +12497,8 @@
         "mine": "Todavía nadie con quien hayas hablado. Aquí aparece cada persona a la que escribes o con quien te reúnes.",
         "recent": "No se añadió a nadie en las últimas dos semanas.",
         "list": "Esta lista está vacía. Selecciona personas en Todos los contactos y añádelas aquí.",
-        "archived": "No hay contactos archivados. Las personas que archives aparecerán aquí, listas para restaurar."
+        "archived": "No hay contactos archivados. Las personas que archives aparecerán aquí, listas para restaurar.",
+        "quiet": "Nadie ha dejado de tener contacto. Aquí aparecen las personas con las que no hablas desde hace 60 días."
       },
       "views": {
         "label": "Vistas de contactos",
@@ -13074,6 +13091,17 @@
         "import": "Importar",
         "cancel": "Cancelar",
         "done": "Hecho"
+      },
+      "quiet": {
+        "title": "Sin contacto reciente",
+        "hint": "Personas con las que hablaste antes, pero no en los últimos 60 días, sin seguimiento planificado.",
+        "open": "{count, plural, =1 {1 sin contacto reciente} other {# sin contacto reciente}}",
+        "followUp": "Seguimiento la próxima semana",
+        "followUpShort": "Próxima semana",
+        "followUpFor": " con {name}",
+        "followUpOn": "Seguimiento {date}",
+        "followUpSet": "Seguimiento con {name} planificado para la próxima semana",
+        "lastTalked": "Última conversación {when}"
       }
     },
     "Fundraising": {

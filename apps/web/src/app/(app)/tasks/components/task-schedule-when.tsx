@@ -2,6 +2,7 @@
 
 import { CalendarDays, Check, ChevronDown, Clock, Globe } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { useId, useMemo, useState } from "react";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -26,6 +27,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useArrowChoice } from "@/hooks/use-arrow-choice";
 import { DOW, type Dow, formatWeekday } from "@/lib/schedules/cron";
 import type {
   ScheduleRepeat,
@@ -56,9 +58,13 @@ const TIME_SLOTS = Array.from({ length: 96 }, (_, index) => {
 
 const TYPED_TIME = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/;
 
-/** The chip every control in this section shares, as in the New Task form. */
+/**
+ * The chip every control in this section shares, as in the New Task form.
+ * The focus ring sits off the chip, as on Button: a chosen chip is filled in
+ * the ring's own colour, and Repeat's one Tab stop is always the chosen chip.
+ */
 export const scheduleChipClass =
-  "focus-visible:ring-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2";
+  "focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-2";
 
 function chipClass(active: boolean) {
   return cn(
@@ -86,28 +92,65 @@ function dateToLocalDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * A labelled row. With `htmlFor` the label names one field; without it the
+ * row is a group its label names ("At" for time and timezone), or a radio
+ * group when `radio` is given, so a listener hears which setting a chip sets.
+ */
 function Row({
   label,
   htmlFor,
+  radio,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  radio?: Pick<
+    React.ComponentProps<typeof RadioGroupPrimitive.Root>,
+    "value" | "onValueChange" | "onKeyDown"
+  >;
   children: React.ReactNode;
 }) {
+  const labelId = useId();
+  const controlsClass = "flex min-w-0 flex-wrap items-center gap-2";
   return (
     <div className="grid grid-cols-1 items-start gap-x-3 gap-y-1.5 sm:grid-cols-[5rem_1fr]">
       <label
+        id={labelId}
         htmlFor={htmlFor}
         className="text-muted-foreground text-sm font-medium sm:leading-7"
       >
         {label}
       </label>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {children}
-      </div>
+      {radio ? (
+        // One Tab stop; the arrow keys move the choice (WAI-ARIA radio group).
+        <RadioGroupPrimitive.Root
+          {...radio}
+          aria-labelledby={labelId}
+          className={controlsClass}
+        >
+          {children}
+        </RadioGroupPrimitive.Root>
+      ) : (
+        <div
+          role={htmlFor ? undefined : "group"}
+          aria-labelledby={htmlFor ? undefined : labelId}
+          className={controlsClass}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * A chip's name for screen readers, read before the value it shows ("Time
+ * 09:00"). An aria-label would replace the value, so a listener heard only
+ * "Time" and a voice user could not say what they see (WCAG 2.5.3).
+ */
+function ChipLabel({ children }: { children: string }) {
+  return <span className="sr-only">{children} </span>;
 }
 
 function MenuChip({
@@ -127,7 +170,8 @@ function MenuChip({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={label} className={chipClass(false)}>
+        <button type="button" className={chipClass(false)}>
+          <ChipLabel>{label}</ChipLabel>
           <span className="text-foreground">{current?.label}</span>
           <ChevronDown className="size-3.5" aria-hidden />
         </button>
@@ -169,11 +213,8 @@ function TimeChip({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={t("time")}
-          className={chipClass(false)}
-        >
+        <button type="button" className={chipClass(false)}>
+          <ChipLabel>{t("time")}</ChipLabel>
           <Clock className="size-3.5" aria-hidden />
           <span className="text-foreground tabular-nums">{value}</span>
         </button>
@@ -239,11 +280,8 @@ function TimezoneChip({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={t("timezone")}
-          className={chipClass(false)}
-        >
+        <button type="button" className={chipClass(false)}>
+          <ChipLabel>{t("timezone")}</ChipLabel>
           <Globe className="size-3.5" aria-hidden />
           {value}
         </button>
@@ -297,7 +335,8 @@ function DateChip({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" aria-label={label} className={chipClass(false)}>
+        <button type="button" className={chipClass(false)}>
+          <ChipLabel>{label}</ChipLabel>
           <CalendarDays className="size-3.5" aria-hidden />
           <span className={cn(selected && "text-foreground")}>
             {selected
@@ -370,6 +409,7 @@ export function TaskScheduleWhen({
   const cronId = useId();
   const intervalId = useId();
   const endAfterId = useId();
+  const repeatArrows = useArrowChoice();
   const set = (patch: Partial<ScheduleWhen>) =>
     onChange({ ...value, ...patch });
   const customCron = value.customCron.trim();
@@ -384,17 +424,25 @@ export function TaskScheduleWhen({
 
   return (
     <div className={cn("space-y-3", className)}>
-      <Row label={t("repeat")}>
+      <Row
+        label={t("repeat")}
+        radio={{
+          ...repeatArrows.groupProps,
+          value: value.repeat,
+          onValueChange: (repeat) => set({ repeat: repeat as ScheduleRepeat }),
+        }}
+      >
         {repeats.map((repeat) => (
-          <button
+          <RadioGroupPrimitive.Item
             key={repeat}
-            type="button"
-            aria-pressed={value.repeat === repeat}
+            value={repeat}
+            {...repeatArrows.itemProps(
+              () => value.repeat !== repeat && set({ repeat }),
+            )}
             className={chipClass(value.repeat === repeat)}
-            onClick={() => set({ repeat })}
           >
             {t(`repeats.${repeat}`)}
-          </button>
+          </RadioGroupPrimitive.Item>
         ))}
       </Row>
 
