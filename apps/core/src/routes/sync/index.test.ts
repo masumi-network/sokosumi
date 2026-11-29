@@ -73,13 +73,18 @@ const LOCK_TIMEOUT_BUFFER_MS = 1000;
  */
 const SYNC_DEADLINE_MS = LOCK_TIMEOUT_MS - LOCK_TIMEOUT_BUFFER_MS;
 
-vi.mock("@/config/env", () => ({
-  getEnv: () => ({
-    CRON_SECRET: "test-cron-secret",
-    LOCK_TIMEOUT: LOCK_TIMEOUT_MS,
-    LOCK_TIMEOUT_BUFFER: LOCK_TIMEOUT_BUFFER_MS,
-  }),
-}));
+vi.mock("@/config/env", async (load) => {
+  const actual = await load<typeof import("@/config/env")>();
+  return {
+    ...actual,
+    getEnv: () => ({
+      ...actual.getEnv(),
+      CRON_SECRET: "test-cron-secret",
+      LOCK_TIMEOUT: LOCK_TIMEOUT_MS,
+      LOCK_TIMEOUT_BUFFER: LOCK_TIMEOUT_BUFFER_MS,
+    }),
+  };
+});
 
 vi.mock("@/services/social-post-publisher.service", () => ({
   publishDueSocialPosts: vi.fn().mockResolvedValue({
@@ -1278,7 +1283,7 @@ describe("sync routes", () => {
     expect(purgeExpiredTaskX402PaymentHeadersMock).toHaveBeenCalledTimes(1);
     expect(purgeExpiredTaskX402PaymentHeadersMock).toHaveBeenCalledWith(
       networkClients.mainnet,
-      { abortSignal: expect.any(AbortSignal) },
+      { abortSignal: expect.any(AbortSignal), write: expect.any(Function) },
     );
     expect(releaseLockMock).toHaveBeenCalledWith("lock-key", "owner-token");
   });

@@ -21,6 +21,7 @@ vi.mock("@/lib/db/prisma", () => ({
 
 import {
   evalCoworkerRefusal,
+  evalPaidMediaRefusal,
   forgetEvalWorkspaces,
   isEvalOrganizationNow,
   isEvalWorkspace,
@@ -82,6 +83,17 @@ describe("isEvalWorkspaceNow", () => {
     // No second connection: the shared prisma client was never queried.
     expect(laneFindMany).not.toHaveBeenCalled();
     expect(laneFindUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("evalPaidMediaRefusal", () => {
+  it("refuses paid media that has no stub, and nothing else", () => {
+    for (const tool of ["generate_talking_video", "generate_voiceover"]) {
+      expect(evalPaidMediaRefusal(tool), tool).toMatch(/benchmark lane/);
+      expect(simulatedEvalTool(tool, {}), tool).toBeNull();
+    }
+    for (const tool of ["generate_image", "generate_video", "create_task"])
+      expect(evalPaidMediaRefusal(tool), tool).toBeNull();
   });
 });
 
