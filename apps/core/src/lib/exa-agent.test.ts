@@ -19,6 +19,25 @@ describe("runExaAgent", () => {
     env.EXA_API_KEY = "exa-test";
   });
 
+  it("in an eval lane's turn, starts no paid run and reports Exa unavailable", async () => {
+    const { runInEvalWorld } = await import("@/lib/evals/eval-world-context");
+    const { ExaUnavailableError } = await import("@/lib/soko-bot/exa");
+    const fetchImpl = vi.fn<typeof fetch>();
+    await expect(
+      runInEvalWorld("ws-eval", () =>
+        runExaAgent(
+          {
+            query: "seed investors",
+            systemPrompt: "x",
+            effort: "low",
+          } as never,
+          { fetchImpl },
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ExaUnavailableError);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("starts a run, polls until it completes and reads the structured answer and cost", async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()

@@ -118,6 +118,12 @@ export interface SokoBotEventsSyncInput {
    * cursor where it is. The owner benchmark wakes its fixture bot this way.
    */
   sokoBotId?: string;
+  /**
+   * Scan only delegations these turns made. The owner benchmark passes its
+   * journey's own turns, so another request's hand-over never wakes the bot
+   * inside a journey.
+   */
+  turnIds?: readonly string[];
 }
 
 export interface SokoBotEventsSyncResult {
@@ -565,6 +571,7 @@ export class SokoBotEventsSyncService {
       prisma.sokoBotDelegation.findMany({
         where: {
           ...(cursor ? { id: { gt: cursor } } : {}),
+          ...(input.turnIds ? { turnId: { in: [...input.turnIds] } } : {}),
           // The Job relation still reads Mainnet. Slice 24-6 supplies Preprod Jobs.
           OR: [
             { taskId: { not: null } },

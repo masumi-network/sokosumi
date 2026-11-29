@@ -17,6 +17,12 @@ import { digestJob } from "@/helpers/job-digest";
 import { buildSokoBotReaderJobWhere } from "@/helpers/task-visibility";
 import { forBotTool } from "@/lib/agent-catalog/bot";
 import { networkUsesSharedSchema } from "@/lib/db/network-scope";
+import { isEvalWorkspace } from "@/lib/evals/eval-guard";
+import { evalWorldWorkspace } from "@/lib/evals/eval-world-context";
+import {
+  EVAL_AGENT_INPUT_SCHEMA,
+  isEvalAgentBaseUrl,
+} from "@/lib/evals/fake-agent";
 import { parseHireAgentInput } from "@/lib/soko-bot/decision-proposal";
 import { buildSokoBotReaderJobVisibilitySql } from "@/lib/soko-bot/job-visibility";
 import { unattendedChaseRefusal } from "@/lib/soko-bot/unattended-comment";
@@ -155,6 +161,20 @@ export async function dispatchTasksTools(
           `This Agent is not available to hire right now (${agent.status.toLowerCase()}). Pick another from find_agents.`,
         );
       }
+      const standIn = isEvalAgentBaseUrl(getAgentApiBaseUrl(agent));
+      // An eval lane's turn (the eval-world mark, set after the registered
+      // lane check) hires only its own stand-in agent: a real one's API is
+      // never called, not even to read its input schema.
+      if (evalWorldWorkspace() && !standIn)
+        throw new SokoBotRuntimeValidationError(
+          "This Agent is not available in this workspace. Pick the one find_agents lists as available here.",
+        );
+      if (
+        standIn &&
+        (evalWorldWorkspace() ||
+          (await isEvalWorkspace(authorized.turn.workspaceId)))
+      )
+        return inputSchemaSchema.parse(EVAL_AGENT_INPUT_SCHEMA);
       const result = await createAgentClient().fetchAgentInputSchema(
         toMasumiAgent(agent),
       );
