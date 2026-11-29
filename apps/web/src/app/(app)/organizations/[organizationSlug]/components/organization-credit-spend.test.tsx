@@ -81,6 +81,65 @@ describe("OrganizationCreditSpendCard", () => {
     expect(within(rows[1]).getByText("formerMember")).toBeInTheDocument();
   });
 
+  it("lists every person with both months as number and bar for phones", async () => {
+    getOrganizationCreditSpendMock.mockResolvedValue({
+      data: {
+        month: "2026-11",
+        previousMonth: "2026-10",
+        rows: [
+          {
+            ...row,
+            userId: "u1",
+            name: "Ada",
+            credits: 50,
+            previousCredits: 200,
+          },
+          {
+            ...row,
+            userId: "u2",
+            name: "Gus",
+            isMember: false,
+            credits: 12.349,
+            previousCredits: 0,
+          },
+          { ...row, userId: null, name: null, isMember: false, credits: 1 },
+          { ...row, userId: "u3", name: "Ida", credits: 0 },
+        ],
+      },
+    });
+
+    await renderCard();
+
+    const items = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(
+      items.map((item) => [
+        item.querySelector("p")?.textContent,
+        ...within(item)
+          .getAllByRole("term")
+          .map((term) => term.textContent),
+        ...within(item)
+          .getAllByRole("definition")
+          .map((figure) => figure.textContent),
+        ...[...item.querySelectorAll("dd[aria-hidden] > div")].map(
+          (bar) => (bar as HTMLElement).style.width,
+        ),
+      ]),
+    ).toEqual([
+      ["Ada", "Nov 2026", "Oct 2026", "50", "200", "25%", "100%"],
+      [
+        "GusformerMember",
+        "Nov 2026",
+        "Oct 2026",
+        "12.35",
+        "0",
+        "6.1745%",
+        "0%",
+      ],
+      ["noPerson", "Nov 2026", "Oct 2026", "1", "0", "1%", "0%"],
+      ["Ida", "Nov 2026", "Oct 2026", "0", "0", "0%", "0%"],
+    ]);
+  });
+
   it("charts this month against last month on one scale, skipping people with no spend", async () => {
     getOrganizationCreditSpendMock.mockResolvedValue({
       data: {
