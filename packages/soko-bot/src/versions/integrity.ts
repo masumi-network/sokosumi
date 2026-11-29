@@ -7,6 +7,7 @@ import {
 import { SKILL_INDEX, type SkillOccasion } from "./skill-index.js";
 import { SOKO_BOT_SKILLS } from "./skills.js";
 import type { SokoBotVersion } from "./types.js";
+import { sokoBotReadsPlaybooks } from "./v39-skills.js";
 
 /**
  * A narrower tool set some turns of a version get (cmo-v26's production run),
@@ -80,7 +81,11 @@ function unreadableSkillNames(version: SokoBotVersion): string[] {
     ...version.skills,
     ...(version.profile === "cmo"
       ? WRITING_SKILLS.map((skill) => skill.id)
-      : []),
+      : sokoBotReadsPlaybooks(version.skills)
+        ? WRITING_SKILLS.filter((skill) => skill.group === "playbooks").map(
+            (skill) => skill.id,
+          )
+        : []),
   ]);
   const texts: [string, string][] = [
     ["system prompt", version.systemPrompt],
