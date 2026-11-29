@@ -94,11 +94,27 @@ export interface SokoBotVersion {
    */
   cmoRouting?: true;
   /**
+   * Record structured Jev decision receipts (route, focus, completion) and
+   * settled outcomes on `SokoBotRuntimeEvent` for offline replay and evals.
+   * Omitted on live versions: no receipts recorded and behaviour is unchanged.
+   */
+  decisionReceipts?: true;
+  /**
    * `send_message`: the bot reaches anyone through send_message and
    * list_recipients, and has no post_chat, open_direct_chat or ask_coworker.
    * Omitted: the reverse, as every version before v35 was written.
    */
   messaging?: "send_message";
+  /**
+   * Direct top-level owner CHAT turns (`parentTurnId === null`, never
+   * background/teammate/delegated runs) may still edit, reschedule, or cancel
+   * future unsent (`DRAFT`, `NEEDS_APPROVAL`, `SCHEDULED`) social posts in the
+   * owner's Project after reading the web or SEO data (R11-B).
+   * `publish_social_post`, ad spend, external sends, already-published or
+   * publishing posts, and non-owner/background turns stay strictly
+   * taint-blocked. Omitted: existing unapproved-draft-only ceiling holds.
+   */
+  taintedOwnerPostOps?: true;
   /** Tool allowlist on top of the route ceiling; omit for all. */
   capabilities?: readonly SokoBotCapability[];
   /** AI Gateway regional inference pin; omit for global routing. */

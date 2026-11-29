@@ -22,12 +22,7 @@ import {
 } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { createCoreLogger } from "@/lib/evlog";
-import {
-  DETACHED_SOKO_BOT_NETWORK,
-  type Network,
-  networkKey,
-  requireNetwork,
-} from "@/lib/network";
+import { type Network, networkKey, requireNetwork } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
@@ -1058,10 +1053,10 @@ export class SokoBotEventsSyncService {
         requestedByUserId: delegation.turn.requestedByUserId,
         sokoBot: { userId: delegation.turn.sokoBot?.userId ?? null },
       });
-      // A NULL Job tag from the Mainnet-only scan belongs to legacy Mainnet work.
+      // Task delegations and NULL-tagged legacy Job delegations are Mainnet by name.
       const network =
         delegation.task || delegation.network == null
-          ? DETACHED_SOKO_BOT_NETWORK
+          ? "mainnet"
           : requireNetwork(delegation.network);
       const workKey = networkKey(
         network,

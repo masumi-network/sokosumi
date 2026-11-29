@@ -3852,4 +3852,46 @@ describe("delegation and watch OwnerAuthority persistence, schedules, and legacy
       ])?.origin,
     ).toBe("owner_chat");
   });
+
+  it("fails closed in resolveSocialWriteOrigin when a legacy owner-chat watch Project differs from the bot Project", async () => {
+    const MISMATCH_WATCH_ID = "01960000-0000-7000-8000-000000000999";
+    const mockClient = {
+      sokoBotWatch: {
+        findFirst: async () => ({
+          id: MISMATCH_WATCH_ID,
+          kind: "studio_job",
+          projectId: "proj-saved",
+          sokoBotId: BOT_ID,
+          authority: null,
+          turn: {
+            id: "turn-root",
+            workspaceId: WS_ID,
+            versionId: "v36",
+            source: "CHAT",
+            askedByUserId: null,
+            requestedByUserId: OWNER_ID,
+            chainDepth: 0,
+            sokoBot: { userId: OWNER_ID, projectId: "proj-current" },
+          },
+        }),
+      },
+      sokoBotScheduleRun: { findFirst: async () => null },
+      sokoBotTurn: { findMany: async () => [] },
+      sokoBotSchedule: { findMany: async () => [] },
+    };
+
+    const resolved = await resolveSocialWriteOrigin(
+      {
+        id: "turn-wake",
+        sokoBotId: BOT_ID,
+        source: "CHAT",
+        clientTurnId: `watch:${MISMATCH_WATCH_ID}`,
+      },
+      mockClient as never,
+    );
+    expect(resolved.watchAuthority).toEqual({
+      kind: "unresolved",
+      detail: WATCH_AUTHORITY_UNAVAILABLE_MESSAGE,
+    });
+  });
 });

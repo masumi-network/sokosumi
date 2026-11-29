@@ -639,8 +639,13 @@ function spent(answer: Sent, network: NetworkName): string[] {
 const ONE_CREDIT = `-${convertCreditsToCents(1)}`;
 
 /** A credit cost of 1 credit per unit, removed with the fixture. */
-async function creditCost(loaded: Loaded, world: World, unit: string) {
-  const scope = loaded.createNetworkScope("mainnet");
+async function creditCost(
+  loaded: Loaded,
+  world: World,
+  unit: string,
+  network: "mainnet" | "preprod" = "mainnet",
+) {
+  const scope = loaded.createNetworkScope(network);
   const existing = await scope.networkDb.creditCost.findFirst({
     where: { unit },
   });
@@ -714,6 +719,27 @@ const PAY_TO = "0x1111111111111111111111111111111111111111";
 /** The managed wallet the fixture's node signs with. */
 const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 
+/** A `sync_metadata` row set to `cursorId`, restored with the fixture. */
+async function syncMetadata(
+  loaded: Loaded,
+  world: World,
+  key: string,
+  cursorId: string,
+) {
+  const { prisma } = loaded;
+  const kept = await prisma.syncMetadata.findUnique({ where: { key } });
+  world.removals.push(() =>
+    kept
+      ? prisma.syncMetadata.update({ where: { key }, data: kept })
+      : prisma.syncMetadata.deleteMany({ where: { key } }),
+  );
+  await prisma.syncMetadata.upsert({
+    where: { key },
+    create: { key, cursorId, lastSyncedAt: new Date() },
+    update: { cursorId, lastSyncedAt: new Date() },
+  });
+}
+
 /**
  * A listed x402 Agent that asks 2 credits on the chain of the deployment's
  * `NETWORK`, buy-side ready, and the 402 it answers.
@@ -723,30 +749,22 @@ async function x402Agent(
   world: World,
   deploymentNetwork: "Mainnet" | "Preprod",
 ) {
-  const { prisma } = loaded;
   const { caip2Network, asset, name } = X402_CHAINS[deploymentNetwork];
   const db = world.networkDb("mainnet");
-  const key = "x402-buy-side-readiness";
-  const kept = await prisma.syncMetadata.findUnique({ where: { key } });
-  world.removals.push(() =>
-    kept
-      ? prisma.syncMetadata.update({ where: { key }, data: kept })
-      : prisma.syncMetadata.deleteMany({ where: { key } }),
+  await syncMetadata(
+    loaded,
+    world,
+    "x402-buy-side-readiness",
+    JSON.stringify([
+      {
+        caip2Network,
+        asset,
+        decimals: 6,
+        evmWalletId: "fixture-wallet",
+        evmWalletAddress: PAYER.address.toLowerCase(),
+      },
+    ]),
   );
-  const cursorId = JSON.stringify([
-    {
-      caip2Network,
-      asset,
-      decimals: 6,
-      evmWalletId: "fixture-wallet",
-      evmWalletAddress: PAYER.address.toLowerCase(),
-    },
-  ]);
-  await prisma.syncMetadata.upsert({
-    where: { key },
-    create: { key, cursorId, lastSyncedAt: new Date() },
-    update: { cursorId, lastSyncedAt: new Date() },
-  });
   await creditCost(loaded, world, `${caip2Network}/erc20:${asset}`);
   const ids = { agent: randomUUID(), pricing: randomUUID() };
   world.removals.push(async () => {
@@ -1396,8 +1414,26 @@ describe.runIf(enabled && onSplitLayout)(
             expect(node.requests).toHaveLength(2);
             const before = await world.ledger();
             const id = randomUUID();
+            // Ticket 25: the hire is on the request's Network, no longer
+            // refused by it. An Agent Preprod's catalog does not hold is not
+            // found there, before any booking or send. Preprod is open: a
+            // paused one answers 503 before the catalog.
+            await creditCost(loaded, world, "lovelace", "preprod");
+            await syncMetadata(loaded, world, "network-pause:preprod", "open");
+            const hired = await loaded.app.request(
+              `${ORIGIN}/v1/agents/${id}/jobs`,
+              {
+                method: "POST",
+                headers: {
+                  ...preprod,
+                  authorization: `Bearer ${keys.preprod}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify(job),
+              },
+            );
+            expect(hired.status).toBe(404);
             for (const [path, body, token, kind] of [
-              [`/v1/agents/${id}/jobs`, job, keys.preprod, "network_mismatch"],
               [
                 `/v1/jobs/${id}/refund`,
                 undefined,
