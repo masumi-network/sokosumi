@@ -74,7 +74,7 @@ export function SocialAccounts({ accounts }: SocialAccountsProps) {
       {visible.map(({ provider, account, label }) => (
         <div key={provider} className="flex items-center gap-2 px-4 py-4">
           {SOCIAL_PROVIDER_ICONS[provider]}
-          <p className="min-w-0 flex-1">{label}</p>
+          <p className="min-w-0 flex-1 text-sm">{label}</p>
           {/* Bordered Connect, quiet Disconnect: a filled button marks a
                 view's one primary action, and two providers would share it. */}
           <Button
