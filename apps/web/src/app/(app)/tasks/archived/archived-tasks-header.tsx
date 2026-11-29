@@ -2,6 +2,7 @@ import { Search } from "lucide-react";
 import Form from "next/form";
 import type { useTranslations } from "next-intl";
 import { BackToTasksButton } from "@/app/tasks/components/back-to-tasks-button";
+import { TaskTitleHeading } from "@/app/tasks/components/task-title-heading";
 import { Input } from "@/components/ui/input";
 
 import { ARCHIVED_SEARCH_MAX_LENGTH } from "./archived-search";
@@ -24,7 +25,16 @@ export function ArchivedTasksHeader({
     <>
       <BackToTasksButton label={t("back")} />
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{t("title")}</h1>
+        {/* The loading shell's heading stays still: focus lands once, on the page. */}
+        {searchInert ? (
+          <h1 className="text-xl font-semibold">{t("title")}</h1>
+        ) : (
+          <TaskTitleHeading
+            focusKey="archived"
+            title={t("title")}
+            className="leading-normal tracking-normal"
+          />
+        )}
         <p className="text-muted-foreground text-sm">{t("description")}</p>
       </div>
       <Form

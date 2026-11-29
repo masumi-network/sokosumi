@@ -87,4 +87,12 @@ describe("ArchivedTasksPage result count", () => {
       "240",
     );
   });
+
+  it("focuses the Archived heading so screen readers hear where they are", async () => {
+    await renderPage();
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "title" }),
+    ).toHaveFocus();
+  });
 });
