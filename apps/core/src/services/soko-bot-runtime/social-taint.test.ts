@@ -4,6 +4,7 @@ const {
   turnFindUniqueMock,
   runtimeEventFindFirstMock,
   sokoBotFindUniqueMock,
+  socialPostFindManyMock,
   socialGetMock,
   socialCreateMock,
   socialUpdateMock,
@@ -20,10 +21,12 @@ const {
   const turnFindUniqueMock = vi.fn();
   const runtimeEventFindFirstMock = vi.fn();
   const sokoBotFindUniqueMock = vi.fn();
+  const socialPostFindManyMock = vi.fn();
   return {
     turnFindUniqueMock,
     runtimeEventFindFirstMock,
     sokoBotFindUniqueMock,
+    socialPostFindManyMock,
     socialGetMock: vi.fn(),
     socialCreateMock: vi.fn(),
     socialUpdateMock: vi.fn(),
@@ -44,6 +47,7 @@ const {
       sokoBotTurn: { findUnique: turnFindUniqueMock },
       sokoBotRuntimeEvent: { findFirst: runtimeEventFindFirstMock },
       sokoBot: { findUnique: sokoBotFindUniqueMock },
+      socialPost: { findMany: socialPostFindManyMock },
     },
   };
 });
@@ -120,6 +124,7 @@ import {
   evaluateSocialWriteAuthority,
   evaluateTurnWebTaint,
   mintTurnOwnerAuthority,
+  TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
 } from "@/lib/soko-bot/owner-authority";
 import {
   isTaintBlocked,
@@ -143,12 +148,21 @@ const CONNECTION_ID = "01960001-0001-7001-8001-000000000040";
 const POST_ID = "01960001-0001-7001-8001-000000000050";
 const SECOND_POST_ID = "01960001-0001-7001-8001-000000000051";
 const THIRD_POST_ID = "01960001-0001-7001-8001-000000000052";
+const QUOTE_POST_ID = "01960001-0001-7001-8001-000000000053";
+const SECOND_QUOTE_POST_ID = "01960001-0001-7001-8001-000000000054";
 const TURN_ID = "01960001-0001-7001-8001-000000000060";
 const ROOT_TURN_ID = "01960001-0001-7001-8001-000000000061";
 const SESSION_ID = "01960001-0001-7001-8001-000000000070";
 
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const futureIso = (offsetMs: number) =>
+  new Date(Date.now() + offsetMs).toISOString();
+const pastIso = (offsetMs: number) =>
+  new Date(Date.now() - offsetMs).toISOString();
+
 function makePost(overrides: Record<string, unknown> = {}) {
-  const now = "2026-11-28T10:00:00.000Z";
+  const now = pastIso(HOUR_MS);
   return {
     id: POST_ID,
     projectId: PROJECT_ID,
@@ -168,7 +182,7 @@ function makePost(overrides: Record<string, unknown> = {}) {
     threadPartCount: 1,
     publishedThreadPartCount: 0,
     status: "SCHEDULED" as const,
-    scheduledAt: "2026-12-05T09:00:00.000Z",
+    scheduledAt: futureIso(7 * DAY_MS),
     timezone: "UTC",
     socialConnection: null,
     creator: {
@@ -215,7 +229,10 @@ function makeTurnRow(overrides: Record<string, unknown> = {}) {
     askedByUserId: OWNER_ID as string | null,
     requestedByUserId: OWNER_ID as string | null,
     chainDepth: 0,
-    sokoBot: { userId: null as string | null },
+    sokoBot: {
+      userId: null as string | null,
+      projectId: PROJECT_ID as string | null,
+    },
     parentTurn: null as Record<string, unknown> | null,
     ...overrides,
   };
@@ -322,30 +339,55 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     // Every test runs on a web-tainted turn unless explicitly overridden.
     runtimeEventFindFirstMock.mockResolvedValue({ id: "taint-web-1" });
     turnFindUniqueMock.mockResolvedValue(makeTurnRow());
+    socialPostFindManyMock.mockResolvedValue([]);
     socialGetMock.mockResolvedValue(makePost({ status: "SCHEDULED" }));
-    socialCreateMock.mockImplementation(async (input: { scheduledAt?: Date }) =>
-      makePost({
-        status: input.scheduledAt ? "SCHEDULED" : "DRAFT",
-        scheduledAt: input.scheduledAt?.toISOString() ?? null,
-      }),
+    // Mirrors social-posts.service.ts:1678-1699: bot-created posts stay NEEDS_APPROVAL even with scheduledAt.
+    socialCreateMock.mockImplementation(
+      async (input: { scheduledAt?: Date; sokoBotId?: string }) =>
+        makePost({
+          status: input.sokoBotId
+            ? "NEEDS_APPROVAL"
+            : input.scheduledAt
+              ? "SCHEDULED"
+              : "DRAFT",
+          scheduledAt: input.scheduledAt?.toISOString() ?? null,
+        }),
     );
     socialUpdateMock.mockImplementation(async (input: { postId: string }) =>
       makePost({ id: input.postId, revision: 3 }),
     );
+    // Mirrors social-posts.service.ts:2128-2133: rescheduling a NEEDS_APPROVAL post keeps NEEDS_APPROVAL.
     socialScheduleMock.mockImplementation(
-      async (input: { postId: string; scheduledAt: Date }) =>
-        makePost({
+      async (input: {
+        projectId: string;
+        postId: string;
+        workspaceId: string;
+        scheduledAt: Date;
+      }) => {
+        const existing = await socialGetMock(
+          {
+            projectId: input.projectId,
+            postId: input.postId,
+            workspaceId: input.workspaceId,
+          },
+          tx,
+        );
+        return makePost({
           id: input.postId,
-          status: "SCHEDULED",
+          status:
+            existing?.status === "NEEDS_APPROVAL"
+              ? "NEEDS_APPROVAL"
+              : "SCHEDULED",
           scheduledAt: input.scheduledAt.toISOString(),
           revision: 3,
-        }),
+        });
+      },
     );
     socialCancelMock.mockImplementation(async (input: { postId: string }) =>
       makePost({
         id: input.postId,
         status: "CANCELED",
-        canceledAt: "2026-11-28T11:00:00.000Z",
+        canceledAt: new Date().toISOString(),
         revision: 3,
       }),
     );
@@ -355,6 +397,8 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
   it("allows direct top-level owner CHAT on a flagged version to update, reschedule, cancel, and schedule unsent posts under web taint", async () => {
     const authorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
     const runtime = makeRuntime(authorized);
+    const createSlot = futureIso(8 * DAY_MS);
+    const rescheduleSlot = futureIso(9 * DAY_MS);
 
     for (const capability of [
       "create_social_post",
@@ -368,7 +412,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           TURN_ID,
           capability,
           capability === "create_social_post"
-            ? { text: "New post", scheduledAt: "2026-12-06T10:00:00.000Z" }
+            ? { text: "New post", scheduledAt: createSlot }
             : undefined,
         ),
       ).toBe(false);
@@ -399,11 +443,15 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
             projectId: PROJECT_ID,
             postId: POST_ID,
             revision: 2,
-            scheduledAt: "2026-12-06T14:00:00.000Z",
+            scheduledAt: rescheduleSlot,
           }),
           authorized,
         ),
-      ).resolves.toMatchObject({ id: POST_ID, status: "SCHEDULED" });
+      ).resolves.toMatchObject({
+        id: POST_ID,
+        status: status === "NEEDS_APPROVAL" ? "NEEDS_APPROVAL" : "SCHEDULED",
+        scheduledAt: rescheduleSlot,
+      });
       expect(socialScheduleMock).toHaveBeenCalledTimes(1);
 
       socialCancelMock.mockClear();
@@ -428,11 +476,22 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           projectId: PROJECT_ID,
           socialConnectionId: CONNECTION_ID,
           text: "Video launch summary",
-          scheduledAt: "2026-12-07T09:00:00.000Z",
+          scheduledAt: createSlot,
         }),
         authorized,
       ),
-    ).resolves.toMatchObject({ id: POST_ID, status: "SCHEDULED" });
+    ).resolves.toMatchObject({
+      id: POST_ID,
+      status: "NEEDS_APPROVAL",
+      scheduledAt: createSlot,
+    });
+    expect(socialCreateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sokoBotId: BOT_ID,
+        scheduledAt: new Date(createSlot),
+      }),
+      tx,
+    );
   });
 
   it("saves DRAFT and SCHEDULED posts while refusing PUBLISHED posts in a tainted flagged update_social_posts batch", async () => {
@@ -580,7 +639,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
             projectId: PROJECT_ID,
             postId: POST_ID,
             revision: 2,
-            scheduledAt: "2026-12-08T09:00:00.000Z",
+            scheduledAt: futureIso(8 * DAY_MS),
           },
         ],
         [
@@ -614,7 +673,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           projectId: PROJECT_ID,
           postId: POST_ID,
           revision: 2,
-          scheduledAt: "2026-12-08T09:00:00.000Z",
+          scheduledAt: futureIso(8 * DAY_MS),
         },
       ],
       [
@@ -635,26 +694,26 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     expect(socialCancelMock).not.toHaveBeenCalled();
   });
 
-  it("blocks background children of an owner CHAT (parentTurnId !== null) even on a flagged version", async () => {
+  it("blocks background children of an owner CHAT (parentTurnId !== null) even on a flagged Project-pinned version", async () => {
     const rootTurn = makeTurnRow({
       id: ROOT_TURN_ID,
       parentTurnId: null,
-      sokoBot: { userId: OWNER_ID },
-      versionId: "v37-r11b",
+      sokoBot: { userId: null, projectId: PROJECT_ID },
+      versionId: "cmo-v25-r11b",
     });
     turnFindUniqueMock.mockResolvedValue(
       makeTurnRow({
         id: TURN_ID,
         parentTurnId: ROOT_TURN_ID,
         parentTurn: rootTurn,
-        sokoBot: { userId: OWNER_ID },
-        versionId: "v37-r11b",
+        sokoBot: { userId: null, projectId: PROJECT_ID },
+        versionId: "cmo-v25-r11b",
       }),
     );
     const authorized = makeAuthorized({
-      versionId: "v37-r11b",
+      versionId: "cmo-v25-r11b",
       parentTurnId: ROOT_TURN_ID,
-      sharedBot: false,
+      sharedBot: true,
       askedByKind: "OWNER",
     });
     const runtime = makeRuntime(authorized);
@@ -670,7 +729,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     expect(
       await isTaintBlocked(TURN_ID, "create_social_post", {
         text: "Bg scheduled",
-        scheduledAt: "2026-12-08T09:00:00.000Z",
+        scheduledAt: futureIso(8 * DAY_MS),
       }),
     ).toBe(true);
 
@@ -692,7 +751,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           projectId: PROJECT_ID,
           postId: POST_ID,
           revision: 2,
-          scheduledAt: "2026-12-08T09:00:00.000Z",
+          scheduledAt: futureIso(8 * DAY_MS),
         },
       ],
       [
@@ -789,19 +848,20 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     expect(await isTaintBlocked(TURN_ID, "cancel_social_post")).toBe(true);
   });
 
-  it("fails closed when parentTurnId is omitted or when a flagged CMO bot targets another Project", async () => {
+  it("fails closed when parentTurnId is omitted or when a flagged bot targets another Project", async () => {
     const ownerTurn = makeTurnRow({
       id: TURN_ID,
       versionId: "v37-r11b",
-      sokoBot: { userId: OWNER_ID },
+      sokoBot: { userId: OWNER_ID, projectId: null },
     });
-    const authority = mintTurnOwnerAuthority({
+    const boundAuthority = mintTurnOwnerAuthority({
       turn: ownerTurn,
       actingUserId: OWNER_ID,
       askedByKind: "OWNER",
       grantId: TURN_ID,
+      targetScope: { kind: "project", projectId: PROJECT_ID },
     });
-    // Missing parentTurnId fails closed on evaluateSocialWriteAuthority
+    // Missing parentTurnId fails closed on evaluateSocialWriteAuthority even with a bound Project
     expect(
       evaluateSocialWriteAuthority({
         turn: {
@@ -815,23 +875,99 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           sharedBot: false,
         },
         capability: "schedule_social_post",
+        rawInput: { projectId: PROJECT_ID },
         tainted: true,
-        turnAuthority: authority,
+        turnAuthority: boundAuthority,
       }),
     ).toEqual({ allowed: false, kind: "tainted" });
 
-    // Direct evaluateTurnWebTaint also refuses background child even with minted authority
+    // Direct evaluateTurnWebTaint also refuses background child even with bound minted authority
     expect(
       evaluateTurnWebTaint(
         {
           turn: { ...ownerTurn, id: "child-1", parentTurnId: TURN_ID },
-          authority,
+          authority: boundAuthority,
         },
         "cancel_social_post",
+        { projectId: PROJECT_ID },
       ),
     ).toEqual({ blocked: true });
 
-    // Project-scoped CMO bot refuses mutating posts in another Project
+    // Bound Project authority permits its own Project and refuses another Project directly in OwnerAuthority
+    expect(
+      evaluateSocialWriteAuthority({
+        turn: {
+          id: TURN_ID,
+          sokoBotId: BOT_ID,
+          workspaceId: WORKSPACE_ID,
+          versionId: "v37-r11b",
+          source: "CHAT",
+          parentTurnId: null,
+          chainDepth: 0,
+          actingUserId: OWNER_ID,
+          askedByKind: "OWNER",
+          sharedBot: false,
+        },
+        capability: "cancel_social_post",
+        rawInput: { projectId: PROJECT_ID },
+        tainted: true,
+        turnAuthority: boundAuthority,
+      }),
+    ).toEqual({
+      allowed: true,
+      requireUnapprovedDraft: false,
+      requireUnsentPost: true,
+    });
+    expect(
+      evaluateSocialWriteAuthority({
+        turn: {
+          id: TURN_ID,
+          sokoBotId: BOT_ID,
+          workspaceId: WORKSPACE_ID,
+          versionId: "v37-r11b",
+          source: "CHAT",
+          parentTurnId: null,
+          chainDepth: 0,
+          actingUserId: OWNER_ID,
+          askedByKind: "OWNER",
+          sharedBot: false,
+        },
+        capability: "cancel_social_post",
+        rawInput: { projectId: OTHER_PROJECT_ID },
+        tainted: true,
+        turnAuthority: boundAuthority,
+      }),
+    ).toEqual({ allowed: false, kind: "tainted" });
+
+    // Project-pinned CMO bot refuses another Project at isTaintBlocked, executeSocialTool, AND pinToBotProject
+    turnFindUniqueMock.mockResolvedValue(
+      makeTurnRow({
+        versionId: "cmo-v25-r11b",
+        sokoBot: { userId: null, projectId: PROJECT_ID },
+      }),
+    );
+    expect(
+      await isTaintBlocked(TURN_ID, "cancel_social_post", {
+        projectId: OTHER_PROJECT_ID,
+        postId: POST_ID,
+        revision: 2,
+      }),
+    ).toBe(true);
+    const cmoAuthorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const cmoRuntime = makeRuntime(cmoAuthorized);
+    await expect(
+      executeSocialTool(
+        cmoRuntime,
+        toolInput("cancel_social_post", {
+          projectId: OTHER_PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+        }),
+        cmoAuthorized,
+      ),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(socialCancelMock).not.toHaveBeenCalled();
+
     sokoBotFindUniqueMock.mockResolvedValueOnce({ projectId: PROJECT_ID });
     await expect(
       pinToBotProject(
@@ -851,7 +987,10 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       turnFindUniqueMock.mockResolvedValue(
         makeTurnRow({
           versionId: liveVersion,
-          sokoBot: { userId: shared ? null : OWNER_ID },
+          sokoBot: {
+            userId: shared ? null : OWNER_ID,
+            projectId: shared ? PROJECT_ID : null,
+          },
         }),
       );
       expect(
@@ -865,7 +1004,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       expect(
         await isTaintBlocked(TURN_ID, "create_social_post", {
           text: "Scheduled",
-          scheduledAt: "2026-12-08T09:00:00.000Z",
+          scheduledAt: futureIso(8 * DAY_MS),
         }),
         liveVersion,
       ).toBe(true);
@@ -893,21 +1032,54 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     expect(socialUpdateMock).not.toHaveBeenCalled();
   });
 
-  it("handles personal-bot owner turns, mid-flight taint TOCTOU, shared non-CMO teammates, SCHEDULE, and watch wakes cleanly", async () => {
-    // 1) Personal bot direct top-level owner CHAT (flagged v37-r11b): SCHEDULED edit/reschedule/cancel allowed, publish blocked.
+  it("retains the draft-only ceiling on an unpinned personal bot (no bound Project), and handles mid-flight taint TOCTOU, shared non-CMO teammates, and SCHEDULE turns", async () => {
+    // 1) Unpinned personal bot (sokoBot.projectId === null, even on flagged v37-r11b):
+    //    no Project boundary is bound, so it retains the existing draft-only / edit_drafts ceiling.
     turnFindUniqueMock.mockResolvedValue(
       makeTurnRow({
         versionId: "v37-r11b",
-        sokoBot: { userId: OWNER_ID },
+        sokoBot: { userId: OWNER_ID, projectId: null },
       }),
     );
     const personalOwner = makeAuthorized({
       versionId: "v37-r11b",
       sharedBot: false,
       askedByKind: "OWNER",
+      botProjectId: null,
     });
     const personalRuntime = makeRuntime(personalOwner);
-    socialGetMock.mockResolvedValue(makePost({ status: "SCHEDULED" }));
+
+    expect(await isTaintBlocked(TURN_ID, "schedule_social_post")).toBe(true);
+    expect(await isTaintBlocked(TURN_ID, "cancel_social_post")).toBe(true);
+    expect(
+      await isTaintBlocked(TURN_ID, "create_social_post", {
+        projectId: PROJECT_ID,
+        text: "Dated personal post",
+        scheduledAt: futureIso(8 * DAY_MS),
+      }),
+    ).toBe(true);
+    expect(
+      await isTaintBlocked(TURN_ID, "create_social_post", {
+        projectId: PROJECT_ID,
+        text: "Unscheduled personal draft",
+      }),
+    ).toBe(false);
+
+    // Unscheduled draft creation and DRAFT edits still work under edit_drafts
+    await expect(
+      executeSocialTool(
+        personalRuntime,
+        toolInput("create_social_post", {
+          projectId: PROJECT_ID,
+          socialConnectionId: CONNECTION_ID,
+          text: "Personal draft copy",
+        }),
+        personalOwner,
+      ),
+    ).resolves.toMatchObject({ id: POST_ID, status: "NEEDS_APPROVAL" });
+    socialGetMock.mockResolvedValue(
+      makePost({ status: "DRAFT", scheduledAt: null }),
+    );
     await expect(
       executeSocialTool(
         personalRuntime,
@@ -915,28 +1087,82 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           projectId: PROJECT_ID,
           postId: POST_ID,
           revision: 2,
-          text: "Personal owner edit",
+          text: "Personal draft edit",
         }),
         personalOwner,
       ),
     ).resolves.toMatchObject({ id: POST_ID, revision: 3 });
-    await expect(
-      executeSocialTool(
-        personalRuntime,
-        toolInput("publish_social_post", {
+
+    // SCHEDULED edit, reschedule, cancel, dated create, and publish remain strictly blocked
+    socialGetMock.mockResolvedValue(makePost({ status: "SCHEDULED" }));
+    socialUpdateMock.mockClear();
+    socialScheduleMock.mockClear();
+    socialCancelMock.mockClear();
+    socialCreateMock.mockClear();
+    for (const [capability, input] of [
+      [
+        "update_social_post",
+        {
           projectId: PROJECT_ID,
           postId: POST_ID,
           revision: 2,
-        }),
-        personalOwner,
-      ),
-    ).rejects.toThrow(SokoBotTaintedActionError);
+          text: "Personal edit on scheduled",
+        },
+      ],
+      [
+        "schedule_social_post",
+        {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: futureIso(8 * DAY_MS),
+        },
+      ],
+      [
+        "cancel_social_post",
+        { projectId: PROJECT_ID, postId: POST_ID, revision: 2 },
+      ],
+      [
+        "create_social_post",
+        {
+          projectId: PROJECT_ID,
+          socialConnectionId: CONNECTION_ID,
+          text: "Dated personal post",
+          scheduledAt: futureIso(8 * DAY_MS),
+        },
+      ],
+      [
+        "publish_social_post",
+        { projectId: PROJECT_ID, postId: POST_ID, revision: 2 },
+      ],
+    ] as const) {
+      await expect(
+        executeSocialTool(
+          personalRuntime,
+          toolInput(capability, input),
+          personalOwner,
+        ),
+        `unpinned personal / ${capability}`,
+      ).rejects.toThrow(SokoBotTaintedActionError);
+    }
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+    expect(socialScheduleMock).not.toHaveBeenCalled();
+    expect(socialCancelMock).not.toHaveBeenCalled();
+    expect(socialCreateMock).not.toHaveBeenCalled();
 
-    // 2) Mid-flight taint TOCTOU: clean during pre-check, tainted inside serializableTransaction on a PUBLISHED post.
+    // 2) Mid-flight taint TOCTOU on a pinned CMO bot: clean during pre-check, tainted inside serializableTransaction on a PUBLISHED post.
+    turnFindUniqueMock.mockResolvedValue(
+      makeTurnRow({
+        versionId: "cmo-v25-r11b",
+        sokoBot: { userId: null, projectId: PROJECT_ID },
+      }),
+    );
+    const cmoOwner = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const cmoRuntime = makeRuntime(cmoOwner);
     socialGetMock.mockResolvedValue(
       makePost({
         status: "PUBLISHED",
-        publishedAt: "2026-11-27T08:00:00.000Z",
+        publishedAt: pastIso(DAY_MS),
       }),
     );
     runtimeEventFindFirstMock
@@ -945,13 +1171,13 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
     socialCancelMock.mockClear();
     await expect(
       executeSocialTool(
-        personalRuntime,
+        cmoRuntime,
         toolInput("cancel_social_post", {
           projectId: PROJECT_ID,
           postId: POST_ID,
           revision: 2,
         }),
-        personalOwner,
+        cmoOwner,
       ),
     ).rejects.toThrow(SokoBotTaintedActionError);
     expect(socialCancelMock).not.toHaveBeenCalled();
@@ -963,7 +1189,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
         versionId: "v37-r11b",
         requestedByUserId: OWNER_ID,
         askedByUserId: TEAMMATE_ID,
-        sokoBot: { userId: null },
+        sokoBot: { userId: null, projectId: PROJECT_ID },
       }),
     );
     expect(await isTaintBlocked(TURN_ID, "update_social_post")).toBe(true);
@@ -984,6 +1210,7 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
       actingUserId: OWNER_ID,
       askedByKind: "OWNER",
       grantId: TURN_ID,
+      targetScope: { kind: "project", projectId: PROJECT_ID },
     });
     expect(
       evaluateSocialWriteAuthority({
@@ -1000,9 +1227,361 @@ describe("R11-B taintedOwnerPostOps opt-in social post taint boundary", () => {
           sharedBot: true,
         },
         capability: "cancel_social_post",
+        rawInput: { projectId: PROJECT_ID },
         tainted: true,
         turnAuthority: ownerAuth,
       }),
     ).toEqual({ allowed: false, kind: "tainted" });
+  });
+
+  it("blocks in-place edits on overdue or retry-backed-off SCHEDULED posts while preserving deliberate reschedule to a future slot and cancel", async () => {
+    const authorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const runtime = makeRuntime(authorized);
+
+    const overdueCases: Array<[string, Record<string, unknown>]> = [
+      [
+        "overdue SCHEDULED",
+        { status: "SCHEDULED", scheduledAt: pastIso(HOUR_MS) },
+      ],
+      [
+        "overdue SCHEDULED with future nextAttemptAt backoff",
+        {
+          status: "SCHEDULED",
+          scheduledAt: pastIso(HOUR_MS),
+          nextAttemptAt: futureIso(HOUR_MS),
+        },
+      ],
+      [
+        "future SCHEDULED with pending nextAttemptAt backoff",
+        {
+          status: "SCHEDULED",
+          scheduledAt: futureIso(DAY_MS),
+          nextAttemptAt: futureIso(HOUR_MS),
+        },
+      ],
+      [
+        "SCHEDULED missing scheduledAt",
+        { status: "SCHEDULED", scheduledAt: null },
+      ],
+    ];
+
+    for (const [label, patch] of overdueCases) {
+      socialGetMock.mockResolvedValue(makePost(patch));
+      await expect(
+        executeSocialTool(
+          runtime,
+          toolInput("update_social_post", {
+            projectId: PROJECT_ID,
+            postId: POST_ID,
+            revision: 2,
+            text: "Text edit that would reset overdue deadline",
+          }),
+          authorized,
+        ),
+        label,
+      ).rejects.toThrow(TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL);
+    }
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+
+    // Mid-flight TOCTOU: future during pre-check, overdue inside serializableTransaction
+    socialGetMock
+      .mockResolvedValueOnce(
+        makePost({ status: "SCHEDULED", scheduledAt: futureIso(DAY_MS) }),
+      )
+      .mockResolvedValueOnce(
+        makePost({ status: "SCHEDULED", scheduledAt: pastIso(HOUR_MS) }),
+      );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("update_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          text: "TOCTOU overdue edit",
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL);
+    expect(socialUpdateMock).not.toHaveBeenCalled();
+
+    // Batch edit saves future SCHEDULED post and refuses overdue SCHEDULED post
+    socialGetMock.mockImplementation(async ({ postId }: { postId: string }) =>
+      postId === POST_ID
+        ? makePost({
+            id: POST_ID,
+            status: "SCHEDULED",
+            scheduledAt: futureIso(5 * DAY_MS),
+          })
+        : makePost({
+            id: SECOND_POST_ID,
+            status: "SCHEDULED",
+            scheduledAt: pastIso(HOUR_MS),
+          }),
+    );
+    const batchResult = await executeSocialTool(
+      runtime,
+      toolInput("update_social_posts", {
+        projectId: PROJECT_ID,
+        posts: [
+          { postId: POST_ID, revision: 2, text: "Future post fix" },
+          { postId: SECOND_POST_ID, revision: 2, text: "Overdue post fix" },
+        ],
+      }),
+      authorized,
+    );
+    expect(batchResult).toMatchObject({
+      saved: [{ postId: POST_ID, revision: 3 }],
+      refused: [
+        {
+          postId: SECOND_POST_ID,
+          problem: TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
+        },
+      ],
+    });
+    expect(socialUpdateMock).toHaveBeenCalledTimes(1);
+
+    // Moving an overdue SCHEDULED post deliberately to a future slot IS preserved; moving to a past slot is refused
+    const futureSlot = futureIso(3 * DAY_MS);
+    socialGetMock.mockResolvedValue(
+      makePost({ status: "SCHEDULED", scheduledAt: pastIso(HOUR_MS) }),
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("schedule_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: pastIso(5 * 60 * 1000),
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(socialScheduleMock).not.toHaveBeenCalled();
+
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("schedule_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: futureSlot,
+        }),
+        authorized,
+      ),
+    ).resolves.toMatchObject({
+      id: POST_ID,
+      status: "SCHEDULED",
+      scheduledAt: futureSlot,
+    });
+    expect(socialScheduleMock).toHaveBeenCalledTimes(1);
+
+    // Canceling an overdue SCHEDULED post IS preserved
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("cancel_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+        }),
+        authorized,
+      ),
+    ).resolves.toMatchObject({ id: POST_ID, status: "CANCELED" });
+    expect(socialCancelMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks schedule_social_post and cancel_social_post atomically when dependent quotes would mutate an ineligible post", async () => {
+    const authorized = makeAuthorized({ versionId: "cmo-v25-r11b" });
+    const runtime = makeRuntime(authorized);
+    const parentSlot = futureIso(2 * DAY_MS);
+    const movedParentSlot = futureIso(4 * DAY_MS);
+    const quoteSlot = futureIso(3 * DAY_MS);
+
+    const makeQuoteRow = (overrides: Record<string, unknown> = {}) => ({
+      id: QUOTE_POST_ID,
+      status: "PUBLISHING",
+      scheduledAt: new Date(quoteSlot),
+      publishedAt: null,
+      publishedExternalId: null,
+      publishingThreadPartPosition: null,
+      leaseToken: null,
+      threadParts: [],
+      ...overrides,
+    });
+
+    socialGetMock.mockResolvedValue(
+      makePost({ status: "SCHEDULED", provider: "x", scheduledAt: parentSlot }),
+    );
+
+    const ineligibleDependents: Array<[string, Record<string, unknown>]> = [
+      ["PUBLISHING dependent quote", { status: "PUBLISHING" }],
+      ["FAILED dependent quote", { status: "FAILED" }],
+      ["MISSED dependent quote", { status: "MISSED" }],
+      [
+        "SCHEDULED dependent quote holding a leaseToken",
+        { status: "SCHEDULED", leaseToken: "lease-1" },
+      ],
+      [
+        "SCHEDULED dependent quote with published thread part",
+        {
+          status: "SCHEDULED",
+          threadParts: [
+            {
+              publishedAt: new Date(pastIso(HOUR_MS)),
+              externalPostId: "ext-1",
+            },
+          ],
+        },
+      ],
+    ];
+
+    // 1) Direct dependent quote blocks both schedule_social_post and cancel_social_post
+    for (const [label, patch] of ineligibleDependents) {
+      socialPostFindManyMock.mockResolvedValue([makeQuoteRow(patch)]);
+      await expect(
+        executeSocialTool(
+          runtime,
+          toolInput("schedule_social_post", {
+            projectId: PROJECT_ID,
+            postId: POST_ID,
+            revision: 2,
+            scheduledAt: movedParentSlot,
+          }),
+          authorized,
+        ),
+        `schedule / ${label}`,
+      ).rejects.toThrow(SokoBotTaintedActionError);
+
+      await expect(
+        executeSocialTool(
+          runtime,
+          toolInput("cancel_social_post", {
+            projectId: PROJECT_ID,
+            postId: POST_ID,
+            revision: 2,
+          }),
+          authorized,
+        ),
+        `cancel / ${label}`,
+      ).rejects.toThrow(SokoBotTaintedActionError);
+    }
+    expect(socialScheduleMock).not.toHaveBeenCalled();
+    expect(socialCancelMock).not.toHaveBeenCalled();
+
+    // 2) Transitive quote chain (POST_ID -> SCHEDULED QUOTE_POST_ID -> PUBLISHING SECOND_QUOTE_POST_ID) blocks schedule_social_post
+    socialPostFindManyMock.mockImplementation(
+      async (args: { where?: { quotedPostId?: string } }) => {
+        if (args.where?.quotedPostId === POST_ID) {
+          return [
+            makeQuoteRow({
+              id: QUOTE_POST_ID,
+              status: "SCHEDULED",
+              scheduledAt: new Date(quoteSlot),
+            }),
+          ];
+        }
+        if (args.where?.quotedPostId === QUOTE_POST_ID) {
+          return [
+            makeQuoteRow({
+              id: SECOND_QUOTE_POST_ID,
+              status: "PUBLISHING",
+              scheduledAt: new Date(futureIso(4.5 * DAY_MS)),
+            }),
+          ];
+        }
+        return [];
+      },
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("schedule_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: movedParentSlot,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(socialScheduleMock).not.toHaveBeenCalled();
+
+    // 3) Mid-flight TOCTOU: dependent quote is SCHEDULED during pre-check, then PUBLISHING inside serializableTransaction
+    socialPostFindManyMock
+      .mockReset()
+      .mockResolvedValueOnce([makeQuoteRow({ status: "SCHEDULED" })])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([makeQuoteRow({ status: "PUBLISHING" })]);
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("schedule_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: movedParentSlot,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(socialScheduleMock).not.toHaveBeenCalled();
+
+    socialPostFindManyMock
+      .mockReset()
+      .mockResolvedValueOnce([makeQuoteRow({ status: "SCHEDULED" })])
+      .mockResolvedValueOnce([makeQuoteRow({ status: "PUBLISHING" })]);
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("cancel_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+        }),
+        authorized,
+      ),
+    ).rejects.toThrow(SokoBotTaintedActionError);
+    expect(socialCancelMock).not.toHaveBeenCalled();
+
+    // 4) Eligible unsent dependent quote (SCHEDULED, no publication/lease state) still succeeds for both schedule and cancel
+    socialPostFindManyMock.mockImplementation(
+      async (args: { where?: { quotedPostId?: string } }) =>
+        args.where?.quotedPostId === POST_ID
+          ? [makeQuoteRow({ status: "SCHEDULED" })]
+          : [],
+    );
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("schedule_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+          scheduledAt: movedParentSlot,
+        }),
+        authorized,
+      ),
+    ).resolves.toMatchObject({
+      id: POST_ID,
+      status: "SCHEDULED",
+      scheduledAt: movedParentSlot,
+    });
+    expect(socialScheduleMock).toHaveBeenCalledTimes(1);
+
+    await expect(
+      executeSocialTool(
+        runtime,
+        toolInput("cancel_social_post", {
+          projectId: PROJECT_ID,
+          postId: POST_ID,
+          revision: 2,
+        }),
+        authorized,
+      ),
+    ).resolves.toMatchObject({ id: POST_ID, status: "CANCELED" });
+    expect(socialCancelMock).toHaveBeenCalledTimes(1);
   });
 });

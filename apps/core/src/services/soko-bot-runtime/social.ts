@@ -25,6 +25,7 @@ import {
   isSocialWriteCapability,
   resolveSocialWriteOrigin,
   resolveTurnOwnerAuthority,
+  TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
   TAINTED_SOCIAL_UNSENT_DETAIL,
   TAINTED_SOCIAL_UPDATE_DETAIL,
 } from "@/lib/soko-bot/owner-authority";
@@ -201,6 +202,10 @@ async function enforceSocialWriteAuthority(
       actingUserId: authorized.turn.actingUserId,
       askedByKind: authorized.askedByKind,
       sharedBot: Boolean(authorized.reader?.sharedScope),
+      botProjectId:
+        resolved?.turn.sokoBot?.projectId ??
+        authorized.turn.botProjectId ??
+        null,
     },
     capability,
     rawInput,
@@ -221,16 +226,59 @@ async function enforceSocialWriteAuthority(
   };
 }
 
+interface TaintedUnsentPostCandidate {
+  status: string;
+  publishedAt?: Date | string | null;
+  publishedExternalId?: string | null;
+  publishingThreadPartPosition?: number | null;
+  partiallyPublished?: boolean;
+  leaseToken?: string | null;
+  threadParts?: ReadonlyArray<{
+    publishedAt?: Date | string | null;
+    externalPostId?: string | null;
+  }>;
+}
+
+const TAINTED_DEPENDENT_POST_SELECT = {
+  id: true,
+  status: true,
+  scheduledAt: true,
+  publishedAt: true,
+  publishedExternalId: true,
+  publishingThreadPartPosition: true,
+  leaseToken: true,
+  threadParts: { select: { publishedAt: true, externalPostId: true } },
+} as const;
+
+function isTaintedUnsentPostEligible(
+  post: TaintedUnsentPostCandidate,
+): boolean {
+  const hasPublishedPart = (post.threadParts ?? []).some(
+    (part) => part.publishedAt != null || part.externalPostId != null,
+  );
+  return (
+    TAINTED_UNSENT_POST_STATUSES.has(post.status) &&
+    post.publishedAt == null &&
+    post.publishedExternalId == null &&
+    post.publishingThreadPartPosition == null &&
+    post.partiallyPublished !== true &&
+    post.leaseToken == null &&
+    !hasPublishedPart
+  );
+}
+
 async function requireTaintedSocialPostStatus(
   authorized: AuthorizedSokoBotRuntime,
   capability: SokoBotCapability,
   post: { projectId: string; postId: string },
   mode: "unapproved_draft" | "unsent",
   tx?: Prisma.TransactionClient,
+  options?: { nextScheduledAt?: Date },
 ): Promise<void> {
   const { SokoBotTaintedActionError } = await import(
     "@/lib/soko-bot/turn-loop"
   );
+  const now = new Date();
   const existing = await getSocialPost(
     { ...post, workspaceId: authorized.turn.workspaceId },
     tx,
@@ -244,21 +292,116 @@ async function requireTaintedSocialPostStatus(
     }
     return;
   }
-  const hasPublishedPart = (existing.threadParts ?? []).some(
-    (part) => part.publishedAt != null || part.externalPostId != null,
-  );
-  if (
-    !TAINTED_UNSENT_POST_STATUSES.has(existing.status) ||
-    existing.publishedAt != null ||
-    existing.publishedExternalId != null ||
-    existing.publishingThreadPartPosition != null ||
-    existing.partiallyPublished === true ||
-    hasPublishedPart
-  ) {
+  if (!isTaintedUnsentPostEligible(existing)) {
     throw new SokoBotTaintedActionError(
       capability,
       TAINTED_SOCIAL_UNSENT_DETAIL,
     );
+  }
+  if (capability === "update_social_post" && existing.status === "SCHEDULED") {
+    const scheduledAtMs = existing.scheduledAt
+      ? new Date(existing.scheduledAt).getTime()
+      : Number.NaN;
+    if (
+      !Number.isFinite(scheduledAtMs) ||
+      scheduledAtMs <= now.getTime() ||
+      existing.nextAttemptAt != null
+    ) {
+      throw new SokoBotTaintedActionError(
+        "update_social_post",
+        TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL,
+      );
+    }
+  }
+  const client = tx ?? prisma;
+  if (capability === "schedule_social_post") {
+    const nextScheduledAt = options?.nextScheduledAt;
+    if (
+      !nextScheduledAt ||
+      !Number.isFinite(nextScheduledAt.getTime()) ||
+      nextScheduledAt.getTime() <= now.getTime()
+    ) {
+      throw new SokoBotTaintedActionError(
+        "schedule_social_post",
+        TAINTED_SOCIAL_UNSENT_DETAIL,
+      );
+    }
+    const existingScheduledAt = existing.scheduledAt
+      ? new Date(existing.scheduledAt)
+      : null;
+    if (
+      !existingScheduledAt ||
+      nextScheduledAt.getTime() > existingScheduledAt.getTime()
+    ) {
+      const pending: Array<{
+        id: string;
+        oldTime: Date | null;
+        newTime: Date;
+      }> = [
+        {
+          id: existing.id,
+          oldTime: existingScheduledAt,
+          newTime: nextScheduledAt,
+        },
+      ];
+      const visited = new Set([existing.id]);
+      for (let index = 0; index < pending.length; index += 1) {
+        const parent = pending[index];
+        if (!parent) continue;
+        const quotes = await client.socialPost.findMany({
+          where: {
+            quotedPostId: parent.id,
+            projectId: existing.projectId,
+            workspaceId: authorized.turn.workspaceId,
+            publishedExternalId: null,
+            status: { notIn: ["PUBLISHED", "CANCELED"] },
+            scheduledAt: { lte: parent.newTime },
+          },
+          select: TAINTED_DEPENDENT_POST_SELECT,
+          orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+        });
+        for (const quote of quotes) {
+          if (visited.has(quote.id) || !quote.scheduledAt) continue;
+          visited.add(quote.id);
+          if (!isTaintedUnsentPostEligible(quote)) {
+            throw new SokoBotTaintedActionError(
+              "schedule_social_post",
+              TAINTED_SOCIAL_UNSENT_DETAIL,
+            );
+          }
+          const quoteScheduledAt = new Date(quote.scheduledAt);
+          const gap = parent.oldTime
+            ? quoteScheduledAt.getTime() - parent.oldTime.getTime()
+            : 0;
+          const shiftedAt = new Date(
+            parent.newTime.getTime() + (gap > 0 ? gap : 60_000),
+          );
+          pending.push({
+            id: quote.id,
+            oldTime: quoteScheduledAt,
+            newTime: shiftedAt,
+          });
+        }
+      }
+    }
+  }
+  if (capability === "cancel_social_post") {
+    const dependents = await client.socialPost.findMany({
+      where: {
+        quotedPostId: existing.id,
+        publishedExternalId: null,
+        status: { notIn: ["PUBLISHED", "CANCELED"] },
+      },
+      select: TAINTED_DEPENDENT_POST_SELECT,
+    });
+    for (const dependent of dependents) {
+      if (!isTaintedUnsentPostEligible(dependent)) {
+        throw new SokoBotTaintedActionError(
+          "cancel_social_post",
+          TAINTED_SOCIAL_UNSENT_DETAIL,
+        );
+      }
+    }
   }
 }
 
@@ -630,6 +773,10 @@ export async function executeSocialTool(
           input.capability,
           { projectId: params.projectId, postId: params.postId },
           writeAuthority.requireUnapprovedDraft ? "unapproved_draft" : "unsent",
+          undefined,
+          "scheduledAt" in params && typeof params.scheduledAt === "string"
+            ? { nextScheduledAt: new Date(params.scheduledAt) }
+            : undefined,
         );
       }
       const { answersQuestionId, answeringTurnId } =
@@ -827,6 +974,7 @@ export async function executeSocialTool(
                   SOKO_BOT_TOOL_INPUT_SCHEMAS.schedule_social_post.parse(
                     input.input,
                   );
+                const scheduledAt = new Date(params.scheduledAt);
                 if (txWriteAuthority.requireUnsentPost) {
                   await requireTaintedSocialPostStatus(
                     authorized,
@@ -834,6 +982,7 @@ export async function executeSocialTool(
                     { projectId: params.projectId, postId: params.postId },
                     "unsent",
                     tx,
+                    { nextScheduledAt: scheduledAt },
                   );
                 }
                 await requireMonthPostPicture(tx, {
@@ -845,7 +994,7 @@ export async function executeSocialTool(
                     ...params,
                     ...scope,
                     media,
-                    scheduledAt: new Date(params.scheduledAt),
+                    scheduledAt,
                   },
                   tx,
                 );

@@ -604,6 +604,7 @@ function allowsTaintedOwnerUnsentPostOps(
     live.carriedUntrustedContent !== true &&
     carried.origin === "owner_chat" &&
     carried.scheduleId === undefined &&
+    carried.targetScope.kind === "project" &&
     live.source === "CHAT" &&
     live.directTopLevelChat === true &&
     sokoBotAllowsTaintedOwnerPostOps(getSokoBotVersion(live.versionId))
@@ -901,7 +902,7 @@ export const OWNER_AUTHORITY_TURN_SELECT = {
   askedByUserId: true,
   requestedByUserId: true,
   chainDepth: true,
-  sokoBot: { select: { userId: true } },
+  sokoBot: { select: { userId: true, projectId: true } },
 } as const;
 
 export interface TurnAuthorityNode extends OwnerRequestTurn {
@@ -912,7 +913,7 @@ export interface TurnAuthorityNode extends OwnerRequestTurn {
   status?: string | null;
   clientTurnId?: string | null;
   parentTurnId: string | null;
-  sokoBot?: { userId?: string | null } | null;
+  sokoBot?: { userId?: string | null; projectId?: string | null } | null;
 }
 
 export type OwnerAuthorityTurnClient = Pick<
@@ -1005,11 +1006,17 @@ export function deriveTurnOwnerAuthority(
     }
   }
   const rootActor = turnActorFromNode(root);
+  const rootTargetScope: OwnerAuthorityTargetScope = isNonEmptyId(
+    root.sokoBot?.projectId,
+  )
+    ? { kind: "project", projectId: root.sokoBot.projectId }
+    : { kind: "workspace" };
   let current = mintTurnOwnerAuthority({
     turn: root,
     actingUserId: rootActor.actingUserId,
     askedByKind: rootActor.askedByKind,
     grantId: root.id,
+    targetScope: rootTargetScope,
   });
   if (current.origin === "system") {
     return systemTurnAuthority(leaf);
@@ -1112,6 +1119,9 @@ export const TAINTED_SOCIAL_UPDATE_DETAIL =
 export const TAINTED_SOCIAL_UNSENT_DETAIL =
   "Only unsent social posts (DRAFT, NEEDS_APPROVAL, or SCHEDULED, never published, publishing, or sent) may be updated, rescheduled, or canceled after this turn read the web or ran a command. Say what you would change and ask the owner in chat; their reply starts a new turn.";
 
+export const TAINTED_SOCIAL_OVERDUE_UPDATE_DETAIL =
+  "An overdue SCHEDULED social post cannot be edited in place after this turn read the web or ran a command because saving an edit makes it immediately due to publish. Reschedule it to a future slot with schedule_social_post, cancel it, or ask the owner in chat to start a new turn.";
+
 export function isSocialWriteCapability(
   capability: SokoBotCapability,
 ): boolean {
@@ -1162,6 +1172,12 @@ export function evaluateTurnWebTaint(
     turn.parentTurnId === null &&
     turn.chainDepth === 0 &&
     turn.id === authority.rootTurnId;
+  const liveProjectId =
+    extractProjectIdFromInput(rawInput) ??
+    (isNonEmptyId(turn.sokoBot?.projectId) ? turn.sokoBot.projectId : null);
+  const liveTargetScope: OwnerAuthorityTargetScope | undefined = liveProjectId
+    ? { kind: "project", projectId: liveProjectId }
+    : undefined;
   const effective = intersectOwnerAuthority(authority, {
     sokoBotId: turn.sokoBotId,
     workspaceId: turn.workspaceId,
@@ -1170,6 +1186,7 @@ export function evaluateTurnWebTaint(
     askedByKind: actor.askedByKind,
     sharedBot: actor.sharedBot,
     source: turn.source,
+    ...(liveTargetScope ? { targetScope: liveTargetScope } : {}),
     hasWorkspaceAccess: true,
     botAlive: true,
     webTainted: true,
@@ -1601,6 +1618,7 @@ export interface SocialWriteAuthorityInput {
     actingUserId: string | null;
     askedByKind?: OwnerAuthorityAskedByKind;
     sharedBot?: boolean;
+    botProjectId?: string | null;
   };
   capability: SokoBotCapability;
   rawInput?: unknown;
@@ -1715,6 +1733,14 @@ export function evaluateSocialWriteAuthority(
       turn.parentTurnId === null &&
       (turn.chainDepth ?? 0) === 0 &&
       turn.id === input.turnAuthority.rootTurnId;
+    const liveProjectId =
+      extractProjectIdFromInput(rawInput) ??
+      (rawInput === undefined && isNonEmptyId(turn.botProjectId)
+        ? turn.botProjectId
+        : null);
+    const liveTargetScope: OwnerAuthorityTargetScope | undefined = liveProjectId
+      ? { kind: "project", projectId: liveProjectId }
+      : undefined;
     const effective = intersectOwnerAuthority(input.turnAuthority, {
       sokoBotId: turn.sokoBotId,
       workspaceId: turn.workspaceId,
@@ -1723,6 +1749,7 @@ export function evaluateSocialWriteAuthority(
       askedByKind: turn.askedByKind ?? "OWNER",
       sharedBot: turn.sharedBot ?? false,
       source: turn.source,
+      ...(liveTargetScope ? { targetScope: liveTargetScope } : {}),
       hasWorkspaceAccess: true,
       botAlive: true,
       webTainted: true,

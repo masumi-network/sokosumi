@@ -546,6 +546,9 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const allowsTaintedOwnerPostOps =
+    sokoBotAllowsTaintedOwnerPostOps(version) &&
+    Boolean(authorized.turn.botProjectId);
   const system = [
     "# Identity",
     "",
@@ -558,16 +561,10 @@ export async function prepareTurn(
       ? [SOKO_BOT_ARCHIVE_GUIDANCE]
       : []),
     ...(hasSandbox
-      ? [
-          "",
-          webTaintGuidance(
-            "sandbox",
-            sokoBotAllowsTaintedOwnerPostOps(version),
-          ),
-        ]
+      ? ["", webTaintGuidance("sandbox", allowsTaintedOwnerPostOps)]
       : []),
     ...(hasWebOnly
-      ? ["", webTaintGuidance("web", sokoBotAllowsTaintedOwnerPostOps(version))]
+      ? ["", webTaintGuidance("web", allowsTaintedOwnerPostOps)]
       : []),
     ...(stable ? [] : mcpServers),
     ...(requiresActionProof ? [ACTION_PROOF_INSTRUCTION] : []),
