@@ -1032,10 +1032,12 @@ describe.runIf(Boolean(privateDatabase))(
           where: { turnId, capability: "preview_result" },
           select: { result: true },
         });
+        // Slice 30-3: settlement previews the Preprod turn's own Job, tagged.
         expect(snapshots).toContainEqual({
           result: expect.objectContaining({
+            network: "preprod",
             reference: previewRef,
-            data: expect.objectContaining({ title: "Mainnet Job" }),
+            data: expect.objectContaining({ title: "Preprod Job" }),
           }),
         });
         expect(snapshots).not.toContainEqual({
