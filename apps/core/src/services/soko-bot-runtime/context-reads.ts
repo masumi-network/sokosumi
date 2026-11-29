@@ -4,7 +4,9 @@ import {
   sokoBotReadContextInputSchema,
 } from "@sokosumi/soko-bot";
 import { SETTLED_TASK_STATUSES } from "@/helpers/task-settled-statuses";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { DETACHED_SOKO_BOT_NETWORK, requireNetwork } from "@/lib/network";
 import { contextPacketScope } from "@/lib/soko-bot/context-packet-scope";
 import {
   SOKO_BOT_JOB_STATUS_SELECT,
@@ -132,6 +134,7 @@ async function turnScope(authorized: AuthorizedSokoBotRuntime) {
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: authorized.turn.id },
     select: {
+      network: true,
       source: true,
       askedByUserId: true,
       destinationRoomId: true,
@@ -140,19 +143,24 @@ async function turnScope(authorized: AuthorizedSokoBotRuntime) {
   });
   const { reader } = authorized;
   const teammate = reader.audience !== undefined && reader.audience !== "OWNER";
-  return contextPacketScope({
-    userId: reader.userId,
-    sokoBotId: authorized.turn.sokoBotId,
-    workspaceId: authorized.turn.workspaceId,
-    audience: teammate ? "TEAMMATE" : "OWNER",
-    askedByKind: authorized.askedByKind ?? "OWNER",
-    askedByUserId: turn.askedByUserId,
-    roomId:
-      turn.chatMention?.message.roomId ??
-      (teammate ? turn.destinationRoomId : null),
-    sharedScope: reader.sharedScope,
-    source: turn.source,
-  });
+  return {
+    network: turn.network
+      ? requireNetwork(turn.network)
+      : DETACHED_SOKO_BOT_NETWORK,
+    ...contextPacketScope({
+      userId: reader.userId,
+      sokoBotId: authorized.turn.sokoBotId,
+      workspaceId: authorized.turn.workspaceId,
+      audience: teammate ? "TEAMMATE" : "OWNER",
+      askedByKind: authorized.askedByKind ?? "OWNER",
+      askedByUserId: turn.askedByUserId,
+      roomId:
+        turn.chatMention?.message.roomId ??
+        (teammate ? turn.destinationRoomId : null),
+      sharedScope: reader.sharedScope,
+      source: turn.source,
+    }),
+  };
 }
 
 export async function readContext(
@@ -259,7 +267,7 @@ export async function readContext(
     return { projects: items, ...(next ? { next } : {}) };
   }
 
-  const rows = await prisma.job.findMany({
+  const rows = await createNetworkScope(scope.network).networkDb.job.findMany({
     where: {
       AND: [
         { ...scope.jobWhere, workspaceId: authorized.turn.workspaceId },

@@ -1,19 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { turnFindUnique, turnFindMany, projectFindMany, scopeMock } = vi.hoisted(
-  () => ({
-    turnFindUnique: vi.fn(),
-    turnFindMany: vi.fn(),
-    projectFindMany: vi.fn(),
-    scopeMock: vi.fn(),
-  }),
-);
+const {
+  turnFindUnique,
+  turnFindMany,
+  projectFindMany,
+  jobFindMany,
+  createNetworkScopeMock,
+  scopeMock,
+} = vi.hoisted(() => ({
+  turnFindUnique: vi.fn(),
+  turnFindMany: vi.fn(),
+  projectFindMany: vi.fn(),
+  jobFindMany: vi.fn(),
+  createNetworkScopeMock: vi.fn(),
+  scopeMock: vi.fn(),
+}));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotTurn: { findUniqueOrThrow: turnFindUnique, findMany: turnFindMany },
     project: { findMany: projectFindMany },
   },
+}));
+vi.mock("@/lib/db/network-scope", () => ({
+  createNetworkScope: createNetworkScopeMock,
 }));
 vi.mock("@/lib/soko-bot/context-packet-scope", () => ({
   contextPacketScope: scopeMock,
@@ -30,13 +40,20 @@ const authorized = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  createNetworkScopeMock.mockReturnValue({
+    networkDb: { job: { findMany: jobFindMany } },
+  });
   turnFindUnique.mockResolvedValue({
+    network: null,
     source: "CHAT",
     askedByUserId: "user-2",
     destinationRoomId: null,
     chatMention: { message: { roomId: "room-1" } },
   });
-  scopeMock.mockReturnValue({ recentTurnWhere: { scoped: true } });
+  scopeMock.mockReturnValue({
+    recentTurnWhere: { scoped: true },
+    jobWhere: { scopedJob: true },
+  });
 });
 
 describe("readContext", () => {
@@ -200,5 +217,22 @@ describe("readContext", () => {
     await expect(readContext(authorized, { section: "tasks" })).rejects.toThrow(
       /conversation, projects or jobs/,
     );
+  });
+
+  it("reads jobs through the turn's NetworkScope", async () => {
+    jobFindMany.mockResolvedValue([]);
+    await readContext(authorized, { section: "jobs", query: "audit" });
+    expect(createNetworkScopeMock).toHaveBeenCalledWith("mainnet");
+    expect(jobFindMany).toHaveBeenCalledTimes(1);
+
+    turnFindUnique.mockResolvedValueOnce({
+      network: "preprod",
+      source: "CHAT",
+      askedByUserId: "user-2",
+      destinationRoomId: null,
+      chatMention: { message: { roomId: "room-1" } },
+    });
+    await readContext(authorized, { section: "jobs" });
+    expect(createNetworkScopeMock).toHaveBeenLastCalledWith("preprod");
   });
 });
