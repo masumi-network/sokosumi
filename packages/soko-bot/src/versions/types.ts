@@ -86,6 +86,14 @@ export interface SokoBotVersion {
    */
   cmoChatGuidance?: true;
   /**
+   * CMO only (R11-A): uses CMO-aware Jev route and complexity criteria on
+   * Cuso turns, and omits `trigger.route: "CLARIFY"` from model-visible
+   * context on person-asked Cuso chat turns while keeping full classification
+   * stored on `SokoBotTurn` for telemetry. Omitted: personal-assistant
+   * classifier and full trigger fields, as before.
+   */
+  cmoRouting?: true;
+  /**
    * `send_message`: the bot reaches anyone through send_message and
    * list_recipients, and has no post_chat, open_direct_chat or ask_coworker.
    * Omitted: the reverse, as every version before v35 was written.
