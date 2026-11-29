@@ -1,10 +1,13 @@
 /**
- * One check decides whether a Preprod Soko Bot turn may proceed now
- * (`requirePreprodTurnMayProceed`): at its reservation, before the paid
- * classifier call, before the runtime starts, at every tool dispatch, in
- * settlement and in the reply. Each case is a reviewer's reproduction of
- * #8659 (Codex Astra, Gemini Carbon), on a private copy of a migrated split
- * database, with only the model, Eve and the operator's timing faked.
+ * A Preprod Soko Bot turn has three states: admitted once, runs to the end,
+ * a reset wipes. Admission (`requirePreprodTurnMayProceed`, in the
+ * reservation's or a takeover's transaction) is the only check of permission,
+ * Organization membership and the pause; refused, nothing is saved. After
+ * it, only the generation is checked, where a write is fenced
+ * (`networkStamp`) and in settlement, which decides the charge and the reply
+ * together. Each case is a reviewer's reproduction of #8659 (Codex Astra,
+ * Gemini Carbon), rewritten for that rule, on a private copy of a migrated
+ * split database, with only the model, Eve and the operator's timing faked.
  * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=postgresql://… DATABASE_SCHEMA_SHARED=shared DATABASE_SCHEMA_MAINNET=mainnet DATABASE_SCHEMA_PREPROD=preprod pnpm --filter core test src/services/soko-bot-preprod-proceed.postgres.test.ts
  *
  * The long hold (a classifier call held past the 45-second stale heartbeat)
@@ -47,7 +50,7 @@ const privateDatabase = await vi.hoisted(async () => {
 
 const fixture = vi.hoisted(() => ({
   pools: [] as Pool[],
-  /** Runs between the admission check and the reservation. */
+  /** Runs after the wallet check, before the reservation's admission. */
   beforeReservation: undefined as (() => Promise<void>) | undefined,
 }));
 vi.mock("@vercel/functions", async (load) => {
@@ -285,6 +288,27 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
     const usageOf = ({ bot }: Fixture) =>
       wallet.sokoBotUsage.count({ where: { sokoBotId: bot.id } });
 
+    /** The started turn's model answers; settlement then decides. */
+    async function finish({ bot }: Fixture) {
+      const turn = await prisma.sokoBotTurn.findFirstOrThrow({
+        where: { sokoBotId: bot.id },
+        select: { id: true, leaseToken: true },
+      });
+      await prisma.sokoBotTurn.update({
+        where: { id: turn.id },
+        data: { finalAnswer: "All good.", costUsdMicros: 10_000n },
+      });
+      await new ControlPlane()["settleTurn"]({
+        turnId: turn.id,
+        status: "COMPLETED",
+        leaseToken: turn.leaseToken ?? undefined,
+      });
+      return prisma.sokoBotTurn.findUniqueOrThrow({
+        where: { id: turn.id },
+        select: { status: true, errorKind: true },
+      });
+    }
+
     /** Runs `after` once the `index`th start transaction has committed. */
     function afterStartCommit(index: 1 | 2, after: () => Promise<void>) {
       const real = transactions.serializableTransaction;
@@ -302,9 +326,24 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
       onTestFinished(() => spy.mockRestore());
     }
 
-    describe("admission and the paid boundaries (Astra 1, 2)", () => {
-      it.each(["revoke", "raise"] as const)(
-        "a %s between the admission check and the reservation saves nothing and calls no model",
+    describe("admitted once, then runs to the end (Astra 1, 2)", () => {
+      it("a raise before a direct start's admission admits it at the new generation, the first it observes", async () => {
+        const world = await seed();
+        fixture.beforeReservation = world.raise;
+        onTestFinished(() => {
+          fixture.beforeReservation = undefined;
+        });
+        const stub = plane();
+        await expect(start(stub, world)).resolves.toMatchObject({
+          status: "RUNNING",
+        });
+        await expect(turnsOf(world)).resolves.toEqual([
+          expect.objectContaining({ preprodGeneration: 4, status: "RUNNING" }),
+        ]);
+      });
+
+      it.each(["pause", "raise", "revoke"] as const)(
+        "a %s before admission of work saved at generation 3 saves nothing and calls no model",
         async (operator: Operator) => {
           const world = await seed();
           fixture.beforeReservation = world[operator];
@@ -312,7 +351,9 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
             fixture.beforeReservation = undefined;
           });
           const stub = plane();
-          await expect(start(stub, world)).rejects.toMatchObject({
+          await expect(
+            start(stub, world, { expectedPreprodGeneration: 3 }),
+          ).rejects.toMatchObject({
             kind: KIND[operator],
           });
           expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
@@ -321,42 +362,53 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         },
       );
 
-      it.each(["pause", "raise", "revoke"] as const)(
-        "a %s after the reservation commits stops the classifier's paid call",
+      it.each(["pause", "revoke"] as const)(
+        "a %s right after the reservation commits: the turn runs and is charged once",
         async (operator: Operator) => {
           const world = await seed();
           afterStartCommit(1, world[operator]);
           const stub = plane();
-          await expect(start(stub, world)).rejects.toMatchObject({
-            kind: KIND[operator],
+          await expect(start(stub, world)).resolves.toMatchObject({
+            status: "RUNNING",
           });
-          expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
-          // The reservation is released: a retry starts afresh.
-          await expect(turnsOf(world)).resolves.toEqual([]);
-          await expect(usageOf(world)).resolves.toBe(0);
+          expect(stub.calls).toEqual({ classify: 1, runtime: 1 });
+          await expect(finish(world)).resolves.toEqual({
+            status: "COMPLETED",
+            errorKind: null,
+          });
+          await expect(usageOf(world)).resolves.toBe(1);
         },
       );
 
-      it.each(["pause", "raise", "revoke"] as const)(
-        "a %s after the turn starts stops the runtime and its sandbox",
-        async (operator: Operator) => {
+      it("a raise right after the reservation commits is stale at the turn's fenced start: no runtime, no row, no charge", async () => {
+        const world = await seed();
+        afterStartCommit(1, world.raise);
+        const stub = plane();
+        await expect(start(stub, world)).rejects.toMatchObject({
+          kind: KIND.raise,
+        });
+        // The classifier ran (Sokosumi's overhead); the turn never started.
+        expect(stub.calls).toEqual({ classify: 1, runtime: 0 });
+        await expect(turnsOf(world)).resolves.toEqual([]);
+        await expect(usageOf(world)).resolves.toBe(0);
+      });
+
+      it.each([
+        ["pause", "COMPLETED", null, 1],
+        ["revoke", "COMPLETED", null, 1],
+        ["raise", "FAILED", KIND.raise, 0],
+      ] as const)(
+        "a %s after the turn starts: it runs, settlement ends it %s (%s), charges %s",
+        async (operator, status, errorKind, charges) => {
           const world = await seed();
           afterStartCommit(2, world[operator]);
           const stub = plane();
-          await expect(start(stub, world)).rejects.toMatchObject({
-            kind: KIND[operator],
+          await expect(start(stub, world)).resolves.toMatchObject({
+            status: "RUNNING",
           });
-          expect(stub.calls).toEqual({ classify: 1, runtime: 0 });
-          await expect(turnsOf(world)).resolves.toEqual([
-            expect.objectContaining({
-              network: "preprod",
-              preprodGeneration: 3,
-              status: "FAILED",
-              errorKind: KIND[operator],
-            }),
-          ]);
-          // Nothing ran: no customer is charged.
-          await expect(usageOf(world)).resolves.toBe(0);
+          expect(stub.calls).toEqual({ classify: 1, runtime: 1 });
+          await expect(finish(world)).resolves.toEqual({ status, errorKind });
+          await expect(usageOf(world)).resolves.toBe(charges);
         },
       );
 
@@ -370,6 +422,79 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         await expect(turnsOf(world)).resolves.toEqual([
           expect.objectContaining({ preprodGeneration: 3, status: "RUNNING" }),
         ]);
+      });
+    });
+
+    // Astra, PR 2 round 2 (3): a takeover of a stale reservation is an
+    // admission, in the same transaction as its new lease.
+    describe("taking over a stale reservation (Astra, round 2: 3)", () => {
+      async function staleReservation(world: Fixture, clientTurnId: string) {
+        const long = new Date(Date.now() + 600_000);
+        return prisma.sokoBotTurn.create({
+          data: {
+            network: "preprod",
+            preprodGeneration: 3,
+            sokoBotId: world.bot.id,
+            requestedByUserId: world.userId,
+            workspaceId: world.workspaceId,
+            source: "CHAT",
+            status: "QUEUED",
+            clientTurnId,
+            userMessage: "How is my board doing?",
+            capabilityNames: [],
+            deadlineAt: long,
+            leaseToken: "stopped-starter",
+            leaseExpiresAt: new Date(0),
+            reconcilerHeartbeatAt: new Date(0),
+          },
+        });
+      }
+
+      it("a pause refuses the takeover, commits no lease and leaves the bot free; reopened, the same key is admitted", async () => {
+        const world = await seed();
+        const clientTurnId = randomUUID();
+        const reservation = await staleReservation(world, clientTurnId);
+        await world.pause();
+        const stub = plane();
+        await expect(
+          start(stub, world, { clientTurnId }),
+        ).rejects.toMatchObject({ kind: KIND.pause });
+        expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        // No lease or heartbeat committed: the stopped starter's reservation
+        // is removed in the refusing transaction.
+        await expect(
+          prisma.sokoBotTurn.findUnique({ where: { id: reservation.id } }),
+        ).resolves.toBeNull();
+        // The bot is not busy for the next request.
+        const mainnet = plane();
+        await expect(
+          start(mainnet, world, { network: "mainnet" }),
+        ).resolves.toMatchObject({ status: "RUNNING" });
+        await prisma.sokoBotTurn.updateMany({
+          where: { sokoBotId: world.bot.id, network: "mainnet" },
+          data: { status: "COMPLETED", leaseToken: null },
+        });
+        // Reopened, the same key starts afresh and is admitted.
+        await openPreprod();
+        await expect(
+          start(stub, world, { clientTurnId }),
+        ).resolves.toMatchObject({ status: "RUNNING" });
+        expect(stub.calls).toEqual({ classify: 1, runtime: 1 });
+      });
+
+      it("a revoke refuses the takeover and commits no lease", async () => {
+        const world = await seed();
+        const clientTurnId = randomUUID();
+        const reservation = await staleReservation(world, clientTurnId);
+        await world.revoke();
+        const stub = plane();
+        await expect(
+          start(stub, world, { clientTurnId }),
+        ).rejects.toMatchObject({ kind: KIND.revoke });
+        expect(stub.calls).toEqual({ classify: 0, runtime: 0 });
+        await expect(
+          prisma.sokoBotTurn.findUnique({ where: { id: reservation.id } }),
+        ).resolves.toBeNull();
       });
     });
 
@@ -409,12 +534,15 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         ).resolves.toMatchObject({ status: "RUNNING" });
       });
 
+      // Astra, round 2 (4): membership is part of admission. A removed
+      // member keeps the Organization's flag and their own role.
       it.each([
-        [false, "refuses"],
-        [true, "admits"],
+        [false, true, "refuses"],
+        [true, true, "admits"],
+        [true, false, "refuses"],
       ] as const)(
-        "with the room's Organization flag %s, %s a mention there",
-        async (organizationPreprod, _outcome) => {
+        "with the room's Organization flag %s and the asker a member %s, %s a mention there",
+        async (organizationPreprod, member, outcome) => {
           const world = await seed();
           const organization = await prisma.organization.create({
             data: {
@@ -424,6 +552,14 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
               preprodEnabled: organizationPreprod,
             },
           });
+          if (member)
+            await prisma.member.create({
+              data: {
+                userId: world.userId,
+                organizationId: organization.id,
+                role: "member",
+              },
+            });
           const room = await prisma.chatRoom.create({
             data: {
               name: "Organization room",
@@ -455,7 +591,7 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           const started = start(stub, world, {
             chat: { mentionId: mention.id },
           });
-          if (organizationPreprod) {
+          if (outcome === "admits") {
             await expect(started).resolves.toMatchObject({ status: "RUNNING" });
           } else {
             await expect(started).rejects.toMatchObject({
@@ -751,10 +887,10 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
 
       it.each([
         ["pause", "RUNNING"],
-        ["revoke", "FAILED"],
+        ["revoke", "RUNNING"],
         ["raise", "FAILED"],
       ] as const)(
-        "a %s stops the next tool call (the turn then is %s)",
+        "after a %s the admitted turn's next tool call (the turn then is %s)",
         async (operator, status) => {
           const world = await seed();
           const { turn, claims } = await runningTurn(world, ["read_memory"]);
@@ -762,15 +898,17 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           const { sokoBotRuntimeService } = await import(
             "./soko-bot-runtime.service"
           );
-          await expect(
-            sokoBotRuntimeService.executeTool({
-              sessionId: claims.sessionId,
-              turnId: turn.id,
-              toolCallId: "read",
-              capability: "read_memory",
-              input: {},
-            }),
-          ).rejects.toMatchObject({ kind: KIND[operator] });
+          const call = sokoBotRuntimeService.executeTool({
+            sessionId: claims.sessionId,
+            turnId: turn.id,
+            toolCallId: "read",
+            capability: "read_memory",
+            input: {},
+          });
+          // Only a raise ends an admitted turn; a pause or a revoke runs it.
+          if (operator === "raise")
+            await expect(call).rejects.toMatchObject({ kind: KIND.raise });
+          else await expect(call).resolves.toBeDefined();
           await expect(
             prisma.sokoBotTurn.findUniqueOrThrow({
               where: { id: turn.id },
@@ -779,6 +917,91 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           ).resolves.toEqual({ status });
           await expect(usageOf(world)).resolves.toBe(0);
         },
+      );
+    });
+
+    // Astra, PR 2 round 2 (2): the sandbox's answer reaches settlement
+    // through its real completion callback and the completion reconciler; a
+    // pause at either is no reason to strand an admitted, answered turn.
+    describe("the sandbox's completion (Astra, round 2: 2)", () => {
+      it.each([
+        "open",
+        "a pause before the completion callback",
+        "a pause before the completion reconciler",
+      ] as const)(
+        "%s: the answered turn is settled and charged once",
+        async (moment) => {
+          const { expectCoreLog } = await import("@/test/core-log");
+          // The fixture's model makes no claim check possible.
+          expectCoreLog(
+            "warn",
+            "Could not check a Soko Bot reply for unconfirmed claims",
+            2,
+          );
+          expectCoreLog(
+            "warn",
+            "Showed a Soko Bot reply its claim check could not check",
+          );
+          const world = await seed();
+          const started = await start(plane(), world);
+          const { RuntimeEventLog, announceTurn } = await import(
+            "@/lib/soko-bot/turn-loop"
+          );
+          await announceTurn(
+            new RuntimeEventLog(started.turnId, started.sessionId),
+            "How is my board doing?",
+          );
+          await prisma.sokoBotTurn.update({
+            where: { id: started.turnId },
+            data: {
+              costUsdMicros: 10_000n,
+              usage: { inputTokens: 10, outputTokens: 4 },
+            },
+          });
+          if (moment === "a pause before the completion callback")
+            await world.pause();
+          const sandboxRuntime = await import(
+            "@/lib/soko-bot/sandbox/sandbox-runtime"
+          );
+          const { SandboxSokoBotRuntime } = sandboxRuntime;
+          // No VM in this fixture: its stop is the only thing faked.
+          const stopSandbox = vi
+            .spyOn(sandboxRuntime, "stopTurnSandbox")
+            .mockResolvedValue();
+          onTestFinished(() => stopSandbox.mockRestore());
+          const { sokoBotControlPlane } = await import(
+            "./soko-bot-control-plane.service"
+          );
+          const sandboxPlane = new ControlPlane(new SandboxSokoBotRuntime());
+          const reconciler = vi
+            .spyOn(sokoBotControlPlane, "reconcileRuntimeCompletion")
+            .mockImplementation(async (...args) => {
+              if (moment === "a pause before the completion reconciler")
+                await world.pause();
+              return sandboxPlane.reconcileRuntimeCompletion(...args);
+            });
+          onTestFinished(() => reconciler.mockRestore());
+          const { completeSandboxTurn } = await import(
+            "./soko-bot-sandbox-turn.service"
+          );
+          await completeSandboxTurn(
+            {
+              turnId: started.turnId,
+              sessionId: started.sessionId,
+              expiresAt: Date.now() + 60_000,
+              reconciliationLeaseToken: started.reconciliationLeaseToken,
+            },
+            { text: "Hello.", finishReason: "stop" },
+          );
+          await expect(
+            prisma.sokoBotTurn.findUniqueOrThrow({
+              where: { id: started.turnId },
+              select: { status: true, errorKind: true },
+            }),
+          ).resolves.toEqual({ status: "COMPLETED", errorKind: null });
+          await expect(usageOf(world)).resolves.toBe(1);
+        },
+        COLD_IMPORT_TIMEOUT_MS,
       );
     });
 
@@ -923,7 +1146,22 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         await expect(turn.read()).resolves.toEqual(once);
       });
 
-      it.each(["raise", "revoke"] as const)(
+      it("a revoke after the model answered keeps the answer and charges it once", async () => {
+        const world = await seed();
+        const turn = await answered(world);
+        await world.revoke();
+        await expect(turn.settle()).resolves.toBe(true);
+        await turn.deliver();
+        await expect(turn.read()).resolves.toMatchObject({
+          turn: { status: "COMPLETED", errorKind: null },
+          reply: { content: "All good.", deletedAt: null },
+          mention: { status: "responded" },
+          usage: 1,
+          debits: 1,
+        });
+      });
+
+      it.each(["raise"] as const)(
         "a %s after the model answered publishes nothing and charges nothing",
         async (operator) => {
           const world = await seed();
@@ -951,8 +1189,11 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
         },
       );
 
+      // Settlement decided: delivery makes no second decision. A raise here
+      // leaves a paid Preprod output of the old generation, as every other
+      // one, for the reset (ticket 41) to wipe; the debit stays.
       it.each(["raise", "revoke"] as const)(
-        "a %s between settlement and the reply withholds the answer; the charge stays",
+        "a %s between settlement and the reply: the settled answer is delivered, tagged Preprod; the charge stays",
         async (operator) => {
           const world = await seed();
           const turn = await answered(world);
@@ -968,11 +1209,14 @@ describe.runIf(Boolean(privateDatabase) && onSplitLayout)(
           expect(immediate).toHaveBeenCalledTimes(2);
           await expect(turn.read()).resolves.toMatchObject({
             turn: { status: "COMPLETED" },
-            reply: { content: "", deletedAt: expect.any(Date) },
-            mention: { status: "failed" },
-            deliveries: [{ status: "SUPPRESSED", reason: KIND[operator] }],
-            // The remaining window: the turn's Mainnet debit stays, as a
-            // wiped turn's does (brief, proof 1).
+            reply: {
+              content: "All good.",
+              metadata: expect.objectContaining({
+                soko_bot: expect.objectContaining({ network: "preprod" }),
+              }),
+              deletedAt: null,
+            },
+            mention: { status: "responded" },
             usage: 1,
             debits: 1,
           });

@@ -2,8 +2,8 @@ import type { Prisma } from "@sokosumi/database";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { HTTPException } from "hono/http-exception";
 import {
+  readAdmittedPreprodControl,
   readPreprodControl,
-  requirePreprodTurnMayProceed,
 } from "@/helpers/preprod-control";
 import { createNetworkScope } from "@/lib/db/network-scope";
 import type { DbClient } from "@/lib/db/prisma";
@@ -31,6 +31,8 @@ export function turnHistoryNetworkWhere(
 export interface DetachedTurnProvenance {
   network: Network;
   expectedPreprodGeneration?: number | null;
+  /** An admitted turn's own write: `networkStamp` checks it is one. */
+  admittedTurnId?: string;
 }
 
 export function turnProvenance(row: {
@@ -41,6 +43,22 @@ export function turnProvenance(row: {
   return network === "preprod"
     ? { network, expectedPreprodGeneration: row.preprodGeneration }
     : { network };
+}
+
+/**
+ * The provenance of a write by a stored turn itself (its tools, its
+ * decisions, its promotion): a Preprod turn's write keeps its generation and
+ * passes a pause, because the turn was admitted (`networkStamp` reads that).
+ */
+export function admittedTurnProvenance(turn: {
+  id: string;
+  network: string | null;
+  preprodGeneration: number | null;
+}): DetachedTurnProvenance {
+  const provenance = turnProvenance(turn);
+  return provenance.network === "preprod"
+    ? { ...provenance, admittedTurnId: turn.id }
+    : provenance;
 }
 
 /** A writer can refuse a Preprod turn after pickup. */
@@ -83,7 +101,9 @@ type DetachedNetworkSource = {
 
 async function resumeDetachedNetwork(
   row: DetachedNetworkSource,
-  readControl: () => ReturnType<typeof readPreprodControl>,
+  readControl: () => Promise<
+    Awaited<ReturnType<typeof readPreprodControl>> & { admitted?: boolean }
+  >,
 ) {
   if (row.network === null) {
     throw new DetachedNetworkRefusal(
@@ -106,7 +126,8 @@ async function resumeDetachedNetwork(
         CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
       );
     }
-    if (control.state === "paused") {
+    // An admitted turn runs to the end: a pause stops new admissions only.
+    if (control.state === "paused" && !control.admitted) {
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
     }
   }
@@ -114,15 +135,19 @@ async function resumeDetachedNetwork(
 }
 
 /**
- * A saved Preprod turn's scope while it may proceed now (one statement): its
- * generation open, its asker's access kept. Call it for Preprod turns only.
+ * A stored turn's scope after its admission: origin/main's
+ * `detachedNetworkScope`, except that a pause passes, so the admitted turn
+ * finishes. Preprod off, an unreadable control and a raised generation
+ * refuse as there. Whether the turn was admitted is read with the control,
+ * from its stored row (one statement); Mainnet reads nothing.
  */
-export async function proceedingPreprodScope(turn: {
-  id: string;
-  network: string | null;
-}) {
-  await requirePreprodTurnMayProceed(turn);
-  return createNetworkScope("preprod");
+export function admittedTurnScope(
+  turn: DetachedNetworkSource & { id: string },
+  db?: DbClient,
+) {
+  return turn.network === "preprod"
+    ? resumeDetachedNetwork(turn, () => readAdmittedPreprodControl(turn.id, db))
+    : detachedNetworkScope(turn, db);
 }
 
 /** The read of both control keys is the resume point for Preprod work. */

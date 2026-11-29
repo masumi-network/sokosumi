@@ -19,11 +19,10 @@ import {
   verifyTaskArchiveReceipt,
 } from "@/lib/soko-bot/action-receipts";
 import {
+  admittedTurnProvenance,
+  admittedTurnScope,
   DetachedNetworkRefusal,
-  detachedNetworkScope,
-  proceedingPreprodScope,
   requireDetachedTurnProvenance,
-  turnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import {
   isSokoBotDecisionTargetAllowed,
@@ -126,12 +125,9 @@ export async function prepareDecision(
     }
     throw error;
   };
-  // On Preprod: open at the turn's generation, the asker's access kept, and
-  // a target Preprod's list holds, also for a resumed or approved decision.
-  const scope = await (decision.turn.network === "preprod"
-    ? proceedingPreprodScope(decision.turn)
-    : detachedNetworkScope(decision.turn)
-  ).catch(handleRefusal);
+  // An admitted turn's decision: a pause passes, a raise is stale, and
+  // Preprod's list holds, also for a resumed or approved decision.
+  const scope = await admittedTurnScope(decision.turn).catch(handleRefusal);
   if (
     scope.network === "preprod" &&
     !isSokoBotPreprodCapability(decision.toolName)
@@ -141,7 +137,7 @@ export async function prepareDecision(
       "Capability is not available on Preprod",
     );
   }
-  const provenance = turnProvenance(decision.turn);
+  const provenance = admittedTurnProvenance(decision.turn);
   const stale = () =>
     new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE);
   if (

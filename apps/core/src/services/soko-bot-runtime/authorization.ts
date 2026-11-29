@@ -16,10 +16,9 @@ import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import { sokoBotActingUserId } from "@/lib/soko-bot/acting-user";
 import {
+  admittedTurnProvenance,
+  admittedTurnScope,
   DetachedNetworkRefusal,
-  detachedNetworkScope,
-  proceedingPreprodScope,
-  turnProvenance,
 } from "@/lib/soko-bot/detached-network";
 import { isStoredMeetingPrep } from "@/lib/soko-bot/system-routes";
 import {
@@ -119,12 +118,8 @@ export async function authorize(
   ) {
     throw new SokoBotRuntimeAuthorizationError("Runtime session mismatch");
   }
-  // Every tool call: a Preprod turn proceeds only while Preprod is open at
-  // its generation and its asker keeps access (one statement).
-  const scope = await (turn.network === "preprod"
-    ? proceedingPreprodScope(turn)
-    : detachedNetworkScope(turn)
-  ).catch(async (error: unknown) => {
+  // An admitted turn runs to the end: a pause passes, a raise is stale.
+  const scope = await admittedTurnScope(turn).catch(async (error: unknown) => {
     if (error instanceof DetachedNetworkRefusal && error.final) {
       const { sokoBotControlPlane } = await import(
         "../soko-bot-control-plane.service"
@@ -277,7 +272,7 @@ export async function authorize(
 
   return {
     scope,
-    provenance: turnProvenance(turn),
+    provenance: admittedTurnProvenance(turn),
     grant,
     ...(meetingPrep ? { meetingPrep: true as const } : {}),
     toolCallLimit: sokoBotToolCallLimit(turn),

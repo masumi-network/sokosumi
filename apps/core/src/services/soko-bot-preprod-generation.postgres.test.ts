@@ -461,7 +461,10 @@ describe.skipIf(!enabled)(
     );
 
     it.runIf(onSplitLayout).each(["off", "paused", "unavailable"] as const)(
-      "refuses fresh Preprod work before funding with both wallet balances while %s",
+      // 30-3: off is refused at once; paused and unavailable at admission,
+      // in the reservation's transaction, so after the wallet check: an
+      // empty wallet gets the wallet's refusal first, as on Mainnet.
+      "refuses fresh Preprod work while %s, saving nothing, with both wallet balances",
       async (state) => {
         const { createNetworkScope } = await import("@/lib/db/network-scope");
         const fixture = await seed();
@@ -499,7 +502,7 @@ describe.skipIf(!enabled)(
           expectCoreLog(
             "error",
             "Could not read the Preprod pause and generation",
-            4,
+            2,
           );
         const { OpenAPIHonoWithAuth } = await import("@/lib/hono");
         const turns = new OpenAPIHonoWithAuth({
@@ -525,17 +528,13 @@ describe.skipIf(!enabled)(
                 where,
                 data: { amount: 0n },
               });
-            const recorded = recordStatements();
-            try {
-              await expect(startTurn(fixture, "preprod")).rejects.toMatchObject(
-                refusal,
-              );
-              expect(funding).not.toHaveBeenCalled();
-              // These are the original shared admission reads, plus a control read when on.
-              expect(recorded.texts).toHaveLength(state === "off" ? 4 : 5);
-            } finally {
-              recorded.restore();
-            }
+            const refused =
+              state === "off" || funded ? refusal : { reason: "credits" };
+            funding.mockClear();
+            await expect(startTurn(fixture, "preprod")).rejects.toMatchObject(
+              refused,
+            );
+            expect(funding).toHaveBeenCalledTimes(state === "off" ? 0 : 1);
             const response = await turns.request("/me/turns", {
               method: "POST",
               headers: {
@@ -547,11 +546,16 @@ describe.skipIf(!enabled)(
                 clientTurnId: randomUUID(),
               }),
             });
-            expect(response.status).toBe(state === "off" ? 403 : 503);
-            expect(await response.json()).toMatchObject({
-              kind: state === "off" ? "preprod_off" : refusal.cause?.kind,
-            });
-            expect(funding).not.toHaveBeenCalled();
+            const body = await response.json();
+            if (state === "off" || funded) {
+              expect(response.status).toBe(state === "off" ? 403 : 503);
+              expect(body).toMatchObject({
+                kind: state === "off" ? "preprod_off" : refusal.cause?.kind,
+              });
+            } else {
+              expect(response.status).toBe(403);
+              expect(body.message).toContain("Insufficient personal credits");
+            }
           }
         } finally {
           funding.mockReset();
@@ -1592,8 +1596,17 @@ describe.skipIf(!enabled)(
         await expect(approval.receipts()).resolves.toBe(0);
       });
 
+      // 30-3: an admitted turn's approval replays through a pause.
+      it("replays an admitted turn's approval while paused at its generation", async () => {
+        const approval = await seedApproval(await seed());
+        await writeControl("paused", "3");
+        await expect(approval.resolve()).resolves.toMatchObject({
+          status: "ACCEPTED",
+        });
+        await expect(approval.receipts()).resolves.toBe(1);
+      });
+
       it.each([
-        ["paused", "3", "preprod_paused", "PROCESSING"],
         ["paused", "4", "soko_bot_network_stale", "EXPIRED"],
         ["open", "invalid", "preprod_control_unavailable", "PROCESSING"],
       ] as const)(
@@ -1769,7 +1782,9 @@ describe.skipIf(!enabled)(
         };
       }
 
-      it.each(["pause", "raise"] as const)(
+      // 30-3: a pause no longer refuses an admitted turn's replay, so only a
+      // raise is ordered against it.
+      it.each(["raise"] as ("pause" | "raise")[])(
         "orders %s against replay at the existing stamp",
         async (operation) => {
           const fixture = await seed();

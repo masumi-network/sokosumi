@@ -12,7 +12,6 @@ import {
   RESULT_SNAPSHOTS_KEY,
 } from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
-import { preprodAnswerRefusal } from "@/helpers/preprod-control";
 import { seoTaskResultHint } from "@/helpers/seo-task-notification";
 import { writableAssistantRoomWhere } from "@/helpers/shared-soko-bot-room";
 import { isSharedSokoBot } from "@/helpers/soko-bot-kind";
@@ -357,20 +356,15 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
         },
       });
       const turn = delivery.turn;
-      // A Preprod answer whose generation moved or whose asker lost access
-      // is suppressed like one whose room went away.
-      const pendingRefusal = preprodAnswerRefusal(turn, tx);
-      const refusal = pendingRefusal ? await pendingRefusal : null;
-      const destination =
-        delivery.roomId && !refusal
-          ? await destinationStillAuthorized(tx, turn, delivery.roomId)
-          : null;
+      const destination = delivery.roomId
+        ? await destinationStillAuthorized(tx, turn, delivery.roomId)
+        : null;
       if (!delivery.roomId || !destination) {
         await tx.sokoBotDelivery.update({
           where: { id },
           data: {
             status: "SUPPRESSED",
-            reason: refusal?.kind ?? "DESTINATION_REVOKED",
+            reason: "DESTINATION_REVOKED",
             leaseToken: null,
             leaseUntil: null,
           },
@@ -395,9 +389,7 @@ export async function deliverSokoBotDelivery(id: string): Promise<boolean> {
             },
             data: {
               status: "failed",
-              error: refusal
-                ? "Soko Bot could not answer"
-                : "The room changed before the reply was ready",
+              error: "The room changed before the reply was ready",
             },
           });
           const closed = await tx.chatRoomMessage.updateMany({

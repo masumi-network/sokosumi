@@ -119,6 +119,52 @@ export async function readPreprodControl(
 }
 
 /**
+ * Preprod's control and whether `turnId` is an admitted Preprod turn (its
+ * `soko_bot_turn` row exists: only an admission writes one), one statement.
+ * A failed read is `unavailable`, and recorded.
+ */
+export async function readAdmittedPreprodControl(
+  turnId: string,
+  db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma,
+): Promise<PreprodControl & { admitted?: boolean }> {
+  try {
+    const [row] = await db.$queryRaw<
+      {
+        pause: string | null;
+        hasPause: boolean;
+        generation: string | null;
+        hasGeneration: boolean;
+        admitted: boolean;
+      }[]
+    >`
+      SELECT
+        EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
+          WHERE "key" = ${PREPROD_PAUSE_KEY}) AS "hasPause",
+        (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
+          WHERE "key" = ${PREPROD_PAUSE_KEY}) AS pause,
+        EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
+          WHERE "key" = ${PREPROD_GENERATION_KEY}) AS "hasGeneration",
+        (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
+          WHERE "key" = ${PREPROD_GENERATION_KEY}) AS generation,
+        EXISTS (SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
+          WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod') AS admitted`;
+    const control = controlOf([
+      ...(row?.hasPause
+        ? [{ key: PREPROD_PAUSE_KEY, cursorId: row.pause }]
+        : []),
+      ...(row?.hasGeneration
+        ? [{ key: PREPROD_GENERATION_KEY, cursorId: row.generation }]
+        : []),
+    ]);
+    return { ...control, admitted: row?.admitted === true };
+  } catch (error) {
+    if (isPrismaTransactionConflict(error)) throw error;
+    reportUnavailable(error);
+    return { state: "unavailable" };
+  }
+}
+
+/**
  * The generation Preprod work may run under now: null while Preprod is off
  * (reads nothing), paused or unreadable.
  */
@@ -161,67 +207,41 @@ interface MayProceedRow {
     ownerPreprod: boolean | null;
     ownerRole: string | null;
     organizationPreprod: boolean | null;
+    /** The asker is a member of its Organization now (true: personal, or nobody asked). */
+    member: boolean;
   }[];
   workspaceCount: number;
-  roomOrganizationPreprod: boolean | null;
+  room: { organizationPreprod: boolean; member: boolean } | null;
 }
 
 /**
- * Whether a Preprod turn may proceed now: Preprod on and open at the turn's
- * generation, and the person who asked with Preprod access in the turn's
+ * Admission, the only check of permission and the pause (slice 30-3): a
+ * Preprod turn is admitted while Preprod is on and open at the turn's
+ * generation, and the person who asked has Preprod access in the turn's
  * Workspace, the bot's Workspace and, for a mention, the room's
  * Organization (`canUsePreprodInWorkspace`, the one rule; another person's
- * personal Workspace counts as its owner's). Throws the refusal, returns the
- * generation (null only while `finishing` cannot read it). One statement, on `db`: pass the open transaction that writes
- * on the answer, so the answer and the write are one snapshot.
+ * personal Workspace counts as its owner's), as a current member of each of
+ * those Organizations (nobody asked: a system turn, no member to be). Read in
+ * the reservation's transaction, or a takeover's: refused, it rolls back, so
+ * no turn row and no lease exist. Once admitted a turn runs to the end; only
+ * its generation is checked again. Throws the refusal, returns the
+ * generation. One statement, on `db`.
  *
  * Mainnet gets `undefined` at once, not a promise: no statement.
- *
- * `finishing`: the model has already answered (settlement, the reply). A
- * temporary state (Preprod off, paused, unreadable) does not withdraw work
- * that has already used the model; only a raise or lost access does.
  */
 export function requirePreprodTurnMayProceed(
   turn: { network: string | null } & (SavedPreprodTurn | PreprodTurnSubject),
-  options: {
-    db?: Pick<Prisma.TransactionClient, "$queryRaw">;
-    finishing?: boolean;
-  } = {},
-): Promise<number | null> | undefined {
+  options: { db?: Pick<Prisma.TransactionClient, "$queryRaw"> } = {},
+): Promise<number> | undefined {
   if (turn.network !== "preprod") return undefined;
   return preprodTurnMayProceed(turn, options);
 }
 
-/**
- * Why a Preprod turn's answer may no longer be published (its generation
- * moved, or its asker lost access), read in the reply's transaction; null
- * when it may. A pause keeps it. Mainnet gets `undefined` at once.
- */
-export function preprodAnswerRefusal(
-  turn: { id: string; network: string | null },
-  db: Pick<Prisma.TransactionClient, "$queryRaw">,
-): Promise<DetachedNetworkRefusal | null> | undefined {
-  return requirePreprodTurnMayProceed(
-    { id: turn.id, network: turn.network },
-    { db, finishing: true },
-  )?.then(
-    () => null,
-    (error: unknown) => {
-      if (error instanceof DetachedNetworkRefusal) return error;
-      throw error;
-    },
-  );
-}
-
 async function preprodTurnMayProceed(
   turn: SavedPreprodTurn | PreprodTurnSubject,
-  {
-    db = prisma,
-    finishing = false,
-  }: { db?: Pick<Prisma.TransactionClient, "$queryRaw">; finishing?: boolean },
-): Promise<number | null> {
+  { db = prisma }: { db?: Pick<Prisma.TransactionClient, "$queryRaw"> },
+): Promise<number> {
   if (!isPreprodOn()) {
-    if (finishing) return null;
     throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
   }
   if (!("id" in turn) && turn.expectedPreprodGeneration === null) {
@@ -264,14 +284,23 @@ async function preprodTurnMayProceed(
             'personal', w."organizationId" IS NULL,
             'ownerPreprod', owner."preprodEnabled",
             'ownerRole', owner."role",
-            'organizationPreprod', o."preprodEnabled")), '[]'::json)
+            'organizationPreprod', o."preprodEnabled",
+            'member', w."organizationId" IS NULL OR s.asker IS NULL OR EXISTS (
+              SELECT 1 FROM ${sharedTable("member")} mm
+              WHERE mm."organizationId" = w."organizationId"
+                AND mm."userId" = s.asker))), '[]'::json)
           FROM ${sharedTable("workspace")} w
           LEFT JOIN ${sharedTable("user")} owner ON owner."id" = w."userId"
           LEFT JOIN ${sharedTable("organization")} o
             ON o."id" = w."organizationId"
           WHERE w."id" IN (s.source, s.bot)) AS workspaces,
         (CASE WHEN s.source = s.bot THEN 1 ELSE 2 END) AS "workspaceCount",
-        (SELECT COALESCE(o."preprodEnabled", false)
+        (SELECT json_build_object(
+            'organizationPreprod', COALESCE(o."preprodEnabled", false),
+            'member', s.asker IS NULL OR EXISTS (
+              SELECT 1 FROM ${sharedTable("member")} mm
+              WHERE mm."organizationId" = r."organizationId"
+                AND mm."userId" = s.asker))
           FROM ${sharedTable("chat_room_mention")} cm
           JOIN ${sharedTable("chat_room_message")} msg
             ON msg."id" = cm."messageId"
@@ -279,7 +308,7 @@ async function preprodTurnMayProceed(
           LEFT JOIN ${sharedTable("organization")} o
             ON o."id" = r."organizationId"
           WHERE cm."id" = s.mention AND r."organizationId" IS NOT NULL
-        ) AS "roomOrganizationPreprod"
+        ) AS room
       FROM subject s`;
     control = controlOf([
       ...(row?.pause ? [{ key: PREPROD_PAUSE_KEY, ...row.pause }] : []),
@@ -290,7 +319,6 @@ async function preprodTurnMayProceed(
   } catch (error) {
     if (isPrismaTransactionConflict(error)) throw error;
     reportUnavailable(error);
-    if (finishing) return null;
     throw new DetachedNetworkRefusal(
       CORE_API_ERROR_KINDS.PREPROD_CONTROL_UNAVAILABLE,
     );
@@ -306,29 +334,32 @@ async function preprodTurnMayProceed(
       CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
     );
   }
-  if (control.state !== "open" && !finishing) {
+  if (control.state !== "open") {
     throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);
   }
   const role = row.askerRole;
   const allowed =
     row.workspaces.length === row.workspaceCount &&
     row.workspaces.every((workspace) =>
-      workspace.personal
-        ? canUsePreprodInWorkspace(
-            { preprodEnabled: workspace.ownerPreprod ?? false },
-            hasAdminRole(role) ? role : workspace.ownerRole,
-            { organization: null },
-          )
-        : canUsePreprodInWorkspace({}, role, {
-            organization: {
-              preprodEnabled: workspace.organizationPreprod ?? false,
-            },
-          }),
+      !workspace.member
+        ? false
+        : workspace.personal
+          ? canUsePreprodInWorkspace(
+              { preprodEnabled: workspace.ownerPreprod ?? false },
+              hasAdminRole(role) ? role : workspace.ownerRole,
+              { organization: null },
+            )
+          : canUsePreprodInWorkspace({}, role, {
+              organization: {
+                preprodEnabled: workspace.organizationPreprod ?? false,
+              },
+            }),
     ) &&
-    (row.roomOrganizationPreprod === null ||
-      canUsePreprodInWorkspace({}, role, {
-        organization: { preprodEnabled: row.roomOrganizationPreprod },
-      }));
+    (row.room === null ||
+      (row.room.member &&
+        canUsePreprodInWorkspace({}, role, {
+          organization: { preprodEnabled: row.room.organizationPreprod },
+        })));
   if (!allowed) {
     throw new DetachedNetworkRefusal(
       CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
@@ -362,6 +393,11 @@ const UNREADABLE = {
  *
  * For a derived row, pass the turn's expected generation. Compare it before
  * checking the pause so a known stale generation stays final while paused.
+ *
+ * An admitted turn's own write (`admittedTurnProvenance`) runs to the end:
+ * the same fence and generation, and a pause passes. Admitted is read here,
+ * in the generation's statement: a Preprod `soko_bot_turn` row with that id
+ * and that generation exists, and only an admission writes one.
  */
 export async function networkStamp(
   input: Network | DetachedTurnProvenance,
@@ -375,6 +411,7 @@ export async function networkStamp(
     throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_OFF);
   }
   let control: KnownPreprodControl;
+  let admitted = false;
   try {
     const pause = await tx.$queryRaw<
       { key: string; cursorId: string | null }[]
@@ -382,11 +419,30 @@ export async function networkStamp(
       SELECT "key", "cursorId" FROM ${sharedTable("sync_metadata")}
       WHERE "key" = ${PREPROD_PAUSE_KEY}
       FOR SHARE`;
-    const generation = await tx.$queryRaw<
-      { key: string; cursorId: string | null }[]
-    >`
-      SELECT "key", "cursorId" FROM ${sharedTable("sync_metadata")}
-      WHERE "key" = ${PREPROD_GENERATION_KEY}`;
+    const turnId = typeof input === "string" ? undefined : input.admittedTurnId;
+    let generation: { key: string; cursorId: string | null }[];
+    if (turnId === undefined) {
+      generation = await tx.$queryRaw<
+        { key: string; cursorId: string | null }[]
+      >`
+        SELECT "key", "cursorId" FROM ${sharedTable("sync_metadata")}
+        WHERE "key" = ${PREPROD_GENERATION_KEY}`;
+    } else {
+      const [read] = await tx.$queryRaw<
+        { present: boolean; cursorId: string | null; admitted: boolean }[]
+      >`
+        SELECT EXISTS (SELECT 1 FROM ${sharedTable("sync_metadata")}
+            WHERE "key" = ${PREPROD_GENERATION_KEY}) AS present,
+          (SELECT "cursorId" FROM ${sharedTable("sync_metadata")}
+            WHERE "key" = ${PREPROD_GENERATION_KEY}) AS "cursorId",
+          EXISTS (SELECT 1 FROM ${sharedTable("soko_bot_turn")} t
+            WHERE t."id" = ${turnId}::uuid AND t."network" = 'preprod'
+              AND t."preprodGeneration" = ${expected ?? null}::int) AS admitted`;
+      generation = read?.present
+        ? [{ key: PREPROD_GENERATION_KEY, cursorId: read.cursorId }]
+        : [];
+      admitted = read?.admitted === true;
+    }
     control = controlOf([...pause, ...generation]);
   } catch (error) {
     if (isPrismaTransactionConflict(error)) throw error;
@@ -404,7 +460,7 @@ export async function networkStamp(
       CORE_API_ERROR_KINDS.SOKO_BOT_NETWORK_STALE,
     );
   }
-  if (control.state !== "open") {
+  if (control.state !== "open" && !admitted) {
     // An operator's pause: planned, so no Sentry Issue.
     if (expected !== undefined) {
       throw new DetachedNetworkRefusal(CORE_API_ERROR_KINDS.PREPROD_PAUSED);

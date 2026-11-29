@@ -520,13 +520,6 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       kind: "preprod_off",
     },
     {
-      name: "paused",
-      pause: "paused",
-      generation: "7",
-      status: 503,
-      kind: "preprod_paused",
-    },
-    {
       name: "unavailable",
       pause: "open",
       generation: "broken",
@@ -602,7 +595,43 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     }
   });
 
-  it.skipIf(!onSplitLayout).each(["pause", "raise"] as const)(
+  // 30-3: an admitted turn runs to the end, so a pause does not stop its
+  // callbacks; only a raise is stale.
+  it.skipIf(!onSplitLayout)(
+    "accepts a paused Preprod callback of an admitted turn; the turns cron still waits",
+    async () => {
+      await control("paused", "7");
+      const callback = await seed("preprod", { attached: true });
+      const scan = await seed("preprod", { attached: true, staleLease: true });
+      const reconcile = vi
+        .spyOn(controlPlane, "reconcileTurn")
+        .mockResolvedValue();
+      onTestFinished(() => reconcile.mockRestore());
+      const response = await postReasoning(
+        callback.turn.id,
+        callback.sessionId,
+        "reasoning",
+      );
+      expect(response.status, await response.text()).toBe(200);
+      // The turns cron keeps origin/main's gate: a stalled turn waits for
+      // the reopen before it is picked up (agreed scope, 30-3 round 2).
+      await expect(tick(scan.bot.id)).resolves.toMatchObject({
+        claimed: 0,
+        reconciled: 0,
+      });
+      expect(reconcile).not.toHaveBeenCalled();
+      expect(await loadTurn(callback.turn.id)).toMatchObject({
+        status: "RUNNING",
+      });
+      expect(
+        await prisma.sokoBotRuntimeEvent.count({
+          where: { turnId: callback.turn.id },
+        }),
+      ).toBe(1);
+    },
+  );
+
+  it.skipIf(!onSplitLayout).each(["raise"] as const)(
     "sees a %s committed after loading the turn, and accepts when the reader wins",
     async (operation) => {
       await control("open", "7");
@@ -632,19 +661,15 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       await operator.query("BEGIN");
       await operator.query(
         `UPDATE "${schema}".sync_metadata SET "cursorId" = $1 WHERE "key" = $2`,
-        operation === "pause" ? ["paused", keys[0]] : ["open", keys[0]],
+        ["open", keys[0]],
       );
-      if (operation === "raise") {
-        await operator.query(
-          `UPDATE "${schema}".sync_metadata SET "cursorId" = '8' WHERE "key" = $1`,
-          [keys[1]],
-        );
-      }
+      await operator.query(
+        `UPDATE "${schema}".sync_metadata SET "cursorId" = '8' WHERE "key" = $1`,
+        [keys[1]],
+      );
       const reader = runtime.authorize({ sessionId, turnId: turn.id });
       await read.promise;
-      const rejected = expect(reader).rejects.toMatchObject({
-        status: operation === "pause" ? 503 : 409,
-      });
+      const rejected = expect(reader).rejects.toMatchObject({ status: 409 });
       await operator.query("COMMIT");
       resume.resolve();
       await rejected;
@@ -660,7 +685,7 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
       await operator.query("BEGIN");
       await operator.query(
         `UPDATE "${schema}".sync_metadata SET "cursorId" = $1 WHERE "key" = $2`,
-        operation === "pause" ? ["paused", keys[0]] : ["8", keys[1]],
+        ["8", keys[1]],
       );
       try {
         await expect(
@@ -865,9 +890,12 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
   );
 
   it.skipIf(!onSplitLayout)(
-    "leaves the launch lease unchanged when completion is paused",
+    "leaves the launch lease unchanged when completion cannot read the control",
     async () => {
-      await control("paused", "7");
+      // As on origin/main: unreadable is temporary; the cron retries later.
+      // A pause passes here (the runner case below settles through it).
+      expectCoreLog("error", "Could not read the Preprod pause and generation");
+      await control("open", "broken");
       const { turn, sessionId } = await seed("preprod", { attached: true });
 
       await controlPlane.reconcileRuntimeCompletion(
@@ -900,9 +928,10 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
   );
 
   it.skipIf(!onSplitLayout)(
-    "leaves the in-process turn open when its authorization is paused",
+    "leaves the in-process turn open when its authorization cannot read the control",
     async () => {
-      await control("paused", "7");
+      expectCoreLog("error", "Could not read the Preprod pause and generation");
+      await control("open", "broken");
       const { turn, sessionId, userId, workspaceId, bot } = await seed(
         "preprod",
         {
@@ -1092,7 +1121,6 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
   it.skipIf(!onSplitLayout).each([
     { state: "off", pause: "open", generation: "7", status: 403 },
     { state: "stale", pause: "open", generation: "8", status: 409 },
-    { state: "paused", pause: "paused", generation: "7", status: 503 },
   ])(
     "stops cleanly when Preprod is $state at startup",
     async (scenario) => {
@@ -1105,7 +1133,6 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
 
       const result = await runRunner(turn.id, sessionId, {
         realStart: true,
-        shortCallbackTimeout: scenario.state === "paused",
       });
       await Promise.all(background.splice(0));
 
@@ -1134,27 +1161,23 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
     30_000,
   );
 
-  it.skipIf(onSplitLayout)(
+  // An unreadable control at the completion callback stays origin/main's:
+  // the runner outwaits its retry budget and leaves the turn for the cron.
+  // A pause there settles the answered turn once (the proceed suite, Astra's
+  // PR 2 round 2 finding 2).
+  it.skipIf(!onSplitLayout)(
     "leaves the turn for reconciliation when the runner outwaits its Preprod retry budget",
     async () => {
-      flag.on = true;
-      onTestFinished(() => {
-        flag.on = false;
-      });
       await control("open", "7");
+      expectCoreLog("error", "Could not read the Preprod pause and generation");
       const { turn, sessionId, userId } = await seed("preprod", {
         attached: true,
       });
-      const grant = await mainnet.networkDb.transaction.create({
-        data: { userId, amount: 100_000n * 10_000_000_000n },
-      });
-      await mainnet.networkDb.creditBucket.create({
-        data: { userId, amount: grant.amount, sourceTransactionId: grant.id },
-      });
-      const setPause = (paused: boolean) =>
+      await fund(userId);
+      const unreadable = (on: boolean) =>
         prisma.syncMetadata.update({
-          where: { key: keys[0] },
-          data: { cursorId: paused ? "paused" : "open" },
+          where: { key: keys[1] },
+          data: { cursorId: on ? "broken" : "7" },
         });
       const result = await runRunner(turn.id, sessionId, {
         shortCallbackTimeout: true,
@@ -1179,8 +1202,8 @@ describe.skipIf(!enabled)("detached turn resume on PostgreSQL", () => {
               { headers: { "content-type": "text/event-stream" } },
             );
           }
-          if (path === "/complete") await setPause(true);
-          if (path === "/fail") await setPause(false);
+          if (path === "/complete") await unreadable(true);
+          if (path === "/fail") await unreadable(false);
         },
       });
       await Promise.all(background.splice(0));
