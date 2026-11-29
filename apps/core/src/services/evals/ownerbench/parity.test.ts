@@ -366,4 +366,75 @@ describe("journeyParity", () => {
     );
     expect(holdoutVariants[0]?.verdict).toBe("agree");
   });
+
+  it("returns unverified when any requested dev wording lacks a scored result on either runtime", () => {
+    // Both runtimes passed the original wording (repeat 1) and errored on both variants -> unverified (not agree).
+    const bothErroredVariants = journeyParity(
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED" },
+            { repeat: 2, status: "ERROR" },
+            { repeat: 3, status: "ERROR" },
+          ],
+        },
+        { status: "COMPLETED", repeats: 3, models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED", runtime: deployed },
+            { repeat: 2, status: "ERROR", runtime: deployed },
+            { repeat: 3, status: "ERROR", runtime: deployed },
+          ],
+        },
+        { status: "COMPLETED", repeats: 3, models: { wordingVariants: true } },
+      ),
+    );
+    expect(bothErroredVariants[0]?.verdict).toBe("unverified");
+    expect(bothErroredVariants[0]?.reason).toContain("w1,w2");
+
+    // One runtime passed all three, the other passed two and errored on the third -> unverified (not divergent).
+    const oneMissingThird = journeyParity(
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED" },
+            { repeat: 2, status: "PASSED" },
+            { repeat: 3, status: "PASSED" },
+          ],
+        },
+        { status: "COMPLETED", repeats: 3, models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [
+            { repeat: 1, status: "PASSED", runtime: deployed },
+            { repeat: 2, status: "PASSED", runtime: deployed },
+            { repeat: 3, status: "ERROR", runtime: deployed },
+          ],
+        },
+        { status: "COMPLETED", repeats: 3, models: { wordingVariants: true } },
+      ),
+    );
+    expect(oneMissingThird[0]?.verdict).toBe("unverified");
+    expect(oneMissingThird[0]?.reason).toContain("sandbox/gateway missing w2");
+
+    // Even when run.repeats is omitted, incomplete dev variant coverage stays unverified.
+    const omittedRepeatsPartial = journeyParity(
+      report(
+        {
+          "owner-a": [{ repeat: 1, status: "PASSED" }],
+        },
+        { models: { wordingVariants: true } },
+      ),
+      report(
+        {
+          "owner-a": [{ repeat: 1, status: "PASSED", runtime: deployed }],
+        },
+        { models: { wordingVariants: true } },
+      ),
+    );
+    expect(omittedRepeatsPartial[0]?.verdict).toBe("unverified");
+  });
 });

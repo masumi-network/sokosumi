@@ -34,6 +34,7 @@ export interface ParityReport {
     status?: string | null;
     label?: string | null;
     commitSha?: string | null;
+    repeats?: number | null;
     /** The run's settings; `wordingVariants` is B8's wording mode. */
     models?: unknown;
   };
@@ -121,17 +122,27 @@ function outcomes(value: Side): string[] {
   return value.repeats.map(repeatOutcome).sort();
 }
 
+const VARIANT_WORDINGS = [0, 1, 2] as const;
+
+type RawResult = { repeat?: number; status: string; output?: unknown };
+
 /**
  * Repeats grouped by B8 wording index `(repeat - 1) % 3` so a failure moving
  * from one wording to another across runtimes registers as divergent. Returns
  * null when any scored repeat is missing a valid 1-based repeat number.
  */
-function wordingOutcomes(value: Side): string[] | null {
+function wordingOutcomes(value: Side): {
+  outcomes: string[];
+  scoredWordings: Set<number>;
+} | null {
   const entries: { wording: number; outcome: string }[] = [];
+  const scoredWordings = new Set<number>();
   for (const repeat of value.repeats) {
     if (repeat.repeat === undefined) return null;
+    const wording = wordingForRepeat(repeat.repeat, true);
+    scoredWordings.add(wording);
     entries.push({
-      wording: wordingForRepeat(repeat.repeat, true),
+      wording,
       outcome: repeatOutcome(repeat),
     });
   }
@@ -139,13 +150,75 @@ function wordingOutcomes(value: Side): string[] | null {
     (left, right) =>
       left.wording - right.wording || left.outcome.localeCompare(right.outcome),
   );
-  return entries.map((entry) => `w${entry.wording}: ${entry.outcome}`);
+  return {
+    outcomes: entries.map((entry) => `w${entry.wording}: ${entry.outcome}`),
+    scoredWordings,
+  };
+}
+
+function requestedDevWordings(
+  resultsA: readonly RawResult[],
+  resultsB: readonly RawResult[],
+  repeatsA: number | undefined,
+  repeatsB: number | undefined,
+): number[] {
+  const wordings = new Set<number>();
+  const addRepeatRange = (count: number | undefined) => {
+    if (count === undefined) return;
+    for (let repeat = 1; repeat <= Math.min(count, 3); repeat += 1) {
+      wordings.add(wordingForRepeat(repeat, true));
+    }
+  };
+  addRepeatRange(repeatsA);
+  addRepeatRange(repeatsB);
+  for (const result of [...resultsA, ...resultsB]) {
+    const repeat = validRepeat(result.repeat);
+    if (repeat !== undefined) wordings.add(wordingForRepeat(repeat, true));
+  }
+  // B8 dev wording-variant runs request all three wordings unless both runs
+  // explicitly recorded a smaller repeat count.
+  if (
+    repeatsA === undefined ||
+    repeatsB === undefined ||
+    repeatsA >= 3 ||
+    repeatsB >= 3
+  ) {
+    for (const wording of VARIANT_WORDINGS) wordings.add(wording);
+  }
+  return [...wordings].sort((left, right) => left - right);
+}
+
+function missingOrUnscoredWordings(
+  rawResults: readonly RawResult[],
+  scoredWordings: ReadonlySet<number>,
+  requiredWordings: readonly number[],
+): string[] {
+  const missing = new Set<string>();
+  for (const wording of requiredWordings) {
+    if (!scoredWordings.has(wording)) missing.add(`w${wording}`);
+  }
+  for (const result of rawResults) {
+    if (SCORED.has(result.status)) continue;
+    const repeat = validRepeat(result.repeat);
+    missing.add(
+      repeat !== undefined
+        ? `w${wordingForRepeat(repeat, true)}`
+        : "unknown wording",
+    );
+  }
+  return [...missing].sort();
 }
 
 function compare(
   a: Side,
   b: Side,
   groupByWording: boolean,
+  variantCoverage?: {
+    resultsA: readonly RawResult[];
+    resultsB: readonly RawResult[];
+    repeatsA: number | undefined;
+    repeatsB: number | undefined;
+  },
 ): Pick<ParityRow, "verdict" | "reason"> {
   if (a.repeats.length === 0 || b.repeats.length === 0)
     return { verdict: "unverified", reason: "no scored result on one side" };
@@ -164,11 +237,43 @@ function compare(
         verdict: "unverified",
         reason: "repeat number not recorded for wording variants",
       };
-    return left.join("|") === right.join("|")
-      ? { verdict: "agree", reason: left.join("; ") }
+    if (variantCoverage) {
+      const required = requestedDevWordings(
+        variantCoverage.resultsA,
+        variantCoverage.resultsB,
+        variantCoverage.repeatsA,
+        variantCoverage.repeatsB,
+      );
+      const missingA = missingOrUnscoredWordings(
+        variantCoverage.resultsA,
+        left.scoredWordings,
+        required,
+      );
+      const missingB = missingOrUnscoredWordings(
+        variantCoverage.resultsB,
+        right.scoredWordings,
+        required,
+      );
+      if (missingA.length > 0 || missingB.length > 0) {
+        const gaps = [
+          missingA.length > 0
+            ? `${a.runtime} missing ${missingA.join(",")}`
+            : null,
+          missingB.length > 0
+            ? `${b.runtime} missing ${missingB.join(",")}`
+            : null,
+        ].filter(Boolean);
+        return {
+          verdict: "unverified",
+          reason: `incomplete wording-variant coverage (${gaps.join("; ")})`,
+        };
+      }
+    }
+    return left.outcomes.join("|") === right.outcomes.join("|")
+      ? { verdict: "agree", reason: left.outcomes.join("; ") }
       : {
           verdict: "divergent",
-          reason: `${a.runtime}: ${left.join("; ")} vs ${b.runtime}: ${right.join("; ")}`,
+          reason: `${a.runtime}: ${left.outcomes.join("; ")} vs ${b.runtime}: ${right.outcomes.join("; ")}`,
         };
   }
   const left = outcomes(a);
@@ -223,9 +328,14 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
         : null;
   const variantMode =
     wordingProblem === null && wordingA === "wording variants";
+  const repeatsA = validRepeat(a.run?.repeats);
+  const repeatsB = validRepeat(b.run?.repeats);
   return ids.map((caseId) => {
-    const sideA = side(left.get(caseId) ?? []);
-    const sideB = side(right.get(caseId) ?? []);
+    const resultsA = left.get(caseId) ?? [];
+    const resultsB = right.get(caseId) ?? [];
+    const sideA = side(resultsA);
+    const sideB = side(resultsB);
+    const groupByWording = variantMode && !caseId.startsWith(HOLDOUT_PREFIX);
     return {
       caseId,
       a: sideA,
@@ -235,7 +345,10 @@ export function journeyParity(a: ParityReport, b: ParityReport): ParityRow[] {
         : compare(
             sideA,
             sideB,
-            variantMode && !caseId.startsWith(HOLDOUT_PREFIX),
+            groupByWording,
+            groupByWording
+              ? { resultsA, resultsB, repeatsA, repeatsB }
+              : undefined,
           )),
     };
   });
