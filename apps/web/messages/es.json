@@ -11382,6 +11382,7 @@
         "saved": "{name} guardado junto a esta grabación.",
         "open": "Abrir transcripción",
         "exists": "{name} ya está en esta carpeta.",
+        "taken": "Ya hay un archivo o una carpeta con el nombre de la transcripción en esta carpeta. Cámbiale el nombre y vuelve a intentarlo.",
         "tooLarge": "Esta grabación supera los {max} MB, el máximo que se puede transcribir. Acórtala o guárdala con menor calidad.",
         "noSpeech": "No se encontró voz en esta grabación.",
         "failed": "No se pudo transcribir esta grabación. Inténtalo de nuevo en un momento."

@@ -94,6 +94,7 @@ describe("DriveMakeTranscript", () => {
   });
 
   it.each([
+    [new DriveTranscriptError(409, "transcript_exists"), "taken:10"],
     [new DriveTranscriptError(413, null), "tooLarge:10"],
     [new DriveTranscriptError(422, "no_speech"), "noSpeech:10"],
     [new DriveTranscriptError(500, null), "failed:10"],
@@ -103,6 +104,7 @@ describe("DriveMakeTranscript", () => {
     renderPanel();
     await userEvent.click(screen.getByRole("button", { name: "make" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(screen.queryByRole("link")).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "make" })).toBeEnabled(),
     );

@@ -30,7 +30,11 @@ const spies = vi.hoisted(() => ({
   transcribe: vi.fn(async () => "Hello from the call."),
   put: vi.fn(),
   reserve: vi.fn(async () => ({ resourceId: "res_1", versionId: "v1" })),
-  activate: vi.fn(async () => ({ resourceId: "res_1" })),
+  activate: vi.fn(
+    async (): Promise<{ resourceId: string } | null> => ({
+      resourceId: "res_1",
+    }),
+  ),
   nudge: vi.fn(),
 }));
 
@@ -57,6 +61,12 @@ vi.mock("@/lib/drive-blob", async (importOriginal) => ({
       : null;
   }),
   drivePut: spies.put,
+  driveDel: vi.fn(async (pathnames: string[]) => {
+    for (const pathname of pathnames) state.files.delete(pathname);
+  }),
+  driveHasAny: vi.fn(async (prefix: string) =>
+    [...state.files.keys()].some((pathname) => pathname.startsWith(prefix)),
+  ),
   driveRead: vi.fn(async (pathname: string) => {
     const file = state.files.get(pathname);
     return file ? { stream: new Response(Buffer.from(file.bytes)).body } : null;
@@ -125,6 +135,12 @@ beforeEach(() => {
   state.member = true;
   state.rooms = [];
   vi.clearAllMocks();
+  spies.put.mockImplementation(async (pathname: string) => {
+    state.files.set(pathname, {
+      bytes: new Uint8Array(1),
+      contentType: "text/markdown",
+    });
+  });
 });
 
 describe("POST /drive/files/transcript", () => {
@@ -258,6 +274,47 @@ describe("POST /drive/files/transcript", () => {
     expect((await transcribe(`${DRIVE}/Pitch.m4a`)).status).toBe(404);
     expect(spies.transcribe).not.toHaveBeenCalled();
     expect(spies.put).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "reserving",
+      () => spies.reserve.mockRejectedValueOnce(new Error("db down")),
+    ],
+    ["activating", () => spies.activate.mockResolvedValueOnce(null)],
+  ])(
+    "removes its file when %s the catalog row fails, so a retry works",
+    async (_step, fail) => {
+      addFile(CALL);
+      const target = `${DRIVE}/Calls/Kickoff transcript.md`;
+      fail();
+      expect((await transcribe(CALL)).status).toBe(500);
+      expect(state.files.has(target)).toBe(false);
+
+      expect((await transcribe(CALL)).status).toBe(201);
+      expect(state.files.has(target)).toBe(true);
+    },
+  );
+
+  it("refuses a name a folder already has", async () => {
+    addFile(CALL);
+    addFile(`${DRIVE}/Calls/Kickoff transcript.md/notes.txt`, "text/plain");
+    const response = await transcribe(CALL);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ kind: "transcript_exists" });
+    expect(spies.transcribe).not.toHaveBeenCalled();
+  });
+
+  it("gives the name back when a folder took it while the model ran", async () => {
+    addFile(CALL);
+    const target = `${DRIVE}/Calls/Kickoff transcript.md`;
+    spies.transcribe.mockImplementationOnce(async () => {
+      addFile(`${target}/notes.txt`, "text/plain");
+      return "Hello.";
+    });
+    expect((await transcribe(CALL)).status).toBe(409);
+    expect(state.files.has(target)).toBe(false);
+    expect(spies.reserve).not.toHaveBeenCalled();
   });
 });
 

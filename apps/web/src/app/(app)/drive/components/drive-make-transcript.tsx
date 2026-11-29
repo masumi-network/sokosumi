@@ -19,7 +19,7 @@ import { invalidateDrive } from "@/queries/drive";
 
 const MAX_MB = VOICE_TRANSCRIPTION_MAX_BYTES / 1024 / 1024;
 
-type ErrorKey = "noSpeech" | "tooLarge" | "failed";
+type ErrorKey = "taken" | "noSpeech" | "tooLarge" | "failed";
 
 type TranscriptState =
   | { status: "idle" | "pending" }
@@ -29,8 +29,10 @@ type TranscriptState =
 function stateFromError(error: unknown): TranscriptState {
   if (!(error instanceof DriveTranscriptError))
     return { status: "error", key: "failed" };
-  if (error.status === 409 && error.file)
-    return { status: "exists", file: error.file };
+  if (error.status === 409)
+    return error.file
+      ? { status: "exists", file: error.file }
+      : { status: "error", key: "taken" };
   if (error.status === 413) return { status: "error", key: "tooLarge" };
   if (error.kind === "no_speech") return { status: "error", key: "noSpeech" };
   return { status: "error", key: "failed" };

@@ -23,7 +23,13 @@ import {
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
 import { created } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
-import { driveHead, drivePut, driveRead } from "@/lib/drive-blob";
+import {
+  driveDel,
+  driveHasAny,
+  driveHead,
+  drivePut,
+  driveRead,
+} from "@/lib/drive-blob";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
 import {
   type OpenAPIHonoWithAuth,
@@ -116,6 +122,18 @@ async function transcriptExists(key: DriveResourceKey) {
   });
 }
 
+/**
+ * 409 when the transcript's name is taken: by a file (named, when the
+ * catalog knows it) or by a folder, whose files sit under `name/`.
+ */
+async function requireNameFree(target: string, key: DriveResourceKey) {
+  if (await driveHead(target)) throw await transcriptExists(key);
+  if (await driveHasAny(`${target}/`))
+    throw conflict("A folder with the transcript's name is in this folder", {
+      kind: "transcript_exists",
+    });
+}
+
 export default function mount(app: OpenAPIHonoWithAuth) {
   app.openapi(route, async (c) => {
     const { authContext } = c.var;
@@ -154,7 +172,7 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       });
     if (head.size > VOICE_TRANSCRIPTION_MAX_BYTES)
       throw payloadTooLarge(`Recordings up to ${MAX_MB} MB`);
-    if (await driveHead(target)) throw await transcriptExists(key(target));
+    await requireNameFree(target, key(target));
 
     const read = await driveRead(pathname);
     if (!read) throw notFound("The recording was not found");
@@ -180,20 +198,33 @@ export default function mount(app: OpenAPIHonoWithAuth) {
       if (await driveHead(target)) throw await transcriptExists(key(target));
       throw error;
     }
+    if (await driveHasAny(`${target}/`)) {
+      await driveDel([target]);
+      await requireNameFree(target, key(target));
+    }
     const name = transcriptName(recordingName);
-    await reserveDriveUploadResource({
-      key: key(target),
-      displayName: name,
-      mimeType: MARKDOWN,
-      sizeBytes: bytes.byteLength,
-    });
-    const file = await activateDriveUploadResource({
-      key: key(target),
-      sizeBytes: bytes.byteLength,
-      mimeType: MARKDOWN,
-    });
-    if (!file) throw new Error(`Transcript ${target} was not activated`);
+    let resourceId: string;
+    try {
+      await reserveDriveUploadResource({
+        key: key(target),
+        displayName: name,
+        mimeType: MARKDOWN,
+        sizeBytes: bytes.byteLength,
+      });
+      const file = await activateDriveUploadResource({
+        key: key(target),
+        sizeBytes: bytes.byteLength,
+        mimeType: MARKDOWN,
+      });
+      if (!file) throw new Error(`Transcript ${target} was not activated`);
+      resourceId = file.resourceId;
+    } catch (error) {
+      // The blob is ours (the create-only write above succeeded); remove it
+      // so a retry starts clean instead of meeting a file nobody can open.
+      await driveDel([target]);
+      throw error;
+    }
     nudgeFileIndexing();
-    return created(c, { id: file.resourceId, name, pathname: target });
+    return created(c, { id: resourceId, name, pathname: target });
   });
 }

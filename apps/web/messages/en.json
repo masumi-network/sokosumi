@@ -11382,6 +11382,7 @@
         "saved": "Saved {name} next to this recording.",
         "open": "Open transcript",
         "exists": "{name} is already in this folder.",
+        "taken": "A file or folder with this transcript's name is already in this folder. Rename it, then try again.",
         "tooLarge": "This recording is over {max} MB, the most that can be transcribed. Shorten it or save it at a lower quality.",
         "noSpeech": "No speech was found in this recording.",
         "failed": "Couldn't transcribe this recording. Try again in a moment."
