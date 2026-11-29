@@ -11,6 +11,19 @@ import {
   insertCreditGrant,
 } from "./credit-grant-sql.js";
 
+/** The one row the grant statement answers; granted unless overridden. */
+function statementRow(overrides: Record<string, unknown> = {}) {
+  return {
+    transactionUserOk: true,
+    organizationOk: true,
+    bucketUserOk: true,
+    projectOk: true,
+    referenceTaken: false,
+    bucketId: "bucket-id",
+    ...overrides,
+  };
+}
+
 function makeTxMock(
   overrides: {
     executeRaw?: ReturnType<typeof vi.fn>;
@@ -21,7 +34,7 @@ function makeTxMock(
 ) {
   const executeRaw = overrides.executeRaw ?? vi.fn().mockResolvedValue(1);
   const queryRaw =
-    overrides.queryRaw ?? vi.fn().mockResolvedValue([{ id: "row-id" }]);
+    overrides.queryRaw ?? vi.fn().mockResolvedValue([statementRow()]);
   return {
     executeRaw,
     queryRaw,
@@ -43,6 +56,14 @@ function makeTxMock(
         : {}),
     } as unknown as Prisma.TransactionClient,
   };
+}
+
+function constraintOf(error: Prisma.PrismaClientKnownRequestError) {
+  return (
+    error.meta as {
+      driverAdapterError?: { cause?: { constraint?: { index?: string } } };
+    }
+  ).driverAdapterError?.cause?.constraint?.index;
 }
 
 const baseParams = {
@@ -83,13 +104,13 @@ describe("credit-grant-sql boundaries and error mapping", () => {
         networkMock.tx,
       ),
     ).rejects.toThrow(/Mainnet-only/i);
-    expect(networkMock.executeRaw).not.toHaveBeenCalled();
+    expect(networkMock.queryRaw).not.toHaveBeenCalled();
 
     const preprodTxMock = makeTxMock({ schema: "preprod" });
     await expect(
       insertCreditGrant(baseParams, preprodTxMock.tx),
     ).rejects.toThrow(/Mainnet-only/i);
-    expect(preprodTxMock.executeRaw).not.toHaveBeenCalled();
+    expect(preprodTxMock.queryRaw).not.toHaveBeenCalled();
 
     await expect(
       findCreditBucketByReference(
@@ -127,132 +148,108 @@ describe("credit-grant-sql boundaries and error mapping", () => {
     }
   });
 
-  it("returns P2002 and deletes the uncommitted Transaction when ON CONFLICT DO NOTHING inserts zero rows, leaving unrelated raw 23505 errors untouched", async () => {
-    const dupMock = makeTxMock({
-      queryRaw: vi
-        .fn()
-        .mockResolvedValueOnce([{ id: "tx-1" }])
-        .mockResolvedValueOnce([]),
-    });
-
-    const dupError = await insertCreditGrant(baseParams, dupMock.tx).catch(
-      (error: unknown) => error,
-    );
-    expect(dupError).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
-    const knownDup = dupError as Prisma.PrismaClientKnownRequestError;
-    expect(knownDup.code).toBe("P2002");
-    expect(isPrismaUniqueConstraintError(knownDup)).toBe(true);
-    expect(knownDup.meta?.target).toEqual(["referenceId", "referenceType"]);
-    expect(dupMock.executeRaw).toHaveBeenCalledOnce();
-
-    const otherDup = new Prisma.PrismaClientKnownRequestError(
-      'Raw query failed. Code: `23505`. Message: `duplicate key value violates unique constraint "organization_pkey"`',
+  it("sends one statement and answers each outcome from its row, in today's layout's order", async () => {
+    const cases: Array<{
+      name: string;
+      params?: Partial<Parameters<typeof insertCreditGrant>[0]>;
+      row: Record<string, unknown>;
+      code: string | null;
+      field?: string;
+    }> = [
+      { name: "granted", row: {}, code: null },
       {
-        code: "P2010",
-        clientVersion: "7.10.1",
-        meta: {
-          code: "23505",
-          message:
-            'duplicate key value violates unique constraint "organization_pkey"',
+        name: "missing connected user",
+        params: {
+          userId: "u",
+          organizationId: null,
+          requireConnectedUser: true,
         },
+        row: {
+          transactionUserOk: false,
+          bucketUserOk: false,
+          bucketId: null,
+          referenceTaken: true,
+        },
+        code: "P2025",
       },
-    );
-    expect(isPrismaUniqueConstraintError(otherDup)).toBe(false);
-    const otherMock = makeTxMock({
-      queryRaw: vi.fn().mockRejectedValueOnce(otherDup),
-    });
-    await expect(insertCreditGrant(baseParams, otherMock.tx)).rejects.toBe(
-      otherDup,
-    );
+      {
+        name: "missing scalar user",
+        params: { userId: "u", organizationId: null },
+        row: { transactionUserOk: false, bucketUserOk: false, bucketId: null },
+        code: "P2003",
+        field: "Transaction_userId_fkey",
+      },
+      {
+        name: "missing organization",
+        row: { organizationOk: false, bucketId: null, referenceTaken: true },
+        code: "P2003",
+        field: "Transaction_organizationId_fkey",
+      },
+      {
+        name: "proposed and not inserted: a conflict on the reference",
+        row: { bucketId: null },
+        code: "P2002",
+      },
+      {
+        name: "missing Project with the reference taken",
+        row: { projectOk: false, bucketId: null, referenceTaken: true },
+        code: "P2002",
+      },
+      {
+        name: "missing Project, reference free",
+        row: { projectOk: false, bucketId: null },
+        code: "P2003",
+        field: "credit_bucket_projectId_fkey",
+      },
+      {
+        name: "missing distinct bucket user, reference free",
+        row: { bucketUserOk: false, bucketId: null },
+        code: "P2003",
+        field: "credit_bucket_userId_fkey",
+      },
+    ];
+    for (const entry of cases) {
+      const mock = makeTxMock({
+        queryRaw: vi.fn().mockResolvedValueOnce([statementRow(entry.row)]),
+      });
+      const answer = await insertCreditGrant(
+        { ...baseParams, ...entry.params },
+        mock.tx,
+      ).catch((error: unknown) => error);
+      expect(mock.queryRaw, entry.name).toHaveBeenCalledOnce();
+      expect(mock.executeRaw, entry.name).not.toHaveBeenCalled();
+      if (entry.code === null) {
+        expect(answer, entry.name).toHaveProperty("bucketId");
+        continue;
+      }
+      expect(answer, entry.name).toBeInstanceOf(
+        Prisma.PrismaClientKnownRequestError,
+      );
+      const known = answer as Prisma.PrismaClientKnownRequestError;
+      expect(known.code, entry.name).toBe(entry.code);
+      if (entry.code === "P2002") {
+        expect(isPrismaUniqueConstraintError(known)).toBe(true);
+        expect(constraintOf(known)).toBe(
+          "credit_bucket_referenceId_referenceType_key",
+        );
+      }
+      if (entry.field) {
+        expect(constraintOf(known), entry.name).toBe(entry.field);
+      }
+    }
   });
 
-  it("raises P2025 or P2003 without a failing SQL statement when user, organization, or project is missing", async () => {
-    const connectedMock = makeTxMock({
-      queryRaw: vi.fn().mockResolvedValueOnce([]),
-    });
-    const connectedError = await insertCreditGrant(
-      {
-        ...baseParams,
-        userId: "missing-user",
-        organizationId: null,
-        requireConnectedUser: true,
-      },
-      connectedMock.tx,
-    ).catch((error: unknown) => error);
-    expect(connectedError).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
-    expect((connectedError as Prisma.PrismaClientKnownRequestError).code).toBe(
-      "P2025",
-    );
-    expect(connectedMock.executeRaw).not.toHaveBeenCalled();
-
-    const scalarUserMock = makeTxMock({
-      queryRaw: vi.fn().mockResolvedValueOnce([]),
-    });
-    const scalarUserError = await insertCreditGrant(
-      {
-        ...baseParams,
-        userId: "missing-user",
-        organizationId: null,
-      },
-      scalarUserMock.tx,
-    ).catch((error: unknown) => error);
-    expect(scalarUserError).toBeInstanceOf(
-      Prisma.PrismaClientKnownRequestError,
-    );
-    expect((scalarUserError as Prisma.PrismaClientKnownRequestError).code).toBe(
-      "P2003",
-    );
-    expect(
-      (scalarUserError as Prisma.PrismaClientKnownRequestError).meta
-        ?.field_name,
-    ).toBe("Transaction_userId_fkey");
-
-    const missingOrgMock = makeTxMock({
-      queryRaw: vi.fn().mockResolvedValueOnce([]),
-    });
-    const missingOrgError = await insertCreditGrant(
-      {
-        ...baseParams,
-        userId: null,
-        organizationId: "missing-org",
-      },
-      missingOrgMock.tx,
-    ).catch((error: unknown) => error);
-    expect(missingOrgError).toBeInstanceOf(
-      Prisma.PrismaClientKnownRequestError,
-    );
-    expect((missingOrgError as Prisma.PrismaClientKnownRequestError).code).toBe(
-      "P2003",
-    );
-    expect(
-      (missingOrgError as Prisma.PrismaClientKnownRequestError).meta
-        ?.field_name,
-    ).toBe("Transaction_organizationId_fkey");
-
-    const missingProjectMock = makeTxMock({
-      queryRaw: vi
-        .fn()
-        .mockResolvedValueOnce([{ id: "tx-1" }])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]),
-    });
-    const missingProjectError = await insertCreditGrant(
-      {
-        ...baseParams,
-        projectId: "00000000-0000-4000-8000-000000000099",
-      },
-      missingProjectMock.tx,
-    ).catch((error: unknown) => error);
-    expect(missingProjectError).toBeInstanceOf(
-      Prisma.PrismaClientKnownRequestError,
-    );
-    expect(
-      (missingProjectError as Prisma.PrismaClientKnownRequestError).code,
-    ).toBe("P2003");
-    expect(
-      (missingProjectError as Prisma.PrismaClientKnownRequestError).meta
-        ?.field_name,
-    ).toBe("credit_bucket_projectId_fkey");
-    expect(missingProjectMock.executeRaw).toHaveBeenCalledOnce();
+  it("refuses an invalid date or a non-BigInt amount as Prisma does, before any statement", async () => {
+    for (const params of [
+      { expiresAt: new Date(Number.NaN) },
+      { activatesAt: new Date("not a date") },
+      { amount: 100 as unknown as bigint },
+    ]) {
+      const mock = makeTxMock();
+      await expect(
+        insertCreditGrant({ ...baseParams, ...params }, mock.tx),
+      ).rejects.toBeInstanceOf(Prisma.PrismaClientValidationError);
+      expect(mock.queryRaw).not.toHaveBeenCalled();
+    }
   });
 });

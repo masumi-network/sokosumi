@@ -12456,20 +12456,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<subscriber>",
-              "<id 2>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<subscriber>",
+              null,
+              null,
               "<subscriber's Cuso's Project>",
-              "<id 3>",
+              "<subscriber's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 2>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -12478,9 +12477,11 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 2>",
+              "<id 3>",
               null,
-              "<subscriber>"
+              "<subscriber>",
+              "<subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -12629,12 +12630,12 @@
         }
       ]
     },
-    "sendOrder": ["5 call outside", "13 call in transaction 0"],
+    "sendOrder": ["5 call outside", "12 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
         {
-          "id": "<id 3>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -12643,7 +12644,7 @@
           "referenceId": "<the order>:0",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth",
-          "sourceTransactionId": "<id 2>",
+          "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<subscriber>",
           "projectId": "<subscriber's Cuso's Project>",
@@ -12652,7 +12653,7 @@
       ],
       "transactions": [
         {
-          "id": "<id 2>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -12726,12 +12727,11 @@
           "0: other, the billed period's end, the payment, within the call, the payment",
           "3: within the call, within the call, other, the billed period's end, the payment",
           "8: within the call",
-          "9: within the call, within the call",
-          "10: within the call, within the call, the billed period's end",
-          "11: the payment, within the call, the payment",
-          "13: within the call",
-          "14: within the call, within the call",
-          "16: within the call"
+          "9: within the call, within the call, the billed period's end",
+          "10: the payment, within the call, the payment",
+          "12: within the call",
+          "13: within the call, within the call",
+          "15: within the call"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -12833,20 +12833,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<again subscriber>",
-              "<id 2>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<again subscriber>",
+              null,
+              null,
               "<again subscriber's Cuso's Project>",
-              "<id 3>",
+              "<again subscriber's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 2>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -12855,18 +12854,12 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 2>",
+              "<id 3>",
               null,
-              "<again subscriber>"
+              "<again subscriber>",
+              "<again subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 2>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<again subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -12931,7 +12924,7 @@
         }
       ]
     },
-    "sendOrder": ["3 call outside", "9 call in transaction 0"],
+    "sendOrder": ["3 call outside", "6 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
@@ -13027,8 +13020,7 @@
         "call": [
           "0: other, the billed period's end, the payment, within the call, the payment",
           "6: within the call",
-          "7: within the call, within the call",
-          "8: within the call, within the call, the billed period's end"
+          "7: within the call, within the call, the billed period's end"
         ]
       },
       "uuidVersions": [],
@@ -13149,20 +13141,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<doubled subscriber>",
-              "<id 2>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<doubled subscriber>",
+              null,
+              null,
               "<doubled subscriber's Cuso's Project>",
-              "<id 3>",
+              "<doubled subscriber's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 2>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -13171,9 +13162,11 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 2>",
+              "<id 3>",
               null,
-              "<doubled subscriber>"
+              "<doubled subscriber>",
+              "<doubled subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -13284,20 +13277,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<doubled subscriber>",
-              "<id 5>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<doubled subscriber>",
+              null,
+              null,
               "<doubled subscriber's Cuso's Project>",
-              "<id 6>",
+              "<doubled subscriber's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 5>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -13306,18 +13298,12 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 5>",
+              "<id 6>",
               null,
-              "<doubled subscriber>"
+              "<doubled subscriber>",
+              "<doubled subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 5>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<doubled subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -13474,19 +13460,19 @@
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["5 first outside", "13 first in transaction 0"],
+        "sendOrder": ["5 first outside", "12 first in transaction 0"],
         "sentBeforeAnswered": []
       },
       "second": {
         "transactions": 1,
-        "sendOrder": ["3 second outside", "9 second in transaction 0"],
+        "sendOrder": ["3 second outside", "6 second in transaction 0"],
         "sentBeforeAnswered": []
       }
     },
     "rows": {
       "buckets": [
         {
-          "id": "<id 3>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -13495,7 +13481,7 @@
           "referenceId": "<the order>:0",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth",
-          "sourceTransactionId": "<id 2>",
+          "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<doubled subscriber>",
           "projectId": "<doubled subscriber's Cuso's Project>",
@@ -13504,7 +13490,7 @@
       ],
       "transactions": [
         {
-          "id": "<id 2>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -13578,18 +13564,16 @@
           "0: other, the billed period's end, the payment, within the call, the payment",
           "3: within the call, within the call, other, the billed period's end, the payment",
           "8: within the call",
-          "9: within the call, within the call",
-          "10: within the call, within the call, the billed period's end",
-          "11: the payment, within the call, the payment",
-          "13: within the call",
-          "14: within the call, within the call",
-          "16: within the call"
+          "9: within the call, within the call, the billed period's end",
+          "10: the payment, within the call, the payment",
+          "12: within the call",
+          "13: within the call, within the call",
+          "15: within the call"
         ],
         "second": [
           "0: other, the billed period's end, the payment, within the call, the payment",
           "6: within the call",
-          "7: within the call, within the call",
-          "8: within the call, within the call, the billed period's end"
+          "7: within the call, within the call, the billed period's end"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -13697,20 +13681,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<rolled back subscriber>",
-              "<id 2>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<rolled back subscriber>",
+              null,
+              null,
               "<rolled back subscriber's Cuso's Project>",
-              "<id 3>",
+              "<rolled back subscriber's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 2>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -13719,9 +13702,11 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 2>",
+              "<id 3>",
               null,
-              "<rolled back subscriber>"
+              "<rolled back subscriber>",
+              "<rolled back subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -13875,7 +13860,7 @@
         }
       ]
     },
-    "sendOrder": ["5 call outside", "13 call in transaction 0"],
+    "sendOrder": ["5 call outside", "12 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [],
@@ -13934,12 +13919,11 @@
           "0: other, the billed period's end, the payment, within the call, the payment",
           "3: within the call, within the call, other, the billed period's end, the payment",
           "8: within the call",
-          "9: within the call, within the call",
-          "10: within the call, within the call, the billed period's end",
-          "11: the payment, within the call, the payment",
-          "13: within the call",
-          "14: within the call, within the call",
-          "16: within the call"
+          "9: within the call, within the call, the billed period's end",
+          "10: the payment, within the call, the payment",
+          "12: within the call",
+          "13: within the call, within the call",
+          "15: within the call"
         ]
       },
       "uuidVersions": [],
@@ -14122,20 +14106,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading subscriber>",
-              "<id 1>",
-              "<time>",
-              "<time>",
-              "100000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading subscriber>",
+              null,
+              null,
               "<upgrading subscriber's Cuso's Project>",
-              "<id 2>",
+              "<upgrading subscriber's Cuso's Project>",
+              "<the upgrade's order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 1>",
               "<time>",
               "<time>",
               "100000000000000",
@@ -14144,9 +14127,11 @@
               "<the upgrade's order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 1>",
+              "<id 2>",
               null,
-              "<upgrading subscriber>"
+              "<upgrading subscriber>",
+              "<upgrading subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -14258,12 +14243,12 @@
         }
       ]
     },
-    "sendOrder": ["3 call outside", "12 call in transaction 0"],
+    "sendOrder": ["3 call outside", "11 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
         {
-          "id": "<id 2>",
+          "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "100000000000000",
@@ -14272,7 +14257,7 @@
           "referenceId": "<the upgrade's order>:0",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth",
-          "sourceTransactionId": "<id 1>",
+          "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<upgrading subscriber>",
           "projectId": "<upgrading subscriber's Cuso's Project>",
@@ -14281,7 +14266,7 @@
       ],
       "transactions": [
         {
-          "id": "<id 1>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "100000000000000",
@@ -14354,11 +14339,10 @@
         "call": [
           "0: other, the period's end, other, within the call, other",
           "6: within the call",
-          "7: within the call, within the call",
-          "8: within the call, within the call, the period's end",
-          "10: within the call",
-          "11: within the call, within the call",
-          "13: within the call"
+          "7: within the call, within the call, the period's end",
+          "9: within the call",
+          "10: within the call, within the call",
+          "12: within the call"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -14460,20 +14444,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<topping up subscriber>",
-              "<id 1>",
-              "<time>",
-              "<time>",
-              "50000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<topping up subscriber>",
+              null,
+              null,
               "<topping up subscriber's Cuso's Project>",
-              "<id 2>",
+              "<topping up subscriber's Cuso's Project>",
+              "<the top-up's order>:0",
+              "PROJECT_TOP_UP",
+              "<id 1>",
               "<time>",
               "<time>",
               "50000000000000",
@@ -14482,9 +14465,11 @@
               "<the top-up's order>:0",
               "PROJECT_TOP_UP",
               "5,000 credits",
-              "<id 1>",
+              "<id 2>",
               null,
-              "<topping up subscriber>"
+              "<topping up subscriber>",
+              "<topping up subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -14551,12 +14536,12 @@
         }
       ]
     },
-    "sendOrder": ["1 call outside", "12 call in transaction 0"],
+    "sendOrder": ["1 call outside", "11 call in transaction 0"],
     "sentBeforeAnswered": [],
     "rows": {
       "buckets": [
         {
-          "id": "<id 2>",
+          "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "50000000000000",
@@ -14565,7 +14550,7 @@
           "referenceId": "<the top-up's order>:0",
           "referenceType": "PROJECT_TOP_UP",
           "referenceNote": "5,000 credits",
-          "sourceTransactionId": "<id 1>",
+          "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<topping up subscriber>",
           "projectId": "<topping up subscriber's Cuso's Project>",
@@ -14574,7 +14559,7 @@
       ],
       "transactions": [
         {
-          "id": "<id 1>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "50000000000000",
@@ -14646,11 +14631,10 @@
       "boundTimes": {
         "call": [
           "4: within the call",
-          "5: within the call, within the call",
-          "6: within the call, within the call, a year after the payment",
-          "8: within the call",
-          "9: within the call, within the call",
-          "11: within the call"
+          "5: within the call, within the call, a year after the payment",
+          "7: within the call",
+          "8: within the call, within the call",
+          "10: within the call"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -14771,20 +14755,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<doubly topping up subscriber>",
-              "<id 1>",
-              "<time>",
-              "<time>",
-              "50000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<doubly topping up subscriber>",
+              null,
+              null,
               "<doubly topping up subscriber's Cuso's Project>",
-              "<id 2>",
+              "<doubly topping up subscriber's Cuso's Project>",
+              "<the top-up's order>:0",
+              "PROJECT_TOP_UP",
+              "<id 1>",
               "<time>",
               "<time>",
               "50000000000000",
@@ -14793,9 +14776,11 @@
               "<the top-up's order>:0",
               "PROJECT_TOP_UP",
               "5,000 credits",
-              "<id 1>",
+              "<id 2>",
               null,
-              "<doubly topping up subscriber>"
+              "<doubly topping up subscriber>",
+              "<doubly topping up subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -14899,20 +14884,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<doubly topping up subscriber>",
-              "<id 4>",
-              "<time>",
-              "<time>",
-              "50000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<doubly topping up subscriber>",
+              null,
+              null,
               "<doubly topping up subscriber's Cuso's Project>",
-              "<id 5>",
+              "<doubly topping up subscriber's Cuso's Project>",
+              "<the top-up's order>:0",
+              "PROJECT_TOP_UP",
+              "<id 4>",
               "<time>",
               "<time>",
               "50000000000000",
@@ -14921,18 +14905,12 @@
               "<the top-up's order>:0",
               "PROJECT_TOP_UP",
               "5,000 credits",
-              "<id 4>",
+              "<id 5>",
               null,
-              "<doubly topping up subscriber>"
+              "<doubly topping up subscriber>",
+              "<doubly topping up subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 4>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<doubly topping up subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -14968,19 +14946,19 @@
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["1 first outside", "12 first in transaction 0"],
+        "sendOrder": ["1 first outside", "11 first in transaction 0"],
         "sentBeforeAnswered": []
       },
       "second": {
         "transactions": 1,
-        "sendOrder": ["1 second outside", "9 second in transaction 0"],
+        "sendOrder": ["1 second outside", "6 second in transaction 0"],
         "sentBeforeAnswered": []
       }
     },
     "rows": {
       "buckets": [
         {
-          "id": "<id 2>",
+          "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "50000000000000",
@@ -14989,7 +14967,7 @@
           "referenceId": "<the top-up's order>:0",
           "referenceType": "PROJECT_TOP_UP",
           "referenceNote": "5,000 credits",
-          "sourceTransactionId": "<id 1>",
+          "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<doubly topping up subscriber>",
           "projectId": "<doubly topping up subscriber's Cuso's Project>",
@@ -14998,7 +14976,7 @@
       ],
       "transactions": [
         {
-          "id": "<id 1>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "50000000000000",
@@ -15070,16 +15048,14 @@
       "boundTimes": {
         "first": [
           "4: within the call",
-          "5: within the call, within the call",
-          "6: within the call, within the call, a year after the payment",
-          "8: within the call",
-          "9: within the call, within the call",
-          "11: within the call"
+          "5: within the call, within the call, a year after the payment",
+          "7: within the call",
+          "8: within the call, within the call",
+          "10: within the call"
         ],
         "second": [
           "4: within the call",
-          "5: within the call, within the call",
-          "6: within the call, within the call, a year after the payment"
+          "5: within the call, within the call, a year after the payment"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -15420,20 +15396,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<yearly subscriber>",
-              "<id 3>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<yearly subscriber>",
+              null,
+              null,
               "<yearly subscriber's Cuso's Project>",
-              "<id 4>",
+              "<yearly subscriber's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 3>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -15442,9 +15417,11 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 3>",
+              "<id 4>",
               null,
-              "<yearly subscriber>"
+              "<yearly subscriber>",
+              "<yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -15529,7 +15506,7 @@
     "sendOrder": [
       "6 call in transaction 0",
       "2 call outside",
-      "12 call in transaction 1",
+      "11 call in transaction 1",
       "2 call outside"
     ],
     "sentBeforeAnswered": [],
@@ -15560,7 +15537,7 @@
           ]
         },
         {
-          "id": "<id 4>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -15569,7 +15546,7 @@
           "referenceId": "<the year's order>:1",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 3>",
+          "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<yearly subscriber>",
           "projectId": "<yearly subscriber's Cuso's Project>",
@@ -15594,7 +15571,7 @@
           "organizationId": "<yearly subscriber>"
         },
         {
-          "id": "<id 3>",
+          "id": "<id 4>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -15668,12 +15645,11 @@
           "4: within the call, within the call, other",
           "6: within the call",
           "11: within the call",
-          "12: within the call, within the call",
-          "13: within the call, within the call, month 1's end",
-          "15: within the call",
-          "16: within the call, within the call",
-          "18: within the call",
-          "21: within the call"
+          "12: within the call, within the call, month 1's end",
+          "14: within the call",
+          "15: within the call, within the call",
+          "17: within the call",
+          "20: within the call"
         ]
       },
       "uuidVersions": ["7", "7"],
@@ -15823,20 +15799,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<first yearly subscriber>",
-              "<id 3>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<first yearly subscriber>",
+              null,
+              null,
               "<first yearly subscriber's Cuso's Project>",
-              "<id 4>",
+              "<first yearly subscriber's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 3>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -15845,9 +15820,11 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 3>",
+              "<id 4>",
               null,
-              "<first yearly subscriber>"
+              "<first yearly subscriber>",
+              "<first yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -15947,20 +15924,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<first yearly subscriber>",
-              "<id 6>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<first yearly subscriber>",
+              null,
+              null,
               "<first yearly subscriber's Cuso's Project>",
-              "<id 7>",
+              "<first yearly subscriber's Cuso's Project>",
+              "<the year's order>:2",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 6>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -15969,9 +15945,11 @@
               "<the year's order>:2",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 6>",
+              "<id 7>",
               null,
-              "<first yearly subscriber>"
+              "<first yearly subscriber>",
+              "<first yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -16034,20 +16012,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<first yearly subscriber>",
-              "<id 8>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<first yearly subscriber>",
+              null,
+              null,
               "<first yearly subscriber's Cuso's Project>",
-              "<id 9>",
+              "<first yearly subscriber's Cuso's Project>",
+              "<the year's order>:3",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 8>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -16056,9 +16033,11 @@
               "<the year's order>:3",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 8>",
+              "<id 9>",
               null,
-              "<first yearly subscriber>"
+              "<first yearly subscriber>",
+              "<first yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -16112,9 +16091,9 @@
     "sendOrder": [
       "6 call in transaction 0",
       "2 call outside",
-      "12 call in transaction 1",
-      "8 call in transaction 2",
-      "8 call in transaction 3",
+      "11 call in transaction 1",
+      "7 call in transaction 2",
+      "7 call in transaction 3",
       "2 call outside"
     ],
     "sentBeforeAnswered": [],
@@ -16145,7 +16124,7 @@
           ]
         },
         {
-          "id": "<id 4>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16154,14 +16133,14 @@
           "referenceId": "<the year's order>:1",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 3>",
+          "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
           "consumptions": []
         },
         {
-          "id": "<id 7>",
+          "id": "<id 6>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16170,14 +16149,14 @@
           "referenceId": "<the year's order>:2",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 6>",
+          "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
           "consumptions": []
         },
         {
-          "id": "<id 9>",
+          "id": "<id 8>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16186,7 +16165,7 @@
           "referenceId": "<the year's order>:3",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 8>",
+          "sourceTransactionId": "<id 9>",
           "userId": null,
           "organizationId": "<first yearly subscriber>",
           "projectId": "<first yearly subscriber's Cuso's Project>",
@@ -16211,7 +16190,7 @@
           "organizationId": "<first yearly subscriber>"
         },
         {
-          "id": "<id 3>",
+          "id": "<id 4>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16219,7 +16198,7 @@
           "organizationId": "<first yearly subscriber>"
         },
         {
-          "id": "<id 6>",
+          "id": "<id 7>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16227,7 +16206,7 @@
           "organizationId": "<first yearly subscriber>"
         },
         {
-          "id": "<id 8>",
+          "id": "<id 9>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16302,18 +16281,15 @@
           "4: within the call, within the call, other",
           "6: within the call",
           "11: within the call",
-          "12: within the call, within the call",
-          "13: within the call, within the call, a month after the call",
-          "15: within the call",
-          "16: within the call, within the call",
-          "18: within the call",
-          "23: within the call",
-          "24: within the call, within the call",
-          "25: within the call, within the call, a month after the call",
-          "31: within the call",
-          "32: within the call, within the call",
-          "33: within the call, within the call, month 3's end",
-          "37: within the call"
+          "12: within the call, within the call, a month after the call",
+          "14: within the call",
+          "15: within the call, within the call",
+          "17: within the call",
+          "22: within the call",
+          "23: within the call, within the call, a month after the call",
+          "29: within the call",
+          "30: within the call, within the call, month 3's end",
+          "34: within the call"
         ]
       },
       "uuidVersions": ["7", "7", "7", "7", "7", "7"],
@@ -16758,20 +16734,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<doubly renewed subscriber>",
-              "<id 3>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<doubly renewed subscriber>",
+              null,
+              null,
               "<doubly renewed subscriber's Cuso's Project>",
-              "<id 4>",
+              "<doubly renewed subscriber's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 3>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -16780,9 +16755,11 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 3>",
+              "<id 4>",
               null,
-              "<doubly renewed subscriber>"
+              "<doubly renewed subscriber>",
+              "<doubly renewed subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -16909,7 +16886,7 @@
         "sendOrder": [
           "6 first in transaction 0",
           "2 first outside",
-          "12 first in transaction 1",
+          "11 first in transaction 1",
           "2 first outside"
         ],
         "sentBeforeAnswered": []
@@ -16947,7 +16924,7 @@
           ]
         },
         {
-          "id": "<id 4>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -16956,7 +16933,7 @@
           "referenceId": "<the year's order>:1",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 3>",
+          "sourceTransactionId": "<id 4>",
           "userId": null,
           "organizationId": "<doubly renewed subscriber>",
           "projectId": "<doubly renewed subscriber's Cuso's Project>",
@@ -16981,7 +16958,7 @@
           "organizationId": "<doubly renewed subscriber>"
         },
         {
-          "id": "<id 3>",
+          "id": "<id 4>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -17055,12 +17032,11 @@
           "4: within the call, within the call, other",
           "6: within the call",
           "11: within the call",
-          "12: within the call, within the call",
-          "13: within the call, within the call, month 1's end",
-          "15: within the call",
-          "16: within the call, within the call",
-          "18: within the call",
-          "21: within the call"
+          "12: within the call, within the call, month 1's end",
+          "14: within the call",
+          "15: within the call, within the call",
+          "17: within the call",
+          "20: within the call"
         ],
         "second": ["4: within the call, within the call, other"]
       },
@@ -17210,14 +17186,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
-            "values": ["", "<id 3>", "<time>", "<time>", "250000000000000"]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
+              "",
+              "",
+              null,
+              null,
               "<yearly subscriber with an empty id's Cuso's Project>",
-              "<id 4>",
+              "<yearly subscriber with an empty id's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 3>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -17226,9 +17207,11 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 3>",
+              "<id 4>",
               null,
-              ""
+              "",
+              "<yearly subscriber with an empty id's Cuso's Project>",
+              null
             ]
           },
           {
@@ -17267,7 +17250,7 @@
     "sendOrder": [
       "6 call in transaction 0",
       "2 call outside",
-      "7 call in transaction 1",
+      "6 call in transaction 1",
       "2 call outside"
     ],
     "sentBeforeAnswered": [],
@@ -17370,9 +17353,8 @@
           "4: within the call, within the call, other",
           "6: within the call",
           "11: within the call",
-          "12: within the call, within the call",
-          "13: within the call, within the call, month 1's end",
-          "16: within the call"
+          "12: within the call, within the call, month 1's end",
+          "15: within the call"
         ]
       },
       "uuidVersions": [],
@@ -17847,20 +17829,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading yearly subscriber>",
-              "<id 1>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading yearly subscriber>",
+              null,
+              null,
               "<upgrading yearly subscriber's Cuso's Project>",
-              "<id 2>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 1>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -17869,9 +17850,11 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 1>",
+              "<id 2>",
               null,
-              "<upgrading yearly subscriber>"
+              "<upgrading yearly subscriber>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -17971,20 +17954,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading yearly subscriber>",
-              "<id 4>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading yearly subscriber>",
+              null,
+              null,
               "<upgrading yearly subscriber's Cuso's Project>",
-              "<id 5>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              "<the year's order>:2",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 4>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -17993,9 +17975,11 @@
               "<the year's order>:2",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 4>",
+              "<id 5>",
               null,
-              "<upgrading yearly subscriber>"
+              "<upgrading yearly subscriber>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -18058,20 +18042,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading yearly subscriber>",
-              "<id 6>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading yearly subscriber>",
+              null,
+              null,
               "<upgrading yearly subscriber's Cuso's Project>",
-              "<id 7>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              "<the year's order>:3",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 6>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -18080,9 +18063,11 @@
               "<the year's order>:3",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 6>",
+              "<id 7>",
               null,
-              "<upgrading yearly subscriber>"
+              "<upgrading yearly subscriber>",
+              "<upgrading yearly subscriber's Cuso's Project>",
+              null
             ]
           },
           {
@@ -18257,9 +18242,9 @@
     },
     "sendOrder": [
       "11 call outside",
-      "12 call in transaction 0",
-      "8 call in transaction 1",
-      "8 call in transaction 2",
+      "11 call in transaction 0",
+      "7 call in transaction 1",
+      "7 call in transaction 2",
       "4 call outside"
     ],
     "sentBeforeAnswered": [],
@@ -18290,7 +18275,7 @@
           ]
         },
         {
-          "id": "<id 2>",
+          "id": "<id 1>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18299,14 +18284,14 @@
           "referenceId": "<the year's order>:1",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 1>",
+          "sourceTransactionId": "<id 2>",
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
           "consumptions": []
         },
         {
-          "id": "<id 5>",
+          "id": "<id 4>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18315,14 +18300,14 @@
           "referenceId": "<the year's order>:2",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 4>",
+          "sourceTransactionId": "<id 5>",
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
           "consumptions": []
         },
         {
-          "id": "<id 7>",
+          "id": "<id 6>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18331,7 +18316,7 @@
           "referenceId": "<the year's order>:3",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth yearly",
-          "sourceTransactionId": "<id 6>",
+          "sourceTransactionId": "<id 7>",
           "userId": null,
           "organizationId": "<upgrading yearly subscriber>",
           "projectId": "<upgrading yearly subscriber's Cuso's Project>",
@@ -18356,7 +18341,7 @@
           "organizationId": "<upgrading yearly subscriber>"
         },
         {
-          "id": "<id 1>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18364,7 +18349,7 @@
           "organizationId": "<upgrading yearly subscriber>"
         },
         {
-          "id": "<id 4>",
+          "id": "<id 5>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18372,7 +18357,7 @@
           "organizationId": "<upgrading yearly subscriber>"
         },
         {
-          "id": "<id 6>",
+          "id": "<id 7>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -18445,19 +18430,16 @@
         "call": [
           "9: within the call, within the call, other",
           "14: within the call",
-          "15: within the call, within the call",
-          "16: within the call, within the call, a month after the call",
-          "18: within the call",
-          "19: within the call, within the call",
-          "21: within the call",
-          "26: within the call",
-          "27: within the call, within the call",
-          "28: within the call, within the call, a month after the call",
-          "34: within the call",
-          "35: within the call, within the call",
-          "36: within the call, within the call, month 3's end",
-          "39: other, other, Polar's change, within the call, Polar's change",
-          "42: within the call, within the call"
+          "15: within the call, within the call, a month after the call",
+          "17: within the call",
+          "18: within the call, within the call",
+          "20: within the call",
+          "25: within the call",
+          "26: within the call, within the call, a month after the call",
+          "32: within the call",
+          "33: within the call, within the call, month 3's end",
+          "36: other, other, Polar's change, within the call, Polar's change",
+          "39: within the call, within the call"
         ]
       },
       "uuidVersions": ["7", "7", "7", "7", "7", "7"],
@@ -18587,20 +18569,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading renewed subscriber>",
-              "<id 1>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading renewed subscriber>",
+              null,
+              null,
               "<upgrading renewed subscriber's Cuso's Project>",
-              "<id 2>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              "<the year's order>:1",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 1>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -18609,18 +18590,12 @@
               "<the year's order>:1",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 1>",
+              "<id 2>",
               null,
-              "<upgrading renewed subscriber>"
+              "<upgrading renewed subscriber>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 1>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<upgrading renewed subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -18673,20 +18648,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading renewed subscriber>",
-              "<id 3>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading renewed subscriber>",
+              null,
+              null,
               "<upgrading renewed subscriber's Cuso's Project>",
-              "<id 4>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              "<the year's order>:2",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 3>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -18695,18 +18669,12 @@
               "<the year's order>:2",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 3>",
+              "<id 4>",
               null,
-              "<upgrading renewed subscriber>"
+              "<upgrading renewed subscriber>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 3>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<upgrading renewed subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -18759,20 +18727,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<upgrading renewed subscriber>",
-              "<id 5>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<upgrading renewed subscriber>",
+              null,
+              null,
               "<upgrading renewed subscriber's Cuso's Project>",
-              "<id 6>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              "<the year's order>:3",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 5>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -18781,18 +18748,12 @@
               "<the year's order>:3",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth yearly",
-              "<id 5>",
+              "<id 6>",
               null,
-              "<upgrading renewed subscriber>"
+              "<upgrading renewed subscriber>",
+              "<upgrading renewed subscriber's Cuso's Project>",
+              null
             ]
-          },
-          {
-            "sql": "DELETE FROM \"mainnet\".\"Transaction\" WHERE id = $1",
-            "values": ["<id 5>"]
-          },
-          {
-            "sql": "SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) LIMIT 1",
-            "values": ["<upgrading renewed subscriber's Cuso's Project>"]
           },
           {
             "sql": "ROLLBACK",
@@ -18965,9 +18926,9 @@
     },
     "sendOrder": [
       "11 call outside",
-      "9 call in transaction 0",
-      "9 call in transaction 1",
-      "9 call in transaction 2",
+      "6 call in transaction 0",
+      "6 call in transaction 1",
+      "6 call in transaction 2",
       "4 call outside"
     ],
     "sentBeforeAnswered": [],
@@ -19153,16 +19114,13 @@
         "call": [
           "9: within the call, within the call, other",
           "14: within the call",
-          "15: within the call, within the call",
-          "16: within the call, within the call, a month after the call",
-          "23: within the call",
-          "24: within the call, within the call",
-          "25: within the call, within the call, a month after the call",
-          "32: within the call",
-          "33: within the call, within the call",
-          "34: within the call, within the call, month 3's end",
-          "38: other, other, Polar's change, within the call, Polar's change",
-          "41: within the call, within the call"
+          "15: within the call, within the call, a month after the call",
+          "20: within the call",
+          "21: within the call, within the call, a month after the call",
+          "26: within the call",
+          "27: within the call, within the call, month 3's end",
+          "29: other, other, Polar's change, within the call, Polar's change",
+          "32: within the call, within the call"
         ]
       },
       "uuidVersions": [],
@@ -21393,14 +21351,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
-            "values": ["", "<id 1>", "<time>", "<time>", "250000000000000"]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
+              "",
+              "",
+              null,
+              null,
               "<renewal with an empty id's Cuso's Project>",
-              "<id 2>",
+              "<renewal with an empty id's Cuso's Project>",
+              "<the renewal's order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 1>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -21409,9 +21372,11 @@
               "<the renewal's order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 1>",
+              "<id 2>",
               null,
-              ""
+              "",
+              "<renewal with an empty id's Cuso's Project>",
+              null
             ]
           },
           {
@@ -21519,7 +21484,7 @@
     },
     "sendOrder": [
       "3 call outside",
-      "8 call in transaction 0",
+      "7 call in transaction 0",
       "6 call in transaction 1"
     ],
     "sentBeforeAnswered": [],
@@ -21585,11 +21550,10 @@
         "call": [
           "0: other, the billed period's end, other, within the call, other",
           "6: within the call",
-          "7: within the call, within the call",
-          "8: within the call, within the call, the billed period's end",
-          "9: other, within the call, other",
-          "13: the refund",
-          "15: the refund, within the call"
+          "7: within the call, within the call, the billed period's end",
+          "8: other, within the call, other",
+          "12: the refund",
+          "14: the refund, within the call"
         ]
       },
       "uuidVersions": [],
@@ -22088,20 +22052,19 @@
             ]
           },
           {
-            "sql": "WITH owner_org AS ( SELECT id FROM \"shared\".\"organization\" WHERE id = $1 FOR KEY SHARE ) INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT $2, $3, $4, $5, NULL, owner_org.id FROM owner_org RETURNING id",
+            "sql": "WITH found AS ( SELECT (CAST($1 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $2 )) AS \"transactionUserOk\", (CAST($3 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"organization\" WHERE id = $4 )) AS \"organizationOk\", (CAST($5 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"user\" WHERE id = $6 )) AS \"bucketUserOk\", (CAST($7 AS text) IS NULL OR EXISTS ( SELECT 1 FROM \"shared\".\"project\" WHERE id = CAST($8::text AS uuid) )) AS \"projectOk\", EXISTS ( SELECT 1 FROM \"mainnet\".\"credit_bucket\" WHERE \"referenceId\" = $9 AND \"referenceType\" = CAST($10::text AS \"mainnet\".\"CreditBucketReferenceType\") ) AS \"referenceTaken\" ), bucket AS ( INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $11, $12, $13, $14, $15, $16, $17, CAST($18::text AS \"mainnet\".\"CreditBucketReferenceType\"), $19, $20, $21, $22, CAST($23::text AS uuid) FROM found WHERE found.\"transactionUserOk\" AND found.\"organizationOk\" AND found.\"bucketUserOk\" AND found.\"projectOk\" ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id, \"sourceTransactionId\", \"createdAt\", amount, \"organizationId\" ), granted AS ( INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") SELECT \"sourceTransactionId\", \"createdAt\", \"createdAt\", amount, $24, \"organizationId\" FROM bucket RETURNING id ) SELECT found.*, (SELECT bucket.id FROM bucket JOIN granted ON granted.id = bucket.\"sourceTransactionId\") AS \"bucketId\" FROM found",
             "values": [
+              null,
+              null,
               "<racing refund>",
-              "<id 2>",
-              "<time>",
-              "<time>",
-              "250000000000000"
-            ]
-          },
-          {
-            "sql": "WITH target_project AS ( SELECT id FROM \"shared\".\"project\" WHERE id = CAST($1::text AS uuid) FOR KEY SHARE ) INSERT INTO \"mainnet\".\"credit_bucket\" (id, \"createdAt\", \"updatedAt\", amount, \"expiresAt\", \"activatesAt\", \"referenceId\", \"referenceType\", \"referenceNote\", \"sourceTransactionId\", \"userId\", \"organizationId\", \"projectId\") SELECT $2, $3, $4, $5, $6, $7, $8, CAST($9::text AS \"mainnet\".\"CreditBucketReferenceType\"), $10, $11, $12, $13, target_project.id FROM target_project ON CONFLICT (\"referenceId\", \"referenceType\") DO NOTHING RETURNING id",
-            "values": [
+              "<racing refund>",
+              null,
+              null,
               "<racing refund's Cuso's Project>",
-              "<id 3>",
+              "<racing refund's Cuso's Project>",
+              "<the order>:0",
+              "POLAR_SUBSCRIPTION_MONTH",
+              "<id 2>",
               "<time>",
               "<time>",
               "250000000000000",
@@ -22110,9 +22073,11 @@
               "<the order>:0",
               "POLAR_SUBSCRIPTION_MONTH",
               "Growth",
-              "<id 2>",
+              "<id 3>",
               null,
-              "<racing refund>"
+              "<racing refund>",
+              "<racing refund's Cuso's Project>",
+              null
             ]
           },
           {
@@ -22180,7 +22145,7 @@
           },
           {
             "sql": "SELECT cb.id, cb.\"organizationId\", cb.\"userId\", (cb.amount - COALESCE(SUM(cc.amount), 0))::bigint AS remaining FROM \"mainnet\".\"credit_bucket\" cb LEFT JOIN \"mainnet\".\"credit_consumption\" cc ON cc.\"bucketId\" = cb.id WHERE cb.id IN ($1) AND (cb.\"expiresAt\" IS NULL OR cb.\"expiresAt\" > $2) GROUP BY cb.id, cb.\"organizationId\", cb.\"userId\", cb.amount HAVING (cb.amount - COALESCE(SUM(cc.amount), 0)) > 0 ORDER BY cb.\"expiresAt\" ASC NULLS LAST, cb.\"createdAt\" ASC, cb.id ASC",
-            "values": ["<id 3>", "<time>"]
+            "values": ["<id 2>", "<time>"]
           },
           {
             "sql": "INSERT INTO \"mainnet\".\"Transaction\" (id, \"createdAt\", \"updatedAt\", amount, \"userId\", \"organizationId\") VALUES ( $1, $2, $3, $4, $5, $6 )",
@@ -22199,7 +22164,7 @@
               "<id 5>",
               "<time>",
               "250000000000000",
-              "<id 3>",
+              "<id 2>",
               "<id 4>"
             ]
           },
@@ -22276,7 +22241,7 @@
     "flows": {
       "first": {
         "transactions": 1,
-        "sendOrder": ["3 first outside", "9 first in transaction 0"],
+        "sendOrder": ["3 first outside", "8 first in transaction 0"],
         "sentBeforeAnswered": []
       },
       "second": {
@@ -22304,7 +22269,7 @@
           "consumptions": []
         },
         {
-          "id": "<id 3>",
+          "id": "<id 2>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -22313,7 +22278,7 @@
           "referenceId": "<the order>:0",
           "referenceType": "POLAR_SUBSCRIPTION_MONTH",
           "referenceNote": "Growth",
-          "sourceTransactionId": "<id 2>",
+          "sourceTransactionId": "<id 3>",
           "userId": null,
           "organizationId": "<racing refund>",
           "projectId": "<racing refund's Cuso's Project>",
@@ -22322,7 +22287,7 @@
               "id": "<id 5>",
               "createdAt": "<time>",
               "amount": "250000000000000",
-              "bucketId": "<id 3>",
+              "bucketId": "<id 2>",
               "transactionId": "<id 4>"
             }
           ]
@@ -22338,7 +22303,7 @@
           "organizationId": "<racing refund>"
         },
         {
-          "id": "<id 2>",
+          "id": "<id 3>",
           "createdAt": "<time>",
           "updatedAt": "<time>",
           "amount": "250000000000000",
@@ -22424,9 +22389,8 @@
         "first": [
           "0: other, the billed period's end, the payment, within the call, the payment",
           "6: within the call",
-          "7: within the call, within the call",
-          "8: within the call, within the call, the billed period's end",
-          "9: the payment, within the call, the payment"
+          "7: within the call, within the call, the billed period's end",
+          "8: the payment, within the call, the payment"
         ],
         "second": [
           "2: the refund",

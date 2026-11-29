@@ -332,15 +332,21 @@ describe("structural guard: today's layout never invokes split raw SQL writers",
     expect(networkFindUnique).toHaveBeenCalledOnce();
     expect(networkFindFirst).toHaveBeenCalledOnce();
     const executeRaw = vi.fn().mockResolvedValue(1);
+    const grantedRow = (bucketId: string) => ({
+      transactionUserOk: true,
+      organizationOk: true,
+      bucketUserOk: true,
+      projectOk: true,
+      referenceTaken: false,
+      bucketId,
+    });
     const queryRaw = vi
       .fn()
-      // polar: Transaction + credit_bucket RETURNING id
-      .mockResolvedValueOnce([{ id: "tx-polar" }])
-      .mockResolvedValueOnce([{ id: "bucket-polar" }])
-      // stripe_invoice: findCreditBucketByReference -> [], then Transaction + credit_bucket RETURNING id
+      // polar: the one grant statement's row
+      .mockResolvedValueOnce([grantedRow("bucket-polar")])
+      // stripe_invoice: findCreditBucketByReference -> [], then the grant statement's row
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "tx-stripe" }])
-      .mockResolvedValueOnce([{ id: "bucket-stripe" }]);
+      .mockResolvedValueOnce([grantedRow("bucket-stripe")]);
     const transactionCreate = vi.fn(() => {
       throw new Error(
         "Legacy Prisma transaction.create called on split layout",

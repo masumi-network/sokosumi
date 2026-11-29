@@ -1005,11 +1005,14 @@ describe.runIf(enabled)(
         }, 30_000);
       }
 
-      // pending owner decision 2026-11-28
-      it("pins the Polar refund prefix-matcher difference for neigh_A vs neighXA (pending owner decision 2026-11-28)", async () => {
+      it("writes off only the refunded order when two order ids differ at an underscore, on both layouts", async () => {
         const f = await makeOrgFixture("polar-neighbor-matcher");
-        for (const order of ["neigh_A", "neighXA"]) {
-          await core.mainnet().transaction.create({
+        const suffix = randomUUID().slice(0, 8);
+        const refunded = `neigh_${suffix}`;
+        const neighbor = `neighX${suffix}`;
+        const bucketIds = new Map<string, string>();
+        for (const order of [refunded, neighbor]) {
+          const created = await core.mainnet().transaction.create({
             data: {
               amount: 701n,
               organizationId: f.organizationId,
@@ -1026,27 +1029,23 @@ describe.runIf(enabled)(
                 },
               },
             },
+            select: { sourceCreditBucket: { select: { id: true } } },
           });
+          bucketIds.set(order, created.sourceCreditBucket?.id ?? "");
         }
 
-        const reply = await sendPolar(polarOrderRefundedBody("neigh_A"));
+        const reply = await sendPolar(polarOrderRefundedBody(refunded));
         expect(reply.status).toBe(200);
 
-        const rows = await countLedgerRows("mainnet", f.organizationId);
-        const debits = rows.transactions.filter((t) => t.amount < 0n);
-        if (onSplitLayout) {
-          // Split uses literal starts_with("referenceId", 'neigh_A:'): only neigh_A is written off.
-          expect(debits.map((t) => t.amount)).toEqual([-701n]);
-          expect(rows.transactions.reduce((acc, t) => acc + t.amount, 0n)).toBe(
-            701n,
-          );
-        } else {
-          // Today's layout keeps origin/main's Prisma startsWith (SQL LIKE where '_' is a wildcard).
-          expect(debits.map((t) => t.amount)).toEqual([-701n, -701n]);
-          expect(rows.transactions.reduce((acc, t) => acc + t.amount, 0n)).toBe(
-            0n,
-          );
-        }
+        const consumedOf = async (order: string) =>
+          (
+            await core.mainnet().creditConsumption.findMany({
+              where: { bucketId: bucketIds.get(order) },
+              select: { amount: true },
+            })
+          ).map((c) => c.amount);
+        expect(await consumedOf(refunded)).toEqual([701n]);
+        expect(await consumedOf(neighbor)).toEqual([]);
       }, 30_000);
 
       it("verifies invalid Polar signature (403, 0 DB/provider calls), partial refund write-off without touching equal-ID Preprod bucket, out-of-order refund, top-up, and yearly installments", async () => {
