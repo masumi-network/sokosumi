@@ -94,6 +94,8 @@ interface TurnStart {
   fullCacheKey?: string | null;
   /** The owner's setup commands and the keys shell commands get (ADR 0074). */
   shell?: { setupCommands: string[]; env: Record<string, string> };
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
   /** Core vs deferred tool split when `version.deferredTools` is active. */
   deferredTools?: PreparedDeferredTools | null;
 }
@@ -589,7 +591,7 @@ async function main(): Promise<void> {
         (
           await runTurnLoop({
             model: gateway(start.model),
-            system: start.system,
+            system: start.partSystem ?? start.system,
             message: partMessage(start.preamble ?? "", part),
             // A part's tools are a subset: another prefix, so no shared key.
             tools: partToolsFor(part),

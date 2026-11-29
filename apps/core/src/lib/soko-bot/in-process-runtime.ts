@@ -283,6 +283,7 @@ async function runTurn(
           await runTurnLoop(
             {
               ...loop,
+              system: turn.partSystem,
               message: partMessage(turn.preamble, part),
               tools: partToolsFor(part),
               maxSteps: TURN_PART_MAX_STEPS,

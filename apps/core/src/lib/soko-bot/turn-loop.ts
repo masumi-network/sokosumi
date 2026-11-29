@@ -314,6 +314,11 @@ export interface PreparedTurn {
   turnId: string;
   sessionId: string;
   system: string;
+  /**
+   * System prompt without the `# Deferred tools` index, used by `TurnPart`s
+   * whose tool set is an explicit direct subset (never `find_tool`/`call_tool`).
+   */
+  partSystem: string;
   model: string;
   inferenceRegion: Awaited<
     ReturnType<typeof resolveRunnableSokoBotVersion>
@@ -580,7 +585,7 @@ export async function prepareTurn(
         toolDescriptions,
       )
     : "";
-  const system = [
+  const systemHead = [
     "# Identity",
     "",
     sokoBotIdentity(version),
@@ -595,9 +600,11 @@ export async function prepareTurn(
     ...(hasWebOnly ? ["", WEB_GUIDANCE] : []),
     ...(stable ? [] : mcpServers),
     ...(requiresActionProof ? [ACTION_PROOF_INSTRUCTION] : []),
-    ...(deferredSection ? ["", deferredSection] : []),
-    ...contextParts.fixed,
-  ].join("\n");
+  ];
+  const partSystem = [...systemHead, ...contextParts.fixed].join("\n");
+  const system = deferredSection
+    ? [...systemHead, "", deferredSection, ...contextParts.fixed].join("\n")
+    : partSystem;
   // What changes from turn to turn opens the first message instead, after
   // the cached system prompt and tools.
   const preamble = stable
@@ -662,6 +669,7 @@ export async function prepareTurn(
     turnId,
     sessionId,
     system,
+    partSystem,
     preamble,
     cacheKey,
     fullCacheKey,

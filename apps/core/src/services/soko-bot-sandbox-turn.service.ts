@@ -186,6 +186,7 @@ export interface SandboxTurnStart
     | "meetingPrep"
     | "granted"
     | "requestPlan"
+    | "partSystem"
     | "deferredTools"
   > {
   message: string;
@@ -198,6 +199,8 @@ export interface SandboxTurnStart
   shell?: SokoBotSandboxShell;
   /** Tools whose completed call Core records as a change (planLoop). */
   changeTools?: string[];
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
   /** Core vs deferred tool split when `version.deferredTools` is active. */
   deferredTools?: PreparedDeferredTools | null;
 }
@@ -239,6 +242,7 @@ export async function startSandboxTurn(
     meetingPrep: _meetingPrep,
     // Already in the message below; the runner needs only planInherited.
     requestPlan: _requestPlan,
+    partSystem,
     deferredTools,
     granted,
     ...turn
@@ -255,7 +259,7 @@ export async function startSandboxTurn(
     message: shellNote ? `${message}\n\n${shellNote}` : message,
     ...(shell ? { shell } : {}),
     ...(turn.planLoop ? { changeTools: [...changeTools()] } : {}),
-    ...(deferredTools ? { deferredTools } : {}),
+    ...(deferredTools ? { partSystem, deferredTools } : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
     budgetMs: Math.max(
       30_000,
