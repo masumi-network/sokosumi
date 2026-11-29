@@ -132,6 +132,7 @@ export async function beginCmoChangeApply(input: {
   candidateId: string;
   baseVersionId: string;
   baseUpdatedAt: string;
+  actorUserId?: string;
   now?: Date;
 }): Promise<CmoApplyStart> {
   const now = input.now ?? new Date();
@@ -150,6 +151,7 @@ export async function beginCmoChangeApply(input: {
     const log: CmoApplyLog = {
       baseVersionId: input.baseVersionId,
       baseUpdatedAt: input.baseUpdatedAt,
+      ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
       state: "applying",
       startedAt: now.toISOString(),
       updatedAt: now.toISOString(),

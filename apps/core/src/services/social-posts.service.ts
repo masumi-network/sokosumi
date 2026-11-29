@@ -2503,6 +2503,7 @@ export async function planSocialPost(
             post.marketingStrategyId,
             stored.id,
             input.planning,
+            input.applyOpId,
           )
         : [];
     return { ...mapSocialPost(planned), copies };
@@ -2539,6 +2540,7 @@ async function respeakCopies(
   marketingStrategyId: string,
   entryId: string,
   spoken: Pick<SocialPostPlanning, "script" | "presenter" | "voice">,
+  applyOpId: string,
 ): Promise<ChangedSocialPostCopy[]> {
   const copies = await tx.socialPost.findMany({
     where: {
@@ -2571,6 +2573,7 @@ async function respeakCopies(
           script: spoken.script,
           presenter: spoken.presenter,
           voice: spoken.voice,
+          applyOpId,
         }),
         revision: { increment: 1 },
       },

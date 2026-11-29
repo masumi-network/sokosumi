@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db/prisma", () => ({ default: {} }));
 
-const { cmoApplyReceipt, cmoChangeOps } = await import(
+const { cmoApplyReceipt, cmoChangeOps, ownerChatRequestsChange } = await import(
   "@/services/cmo-apply-changes.service"
 );
 
@@ -168,6 +168,31 @@ describe("cmoChangeOps", () => {
     ]);
   });
 
+  it("cancels both a video post and its copies when moved to a non-social channel (O3)", () => {
+    const base = [entry("vid", "2026-12-05", "instagram", { format: "reel" })];
+    const candidate = [
+      entry("vid", "2026-12-05", "newsletter", { format: "issue" }),
+    ];
+    const result = ops(base, candidate, [
+      post("p-vid", "vid", "2026-12-05T09:00:00Z", { provider: "instagram" }),
+      post("p-copy-x", "vid", "2026-12-05T09:00:00Z", {
+        provider: "x",
+        videoOf: "vid",
+      }),
+      post("p-copy-tt", "vid", "2026-12-05T09:00:00Z", {
+        provider: "tiktok",
+        videoOf: "vid",
+      }),
+    ]);
+    expect(
+      result.map((op) => [op.kind, "post" in op ? op.post.id : null]),
+    ).toEqual([
+      ["cancel", "p-vid"],
+      ["cancel", "p-copy-x"],
+      ["cancel", "p-copy-tt"],
+    ]);
+  });
+
   it("names the moved post and both days in its receipt", () => {
     const [move] = ops(
       [entry("fri", "2026-12-04")],
@@ -177,5 +202,123 @@ describe("cmoChangeOps", () => {
     expect(move && cmoApplyReceipt(move, "UTC")).toBe(
       'Moved the linkedin post "Piece fri" from Fri, Dec 4, 09:00 AM to Mon, Dec 7, 09:00 AM',
     );
+  });
+});
+
+describe("ownerChatRequestsChange (G2)", () => {
+  const mockEval = (asks: number, matches: number, costUsd = 0.00001) =>
+    vi.fn(async () => ({
+      answers: new Map([
+        ["asksToApplyChange", { type: "boolean" as const, probability: asks }],
+        [
+          "matchesOwnerRequest",
+          { type: "boolean" as const, probability: matches },
+        ],
+      ]),
+      costUsd,
+    }));
+
+  it("leaves a model-proposed change pending when the owner only asked for options or advice", async () => {
+    const evaluate = mockEval(0.08, 0.4);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage: "What options do we have for shaking up next week?",
+        proposedChange: "Move Friday posts to Monday",
+      },
+      evaluate as never,
+    );
+    expect(result).toMatchObject({
+      approved: false,
+      costUsd: 0.00001,
+      reason: expect.stringContaining("did not ask to apply"),
+    });
+    expect(evaluate).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a change pending when the owner asked for a proposal to review first", async () => {
+    const evaluate = mockEval(0.15, 0.92);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage:
+          "Draft a proposal to reduce LinkedIn frequency so I can review it before changing anything.",
+        proposedChange: "Cut LinkedIn to once a week",
+      },
+      evaluate as never,
+    );
+    expect(result.approved).toBe(false);
+    expect(result.reason).toContain("did not ask to apply");
+  });
+
+  it("leaves a change pending when the proposed change adds unrequested edits beyond the owner's message", async () => {
+    const evaluate = mockEval(0.95, 0.25);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Move Friday posts to Monday.",
+        proposedChange:
+          "Move Friday posts to Monday and cancel all LinkedIn posts",
+      },
+      evaluate as never,
+    );
+    expect(result.approved).toBe(false);
+    expect(result.reason).toContain("went beyond");
+  });
+
+  it("approves when the owner explicitly asks to make the matching change", async () => {
+    const evaluate = mockEval(0.96, 0.94, 0.00002);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Move our Friday posts to Monday and update the price.",
+        proposedChange: "Move Friday posts to Monday and update pricing",
+      },
+      evaluate as never,
+    );
+    expect(result).toEqual({ approved: true, costUsd: 0.00002 });
+  });
+
+  it("passes previousAssistantReply for multi-turn option confirmation", async () => {
+    const evaluate = mockEval(0.94, 0.91);
+    const result = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Yes, go ahead with option 2.",
+        proposedChange: "Swap LinkedIn posts for X threads",
+        previousAssistantReply:
+          "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
+      },
+      evaluate as never,
+    );
+    expect(result.approved).toBe(true);
+    expect(evaluate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        state: expect.objectContaining({
+          ownerMessage: "Yes, go ahead with option 2.",
+          proposedChange: "Swap LinkedIn posts for X threads",
+          previousAssistantReply:
+            "Option 1: keep LinkedIn weekly. Option 2: swap LinkedIn posts for X threads.",
+        }),
+      }),
+    );
+  });
+
+  it("fails closed when Jev throws or inputs are empty", async () => {
+    const throwing = vi.fn(async () => {
+      throw new Error("gateway unavailable");
+    });
+    const failed = await ownerChatRequestsChange(
+      {
+        ownerMessage: "Move Friday posts to Monday.",
+        proposedChange: "Move Friday posts to Monday",
+      },
+      throwing as never,
+    );
+    expect(failed.approved).toBe(false);
+    expect(failed.costUsd).toBe(0);
+
+    const unused = vi.fn();
+    const empty = await ownerChatRequestsChange(
+      { ownerMessage: "   ", proposedChange: "Move posts" },
+      unused as never,
+    );
+    expect(empty.approved).toBe(false);
+    expect(unused).not.toHaveBeenCalled();
   });
 });

@@ -1625,6 +1625,10 @@ export async function saveCmoStrategy(
     part?: CmoStrategySavePart;
     /** A rhythm or production turn: it builds on the approved version. */
     executing?: boolean;
+    /** Core-internal (cmoApplyChanges): build a fresh candidate strictly on this pinned version, never an unrelated pending draft. */
+    baseVersionId?: string;
+    /** Core-internal (cmoApplyChanges): update this specific unapproved candidate on repair rounds of the same step. */
+    candidateId?: string;
     /** Lists Cuso empties because the owner asked; sent empty, they clear. */
     clear?: readonly string[];
     /** Cuso's own save: one that breaks a hard rule saves nothing. */
@@ -1706,19 +1710,40 @@ export async function saveCmoStrategy(
       (strategy.calendar ?? []) as CmoCalendarEntry[],
     );
   }
-  const own = options.turnId
-    ? await db.marketingStrategy.findFirst({
-        where: {
-          projectId: cuso.projectId,
-          authorTurnId: options.turnId,
-          approvedAt: null,
-        },
-        orderBy: { createdAt: "desc" },
-      })
-    : null;
+  const own = options.baseVersionId
+    ? options.candidateId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            id: options.candidateId,
+            projectId: cuso.projectId,
+            approvedAt: null,
+          },
+        })
+      : null
+    : options.turnId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            projectId: cuso.projectId,
+            authorTurnId: options.turnId,
+            approvedAt: null,
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : null;
   const base =
     own ??
-    (await cmoWorkingStrategy(cuso.projectId, options.executing ?? false, db));
+    (options.baseVersionId
+      ? await db.marketingStrategy.findFirst({
+          where: {
+            id: options.baseVersionId,
+            projectId: cuso.projectId,
+          },
+        })
+      : await cmoWorkingStrategy(
+          cuso.projectId,
+          options.executing ?? false,
+          db,
+        ));
   // What a save leaves out stays as stored; the merged plan must be whole.
   // A tool call has to fill every field, so Cuso sends an empty list or text
   // for what it is not changing: that keeps the stored value too. Changing
@@ -1872,13 +1897,18 @@ export async function saveCmoStrategy(
         ? parseMarketingPlan(
             (
               await db.marketingStrategy.findFirst({
-                where: {
-                  projectId: cuso.projectId,
-                  OR: [
-                    { authorTurnId: null },
-                    { authorTurnId: { not: options.turnId } },
-                  ],
-                },
+                where: options.baseVersionId
+                  ? {
+                      id: options.baseVersionId,
+                      projectId: cuso.projectId,
+                    }
+                  : {
+                      projectId: cuso.projectId,
+                      OR: [
+                        { authorTurnId: null },
+                        { authorTurnId: { not: options.turnId } },
+                      ],
+                    },
                 orderBy: { createdAt: "desc" },
                 select: { plan: true },
               })

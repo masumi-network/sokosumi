@@ -1092,11 +1092,50 @@ export const CMO_APPLY_OP_STATES = ["intent", "done", "refused"] as const;
 const cmoApplyPostStateSchema = z.object({
   status: z.string().max(40),
   scheduledAt: z.string().max(40).nullable(),
+  timezone: z.string().max(80).nullable().optional(),
   text: z.string().max(10_000),
+  /** The post's media attachments as JSON text, so talking-video undo restores recordings. */
+  media: z.string().max(40_000).optional(),
   /** The post's planning as JSON text, so the plan stays plain JSON. */
   planning: z.string().max(20_000).nullable(),
   socialConnectionId: z.string().max(64).nullable(),
+  scheduledByUserId: z.string().max(64).nullable().optional(),
+  scheduledByCoworkerId: z.string().max(64).nullable().optional(),
+  nextAttemptAt: z.string().max(40).nullable().optional(),
   revision: z.number().int(),
+});
+
+/** A video copy as it was before a talking-video rewrite touched it. */
+const cmoApplyCopyPriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  media: z.string().max(40_000),
+  planning: z.string().max(20_000).nullable(),
+  scheduledByUserId: z.string().max(64).nullable(),
+  scheduledByCoworkerId: z.string().max(64).nullable(),
+  nextAttemptAt: z.string().max(40).nullable(),
+  revision: z.number().int(),
+});
+
+/** A video copy modified by a talking-video rewrite, with its post-write revision. */
+const cmoApplyCopyAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyCopyPriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** Durable record of what rollback wrote for an op, so sequential/resumed undos chain revisions safely. */
+const cmoApplyUndoneSchema = z.object({
+  revision: z.number().int().nullable(),
+  copies: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(20)
+    .optional(),
 });
 
 /** One post change of an owner's change, durable before and after it runs. */
@@ -1108,6 +1147,10 @@ export const cmoApplyOpSchema = z.object({
   /** The existing post it changes (null for a create). */
   postId: z.string().max(64).nullable(),
   prior: cmoApplyPostStateSchema.nullable(),
+  /** For move ops: the intended scheduledAt ISO time, so intent crash recovery proves ownership. */
+  targetScheduledAt: z.string().max(40).nullable().optional(),
+  /** For update ops: snapshots of videoOf copies before planSocialPost runs (crash-recovery safe). */
+  copyPriors: z.array(cmoApplyCopyPriorSchema).max(20).optional(),
   state: z.enum(CMO_APPLY_OP_STATES),
   reason: z.string().max(400).optional(),
   after: z
@@ -1116,14 +1159,21 @@ export const cmoApplyOpSchema = z.object({
       revision: z.number().int().nullable(),
       /** The post a create or swap made. */
       postId: z.string().max(64).nullable(),
+      /** Initial revision of the created post so undo never cancels a later owner edit. */
+      createdRevision: z.number().int().nullable().optional(),
+      /** Video copies planSocialPost modified, with their exact prior state and post-write revision. */
+      copies: z.array(cmoApplyCopyAfterSchema).max(20).optional(),
     })
     .optional(),
+  undone: cmoApplyUndoneSchema.optional(),
 });
 export type CmoApplyOp = z.infer<typeof cmoApplyOpSchema>;
 
 export const cmoApplyLogSchema = z.object({
   baseVersionId: z.string().max(64),
   baseUpdatedAt: z.string().max(40),
+  /** User who started the apply, so stale recovery never depends solely on base.approvedByUserId. */
+  actorUserId: z.string().max(64).optional(),
   state: z.enum(CMO_APPLY_STATES),
   startedAt: z.string().max(40),
   /** Refreshed on every write: a live apply keeps it recent, a crashed one doesn't. */

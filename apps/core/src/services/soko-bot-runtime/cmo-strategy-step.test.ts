@@ -3,7 +3,7 @@ import {
   getSokoBotVersion,
   type MarketingStrategyPlan,
 } from "@sokosumi/soko-bot";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
 import { toolEndedTurn } from "@/lib/soko-bot/turn-parts";
 import {
@@ -27,6 +27,7 @@ import {
   cmoStrategyStepAnswer,
   cmoStrategyStepSystem,
   refusalProblems,
+  resolveOwnerApplyGate,
   type SaveOutcome,
   type StrategyAnswer,
   withStrategyFix,
@@ -625,5 +626,173 @@ describe("fitting an answer to the save's schema", () => {
     const { issues } = cmoFitStrategy({ calendar: [{ id: "a" }] });
     expect(issues.length).toBeGreaterThan(0);
     expect(issues[0]).toMatch(/^calendar\.0\./);
+  });
+});
+
+describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
+  const ownerTurn = {
+    id: "turn-1",
+    versionId: "cmo-v28-apply",
+    actingUserId: "owner-1",
+  };
+
+  it("keeps the same owner's options/advice chat pending while applying an explicit change request", async () => {
+    const approves = vi.fn(async () => true);
+    const previousReply = vi.fn(async () => null);
+
+    const optionsGate = await resolveOwnerApplyGate(
+      {
+        turn: ownerTurn,
+        strategyTurn: false,
+        change: "Move Friday posts to Monday",
+        ownerMessage: "What options do we have for next week's schedule?",
+      },
+      {
+        approves,
+        previousReply,
+        requestsChange: vi.fn(async () => ({
+          approved: false,
+          costUsd: 0.00001,
+          reason:
+            "the owner's message did not ask to apply a change now; it waits for their approval",
+        })),
+      },
+    );
+    expect(optionsGate).toMatchObject({
+      apply: false,
+      declinedReason: expect.stringContaining("did not ask to apply"),
+      costUsd: 0.00001,
+    });
+    const pendingAnswer = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "v2",
+        toOwner: "Suggested moving Friday posts to Monday.",
+        fixed: 0,
+        left: [],
+        apply: { applied: false, reason: optionsGate.declinedReason! },
+      },
+      false,
+      true,
+    );
+    expect(pendingAnswer).toMatchObject({
+      notApplied: expect.stringContaining("did not ask to apply"),
+      upcomingPosts: expect.stringContaining("unchanged"),
+    });
+    expect(pendingAnswer).not.toHaveProperty("approved");
+
+    const explicitGate = await resolveOwnerApplyGate(
+      {
+        turn: ownerTurn,
+        strategyTurn: false,
+        change: "Move Friday posts to Monday",
+        ownerMessage: "Move our Friday posts to Monday.",
+      },
+      {
+        approves,
+        previousReply,
+        requestsChange: vi.fn(async () => ({
+          approved: true,
+          costUsd: 0.00001,
+        })),
+      },
+    );
+    expect(explicitGate).toEqual({ apply: true, costUsd: 0.00001 });
+  });
+
+  it("never calls intent evaluation for non-apply versions, strategy turns, or rejected provenance (G1)", async () => {
+    const requestsChange = vi.fn();
+
+    expect(
+      await resolveOwnerApplyGate(
+        {
+          turn: { ...ownerTurn, versionId: "cmo-v25" },
+          strategyTurn: false,
+          change: "Move posts",
+          ownerMessage: "Move posts",
+        },
+        { requestsChange },
+      ),
+    ).toEqual({ apply: false, costUsd: 0 });
+
+    expect(
+      await resolveOwnerApplyGate(
+        {
+          turn: ownerTurn,
+          strategyTurn: true,
+          change: "Move posts",
+          ownerMessage: "Move posts",
+        },
+        { requestsChange },
+      ),
+    ).toEqual({ apply: false, costUsd: 0 });
+
+    expect(
+      await resolveOwnerApplyGate(
+        {
+          turn: ownerTurn,
+          strategyTurn: false,
+          change: "Move posts",
+          ownerMessage: "Move posts",
+        },
+        { approves: vi.fn(async () => false), requestsChange },
+      ),
+    ).toEqual({ apply: false, costUsd: 0 });
+
+    expect(requestsChange).not.toHaveBeenCalled();
+  });
+
+  it("pins cmoBaseVersionId on round 1 and carries cmoCandidateId on repair rounds (O2)", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const runtime = {
+      executeTool: vi.fn(async (req: Record<string, unknown>) => {
+        calls.push(req);
+        return {
+          versionId: "cand-1",
+          problems: calls.length === 1 ? ["fix summary"] : [],
+        };
+      }),
+    };
+    const context = {
+      runtime: runtime as never,
+      input: {
+        turnId: "turn-1",
+        sessionId: "sess-1",
+        capability: "write_strategy" as const,
+        toolCallId: "tc-1",
+        input: {},
+      },
+      pinnedBaseVersionId: "approved-base-1",
+    };
+
+    const end = await cmoRepairLoop({
+      part: "patch",
+      first: { strategy: { summary: "First" }, toOwner: "Done", issues: [] },
+      save: (round, strategy, issues, candidateId) =>
+        cmoSaveAnswer(
+          context,
+          round,
+          "patch",
+          strategy,
+          issues,
+          async () => [],
+          candidateId,
+        ),
+      repair: async () => ({
+        strategy: { summary: "Fixed" },
+        toOwner: "Fixed",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+
+    expect(end.state).toBe("saved");
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ cmoBaseVersionId: "approved-base-1" });
+    expect(calls[0]).not.toHaveProperty("cmoCandidateId");
+    expect(calls[1]).toMatchObject({
+      cmoBaseVersionId: "approved-base-1",
+      cmoCandidateId: "cand-1",
+    });
   });
 });
