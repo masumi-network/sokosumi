@@ -58,9 +58,13 @@ const TIME_SLOTS = Array.from({ length: 96 }, (_, index) => {
 
 const TYPED_TIME = /^([01]?\d|2[0-3])[:.]?([0-5]\d)$/;
 
-/** The chip every control in this section shares, as in the New Task form. */
+/**
+ * The chip every control in this section shares, as in the New Task form.
+ * The focus ring sits off the chip, as on Button: a chosen chip is filled in
+ * the ring's own colour, and Repeat's one Tab stop is always the chosen chip.
+ */
 export const scheduleChipClass =
-  "focus-visible:ring-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2";
+  "focus-visible:ring-ring focus-visible:ring-offset-background inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-offset-2";
 
 function chipClass(active: boolean) {
   return cn(
