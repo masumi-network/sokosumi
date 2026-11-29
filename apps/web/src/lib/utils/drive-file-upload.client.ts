@@ -288,10 +288,11 @@ export async function uploadDriveFile(
 
     try {
       xhr.open("PUT", uploadUrl);
-      xhr.setRequestHeader(
-        "Content-Type",
-        headers?.["Content-Type"] ?? contentType,
-      );
+      const granted = headers?.["Content-Type"] ?? contentType;
+      xhr.setRequestHeader("Content-Type", granted);
+      // Blob reads the type from this header; without it, it guesses from
+      // the extension (.m4a as audio/mp4) and refuses a grant for audio/m4a.
+      xhr.setRequestHeader("x-content-type", granted);
       xhr.timeout = XHR_UPLOAD_TIMEOUT_MS;
 
       // Start fallback progress estimator

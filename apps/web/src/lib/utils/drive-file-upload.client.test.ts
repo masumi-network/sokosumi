@@ -125,6 +125,10 @@ describe("uploadDriveFile", () => {
       "Content-Type",
       "application/pdf",
     );
+    expect(xhrInstance?.setRequestHeader).toHaveBeenCalledWith(
+      "x-content-type",
+      "application/pdf",
+    );
     expect(xhrInstance?.send).toHaveBeenCalledWith(file);
     expect(onUploadProgress).toHaveBeenCalledWith({ percentage: 100 });
   });

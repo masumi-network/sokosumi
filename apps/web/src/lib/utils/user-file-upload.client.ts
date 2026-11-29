@@ -184,6 +184,9 @@ export async function uploadViaPresignedUrl(
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", session.uploadUrl);
     xhr.setRequestHeader("Content-Type", headerContentType);
+    // Blob reads the type from this header; without it, it guesses from the
+    // extension (.m4a as audio/mp4) and refuses a grant for audio/m4a.
+    xhr.setRequestHeader("x-content-type", headerContentType);
     xhr.responseType = "text";
 
     xhr.upload.onprogress = (event) => {

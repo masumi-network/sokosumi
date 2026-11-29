@@ -147,6 +147,10 @@ describe("user-file-upload.client", () => {
       "Content-Type",
       "application/pdf",
     );
+    expect(instances[0]?.setRequestHeader).toHaveBeenCalledWith(
+      "x-content-type",
+      "application/pdf",
+    );
     expect(instances[0]?.send).toHaveBeenCalledWith(file);
   });
 
