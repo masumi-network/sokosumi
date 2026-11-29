@@ -5,7 +5,7 @@ import {
   CMO_UI_SHOTS_SKILL,
   cmoMakesUiShots,
 } from "./cmo-ui-shots-skill.js";
-import { SOKO_BOT_VERSIONS } from "./index.js";
+import { SOKO_BOT_PRODUCT_VERSIONS, SOKO_BOT_VERSIONS } from "./index.js";
 
 describe("the UI perspective shots skill", () => {
   it("is a Cuso skill that keeps the original's MIT attribution", () => {
@@ -22,9 +22,13 @@ describe("the UI perspective shots skill", () => {
       expect(CMO_UI_SHOTS.content).toContain(shape);
   });
 
-  it("is behind its flag: no shipped version lists it yet", () => {
+  it("is behind its flag: no shipped Cuso or Soko Bot version lists it yet", () => {
     expect(cmoMakesUiShots([CMO_UI_SHOTS_SKILL])).toBe(true);
-    for (const version of SOKO_BOT_VERSIONS)
+    // Cuso's versions are the product registry; SOKO_BOT_VERSIONS leaves them out.
+    expect(SOKO_BOT_PRODUCT_VERSIONS.some((v) => v.id.startsWith("cmo-"))).toBe(
+      true,
+    );
+    for (const version of [...SOKO_BOT_PRODUCT_VERSIONS, ...SOKO_BOT_VERSIONS])
       expect(cmoMakesUiShots(version.skills), version.id).toBe(false);
   });
 });
