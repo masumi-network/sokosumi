@@ -626,7 +626,7 @@
 }
 
 /*
- * Today's day number is a filled disc, as on the phone month
+ * Today's day number is a filled ink disc, as on the phone month
  * (`social-calendar-day.tsx`). Targets FullCalendar's DOM: today's cell has
  * `aria-current="date"`, its first presentation child holds the sr date and
  * the visible number (`aria-hidden`); Social's "+" and week number are
@@ -647,13 +647,11 @@
   height: 1.5rem;
   margin: 0.125rem 0.25rem;
   border-radius: 9999px;
-  background-color: var(--primary);
-  color: var(--primary-foreground);
-  /* Iris on the light panel is 2.45:1; the inset hairline in the numeral's
-     colour carries the 3:1 non-text contrast (WCAG 1.4.11) without moving
-     the layout. Dark Iris on the dark panel already passes on its own. */
-  outline: 1px solid var(--primary-foreground);
-  outline-offset: -1px;
+  /* Ink, not Iris: Iris on the light panel is 2.45:1 and needed an outline
+     to pass 3:1 (WCAG 1.4.11). The text colour clears it on its own in
+     both themes and keeps Iris for the one primary action. */
+  background-color: var(--foreground);
+  color: var(--background);
   font-weight: 600;
 }
 
