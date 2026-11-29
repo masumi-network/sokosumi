@@ -2,6 +2,7 @@ import {
   applyVersionCapabilities,
   getSokoBotVersion,
   type MarketingStrategyPlan,
+  marketingStrategyPlanSchema,
 } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import { chooseTurnModel } from "@/lib/soko-bot/turn-model";
@@ -679,5 +680,79 @@ describe("fitting an answer to the save's schema", () => {
         perMonth: 28,
       },
     ]);
+  });
+
+  it("preserves all five unconnected social proposals alongside existing non-social proposals without truncation", () => {
+    const proposals = [
+      {
+        channel: "newsletter",
+        what: "Weekly founder digest",
+        why: "Add a mailing list to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "google_ads",
+        what: "Search ads",
+        why: "Set an ad budget to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "meta_ads",
+        what: "Retargeting ads",
+        why: "Set an ad budget to run it.",
+        perMonth: 4,
+      },
+      {
+        channel: "x",
+        what: "Daily posts",
+        why: "Connect X to add it.",
+        perMonth: 20,
+      },
+      {
+        channel: "facebook",
+        what: "Page posts",
+        why: "Connect Facebook to add it.",
+        perMonth: 12,
+      },
+      {
+        channel: "instagram",
+        what: "Reels and carousels",
+        why: "Connect Instagram to add it.",
+        perMonth: 20,
+      },
+      {
+        channel: "youtube",
+        what: "Weekly Shorts",
+        why: "Connect YouTube to add it.",
+        perMonth: 8,
+      },
+      {
+        channel: "tiktok",
+        what: "Daily clips",
+        why: "Connect TikTok to add it.",
+        perMonth: 16,
+      },
+    ];
+    const fitted = cmoFitStrategy({
+      summary: "Daily posts on LinkedIn.",
+      channels: [{ channel: "linkedin", cadence: "1 a day" }],
+      calendar: [entry("li-1", "LinkedIn kickoff")],
+      proposals,
+    });
+    expect(fitted.issues).toEqual([]);
+    expect(fitted.strategy.proposals).toHaveLength(8);
+    expect(fitted.strategy.proposals?.map((item) => item.channel)).toEqual(
+      proposals.map((item) => item.channel),
+    );
+    const readBack = marketingStrategyPlanSchema.parse({
+      month: "2026-11",
+      goals: ["More demo requests"],
+      pillars: [{ name: "Ops", share: 100 }],
+      ...fitted.strategy,
+    });
+    expect(readBack.proposals).toHaveLength(8);
+    expect(readBack.proposals.map((item) => item.channel)).toEqual(
+      proposals.map((item) => item.channel),
+    );
   });
 });

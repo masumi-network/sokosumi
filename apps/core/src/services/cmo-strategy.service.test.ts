@@ -138,6 +138,11 @@ import {
   withoutDashes,
   withoutUnaskedAds,
 } from "./cmo-strategy.service";
+import {
+  approveMarketingStrategy,
+  parseMarketingPlan,
+} from "./marketing-strategy.service";
+import { cmoRepairLoop } from "./soko-bot-runtime/cmo-strategy-step";
 
 beforeEach(resetCmoServiceMocks);
 
@@ -3239,5 +3244,389 @@ describe("cmo-v22: the plan and examples before payment", () => {
       }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+
+  describe("active-connection approval guard and single-network briefs", () => {
+    const futureDate = "2099-12-10";
+    const igExample = {
+      ...examples[0]!,
+      id: "ig-1",
+      date: futureDate,
+      channel: "instagram",
+      format: "reel",
+      title: "Instagram product reel",
+    };
+    const liExample = (id: string, title: string, format = "image") => ({
+      ...examples[0]!,
+      id,
+      date: futureDate,
+      channel: "linkedin",
+      format,
+      title,
+    });
+
+    it("refuses approval and creates zero posts when repair runs out of attempts with an unresolved unconnected target", async () => {
+      cusoFind.mockResolvedValue(HIRE);
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      const { monthWriter: _monthWriter, ...baseStrategy } = shaped;
+      const unresolvedPlan = {
+        ...baseStrategy,
+        pillars: [{ name: "Recurring work", share: 100 }],
+        channels: [
+          { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+          { channel: "instagram", cadence: "2 a day", role: "side" as const },
+        ],
+        calendar: [
+          liExample("li-1", "LinkedIn lesson"),
+          liExample("li-2", "LinkedIn customer story", "post"),
+          igExample,
+        ],
+      };
+      const end = await cmoRepairLoop({
+        part: "all",
+        first: {
+          strategy: unresolvedPlan,
+          toOwner: "Your strategy is ready.",
+          issues: [],
+        },
+        save: async (_round, candidate) => {
+          const row = await saveCmoStrategy({ sokoBotId: "bot-1" }, candidate, {
+            part: "all",
+          });
+          return {
+            versionId: row.id,
+            problems: [
+              'instagram has no active connection (connected: linkedin), but it is planned in channels and calendar entries (ig-1); posts on an unconnected network cannot go out. Remove instagram from channels, the calendar, alsoOn and the funnel, and put it in proposals instead as a "Connect Instagram to add it" suggestion.',
+            ],
+          };
+        },
+        repair: async () => ({
+          strategy: unresolvedPlan,
+          toOwner: "Still ready.",
+          issues: [],
+        }),
+        mayRepair: () => true,
+      });
+      expect(end.state).toBe("saved");
+      if (end.state !== "saved") throw new Error("expected saved");
+      expect(end.left[0]).toContain("instagram has no active connection");
+
+      // Proceeding to owner approval is refused at both the CMO fitted check and core approval.
+      await expect(
+        requireCmoStrategyFitted(HIRE, end.versionId),
+      ).rejects.toThrow(/Instagram.*not connected/);
+      await expect(
+        approveMarketingStrategy({
+          projectId: HIRE.projectId,
+          workspaceId: HIRE.workspaceId,
+          userId: "user-1",
+          strategyId: end.versionId,
+        }),
+      ).rejects.toThrow(/Instagram.*not connected/);
+      expect(approvedRows()).toHaveLength(0);
+      expect(postCreateMany).not.toHaveBeenCalled();
+
+      // Once repaired to LinkedIn-only with all 5 social + 3 non-social proposals, save/readback and approval succeed.
+      const repairedProposals = [
+        {
+          channel: "newsletter",
+          what: "Weekly founder digest",
+          why: "Add a mailing list to run it.",
+          perMonth: 4,
+        },
+        {
+          channel: "google_ads",
+          what: "Search ads",
+          why: "Set an ad budget to run it.",
+          perMonth: 4,
+        },
+        {
+          channel: "meta_ads",
+          what: "Retargeting ads",
+          why: "Set an ad budget to run it.",
+          perMonth: 4,
+        },
+        {
+          channel: "x",
+          what: "Daily posts",
+          why: "Connect X to add it.",
+          perMonth: 20,
+        },
+        {
+          channel: "facebook",
+          what: "Page posts",
+          why: "Connect Facebook to add it.",
+          perMonth: 12,
+        },
+        {
+          channel: "instagram",
+          what: "Reels",
+          why: "Connect Instagram to add it.",
+          perMonth: 20,
+        },
+        {
+          channel: "youtube",
+          what: "Weekly Shorts",
+          why: "Connect YouTube to add it.",
+          perMonth: 8,
+        },
+        {
+          channel: "tiktok",
+          what: "Short clips",
+          why: "Connect TikTok to add it.",
+          perMonth: 16,
+        },
+      ];
+      const repaired = await saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        {
+          ...shaped,
+          channels: [
+            { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+          ],
+          calendar: [
+            liExample("li-1", "LinkedIn lesson"),
+            liExample("li-2", "LinkedIn customer story", "post"),
+            liExample("li-3", "LinkedIn walkthrough", "images"),
+          ],
+          proposals: repairedProposals,
+        },
+        { part: "all" },
+      );
+      expect(parseMarketingPlan(repaired.plan)?.proposals).toHaveLength(8);
+      await requireCmoStrategyFitted(HIRE, repaired.id);
+      await approveMarketingStrategy({
+        projectId: HIRE.projectId,
+        workspaceId: HIRE.workspaceId,
+        userId: "user-1",
+        strategyId: repaired.id,
+      });
+      expect(approvedRows()).toHaveLength(1);
+      expect(postCreateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("preserves first-time onboarding approval before any social account is connected", async () => {
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+      connectionFindMany.mockResolvedValue([]);
+      const onboardingDraft = seedStrategy({
+        ...shaped,
+        channels: [
+          { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+          { channel: "instagram", cadence: "2 a day", role: "side" as const },
+        ],
+        calendar: [
+          liExample("li-1", "LinkedIn lesson"),
+          liExample("li-2", "LinkedIn customer story", "post"),
+          igExample,
+        ],
+      });
+      await requireCmoStrategyFitted(HIRE, onboardingDraft.id);
+      await approveMarketingStrategy({
+        projectId: HIRE.projectId,
+        workspaceId: HIRE.workspaceId,
+        userId: "user-1",
+        strategyId: onboardingDraft.id,
+      });
+      expect(approvedRows()).toHaveLength(1);
+      expect(postCreateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps untouched legacy onboarding entries approvable while blocking skip-and-replace unconnected entries", async () => {
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      const legacyApproved = seedStrategy(
+        {
+          ...shaped,
+          channels: [
+            { channel: "linkedin", cadence: "1 a day", role: "main" as const },
+            { channel: "instagram", cadence: "2 a day", role: "side" as const },
+          ],
+          calendar: [liExample("li-1", "LinkedIn lesson"), igExample],
+        },
+        { approvedAt: new Date("2026-10-01T10:00:00Z") },
+      );
+      const untouchedPatch = seedStrategy({
+        ...(legacyApproved.plan as Record<string, unknown>),
+        calendar: [liExample("li-1", "LinkedIn updated lesson"), igExample],
+      });
+      await requireCmoStrategyFitted(HIRE, untouchedPatch.id);
+
+      const replacedPatch = seedStrategy({
+        ...(legacyApproved.plan as Record<string, unknown>),
+        calendar: [
+          liExample("li-1", "LinkedIn updated lesson"),
+          { ...igExample, status: "skipped" },
+          { ...igExample, id: "ig-new", title: "New Instagram reel" },
+        ],
+      });
+      await expect(
+        requireCmoStrategyFitted(HIRE, replacedPatch.id),
+      ).rejects.toThrow(/Instagram.*not connected/);
+      await expect(
+        approveMarketingStrategy({
+          projectId: HIRE.projectId,
+          workspaceId: HIRE.workspaceId,
+          userId: "user-1",
+          strategyId: replacedPatch.id,
+        }),
+      ).rejects.toThrow(/Instagram.*not connected/);
+    });
+
+    it("derives the cmo-v23 writing brief from connected networks and keeps onboarding intact", async () => {
+      cusoFind.mockResolvedValue({
+        ...HIRE,
+        userId: "user-1",
+        businessName: "Acme",
+        goals: "More leads",
+        websiteUrl: "https://acme.example",
+        brandBrain: {
+          summary: "Acme builds workflow software.",
+          voice: { tone: "Direct", do: [], dont: [], examples: [] },
+          audience: ["Operations leads"],
+          products: ["Acme Pro"],
+          competitors: [],
+          channels: [],
+          profile: {},
+        },
+      });
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+      startTurn.mockResolvedValue({ turnId: "turn-1" });
+
+      // LinkedIn-only Project: no "at least three networks" and no "short video" demand.
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      await requestCmoStrategy({
+        projectId: HIRE.projectId,
+        userId: "user-1",
+      });
+      const linkedinBrief = String(startTurn.mock.lastCall?.[0]?.message ?? "");
+      expect(linkedinBrief).toContain(
+        "Connected social networks on this Project: LinkedIn.",
+      );
+      expect(linkedinBrief).toContain(
+        "on LinkedIn (and any approved non-social channels in the strategy)",
+      );
+      expect(linkedinBrief).not.toContain("at least three networks");
+      expect(linkedinBrief).not.toContain("one of them a short video");
+
+      // TikTok-only Project: asks for a tiktok video without other networks in alsoOn.
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-tt", provider: "tiktok", status: "active" },
+      ]);
+      await requestCmoStrategy({
+        projectId: HIRE.projectId,
+        userId: "user-1",
+      });
+      const tiktokBrief = String(startTurn.mock.lastCall?.[0]?.message ?? "");
+      expect(tiktokBrief).toContain(
+        "on TikTok (and any approved non-social channels in the strategy), one of them a tiktok video",
+      );
+      expect(tiktokBrief).not.toContain("at least three networks");
+      expect(tiktokBrief).not.toContain("the other two in alsoOn");
+
+      // Onboarding (0 active connections): keeps original multi-network + short-video brief.
+      connectionFindMany.mockResolvedValue([]);
+      await requestCmoStrategy({
+        projectId: HIRE.projectId,
+        userId: "user-1",
+      });
+      const onboardingBrief = String(
+        startTurn.mock.lastCall?.[0]?.message ?? "",
+      );
+      expect(onboardingBrief).toContain(
+        "together on at least three networks, one of them a short video",
+      );
+      expect(onboardingBrief).not.toContain(
+        "Connected social networks on this Project:",
+      );
+    });
+
+    it("scopes weekly finish short-video alsoOn instructions to connected networks", async () => {
+      cusoFind.mockResolvedValue({
+        ...HIRE,
+        businessName: "Acme",
+        websiteUrl: "https://acme.example",
+      });
+      sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v14" });
+      startTurn.mockResolvedValue({ turnId: "finish-1" });
+      const shortMonth = {
+        ...strategy,
+        channels: [{ channel: "linkedin", cadence: "1 a day" }],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "w1",
+            date: "2026-10-01",
+            channel: "linkedin",
+            format: "image",
+          },
+        ],
+      };
+
+      // LinkedIn-only Project: finish turn does not ask for TikTok/Instagram/YouTube alsoOn.
+      seedStrategy(shortMonth);
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-li", provider: "linkedin", status: "active" },
+      ]);
+      await afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:strategy:bot-1:1",
+      });
+      const linkedinFinish = String(
+        startTurn.mock.lastCall?.[0]?.message ?? "",
+      );
+      expect(linkedinFinish).not.toContain("lists the other two in alsoOn");
+      expect(linkedinFinish).not.toContain("TikTok");
+
+      // TikTok-only Project: finish turn mentions TikTok only, never unconnected alsoOn targets.
+      seedStrategy({
+        ...shortMonth,
+        channels: [{ channel: "tiktok", cadence: "2 a day" }],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "tt-1",
+            date: "2026-10-01",
+            channel: "tiktok",
+            format: "video",
+          },
+        ],
+      });
+      connectionFindMany.mockResolvedValue([
+        { id: "conn-tt", provider: "tiktok", status: "active" },
+      ]);
+      await afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:strategy:bot-1:1",
+      });
+      const tiktokFinish = String(startTurn.mock.lastCall?.[0]?.message ?? "");
+      expect(tiktokFinish).toContain("TikTok (format video)");
+      expect(tiktokFinish).toContain(
+        "do not list unconnected networks in alsoOn",
+      );
+      expect(tiktokFinish).not.toContain("lists the other two in alsoOn");
+
+      // Onboarding (0 connections): keeps full 3-network short-video alsoOn guidance.
+      connectionFindMany.mockResolvedValue([]);
+      await afterCmoTurn({
+        sokoBotId: "bot-1",
+        userId: "user-1",
+        clientTurnId: "cmo:strategy:bot-1:1",
+      });
+      const onboardingFinish = String(
+        startTurn.mock.lastCall?.[0]?.message ?? "",
+      );
+      expect(onboardingFinish).toContain(
+        "TikTok (format video), Instagram (format reel) or YouTube (format short) that lists the other two in alsoOn",
+      );
+    });
   });
 });

@@ -25,7 +25,7 @@
 - No ads and no ad budget unless they said yes; the one question about ads is its Yes or No.
 - To see what Cuso does for their website (the weekly audit, page fixes, articles when they ask), though it is not on the calendar, and to find it in the funnel.
 - Questions that check an assumption with a yes or no, never whether they can count or share something.
-- Before any social account is connected (first-time onboarding), posts are planned everywhere their buyers could be, not only where they already have an account; once the Project already has active connected social accounts, Core's plan review keeps the strategy to those connected networks and moves unconnected social networks into connect-later suggestions (`proposals`) instead of posts that cannot go out.
+- Before any social account is connected (first-time onboarding), posts are planned everywhere their buyers could be, not only where they already have an account; once the Project already has active connected social accounts, Core's plan review keeps the strategy to those connected networks, moves unconnected social networks into connect-later suggestions (`proposals`) instead of posts that cannot go out, and refuses approval while unresolved unconnected social targets remain in channels, the calendar or `alsoOn` (beyond untouched entries carried from an already-approved pre-connection strategy).
 - No connect buttons for measurement on the strategy; those come after approval.
 
 **Missing today:** TikTok is planned only once it is open for posting. A Cuso hired before cmo-v5 still plans only the networks the business has an account on.

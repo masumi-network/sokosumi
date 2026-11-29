@@ -927,7 +927,10 @@ const strategyPlanShape = {
           perMonth: z.number().int().min(1).max(40),
         }),
       )
-      .max(3)
+      // All live channels in CMO_CHANNELS: up to 5 unconnected social networks
+      // moved out of a single-network strategy plus non-social live channels
+      // (newsletter, google_ads, meta_ads) without silent truncation.
+      .max(9)
       .default([]),
   ),
   /** What happens after the click, step by step, with any fix it needs. */

@@ -57,6 +57,10 @@ import {
 } from "@/helpers/task-schedule";
 import prisma from "@/lib/db/prisma";
 import { LIVE_CUSO_WHERE } from "@/services/cmo-cuso.service";
+import {
+  CMO_LIVE_NETWORKS,
+  cmoUnconnectedApprovalMessage,
+} from "@/services/cmo-plan-review.service";
 import { madeTestCopy } from "@/services/project-test-copy";
 import {
   settledTurnStatus,
@@ -324,9 +328,25 @@ export async function approveMarketingStrategy(
       where: { projectId: input.projectId, approvedAt: { not: null } },
       select: { id: true, plan: true },
     });
+    const parsedPlan = parseMarketingPlan(version.plan);
+    const activeConnections = await tx.projectSocialConnection.findMany({
+      where: { projectId: input.projectId, status: "active" },
+      select: { provider: true },
+    });
+    const connectedNetworks = activeConnections
+      .map((connection) => connection.provider.toLowerCase())
+      .filter((network) => CMO_LIVE_NETWORKS.includes(network));
+    if (connectedNetworks.length > 0 && parsedPlan) {
+      const unconnectedError = cmoUnconnectedApprovalMessage(
+        parsedPlan,
+        parseMarketingPlan(replaced?.plan),
+        connectedNetworks,
+      );
+      if (unconnectedError) throw conflict(unconnectedError);
+    }
     const now = new Date();
     const today = now.toISOString().slice(0, 10);
-    const entries = (parseMarketingPlan(version.plan)?.calendar ?? []).filter(
+    const entries = (parsedPlan?.calendar ?? []).filter(
       (entry) =>
         entry.date >= today &&
         entry.status !== "published" &&
