@@ -354,3 +354,46 @@ describe("MessageSignalBar tag editor", () => {
     );
   });
 });
+
+describe("on the name line", () => {
+  function nameLineBar(message: ChatRoomMessage) {
+    return (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MessageSignalBar
+          message={message}
+          currentUserId="user-1"
+          placement="nameLine"
+        />
+      </NextIntlClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    touch.current = false;
+  });
+
+  it("offers the tags it folds on a phone, and shows them all on a tap", async () => {
+    render(nameLineBar(tagged(["decisionMade", "announcement", "review"])));
+
+    const more = screen.getByRole("button", { name: "Show all 3 tags" });
+    expect(more).toHaveTextContent("+2");
+    expect(screen.getByTestId("message-signal-bar")).not.toHaveAttribute(
+      "data-expanded",
+    );
+
+    await userEvent.click(more);
+
+    expect(screen.getByTestId("message-signal-bar")).toHaveAttribute(
+      "data-expanded",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Show all 3 tags" }),
+    ).toBeNull();
+  });
+
+  it("folds nothing when there is one tag", () => {
+    render(nameLineBar(tagged(["decisionMade"])));
+
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+});

@@ -10701,6 +10701,7 @@
         "noCoworkerFits": "Ningún Coworker encaja todavía.",
         "createTask": "Crear una tarea",
         "editTags": "Editar etiquetas",
+        "showAllTags": "Mostrar las {count} etiquetas",
         "editTagsTitle": "Etiquetas de este mensaje",
         "editTagsNote": "Todos en este chat ven tu cambio.",
         "moreTags": "Más etiquetas",

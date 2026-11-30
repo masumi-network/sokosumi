@@ -4279,3 +4279,29 @@ describe("ChatMessageRow hover chrome", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("ChatMessageRow signal tags", () => {
+  const signal = {
+    tags: ["decisionMade" as const],
+    probabilities: {},
+    addressedUserIds: [],
+    commitmentDueAt: null,
+    loopClosedAt: null,
+    loopTaskId: null,
+    correctedTags: [],
+  };
+
+  it("puts the tags on the name line, beside the time", () => {
+    renderRow({ message: userMessage({ signal }) });
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector("time")).not.toBeNull();
+  });
+
+  it("gives a continuation, which has no name line, a row of its own", () => {
+    renderContinuation(userMessage({ signal }));
+
+    const bar = screen.getByTestId("message-signal-bar");
+    expect(bar.parentElement?.querySelector(":scope > time")).toBeNull();
+  });
+});

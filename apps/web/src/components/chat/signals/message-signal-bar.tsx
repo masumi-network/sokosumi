@@ -120,6 +120,12 @@ interface MessageSignalBarProps {
   currentUserId?: string;
   /** The room's people, so a task description reads mentions as names. */
   usersById?: ReadonlyMap<string, { name: string }>;
+  /**
+   * `row` (default): a line of its own under the message. `nameLine`: after
+   * the time on the sender's line, so the message keeps its height when the
+   * tags land; a phone shows the first chip and folds the rest behind a count.
+   */
+  placement?: "row" | "nameLine";
 }
 
 /**
@@ -134,6 +140,7 @@ export function MessageSignalBar({
   message,
   currentUserId,
   usersById,
+  placement = "row",
 }: MessageSignalBarProps) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
@@ -144,6 +151,7 @@ export function MessageSignalBar({
   const touch = useMediaQuery("(hover: none)");
   const [sheetChip, setSheetChip] = useState<ChatSignalChip | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   // Where focus goes when the sheet closes: the chip that opened it.
   const openerRef = useRef<HTMLButtonElement | null>(null);
   // Where focus goes after a removal: a row control that outlives the bar,
@@ -174,6 +182,9 @@ export function MessageSignalBar({
       }
     });
   }
+
+  const nameLine = placement === "nameLine";
+  const folds = nameLine && !expanded && chips.length > 1;
 
   const chipLabel = (chip: ChatSignalChip) =>
     signalChipLabel(chip, signal, t, format);
@@ -226,11 +237,19 @@ export function MessageSignalBar({
   return (
     <div
       data-testid="message-signal-bar"
-      className="mt-1 flex flex-wrap items-center gap-1"
+      data-expanded={nameLine && expanded ? "" : undefined}
+      className={cn(
+        "flex flex-wrap items-center gap-1",
+        nameLine
+          ? // Its 24px chips overhang the 20px name line instead of growing it.
+            "animate-in fade-in -my-0.5 self-center duration-300 motion-reduce:animate-none"
+          : "mt-1",
+      )}
     >
-      {chips.map((chip) => (
+      {chips.map((chip, index) => (
         <SignalChip
           key={chip}
+          className={folds && index > 0 ? "max-sm:hidden" : undefined}
           chip={chip}
           label={chipLabel(chip)}
           touch={touch}
@@ -243,6 +262,16 @@ export function MessageSignalBar({
           onRemove={() => correct(chipTags(chip, signal), false)}
         />
       ))}
+      {folds ? (
+        <button
+          type="button"
+          aria-label={t("showAllTags", { count: chips.length })}
+          className="bg-muted text-muted-foreground h-6 rounded-md px-1.5 text-xs font-medium tabular-nums sm:hidden"
+          onClick={() => setExpanded(true)}
+        >
+          +{chips.length - 1}
+        </button>
+      ) : null}
       <TagActionsSheet
         chip={sheetChip}
         labelFor={chipLabel}
@@ -306,6 +335,7 @@ export function MessageSignalBar({
  * whole chip opens the tag's actions instead, so a tap alone keeps it.
  */
 function SignalChip({
+  className,
   chip,
   label,
   touch,
@@ -313,6 +343,7 @@ function SignalChip({
   onOpen,
   onRemove,
 }: {
+  className?: string;
   chip: ChatSignalChip;
   label: string;
   touch: boolean;
@@ -325,6 +356,7 @@ function SignalChip({
   const chipClass = cn(
     "group/chip inline-flex h-6 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
     chipTone(chip),
+    className,
   );
   if (touch) {
     return (

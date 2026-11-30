@@ -2681,12 +2681,15 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       (message.resultPreviews ?? []).length > 0);
   const hasSokoBotFooter =
     !isDeleted && hasSokoBotMessageFooter(message.metadata);
-  // Jev's chips draw a row of their own under the text when there is one.
-  const hasSignalRow =
+  // Jev's chips land seconds after the message. They sit on the name line,
+  // so the message keeps its height; a continuation has no name line and
+  // draws them as a row of their own under the text.
+  const hasSignals =
     !isDeleted &&
     message.signal != null &&
     (signalChips(message.signal, currentUserId).length > 0 ||
       message.signal.loopClosedAt != null);
+  const hasSignalRow = hasSignals && isContinuation;
   const contentEndsTheRow =
     !isEditing &&
     !hasReactionRow &&
@@ -2953,6 +2956,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               <MessageEditedLabel editedAt={editedAt} />
             ) : null}
             {showPinned ? <MessagePinnedLabel /> : null}
+            {hasSignals ? (
+              <MessageSignalBar
+                message={message}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                placement="nameLine"
+              />
+            ) : null}
           </div>
         )}
         <div
