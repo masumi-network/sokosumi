@@ -48,7 +48,11 @@ import {
   type RevokedAuthoritySources,
   resolveDelegationWakeAuthority,
 } from "@/lib/soko-bot/owner-authority";
-import { type OwnerRequestTurn } from "@/lib/soko-bot/owner-request";
+import {
+  isOwnerRequest,
+  type OwnerRequestTurn,
+  ownerAskedIn,
+} from "@/lib/soko-bot/owner-request";
 import { reportSokoBotReconciliationLeaseLoss } from "@/lib/soko-bot/reconciliation-lease";
 import {
   DELEGATION_EVENT_TURN_PREFIX,
@@ -170,6 +174,8 @@ interface Change {
   ownerGranted?: readonly string[];
   /** The owner's own limits for the plan, when they gave any. */
   followUpAllows?: SokoBotFollowUpAllows | null;
+  /** Whether the delegation originated from an owner's own non-system request. */
+  ownerOriginated?: boolean;
   /** The failed turn this change hands the plan over from, on its one retry. */
   retryOfTurnId?: string;
 }
@@ -511,6 +517,70 @@ function ownerRequestGrant(
     authority: effective.authority,
     live: liveBase,
   });
+}
+
+/**
+ * Whether a delegation wake originated from an owner's own non-system request
+ * (direct owner CHAT, owner CHAT background run, or verified non-system owner
+ * authority): never a teammate, another assistant (`chainDepth > 0`), an
+ * unowned shared-bot turn (`userId: null`), or a built-in system rhythm such
+ * as `standup` or `cmo-daily-run`.
+ */
+function isOwnerOriginatedDelegation(
+  delegation: {
+    id: string;
+    authority?: unknown;
+    followUpAllows?: unknown;
+    turn: OwnerRequestTurn & {
+      id?: string;
+      sokoBotId: string;
+      workspaceId: string;
+      versionId?: string | null;
+      parentTurnId: string | null;
+      parentTurn: OwnerRequestTurn | null;
+      sokoBot?: { userId?: string | null } | null;
+    };
+  },
+  revokedSources?: RevokedAuthoritySources,
+): boolean {
+  const actingUserId = sokoBotActingUserId({
+    requestedByUserId: delegation.turn.requestedByUserId,
+    sokoBot: { userId: delegation.turn.sokoBot?.userId ?? null },
+  });
+  if (actingUserId === null) return false;
+  if (
+    delegation.turn.sokoBot?.userId &&
+    delegation.turn.sokoBot.userId !== actingUserId
+  ) {
+    return false;
+  }
+  if (!ownerAskedIn(delegation.turn)) return false;
+  if (
+    delegation.turn.parentTurnId &&
+    (!delegation.turn.parentTurn || !ownerAskedIn(delegation.turn.parentTurn))
+  ) {
+    return false;
+  }
+  if (delegation.authority !== null && delegation.authority !== undefined) {
+    const authority = resolveDelegationWakeAuthority(delegation, {
+      sokoBotId: delegation.turn.sokoBotId,
+      workspaceId: delegation.turn.workspaceId,
+      versionId: delegation.turn.versionId ?? null,
+    });
+    if (authority.origin === "system") return false;
+    if (authority.ownerUserId !== actingUserId) return false;
+    if (
+      revokedSources &&
+      isAuthorityRevokedInSources(authority, revokedSources)
+    ) {
+      return false;
+    }
+    return true;
+  }
+  // Without persisted OwnerAuthority, fail closed on SCHEDULE/EVENT/INGEST
+  // turns (which could be built-in rhythms like stand-up); only direct owner
+  // CHAT or owner CHAT background runs qualify.
+  return isOwnerRequest(delegation.turn);
 }
 
 /**
@@ -1114,6 +1184,10 @@ export class SokoBotEventsSyncService {
             note: current.note,
             followUp: delegation.followUp,
             followUpAllows: delegationWakeAllows(delegation, revokedSources),
+            ownerOriginated: isOwnerOriginatedDelegation(
+              delegation,
+              revokedSources,
+            ),
             retryOfTurnId: retryTurnId,
             ownerGranted: ownerRequestGrant(
               {
@@ -1241,6 +1315,10 @@ export class SokoBotEventsSyncService {
               note: event.comment,
               followUp: pendingFollowUp(delegation),
               followUpAllows: delegationWakeAllows(delegation, revokedSources),
+              ownerOriginated: isOwnerOriginatedDelegation(
+                delegation,
+                revokedSources,
+              ),
               ownerGranted: ownerRequestGrant(delegation, revokedSources),
             });
           }
@@ -1296,6 +1374,10 @@ export class SokoBotEventsSyncService {
           note: current.note ?? null,
           followUp: pendingFollowUp(delegation),
           followUpAllows: delegationWakeAllows(delegation, revokedSources),
+          ownerOriginated: isOwnerOriginatedDelegation(
+            delegation,
+            revokedSources,
+          ),
           ownerGranted: ownerRequestGrant(delegation, revokedSources),
         });
       }
@@ -1422,6 +1504,14 @@ export class SokoBotEventsSyncService {
             claimed.has(change.delegationId) ? (change.ownerGranted ?? []) : [],
           ),
         );
+        const includedEntities = new Set(
+          changes.map((change) => change.entityId),
+        );
+        const ownerOriginatedFollowUp = work.changes.some(
+          (change) =>
+            includedEntities.has(change.entityId) &&
+            change.ownerOriginated === true,
+        );
         try {
           const started = await sokoBotControlPlane.startTurn({
             network: work.network,
@@ -1435,6 +1525,7 @@ export class SokoBotEventsSyncService {
             message: buildEventMessage(changes, plans),
             source: "EVENT",
             presetRoute,
+            ownerOriginatedFollowUp,
             eventBatch: changes.map((change) => ({
               eventId: inboxEventId(change),
               entityId: change.entityId,
