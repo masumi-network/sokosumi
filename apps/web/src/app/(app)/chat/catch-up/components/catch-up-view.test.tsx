@@ -474,6 +474,40 @@ describe("CatchUpView's unread rooms elsewhere", () => {
 
       expect(await screen.findByTestId("chat-caught-up")).toBeTruthy();
     });
+
+    it("reads the reader's rooms beside the summary, not after it", async () => {
+      summaryActionMock.mockReturnValue(new Promise(() => {}));
+
+      renderCatchUp();
+
+      await waitFor(() => expect(listActiveMock).toHaveBeenCalled());
+    });
+
+    it("keeps the one placeholder until the rooms have answered", async () => {
+      let answer: (page: { rooms: ChatRoom[]; nextCursor: null }) => void =
+        () => {};
+      listActiveMock.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+
+      renderCatchUp();
+      await waitFor(() => expect(summaryActionMock).toHaveBeenCalled());
+      await act(async () => {});
+
+      expect(screen.getAllByTestId("catch-up-placeholder")).toHaveLength(1);
+      expect(screen.queryByTestId("chat-caught-up")).toBeNull();
+
+      await act(async () =>
+        answer({
+          rooms: [elsewhereRoom("mine", { organizationId: "org-1" })],
+          nextCursor: null,
+        }),
+      );
+      expect(await screen.findByTestId("chat-caught-up")).toBeTruthy();
+      expect(screen.queryByTestId("catch-up-placeholder")).toBeNull();
+    });
   });
 
   describe("the first Catch up, before any room", () => {
