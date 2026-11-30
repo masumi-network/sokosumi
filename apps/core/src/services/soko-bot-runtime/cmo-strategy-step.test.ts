@@ -716,20 +716,13 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
     expect(explicitGate).toEqual({
       apply: true,
-      sourceReads: emptySources,
       costUsd: 0.00001,
     });
   });
 
-  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and caches sourceReads for withOwnerApply (single DB read)", async () => {
-    const cachedSources = {
+  it("loads and forwards sourceExcerpts + currentDate/timeZone in resolveOwnerApplyGate and reloads fresh sourceExcerpts in withOwnerApply", async () => {
+    const preGenSources = {
       excerpts: [
-        {
-          tool: "read_file",
-          target: "file-1",
-          targetName: "brief.pdf",
-          content: "Launch date: 2026-12-08. Starter: $25/mo.",
-        },
         {
           tool: "read_calendar",
           target: "calendar",
@@ -738,7 +731,22 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       ],
       truncated: false,
     };
-    const loadSourceExcerpts = vi.fn(async () => cachedSources);
+    const postGenSources = {
+      excerpts: [
+        ...preGenSources.excerpts,
+        {
+          tool: "read_file",
+          target: "file-1",
+          targetName: "brief.pdf",
+          content: "Launch date: 2026-12-08. Starter: $25/mo.",
+        },
+      ],
+      truncated: false,
+    };
+    const loadSourceExcerpts = vi
+      .fn()
+      .mockResolvedValueOnce(preGenSources)
+      .mockResolvedValueOnce(postGenSources);
     const loadTimeZone = vi.fn(async () => "America/Los_Angeles");
     const requestsChange = vi.fn(async () => ({
       approved: true,
@@ -766,7 +774,6 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     expect(gate).toEqual({
       apply: true,
       previousAssistantReply: "Which file should I use?",
-      sourceReads: cachedSources,
       costUsd: 0.00002,
     });
     expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
@@ -775,7 +782,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       ownerMessage: "Update the calendar from brief.pdf for next Tuesday.",
       proposedChange: "Update entry e-1 for the 2026-12-08 launch at $25/mo",
       previousAssistantReply: "Which file should I use?",
-      sourceExcerpts: cachedSources.excerpts,
+      sourceExcerpts: preGenSources.excerpts,
       currentDate: "2026-12-03 (Thursday)",
       timeZone: "America/Los_Angeles",
     });
@@ -838,12 +845,13 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       },
     );
 
-    // Reused cached sourceReads from gate: ZERO second DB read!
-    expect(loadSourceExcerpts).toHaveBeenCalledTimes(1);
+    // Reloads fresh sourceExcerpts post-generation so concurrent reads completing
+    // during strategy generation are never missed by candidate verification.
+    expect(loadSourceExcerpts).toHaveBeenCalledTimes(2);
     expect(applyChange).toHaveBeenCalledWith(
       expect.objectContaining({
         ownerAuthorization: expect.objectContaining({
-          sourceExcerpts: cachedSources.excerpts,
+          sourceExcerpts: postGenSources.excerpts,
           sourceExcerptsTruncated: false,
         }),
       }),

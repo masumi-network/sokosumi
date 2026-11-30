@@ -2619,14 +2619,15 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
       });
 
     // External source requested ("the attached price sheet"), but only an old
-    // internal social post had $199 — must fail closed.
+    // internal social post had $199 — must fail closed (even when owner names "LinkedIn").
     const blocked = await ownerChatAuthorizesCandidate(
       {
-        ownerMessage: "Update our post using the attached price sheet.",
+        ownerMessage:
+          "Update our LinkedIn post using the attached price sheet.",
         sourceExcerpts: [
           {
             tool: "list_social_posts",
-            target: "x",
+            target: "linkedin",
             content: "Old launch copy: $199/month.",
           },
         ],
@@ -2637,24 +2638,119 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(blocked.approved).toBe(false);
     expect(positiveStub).not.toHaveBeenCalled();
 
-    // Pure internal CMO context reads (no external source or math cue):
-    // candidate citing a Brand Brain metric still reaches Jev without spurious
-    // deterministic rejection.
-    const allowed = await ownerChatAuthorizesCandidate(
+    // Named external filename (`tiers.pdf`) unread + internal `list_social_posts(target: "linkedin")`
+    // containing stale `$9` must still fail closed (`approved: false`).
+    const blockedNamedFile = await ownerChatAuthorizesCandidate(
       {
-        ownerMessage: "Shift next week's post to focus on our reliability.",
+        ownerMessage: "Update our LinkedIn post using tiers.pdf.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old promo price: $9/month.",
+          },
+        ],
+        candidateSummary: makeSummary("Promo price: $9/month."),
+      },
+      positiveStub as never,
+    );
+    expect(blockedNamedFile.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Truncated attached PDF (`incompleteSources`) + internal `list_social_posts(target: "linkedin")`
+    // must stay fail-closed (internal read never clears `hasBlockingIncompleteSource`).
+    const blockedTruncatedPdf = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our LinkedIn post using the attached PDF.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "file-pdf-1",
+            targetName: "sheet.pdf",
+            content: "Partial preview...",
+            truncated: true,
+          },
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old post copy.",
+          },
+        ],
+        candidateSummary: makeSummary("Updated headline copy."),
+      },
+      positiveStub as never,
+    );
+    expect(blockedTruncatedPdf.approved).toBe(false);
+    expect(positiveStub).not.toHaveBeenCalled();
+
+    // Pure internal CMO context reads (naming "calendar" / "LinkedIn" without external sources):
+    // must NOT falsely match `ownerMatchesSource` or block Brand Brain / strategy / stats figures.
+    const allowedBrandBrain = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Shift next week's calendar and LinkedIn post to focus on our reliability.",
         sourceExcerpts: [
           {
             tool: "read_calendar",
             target: "calendar",
             content: "Entry e-1 on 2026-12-05.",
           },
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Prior LinkedIn post copy.",
+          },
         ],
         candidateSummary: makeSummary("Backed by 99.9% uptime."),
       },
       positiveStub as never,
     );
-    expect(allowed.approved).toBe(true);
-    expect(positiveStub).toHaveBeenCalledOnce();
+    expect(allowedBrandBrain.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(1);
+
+    const allowedStats = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our LinkedIn post with last week metrics.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Old LinkedIn post.",
+          },
+          {
+            tool: "list_social_post_statistics",
+            target: "linkedin",
+            content: "Engagement rate jumped to 43% last week.",
+          },
+        ],
+        candidateSummary: makeSummary("Last week hit 43% engagement."),
+      },
+      positiveStub as never,
+    );
+    expect(allowedStats.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(2);
+
+    const allowedInternalMath = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Cut our LinkedIn ad budget by 20%.",
+        previousAssistantReply: "Current LinkedIn ad budget is $500/month.",
+        sourceExcerpts: [
+          {
+            tool: "list_social_posts",
+            target: "linkedin",
+            content: "Prior post.",
+          },
+          {
+            tool: "read_strategy",
+            target: "strategy",
+            content: "LinkedIn budget: $500/month.",
+          },
+        ],
+        candidateSummary: makeSummary("LinkedIn budget: $400/month."),
+      },
+      positiveStub as never,
+    );
+    expect(allowedInternalMath.approved).toBe(true);
+    expect(positiveStub).toHaveBeenCalledTimes(3);
   });
 });

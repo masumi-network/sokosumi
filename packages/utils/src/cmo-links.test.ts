@@ -71,6 +71,39 @@ describe("withoutSokosumiLinks", () => {
     ).toBe("Updated: [x.com](https://x.com/acme/status/1).");
   });
 
+  it("preserves newlines after dropped parenthesized links following colons or commas", () => {
+    expect(
+      withoutSokosumiLinks(
+        "Saved: ([Open post](/social?projectId=p1&postId=s1))\n\nNext paragraph.",
+        web,
+      ),
+    ).toBe("Saved\n\nNext paragraph.");
+    expect(
+      withoutSokosumiLinks(
+        "Updated social post (2×): ([Open post](/social?projectId=p1&postId=s1)), ([Open post](/social?projectId=p1&postId=s2))\nNext line here.",
+        web,
+      ),
+    ).toBe("Updated social post (2×)\nNext line here.");
+    expect(
+      withoutSokosumiLinks(
+        "Updated: Item A, ([Open post](/social?projectId=p1&postId=s1))\nNext line.",
+        web,
+      ),
+    ).toBe("Updated: Item A\nNext line.");
+    expect(
+      withoutSokosumiLinks(
+        "Links: ([Open post](/social?projectId=p1&postId=s1))\n[Site](https://example.com)",
+        web,
+      ),
+    ).toBe("Links\n[Site](https://example.com)");
+    expect(
+      withoutSokosumiLinks(
+        "Saved: ([Open post](/social?projectId=p1&postId=s1))   \r\nNext line.",
+        web,
+      ),
+    ).toBe("Saved\r\nNext line.");
+  });
+
   it("keeps the name of what a Sokosumi link pointed at", () => {
     expect(
       withoutSokosumiLinks("Created task [Launch](/tasks/t1) → Bob.", web),

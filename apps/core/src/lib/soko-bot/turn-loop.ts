@@ -1233,7 +1233,7 @@ async function confirmedChanges(turnId: string): Promise<string[]> {
     ? await loadWriteStrategyEventReceipts(turnId)
     : new Map<string, string[]>();
   const hasUpcomingPostChanges =
-    fullWriteReceipts.size > 0 ||
+    [...fullWriteReceipts.values()].some((lines) => lines.length > 0) ||
     calls.some(
       (call) =>
         DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability) ||

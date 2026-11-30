@@ -4436,7 +4436,10 @@ export async function ownerChatAuthorizesCandidate(
   // 3) Never approve a candidate when a specific source the owner actually
   //    relied on was clipped/incomplete without a complete replacement read.
   const ownerRefs = extractExplicitOwnerSourceRefs(ownerMessage);
-  const matchedCompleteSources = completeSources.filter((source) =>
+  const completeExternalSources = completeSources.filter(
+    (source) => !CMO_CONTEXT_READ_SET.has(source.tool),
+  );
+  const matchedCompleteSources = completeExternalSources.filter((source) =>
     ownerMatchesSource(source, ownerMessage, ownerRefs),
   );
   const ownerNamedAnySource =
@@ -4453,9 +4456,7 @@ export async function ownerChatAuthorizesCandidate(
   const groundingSources = ownerNamedAnySource
     ? matchedCompleteSources
     : ownerReferencedExternal
-      ? completeSources.filter(
-          (source) => !CMO_CONTEXT_READ_SET.has(source.tool),
-        )
+      ? completeExternalSources
       : completeSources;
   const scopedSourceText = extractScopedSourceEvidenceText(
     groundingSources,
@@ -4504,9 +4505,7 @@ export async function ownerChatAuthorizesCandidate(
       ownerMessage,
     ) ||
     /\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b)/i.test(ownerMessage);
-  const hasCompleteExternalSource = completeSources.some(
-    (source) => !CMO_CONTEXT_READ_SET.has(source.tool),
-  );
+  const hasCompleteExternalSource = completeExternalSources.length > 0;
   const requiresDeterministicFigureCheck =
     incompleteSources.length > 0 ||
     hasCompleteExternalSource ||
@@ -4597,7 +4596,7 @@ export async function ownerChatAuthorizesCandidate(
   if (
     hasBlockingIncompleteSource({
       incompleteSources,
-      completeSources,
+      completeSources: completeExternalSources,
       ownerMessage,
       allNewFiguresDirectlyStated,
     })

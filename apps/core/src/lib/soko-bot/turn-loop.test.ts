@@ -879,6 +879,42 @@ describe("finishTurn", () => {
     );
   });
 
+  it("keeps PENDING_STRATEGY_LABEL when a truncated write_strategy event has empty apply.receipts", async () => {
+    const vAppliedEmpty = "0196a000-0000-7000-8000-0000000000b3";
+    const vPending = "0196a000-0000-7000-8000-0000000000b4";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId: vAppliedEmpty,
+          approved: true,
+          postsChanged: [],
+        },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: vPending, approved: false },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: vPending }]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId: vAppliedEmpty,
+          apply: { applied: true, receipts: [], refused: [] },
+        },
+      },
+    ]);
+    await finish("Saved the strategy version for your approval.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Saved the strategy version for your approval.",
+      ["Saved marketing strategy", PENDING_STRATEGY_LABEL],
+    );
+  });
+
   it("confirms each post an applied owner's change moved, from Core's receipts", async () => {
     const moved = 'Moved the linkedin post "Launch" from Fri to Mon';
     toolCallFind.mockResolvedValue([

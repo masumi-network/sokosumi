@@ -67,7 +67,7 @@ function rewriteMarkdownLinks(text: string, origin: string): string {
       } else {
         out = appendAfterDropped(
           out,
-          before.trimEnd(),
+          before.replace(/[ \t]+$/, ""),
           droppedPrev,
           droppedAfterColon,
           false,
@@ -108,15 +108,15 @@ function appendAfterDropped(
     const commaMatch = /^[ \t]*,[ \t]*/.exec(tail);
     if (commaMatch) {
       const rest = tail.slice(commaMatch[0].length);
-      return /^[.!?;\n]/.test(rest) || (!beforeKeptMatch && rest === "")
+      return /^[.!?;\r\n]/.test(rest) || (!beforeKeptMatch && rest === "")
         ? out.slice(0, -1) + rest
         : `${out} ${rest}`;
     }
     if (
-      /^[ \t]*[.!?;\n]/.test(tail) ||
+      /^[ \t]*[.!?;\r\n]/.test(tail) ||
       (!beforeKeptMatch && /^[ \t]*$/.test(tail))
     ) {
-      return out.slice(0, -1) + tail.trimStart();
+      return out.slice(0, -1) + tail.replace(/^[ \t]+/, "");
     }
   }
   return out + tail;

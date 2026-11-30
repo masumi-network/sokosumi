@@ -1549,8 +1549,6 @@ export interface OwnerApplyGateResult {
   declinedReason?: string;
   /** Cached previous assistant reply for post-generation candidate verification. */
   previousAssistantReply?: string;
-  /** Cached in-turn source and project context reads reused by post-generation verification. */
-  sourceReads?: CmoTurnSourceExcerpts;
   costUsd: number;
 }
 
@@ -1635,7 +1633,6 @@ export async function resolveOwnerApplyGate(
   return {
     apply: true,
     ...(previousAssistantReply ? { previousAssistantReply } : {}),
-    ...(sourceReads ? { sourceReads } : {}),
     costUsd: intent.costUsd,
   };
 }
@@ -1914,16 +1911,12 @@ export async function withOwnerApply(
     };
   }
   let sourceReads: CmoTurnSourceExcerpts;
-  if (input.gate.sourceReads) {
-    sourceReads = input.gate.sourceReads;
-  } else {
-    try {
-      sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
-        turn.id,
-      );
-    } catch {
-      sourceReads = { excerpts: [], truncated: true };
-    }
+  try {
+    sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
+      turn.id,
+    );
+  } catch {
+    sourceReads = { excerpts: [], truncated: true };
   }
   const apply = await (deps.applyChange ?? applyCmoChange)({
     candidateId: end.versionId,
