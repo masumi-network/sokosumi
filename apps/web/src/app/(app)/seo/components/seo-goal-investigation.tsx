@@ -8,6 +8,8 @@ type Control = NonNullable<
   SeoAuditBrief["followUps"][number]["goalInvestigation"]
 >;
 const CHANNELS = ["organic", "direct"] as const;
+// A whole percent shows 5 and 4 events in 20,000 sessions as 0%.
+const RATE_SIGNIFICANT_DIGITS = 3;
 const PERIODS = [
   ["before", "earlier"],
   ["after", "selected"],
@@ -55,11 +57,17 @@ export function SeoGoalInvestigation({ control }: { control: Control }) {
                     <div className="font-medium">
                       {seoResultFormat.number(period[channel].rate, {
                         style: "percent",
-                        maximumFractionDigits: 1,
+                        maximumSignificantDigits: RATE_SIGNIFICANT_DIGITS,
                       })}
                     </div>
                     <div className="text-muted-foreground">
-                      {t("ofSessions", { count: period[channel].sessions })}
+                      {t("ofSessions", {
+                        // Core rounds the same way when it compares counts.
+                        events: Math.round(
+                          period[channel].sessions * period[channel].rate,
+                        ),
+                        count: period[channel].sessions,
+                      })}
                     </div>
                   </td>
                 ))}

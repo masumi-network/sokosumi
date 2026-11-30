@@ -13507,10 +13507,10 @@
           "title": "Sessions with {event}",
           "afterTask": "Task completed on {date}",
           "verdict": {
-            "both_declined": "Organic and direct goal rates both fell by 20% or more.",
-            "organic_declined": "Only the organic goal rate fell by 20% or more.",
-            "handoff": "Organic sessions rose. Completions did not rise.",
-            "goal_held": "The organic goal rate stayed level, rose, or fell by less than 20%."
+            "both_declined": "The audit flagged both goal rates as down 20% or more.",
+            "organic_declined": "The audit flagged only the organic goal rate as down 20% or more.",
+            "handoff": "Organic sessions rose. Sessions with this event did not.",
+            "goal_held": "The audit did not flag a drop of 20% or more in the organic goal rate."
           },
           "recommendations": {
             "both_declined": "Check the completion step. Compare tracking with confirmed submissions before changing search content.",
@@ -13524,8 +13524,8 @@
           "direct": "Direct",
           "earlier": "Earlier period",
           "selected": "Selected period",
-          "ofSessions": "of {count, plural, one {# session} other {# sessions}}",
-          "basis": "Each rate is the share of sessions that started on this page and recorded {event}. The earlier period has the same length and ends the day before the selected one.",
+          "ofSessions": "about {events, number} of {count, plural, one {# session} other {# sessions}}",
+          "basis": "Each rate is the share of sessions that started on this page and recorded {event}. Counts are the rate times the sessions, rounded. The earlier period has the same length and ends the day before the selected one.",
           "events": "{count, number} occurrences of {event} in organic landing sessions.",
           "attribution": "Other changes can affect this count. Compare the same page and goal across comparable periods.",
           "weekdayMix": "These periods include different numbers of some weekdays. Check the pattern by weekday before acting."

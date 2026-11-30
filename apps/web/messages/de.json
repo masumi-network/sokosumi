@@ -13507,10 +13507,10 @@
           "title": "Sitzungen mit {event}",
           "afterTask": "Aufgabe am {date} abgeschlossen",
           "verdict": {
-            "both_declined": "Die organische und die direkte Zielrate sanken beide um 20 % oder mehr.",
-            "organic_declined": "Nur die organische Zielrate sank um 20 % oder mehr.",
-            "handoff": "Organische Sitzungen stiegen. Die Abschlüsse stiegen nicht.",
-            "goal_held": "Die organische Zielrate blieb gleich, stieg oder sank um weniger als 20 %."
+            "both_declined": "Die Prüfung meldet beide Zielraten um 20 % oder mehr gesunken.",
+            "organic_declined": "Die Prüfung meldet nur die organische Zielrate um 20 % oder mehr gesunken.",
+            "handoff": "Organische Sitzungen stiegen. Sitzungen mit diesem Ereignis nicht.",
+            "goal_held": "Die Prüfung meldet keinen Rückgang der organischen Zielrate um 20 % oder mehr."
           },
           "recommendations": {
             "both_declined": "Prüfe den Abschluss. Vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
@@ -13524,8 +13524,8 @@
           "direct": "Direkt",
           "earlier": "Früherer Zeitraum",
           "selected": "Gewählter Zeitraum",
-          "ofSessions": "von {count, plural, one {# Sitzung} other {# Sitzungen}}",
-          "basis": "Jede Rate ist der Anteil der Sitzungen, die auf dieser Seite begannen und {event} erfassten. Der frühere Zeitraum ist gleich lang und endet am Tag vor dem gewählten.",
+          "ofSessions": "ca. {events, number} von {count, plural, one {# Sitzung} other {# Sitzungen}}",
+          "basis": "Jede Rate ist der Anteil der Sitzungen, die auf dieser Seite begannen und {event} erfassten. Die Anzahl ist die Rate mal die Sitzungen, gerundet. Der frühere Zeitraum ist gleich lang und endet am Tag vor dem gewählten.",
           "events": "{event} wurde in organischen Einstiegssitzungen {count, number} Mal erfasst.",
           "attribution": "Weitere Änderungen können diese Zahl beeinflussen. Vergleiche dieselbe Seite und dasselbe Ziel in vergleichbaren Zeiträumen.",
           "weekdayMix": "Einige Wochentage kommen in diesen Zeiträumen unterschiedlich oft vor. Prüfe das Muster nach Wochentag, bevor du etwas änderst."
