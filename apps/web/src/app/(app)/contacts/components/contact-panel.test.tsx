@@ -53,13 +53,26 @@ const LENA = {
 } as unknown as ContactDetail;
 /** The contact Core returns; a test may swap in an archived one. */
 const shown = { current: LENA };
+/** What Core answers for each read; a test may make one fail. */
+const reads = {
+  get: null as unknown,
+  interactions: null as unknown,
+  activity: null as unknown,
+};
+afterEach(() => {
+  reads.get = null;
+  reads.interactions = null;
+  reads.activity = null;
+});
 
 vi.mock("@/lib/services/contacts.client", () => ({
   contactsService: {
     get: (id: string) =>
       sessionScope.organizationId === "org-source"
-        ? Promise.reject(new Error("Contact not found"))
-        : Promise.resolve(id === shown.current.id ? shown.current : null),
+        ? Promise.reject({ error: "NotFound", message: "Contact not found" })
+        : reads.get
+          ? Promise.reject(reads.get)
+          : Promise.resolve(id === shown.current.id ? shown.current : null),
     list: () => Promise.resolve({ contacts: [], nextCursor: null, total: 0 }),
     lists: () => Promise.resolve([]),
     organizations: () => Promise.resolve([]),
@@ -67,8 +80,14 @@ vi.mock("@/lib/services/contacts.client", () => ({
       unarchive(id);
       return Promise.resolve();
     },
-    interactions: () => Promise.resolve({ items: [], nextCursor: null }),
-    activity: () => Promise.resolve({ items: [], nextCursor: null }),
+    interactions: () =>
+      reads.interactions
+        ? Promise.reject(reads.interactions)
+        : Promise.resolve({ items: [], nextCursor: null }),
+    activity: () =>
+      reads.activity
+        ? Promise.reject(reads.activity)
+        : Promise.resolve({ items: [], nextCursor: null }),
     duplicates: () => Promise.resolve([]),
     createList: (body: { name: string }) => {
       createList(body);
@@ -157,7 +176,7 @@ function renderPanel(lists: ContactList[] = []) {
       client={
         new QueryClient({
           defaultOptions: {
-            queries: { gcTime: Number.POSITIVE_INFINITY },
+            queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
             mutations: { gcTime: Number.POSITIVE_INFINITY },
           },
         })
@@ -492,5 +511,42 @@ describe("ContactPanel people", () => {
     expect(
       screen.getByText("panel.interactionCount · panel.x.mutual"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("ContactPanel when a read fails", () => {
+  const serverError = { error: "InternalServerError", message: "boom" };
+
+  it("says the history did not load instead of claiming there is none", async () => {
+    reads.interactions = serverError;
+    reads.activity = serverError;
+    await renderPanel();
+    // Timeline reads App.Contacts.panel, Activity reads App.Contacts.
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("alert").map((alert) => alert.textContent),
+      ).toEqual(["historyFailed", "panel.historyFailed"]),
+    );
+    expect(screen.queryByText("noInteractions")).toBeNull();
+    expect(screen.getByRole("button", { name: "retry" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "panel.retry" })).toBeVisible();
+  });
+
+  it("says the contact did not load when Core fails, not that it is gone", async () => {
+    reads.get = serverError;
+    await renderPanel().catch(() => null);
+    expect(
+      await screen.findByRole("dialog", { name: "loadFailedTitle" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "retry" })).toBeVisible();
+  });
+
+  it("says the contact is gone when Core cannot find it", async () => {
+    reads.get = { error: "NotFound", message: "Contact not found" };
+    await renderPanel().catch(() => null);
+    expect(
+      await screen.findByRole("dialog", { name: "notFoundTitle" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "retry" })).toBeNull();
   });
 });

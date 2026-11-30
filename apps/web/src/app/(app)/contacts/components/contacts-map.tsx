@@ -21,7 +21,7 @@ import {
 } from "react";
 import { feature, mesh } from "topojson-client";
 import countries from "world-atlas/countries-110m.json";
-import { coreErrorOf } from "@/app/contacts/contacts-view";
+import { coreErrorOf, mapEmptyState } from "@/app/contacts/contacts-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import {
@@ -222,6 +222,7 @@ export function ContactsMap({
   if (map.error)
     return (
       <EmptyState
+        messageRole="alert"
         title={t("errorTitle")}
         description={coreErrorOf(map.error).message ?? t("error")}
         action={
@@ -233,7 +234,8 @@ export function ContactsMap({
     );
 
   const { places, unplaced, pending, withoutLocation } = map.data;
-  if (places.length === 0 && filtered && unplaced === 0 && pending === 0)
+  const empty = mapEmptyState(map.data, filtered);
+  if (empty === "noMatch")
     return (
       <EmptyState
         icon={MapPin}
@@ -246,12 +248,18 @@ export function ContactsMap({
         }
       />
     );
-  if (places.length === 0 && pending === 0)
+  if (empty)
     return (
       <EmptyState
         icon={MapPin}
         title={t("emptyTitle")}
-        description={unplaced > 0 ? t("emptyUnplaced") : t("empty")}
+        description={
+          empty === "noLocation"
+            ? t("emptyNoLocation", { count: withoutLocation })
+            : empty === "unplaced"
+              ? t("emptyUnplaced")
+              : t("empty")
+        }
       />
     );
 

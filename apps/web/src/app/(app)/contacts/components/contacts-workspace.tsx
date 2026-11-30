@@ -584,7 +584,10 @@ export function ContactsWorkspace({
                   </Button>
                 ) : null}
                 <span className="text-muted-foreground text-sm tabular-nums">
-                  {rows.isPending ? null : t("count", { count: total })}
+                  {/* A failed read has no count; "No people" would be a guess. */}
+                  {rows.isPending || rows.error
+                    ? null
+                    : t("count", { count: total })}
                 </span>
               </span>
             </div>
@@ -629,6 +632,7 @@ export function ContactsWorkspace({
                   </div>
                 ) : rows.error ? (
                   <EmptyState
+                    messageRole="alert"
                     title={t("errors.loadTitle")}
                     description={
                       coreErrorOf(rows.error).message ?? t("errors.load")
