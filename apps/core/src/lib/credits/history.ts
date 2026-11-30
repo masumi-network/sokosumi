@@ -178,7 +178,7 @@ function buildFilterSql(
 function sharedReceiptJoins(scope: NetworkScope) {
   const { network } = scope;
   // The SQL form of `taskEventCountsOn`, inside the lateral, before its oldest-event pick: a Preprod event of an equal transaction id never lends a Mainnet entry its Task.
-  const taskEvent = PrismaRaw.sql`e."transactionId" = t."id" AND ${taskEventCountsOnSql("e", network)}`;
+  const taskEvent = PrismaRaw.sql`l."transactionId" = t."id" AND ${taskEventCountsOnSql("e", network)}`;
   if (ownsUntaggedSharedRows(network)) {
     return {
       taskEvent,
@@ -295,6 +295,7 @@ function buildLedgerSql(params: BuildTransactionHistoryParams): PrismaRaw.Sql {
     LEFT JOIN LATERAL (
       SELECT e."id", e."taskId", e."comment"
       FROM ${sharedTable("taskEvent")} AS e
+      JOIN ${params.billingScope.networkTable("task_event_charge")} AS l ON l."taskEventId" = e."id"
       WHERE ${shared.taskEvent}
       ORDER BY e."createdAt" ASC, e."id" ASC
       LIMIT 1

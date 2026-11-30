@@ -26,6 +26,7 @@ import {
 import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { addProjectSeoPage } from "@/services/project-seo.service";
 import { requestProjectSeoAnalysis } from "@/services/project-seo-operations.service";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 import {
   createTaskScheduleTestApp,
@@ -509,6 +510,19 @@ describe.runIf(onPostgres)(
           },
         ],
       });
+      await linkFixtureEvents(
+        prisma,
+        [
+          "untagged",
+          "mainnet",
+          "multi-1",
+          "multi-2",
+          "multi-3",
+          "unmatched-m",
+          "codex-8",
+          "codex-4",
+        ].map((name) => "ev-" + name + "-" + tag),
+      );
     }, SETUP_TIMEOUT);
 
     afterAll(async () => {

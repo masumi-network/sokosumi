@@ -354,16 +354,18 @@ describe("getPublicSharedResourceByToken", () => {
             status: "RUNNING",
             comment: null,
             cents: null,
-            transactionId: "txn_settled_123",
-            network: null,
+            network: "mainnet",
             user: null,
             coworker: {
               name: "Ops Agent",
               image: "https://example.com/coworker.png",
             },
             sokoBot: null,
-            transaction: {
-              amount: -15000000000n,
+            charge: {
+              transactionId: "txn_settled_123",
+              transaction: {
+                amount: -15000000000n,
+              },
             },
           },
           {
@@ -374,7 +376,6 @@ describe("getPublicSharedResourceByToken", () => {
             status: null,
             comment: "Customer added context",
             cents: null,
-            transactionId: null,
             network: null,
             user: {
               name: "Ada Lovelace",
@@ -382,7 +383,7 @@ describe("getPublicSharedResourceByToken", () => {
             },
             coworker: null,
             sokoBot: null,
-            transaction: null,
+            charge: null,
           },
           {
             id: "evt_auth",
@@ -392,12 +393,11 @@ describe("getPublicSharedResourceByToken", () => {
             status: "AUTHENTICATION_REQUIRED",
             comment: null,
             cents: null,
-            transactionId: null,
             network: null,
             user: null,
             coworker: null,
             sokoBot: null,
-            transaction: null,
+            charge: null,
           },
           {
             id: "evt_attempted",
@@ -407,7 +407,6 @@ describe("getPublicSharedResourceByToken", () => {
             status: "OUT_OF_CREDITS",
             comment: null,
             cents: 2100000000000n,
-            transactionId: null,
             network: null,
             user: {
               name: "Ada Lovelace",
@@ -415,7 +414,7 @@ describe("getPublicSharedResourceByToken", () => {
             },
             coworker: null,
             sokoBot: null,
-            transaction: null,
+            charge: null,
           },
           {
             id: "evt_empty",
@@ -425,12 +424,11 @@ describe("getPublicSharedResourceByToken", () => {
             status: null,
             comment: "   ",
             cents: null,
-            transactionId: null,
             network: null,
             user: null,
             coworker: null,
             sokoBot: null,
-            transaction: null,
+            charge: null,
           },
           {
             id: "evt_credit_only",
@@ -440,7 +438,6 @@ describe("getPublicSharedResourceByToken", () => {
             status: null,
             comment: null,
             cents: 1250000000000n,
-            transactionId: null,
             network: null,
             user: {
               name: "Ada Lovelace",
@@ -448,7 +445,7 @@ describe("getPublicSharedResourceByToken", () => {
             },
             coworker: null,
             sokoBot: null,
-            transaction: null,
+            charge: null,
           },
           {
             id: "evt_cents_prefers_over_spend",
@@ -459,16 +456,18 @@ describe("getPublicSharedResourceByToken", () => {
             comment: null,
             // Prefer cents over spend amount (auth mapTaskEvent parity).
             cents: 50000000000n,
-            transactionId: "txn_partial_mismatch",
-            network: null,
+            network: "mainnet",
             user: {
               name: "Ada Lovelace",
               image: "https://example.com/user.png",
             },
             coworker: null,
             sokoBot: null,
-            transaction: {
-              amount: -20000000000n,
+            charge: {
+              transactionId: "txn_partial_mismatch",
+              transaction: {
+                amount: -20000000000n,
+              },
             },
           },
           {
@@ -479,14 +478,13 @@ describe("getPublicSharedResourceByToken", () => {
             status: "COMPLETED",
             comment: "Done by Hermes",
             cents: null,
-            transactionId: null,
             network: null,
             user: null,
             coworker: null,
             sokoBot: {
               name: "Hermes",
             },
-            transaction: null,
+            charge: null,
           },
         ],
       },
@@ -677,16 +675,18 @@ describe("getPublicSharedResourceByToken", () => {
             status: null,
             comment: null,
             cents: 50000000000n,
-            transactionId: "txn_settled_credit_only",
-            network: null,
+            network: "mainnet",
             user: null,
             coworker: {
               name: "Ops Agent",
               image: null,
             },
             sokoBot: null,
-            transaction: {
-              amount: -50000000000n,
+            charge: {
+              transactionId: "txn_settled_credit_only",
+              transaction: {
+                amount: -50000000000n,
+              },
             },
           },
         ],

@@ -25,7 +25,9 @@
 // `/v1` router needs it on the ones `@sokosumi/utils` exports.
 import "@hono/zod-openapi";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
@@ -148,9 +150,9 @@ import {
   seedChargesWithoutLinks,
   withoutChargeLinks,
 } from "@/test/charge-link";
-import { observing, statements } from "@/test/spend-comparison";
+import { observing, plain, statements } from "@/test/spend-comparison";
 import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
-import { createCoreApp } from "@/test-fixtures/core-session";
+import { createCoreApp, ORIGIN } from "@/test-fixtures/core-session";
 import {
   type Answer,
   client,
@@ -439,6 +441,103 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
   afterAll(async () => {
     await removeMade(record);
   }, SETUP_TIMEOUT);
+
+  it.each(["comment", "pause", "paid", "settlement"] as const)(
+    "loads the created %s response inside its original statement budget",
+    async (kind) => {
+      const payer = await owner(
+        record,
+        kind === "pause" ? 0 : SEO_FULL_AUDIT_CREDITS,
+      );
+      const taskId = await task(record, payer, coworker.id);
+      const body =
+        kind === "settlement"
+          ? await fullAuditOf(taskId, payer)
+          : kind === "comment"
+            ? { comment: "shared" }
+            : { credits: 1 };
+      const mode = kind === "settlement" ? "/seo-settlement-v1" : "";
+      await prisma.coworkerApiKey.updateMany({
+        where: { coworkerId: coworker.id },
+        data: { lastUsedAt: new Date(Date.now() + 86_400_000) },
+      });
+      const { outcome, log } = await observing(async () => {
+        const response = await app.request(
+          ORIGIN + "/v1/tasks/" + taskId + "/events" + mode,
+          {
+            method: "POST",
+            headers: {
+              origin: ORIGIN,
+              "content-type": "application/json",
+              authorization: "Bearer " + coworker.token,
+            },
+            body: JSON.stringify(body),
+          },
+        );
+        while (outside.background.length)
+          await Promise.allSettled(outside.background.splice(0));
+        expect(response.status).toBe(kind === "pause" ? 422 : 201);
+        return response.text();
+      });
+      expect(typeof outcome).toBe("string");
+      const bodyBytes = String(
+        plain(
+          outcome,
+          new Map([
+            [coworker.id, "<coworker>"],
+            [taskId, "<task>"],
+            [payer.id, "<owner>"],
+          ]),
+        ),
+      );
+      // SHA-256 of each complete response body from the column-reading release.
+      const baseBodies = {
+        paid: "9c7354e7a035eef2fce25255c07a2c91a22a66d120bfe336d844fa4612ce8c9e",
+        comment:
+          "0c1038ed2574f84d3a8d3ee7fb72dd03ae97aa1f024da6cb737f295c7347b302",
+        pause:
+          "195cdf3dd5327b6dea365e2ed2174b5c3efd9cdc812877639c8bba7fd59b7231",
+        settlement:
+          "01b2dd2559ee8577dfc8080e5e8066d48f5ec377a36ce0a03b3d5ffac014f533",
+      };
+      expect(createHash("sha256").update(bodyBytes).digest("hex")).toBe(
+        baseBodies[kind],
+      );
+      const directory = process.env.CREATED_EVENT_RESPONSES_OUT;
+      if (directory) {
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(join(directory, kind + ".body"), bodyBytes);
+        writeFileSync(
+          join(directory, kind + ".sql.json"),
+          JSON.stringify(
+            log.map(({ text }) => text),
+            null,
+            2,
+          ),
+        );
+      }
+      const base = onSplitLayout
+        ? { comment: 16, pause: 19, paid: 23, settlement: 36 }
+        : { comment: 16, pause: 20, paid: 24, settlement: 36 };
+      const paid = kind === "paid" || kind === "settlement";
+      expect(log).toHaveLength(base[kind] + Number(paid));
+      if (paid) {
+        const sent = statements(log, { asSent: true });
+        const payment = sent.transactions.find((tx) =>
+          tx.some(({ sql }) => chargeLinkNetwork(sql)),
+        );
+        expect(payment).toBeDefined();
+        const insert = payment!.findIndex(({ sql }) => chargeLinkNetwork(sql));
+        const linkRead = payment!.findIndex(
+          ({ sql }) =>
+            sql.startsWith("SELECT") && sql.includes(linkTable("mainnet")),
+        );
+        expect(linkRead).toBeGreaterThan(insert);
+        expect(payment!.at(-1)?.sql).toBe("COMMIT");
+      }
+    },
+    CASE_TIMEOUT,
+  );
 
   it(
     "links only the new event of a Task that holds charges without links",

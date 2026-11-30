@@ -15,6 +15,7 @@ import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { NETWORK_HEADER } from "@/middleware/network-scope";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import transactionsApp from "./index";
@@ -180,6 +181,7 @@ describe.skipIf(!enabled)(
           },
         });
       }
+      await linkFixtureEvents(prisma, eventIds);
     }, 60000);
 
     afterAll(async () => {

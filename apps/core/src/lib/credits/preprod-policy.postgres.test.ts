@@ -14,6 +14,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NetworkScope } from "@/lib/db/network-scope";
+import { linkFixtureEvents } from "@/test/charge-link";
 import { onSplitLayout } from "@/test/split-layout";
 
 import type { SpendInput, SpendResult } from "./spend";
@@ -635,7 +636,7 @@ describe.runIf(enabled)(
             transactionId: imageId,
           },
         });
-        await prisma.taskEvent.create({
+        const event = await prisma.taskEvent.create({
           data: {
             taskId,
             transactionId: sharedId,
@@ -644,6 +645,7 @@ describe.runIf(enabled)(
             comment,
           },
         });
+        await linkFixtureEvents(prisma, [event.id], "mainnet");
       }, SETUP_TIMEOUT);
 
       async function data(path: string, onPreprod: boolean) {
@@ -796,7 +798,7 @@ describe.runIf(enabled)(
           ["mainnet", mainnetComment, 3n, -60_000],
           ["preprod", preprodComment, 4n, 0],
         ] as const) {
-          await prisma.taskEvent.create({
+          const event = await prisma.taskEvent.create({
             data: {
               taskId,
               transactionId: sharedId,
@@ -806,6 +808,7 @@ describe.runIf(enabled)(
               createdAt: new Date(at + offset),
             },
           });
+          await linkFixtureEvents(prisma, [event.id], network);
         }
       }, SETUP_TIMEOUT);
 

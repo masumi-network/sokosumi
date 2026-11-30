@@ -33,11 +33,12 @@ export function seoBillingCtes() {
     FROM progress r
     LEFT JOIN LATERAL (
       SELECT sum(-d.amount::numeric) AS debit, count(*) AS charges,
-        bool_and(EXISTS (SELECT 1 FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId"
-          AND e."transactionId"=d.id AND ${eventCountsOnNetwork} AND e.cents=-d.amount::numeric AND e.status='COMPLETED'
+        bool_and(EXISTS (SELECT 1 FROM ${sharedTable("taskEvent")} e
+          JOIN ${netTable("mainnet", "task_event_charge")} l ON l."taskEventId"=e.id WHERE e."taskId"=r."taskId"
+          AND l."transactionId"=d.id AND ${eventCountsOnNetwork} AND e.cents=-d.amount::numeric AND e.status='COMPLETED'
           AND e."coworkerId"=r.approved_worker AND e."userId" IS NULL AND e."sokoBotId" IS NULL)) AS matched
       FROM ${netTable("mainnet", "Transaction")} d WHERE d.amount < 0 AND EXISTS (
-        SELECT 1 FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND e."transactionId"=d.id AND ${eventCountsOnNetwork})
+        SELECT 1 FROM ${sharedTable("taskEvent")} e JOIN ${netTable("mainnet", "task_event_charge")} l ON l."taskEventId"=e.id WHERE e."taskId"=r."taskId" AND l."transactionId"=d.id AND ${eventCountsOnNetwork})
     ) paid ON true
     LEFT JOIN LATERAL (
       SELECT e.cents FROM ${sharedTable("taskEvent")} e WHERE e."taskId"=r."taskId" AND ${eventCountsOnNetwork} AND e."coworkerId"=r.approved_worker

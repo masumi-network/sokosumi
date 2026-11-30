@@ -1015,7 +1015,7 @@ describe("mapTask", () => {
             },
           },
           purchase: null,
-          transaction: null,
+          charge: null,
           events: [],
           ...defaultNestedJobUserOrg,
         },
@@ -1084,8 +1084,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_cancel",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1102,7 +1105,7 @@ describe("mapTask", () => {
           transactionId: null,
           network: null,
           cents: null,
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
         {
@@ -1120,8 +1123,11 @@ describe("mapTask", () => {
           network: null,
           cents: convertCreditsToCents(3),
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(3) * -1n,
+          charge: {
+            transactionId: "txn_complete",
+            transaction: {
+              amount: convertCreditsToCents(3) * -1n,
+            },
           },
           user: null,
         },
@@ -1186,7 +1192,10 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(3),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: { amount: convertCreditsToCents(3) * -1n },
+          charge: {
+            transactionId: "txn_complete",
+            transaction: { amount: convertCreditsToCents(3) * -1n },
+          },
         },
         {
           id: "evt_topup",
@@ -1202,7 +1211,7 @@ describe("mapTask", () => {
           transactionId: null,
           network: null,
           cents: convertCreditsToCents(10),
-          transaction: null,
+          charge: null,
           user: defaultTaskUser,
         },
       ],
@@ -1265,8 +1274,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(2),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_settled",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
         {
@@ -1285,7 +1297,7 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(7),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: null,
+          charge: null,
         },
       ],
     } as unknown as TaskWithIncludes;
@@ -1346,8 +1358,11 @@ describe("mapTask", () => {
           cents: convertCreditsToCents(5),
           user: null,
           coworker: defaultTaskCoworker,
-          transaction: {
-            amount: convertCreditsToCents(2) * -1n,
+          charge: {
+            transactionId: "txn_partial",
+            transaction: {
+              amount: convertCreditsToCents(2) * -1n,
+            },
           },
         },
       ],

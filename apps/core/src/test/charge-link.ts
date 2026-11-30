@@ -5,6 +5,8 @@
  * that compare every link with its event; and rows of the shape charges had
  * before the link existed.
  */
+import type { SharedDb } from "@sokosumi/database";
+import { netTable, sharedTable } from "@sokosumi/database/sql-tables";
 import { Client } from "pg";
 import { v7 as uuidv7 } from "uuid";
 import { expect } from "vitest";
@@ -421,4 +423,18 @@ export async function seedChargesWithoutLinks(taskId: string, userId: string) {
         }
       }),
   };
+}
+
+/** Bring the named fixture events to the tagged and linked shape of a settled charge. */
+export async function linkFixtureEvents(
+  db: Pick<SharedDb, "$executeRaw">,
+  eventIds: string[],
+  network: Network = "mainnet",
+) {
+  return db.$executeRaw`WITH charged AS (
+    UPDATE ${sharedTable("taskEvent")} SET network=${network}
+    WHERE id=ANY(${eventIds}::text[]) AND "transactionId" IS NOT NULL
+    RETURNING id, network,"transactionId"
+  ) INSERT INTO ${netTable(network, "task_event_charge")} ("taskEventId",network,"transactionId")
+    SELECT id,network,"transactionId" FROM charged`;
 }

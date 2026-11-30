@@ -16,6 +16,12 @@ const {
   usageAggregateMock: vi.fn(),
 }));
 
+// These doubles describe the shared layout's Prisma relation loads.
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: () => true,
+}));
+
 vi.mock("@/lib/db/prisma", () => ({
   networkPrisma: () => ({ sokoBotUsage: { aggregate: usageAggregateMock } }),
   default: {
@@ -55,14 +61,14 @@ beforeEach(() => {
     { owner: { name: "Keanu Klestil" } },
   ]);
   eventFindManyMock.mockImplementation(async ({ where }) => {
-    if (where.transaction) {
+    if (where.charge) {
       return [
         {
-          transaction: { amount: -10_000_000n },
+          charge: { transaction: { amount: -10_000_000n } },
           task: { assignee: { name: "Hannah" } },
         },
         {
-          transaction: { amount: -2_131_000n },
+          charge: { transaction: { amount: -2_131_000n } },
           task: { assignee: { name: "Hannah" } },
         },
       ];
