@@ -29,8 +29,11 @@ export function FeedBeforeLine({
         {inThread ? t("threadStart") : t("before")}
         <span className="sr-only">:</span>
       </span>
-      {/* Both shrink, so a long name never pushes the text out of the card. */}
-      <span className="text-foreground truncate font-medium">{authorName}</span>
+      {/* The name keeps its width up to a cap, so a short name stays whole
+          and a long one never pushes the text out of the card. */}
+      <span className="text-foreground max-w-2/5 shrink-0 truncate font-medium">
+        {authorName}
+      </span>
       <span className="truncate">
         {snippet || attachments[0]?.fileName || before.quote?.snippet}
       </span>
