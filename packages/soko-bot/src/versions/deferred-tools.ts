@@ -53,7 +53,7 @@ export const SOKO_BOT_CORE_CAPABILITIES = [
 ] as const satisfies readonly SokoBotCapability[];
 
 /**
- * Core Cuso tools kept loaded directly (24 offered on `skillsOnDemand`).
+ * Core Cuso tools kept loaded directly (25 offered on `skillsOnDemand`).
  * Large save schemas (`save_strategy`, `save_brand_brain`, ~18.6k tokens combined)
  * stay deferred behind `find_tool`/`call_tool` so the tool list and prompt cache
  * stay fixed for the entire turn without mid-turn short-form expansion.
@@ -72,10 +72,11 @@ export const CMO_CORE_CAPABILITIES = [
   "read_brand_brain",
   "read_report",
   "read_seo",
-  // Social posts and month production
+  // Social posts, statistics and month production
   "list_project_social_accounts",
   "get_posting_instructions",
   "list_social_posts",
+  "list_social_post_statistics",
   "get_social_post",
   "update_social_post",
   "update_social_posts",

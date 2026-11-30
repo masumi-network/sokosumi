@@ -26,6 +26,7 @@ function report(
         : [value as Row]
       ).map(([status, steps]) => ({
         status,
+        judgeModel: "claude-code:claude-opus-5-5",
         output: {
           score: { stepsPassed: steps },
           totals: {

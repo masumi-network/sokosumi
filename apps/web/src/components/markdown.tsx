@@ -169,7 +169,6 @@ function MarkdownImage({
     typeof src === "string" ? src : undefined,
   );
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={typeof src === "string" ? src : undefined}
       alt={alt}

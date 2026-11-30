@@ -93,7 +93,6 @@ function FileChipMiniPreviewTrigger({
           className={cn(previewTriggerClassName, largeImageTriggerClassName)}
           onClick={onOpenImage}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={url}
             alt={resolvedFileName}
@@ -123,7 +122,7 @@ function FileChipMiniPreviewTrigger({
               className="object-cover object-center"
             />
           ) : (
-            // eslint-disable-next-line @next/next/no-img-element -- host is outside next/image remotePatterns
+            // host is outside next/image remotePatterns
             <img
               src={url}
               alt={resolvedFileName}

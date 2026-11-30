@@ -99,6 +99,23 @@ describe.runIf(enabled)(
     }, SETUP_TIMEOUT);
 
     afterAll(async () => {
+      // The Tasks whose events link these debits go first: the split test
+      // layout has no key that would empty the link (ticket 29, slice 3).
+      for (const name of ["mainnet", "preprod"] as const) {
+        const debits = await network
+          .createNetworkScope(name)
+          .networkDb.transaction.findMany({
+            where: { userId: { in: userIds } },
+            select: { id: true },
+          });
+        await prisma.task.deleteMany({
+          where: {
+            events: {
+              some: { transactionId: { in: debits.map(({ id }) => id) } },
+            },
+          },
+        });
+      }
       for (const name of ["mainnet", "preprod"] as const) {
         const db = network.createNetworkScope(name).networkDb;
         const billed = { userId: { in: userIds } };
@@ -313,6 +330,12 @@ describe.runIf(enabled)(
         );
         userIds.push(admin.id);
         await createPersonalWorkspace(admin.id);
+        await mainnet().networkDb.creditBucket.deleteMany({
+          where: { userId: admin.id },
+        });
+        await mainnet().networkDb.transaction.deleteMany({
+          where: { userId: admin.id },
+        });
         cookie = await fixture.signIn(app, admin.email);
         const payer = {
           userId: admin.id,
@@ -875,6 +898,12 @@ describe.runIf(enabled)(
         const user = await fixture.createPasswordUser("Refused person");
         userIds.push(user.id);
         await createPersonalWorkspace(user.id);
+        await mainnet().networkDb.creditBucket.deleteMany({
+          where: { userId: user.id },
+        });
+        await mainnet().networkDb.transaction.deleteMany({
+          where: { userId: user.id },
+        });
         await fund(user.id, 9n * CREDIT);
         cookie = await fixture.signIn(app, user.email);
       }, SETUP_TIMEOUT);

@@ -1,12 +1,14 @@
 import { z } from "@hono/zod-openapi";
 
 import { dateTimeSchema } from "@/helpers/datetime";
+import { SEO_MAX_PAGES } from "./seo-page.schema";
 
 /** Rows of each kind a check diff lists. The counts cover all of them. */
 export const SEO_RUN_DIFF_ITEMS = 5;
 
 const device = z.union([z.enum(["mobile", "desktop"]), z.null()]);
 const count = z.number().int().nonnegative();
+const linkCounts = z.object({ from: count, to: count }).nullable();
 const issueCount = z.union([count, z.null()]);
 
 /** One issue: a rule on a page. The device is set only where the rule failed on one device. */
@@ -56,6 +58,17 @@ export const seoRunDiffSchema = z
         )
         .max(SEO_RUN_DIFF_ITEMS),
       moveCount: count,
+      /** Counts from two distinct measurements of the same selected page. */
+      pageLinks: z
+        .array(
+          z.object({
+            pageUrl: z.string().url(),
+            backlinks: linkCounts,
+            referringDomains: linkCounts,
+          }),
+        )
+        .max(SEO_MAX_PAGES)
+        .optional(),
     }),
   })
   .openapi("ProjectSeoRunDiff");

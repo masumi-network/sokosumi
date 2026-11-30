@@ -1347,5 +1347,90 @@ describe("schedules of a shared bot", () => {
       ).rejects.toThrow(SokoBotScheduleValidationError);
       expect(scheduleUpdate).not.toHaveBeenCalled();
     });
+
+    it("locks and re-reads the schedule row before resolving authority so a concurrent stop-rule edit never overwrites a teammate downgrade", async () => {
+      const staleOwnerAuthority = {
+        version: 1 as const,
+        grantId: "01960001-0001-7001-8001-0000000000f1",
+        origin: "owner_ui" as const,
+        sokoBotId: PERSONAL_BOT_ID,
+        workspaceId: WORKSPACE_ID,
+        ownerUserId: "owner_1",
+        rootTurnId: null,
+        targetScope: { kind: "workspace" as const },
+        scheduleId: PERSONAL.id,
+        scope: "owner_writes" as const,
+        socialMode: "draft_only" as const,
+        stopRule: { mode: "never" as const },
+      };
+      const downgradedByTeammate = {
+        ...staleOwnerAuthority,
+        scope: "read_only" as const,
+        socialMode: "none" as const,
+        unapprovedInstructionEdit: true as const,
+      };
+      const staleRow = { ...PERSONAL, authority: staleOwnerAuthority };
+      const freshDowngradedRow = {
+        ...PERSONAL,
+        prompt: "Teammate edited prompt",
+        authority: downgradedByTeammate,
+      };
+      const findUniqueLocked = vi.fn(async () => freshDowngradedRow);
+      const lockedTx = {
+        ...(tx as Record<string, unknown>),
+        sokoBotSchedule: {
+          ...(tx as { sokoBotSchedule: Record<string, unknown> })
+            .sokoBotSchedule,
+          findFirst: vi.fn().mockResolvedValueOnce(staleRow),
+          findUnique: findUniqueLocked,
+        },
+      };
+      const seenAuthorities: unknown[] = [];
+      await updateSokoBotSchedule(
+        {
+          userId: "owner_1",
+          ...turnRef(PERSONAL),
+          resolveAuthority: ({ existingAuthority }) => {
+            seenAuthorities.push(existingAuthority);
+            return existingAuthority
+              ? {
+                  ...existingAuthority,
+                  stopRule: {
+                    mode: "ends_after_runs" as const,
+                    scheduleId: PERSONAL.id,
+                    maxRuns: 4,
+                  },
+                }
+              : undefined;
+          },
+        },
+        lockedTx as never,
+      );
+      expect(queryRaw).toHaveBeenCalled();
+      expect(findUniqueLocked).toHaveBeenCalledWith({
+        where: { id: PERSONAL.id },
+      });
+      expect(queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        findUniqueLocked.mock.invocationCallOrder[0] ?? 0,
+      );
+      expect(seenAuthorities).toEqual([downgradedByTeammate]);
+      expect(scheduleUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: PERSONAL.id },
+          data: expect.objectContaining({
+            authority: expect.objectContaining({
+              scope: "read_only",
+              socialMode: "none",
+              unapprovedInstructionEdit: true,
+              stopRule: {
+                mode: "ends_after_runs",
+                scheduleId: PERSONAL.id,
+                maxRuns: 4,
+              },
+            }),
+          }),
+        }),
+      );
+    });
   });
 });

@@ -647,12 +647,14 @@ export function AskForm({
   /** Ties the input to a visible label, which then names it. */
   inputId?: string;
   sentNote?: string;
-  onAsk: (text: string) => Promise<void>;
+  /** Returns a refusal message when the server declined the note, else null/void. */
+  onAsk: (text: string) => Promise<string | null | void>;
   onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
-  const [state, setState] = useState<"idle" | "sent" | "failed">("idle");
-  if (state === "sent") {
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (sent) {
     return (
       <p className="bp-sent" aria-live="polite">
         <Check size={14} aria-hidden="true" />
@@ -669,11 +671,16 @@ export function AskForm({
         const value = String(form.get("ask") ?? "").trim();
         setText(value);
         if (!value && !optional) return;
+        setError(null);
         try {
-          await onAsk(value);
-          setState("sent");
+          const refused = await onAsk(value);
+          if (typeof refused === "string" && refused) {
+            setError(refused);
+            return;
+          }
+          setSent(true);
         } catch {
-          setState("failed");
+          setError("That didn't send. Try again.");
         }
       }}
     >
@@ -698,9 +705,9 @@ export function AskForm({
           Cancel
         </button>
       ) : null}
-      {state === "failed" ? (
+      {error ? (
         <p className="alert" role="alert">
-          That didn't send. Try again.
+          {error}
         </p>
       ) : null}
     </form>

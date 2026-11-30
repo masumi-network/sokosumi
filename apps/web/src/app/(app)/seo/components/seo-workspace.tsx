@@ -68,6 +68,7 @@ import {
 import { seoCheckRunning, seoRunAction } from "./seo-setup-model";
 import { SeoEmpty, SeoPageLink } from "./seo-shared";
 import { SeoStatisticsDialog } from "./seo-statistics-dialog";
+import { savedSeoStatistics } from "./seo-statistics-model";
 import { SeoTraffic } from "./seo-traffic";
 import { seoChannelLabel } from "./seo-traffic-model";
 import { SeoWorkspaceMenu } from "./seo-workspace-menu";
@@ -97,7 +98,9 @@ function TabIcon({ tab }: { tab: SeoTab }) {
 
 export function SeoWorkspace({
   workspace,
+  listProjectId = null,
 }: {
+  listProjectId?: string | null;
   workspace: ProjectSeoWorkspace;
 }) {
   const t = useTranslations("App.Seo");
@@ -198,7 +201,8 @@ export function SeoWorkspace({
   )
     return (
       <SeoPageError
-        resetHref={seoIndexHref(model.data.projectId ?? null)}
+        resetHref={seoIndexHref(listProjectId)}
+        listProjectId={listProjectId}
         status={loadStatus}
         owner={model.owner}
         hasSelection={Boolean(model.filters.pageId || model.filters.scopeId)}
@@ -274,7 +278,7 @@ export function SeoWorkspace({
       >
         <div className="contents">
           <Link
-            href={seoIndexHref(model.data.projectId ?? null)}
+            href={seoIndexHref(listProjectId)}
             // A way back, not a link in a sentence: a chevron and quiet words, no underline. The chevron hangs
             // left, so the words start where the title starts.
             className="text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area -ms-1 col-span-2 mb-1 inline-flex w-fit items-center gap-0.5 justify-self-start rounded-sm text-sm transition-colors outline-none focus-visible:ring-2 max-sm:mb-1.5"
@@ -332,6 +336,7 @@ export function SeoWorkspace({
         </div>
         <div className="col-start-2 row-start-2 flex flex-nowrap gap-2">
           <SeoWorkspaceMenu
+            listProjectId={listProjectId}
             versions={versions}
             key={model.viewerKey}
             model={model}
@@ -344,7 +349,10 @@ export function SeoWorkspace({
         {model.filters.tab !== "agent" &&
         model.statisticsSync.state === "loading" ? (
           <p role="status" className="text-muted-foreground text-sm">
-            {t("agent.refreshing")}
+            {/* With saved figures in view a read brings new ones: it refreshes, and the saved figures stay. */}
+            {savedSeoStatistics(model.data.metrics)
+              ? t("agent.refreshingAgain")
+              : t("agent.refreshing")}
           </p>
         ) : model.filters.tab !== "agent" &&
           model.statisticsSync.state === "failed" ? (

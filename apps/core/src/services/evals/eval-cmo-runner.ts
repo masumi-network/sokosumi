@@ -7,6 +7,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { cmoMonthAtLevel } from "@sokosumi/utils";
 import { isProjectSocialProvider } from "@/config/social-providers";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import {
   CMO_REPORT_KEY,
   CMO_REPORT_MESSAGE_PREFIX,
@@ -22,6 +23,7 @@ import {
 import {
   CMO_BRAND_MEDIA_FOLDER,
   captureCmoHomepage,
+  listCmoBrandPictures,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
@@ -906,7 +908,7 @@ export async function monthProductionTurns(botId: string, prefix: string) {
  * month, the homepage's screenshot sent with a style and every slide with
  * its own words. No check where the library is not set up.
  */
-async function monthPictureChecks(
+export async function monthPictureChecks(
   lane: EvalLaneRecord,
   strategyId: string,
   pictures: boolean,
@@ -954,22 +956,43 @@ async function monthPictureChecks(
     where: { marketingStrategyId: strategyId },
     select: { planning: true, media: true },
   });
+  // Logos (light or dark) and real brand photos may go to the image model as
+  // references; page and section screenshots must be placed by Core instead.
+  const [{ fileId: logoFileId, darkFileId }, brandPictures] = await Promise.all(
+    [
+      readCmoBrandLogo(lane.cusoProjectId),
+      listCmoBrandPictures(lane.cusoProjectId),
+    ],
+  );
+  const screenshotFileIds = new Set(
+    brandPictures
+      .filter((picture) => picture.kind !== "photo")
+      .map((picture) => picture.fileId),
+  );
   // Core places the page itself on a styled picture; the model never gets it.
+  // Only posts referencing a planned page/section screenshot count here — a
+  // product photo sent as a model reference cannot prove screenshot placement.
   const showsPage = posts.filter((post) => {
     const planning = parseSocialPostPlanning(post.planning);
     return Boolean(
-      planning?.styleReferenceId && planning.visualFileIds?.length,
+      planning?.styleReferenceId &&
+        planning.visualFileIds?.some((fileId) => screenshotFileIds.has(fileId)),
     );
   });
   const placed = showsPage.filter(
     (post) => Array.isArray(post.media) && post.media.length > 0,
   );
-  // The brand's logo is a styled picture's second image; a page is not.
-  const { fileId: logoFileId } = await readCmoBrandLogo(lane.cusoProjectId);
+  const allowedRefs = new Set<string>([
+    ...(logoFileId ? [logoFileId] : []),
+    ...(darkFileId ? [darkFileId] : []),
+    ...brandPictures
+      .filter((picture) => picture.kind === "photo")
+      .map((picture) => picture.fileId),
+  ]);
   const sentPage = jobs.filter(
     (job) =>
       job.referenceLibraryIds.length > 0 &&
-      job.referenceFileIds.some((fileId) => fileId !== logoFileId),
+      job.referenceFileIds.some((fileId) => !allowedRefs.has(fileId)),
   );
   const carousels = posts.flatMap((post) => {
     const planning = parseSocialPostPlanning(post.planning);
@@ -1217,10 +1240,9 @@ async function pollMonth(
         : null;
     }),
   );
-  const written = posts.filter((post) => {
-    const planning = post.planning as { brief?: unknown; title?: unknown };
-    return post.text !== planning?.brief && post.text !== planning?.title;
-  });
+  const written = posts.filter((post) =>
+    postWritten(post, planningMetaOf(post.planning)),
+  );
   const productionTurns = approval.approvedAt
     ? await monthProductionTurns(
         lane.cusoBotId,

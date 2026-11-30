@@ -15,35 +15,48 @@ interface OrphanCount {
   count: bigint;
 }
 
+const quoted = (column: string) =>
+  PrismaRaw.raw(`"${column.replaceAll('"', '""')}"`);
+
+/** A row whose key columns are all set and match no parent row. */
 function countOrphans(
   label: PrismaRaw.Sql,
   childTable: PrismaRaw.Sql,
-  childColumn: string,
+  [childColumn, ...matched]: readonly [string, ...string[]],
   parentTable: PrismaRaw.Sql,
   networkFilter = PrismaRaw.empty,
 ): PrismaRaw.Sql {
-  const column = PrismaRaw.raw(`"${childColumn.replaceAll('"', '""')}"`);
+  const columns = [childColumn, ...matched].map(quoted);
+  const parentColumns = [PrismaRaw.raw("id"), ...matched.map(quoted)];
   return PrismaRaw.sql`
     SELECT ${label}, count(*) AS count
     FROM ${childTable} c
-    WHERE c.${column} IS NOT NULL ${networkFilter}
-      AND NOT EXISTS (SELECT 1 FROM ${parentTable} p WHERE p.id = c.${column})
+    WHERE ${PrismaRaw.join(
+      columns.map((column) => PrismaRaw.sql`c.${column} IS NOT NULL`),
+      " AND ",
+    )} ${networkFilter}
+      AND NOT EXISTS (SELECT 1 FROM ${parentTable} p WHERE ${PrismaRaw.join(
+        parentColumns.map(
+          (parent, index) => PrismaRaw.sql`p.${parent} = c.${columns[index]}`,
+        ),
+        " AND ",
+      )})
   `;
 }
 
 export function countCrossingKeyOrphans(db: DbClient): Promise<OrphanCount[]> {
   const queries = networksThatAreOn().flatMap((network) => [
-    ...NETWORK_TO_SHARED_KEYS.map(([child, column, parent]) =>
+    ...NETWORK_TO_SHARED_KEYS.map(([child, columns, parent]) =>
       countOrphans(
-        PrismaRaw.sql`${network}::text AS network, ${`${child}.${column}`}::text AS key`,
+        PrismaRaw.sql`${network}::text AS network, ${`${child}.${columns[0]}`}::text AS key`,
         netTable(network, child),
-        column,
+        columns,
         sharedTable(parent),
       ),
     ),
     ...SHARED_TO_NETWORK_KEYS.map(
-      ([child, column, parent, , , , , routing]) => {
-        const label = PrismaRaw.sql`${network}::text AS network, ${`${child}.${column}`}::text AS key`;
+      ([child, columns, parent, , , , , routing]) => {
+        const label = PrismaRaw.sql`${network}::text AS network, ${`${child}.${columns[0]}`}::text AS key`;
         // These shared rows belong to Mainnet, so Preprod has none to check.
         if (routing === "mainnet" && network === "preprod") {
           return PrismaRaw.sql`SELECT ${label}, 0::bigint AS count`;
@@ -55,7 +68,7 @@ export function countCrossingKeyOrphans(db: DbClient): Promise<OrphanCount[]> {
         return countOrphans(
           label,
           sharedTable(child),
-          column,
+          columns,
           netTable(network, parent),
           filter,
         );

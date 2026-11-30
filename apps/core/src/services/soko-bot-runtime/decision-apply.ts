@@ -8,6 +8,7 @@ import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
 import { sokoBotForTurnMember } from "@/helpers/soko-bot-turn-authority";
 import { sokoBotWorkspaceAccessWhere } from "@/helpers/soko-bot-workspace-access";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
@@ -154,6 +155,8 @@ export async function applyDecision(
         );
       }
       const job = await createAgentJobForUser({
+        // shortcut: the bot hires on Mainnet, as it did; slice 30-4 passes the turn's Network.
+        scope: createNetworkScope("mainnet"),
         owner: {
           ownerId: actingUserId,
           organizationId: workspace.organizationId,

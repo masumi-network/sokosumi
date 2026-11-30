@@ -219,8 +219,8 @@ function TimeChip({
           <span className="text-foreground tabular-nums">{value}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-48 p-0">
-        <Command defaultValue={nearest}>
+      <PopoverContent align="start" className="w-48 p-0" aria-label={t("time")}>
+        <Command defaultValue={nearest} label={t("timeSearch")}>
           <CommandInput
             value={query}
             onValueChange={setQuery}
@@ -286,8 +286,12 @@ function TimezoneChip({
           {value}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        className="w-64 p-0"
+        aria-label={t("timezone")}
+      >
+        <Command label={t("timezoneSearch")}>
           <CommandInput placeholder={t("timezoneSearch")} />
           <CommandList className="max-h-60">
             <CommandEmpty>{t("noTimezone")}</CommandEmpty>
@@ -349,7 +353,7 @@ function DateChip({
           </span>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto p-0">
+      <PopoverContent align="start" className="w-auto p-0" aria-label={label}>
         <Calendar
           mode="single"
           selected={selected}

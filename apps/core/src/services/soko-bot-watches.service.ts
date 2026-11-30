@@ -9,6 +9,7 @@ import type { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
   logCoreWarning,
@@ -458,35 +459,47 @@ export async function registerWatch(
     (input.kind === "app_connected"
       ? APP_CONNECTED_TIMEOUT_MINUTES
       : DEFAULT_TIMEOUT_MINUTES);
-  const watchAuthority = await deriveWatchAuthority(
-    {
-      id: authorized.turn.id,
-      sokoBotId: authorized.turn.sokoBotId,
-      workspaceId: authorized.turn.workspaceId,
-      versionId: authorized.turn.versionId,
-      source: authorized.turn.source,
-      clientTurnId: authorized.turn.clientTurnId ?? null,
-      parentTurnId: authorized.turn.parentTurnId ?? null,
-      askedByUserId: authorized.turn.askedByUserId ?? null,
-      requestedByUserId: authorized.turn.requestedByUserId,
-      actingUserId: authorized.turn.actingUserId,
-      chainDepth: authorized.turn.chainDepth,
-      askedByKind: authorized.askedByKind,
-      botProjectId: authorized.turn.botProjectId ?? null,
-    },
-    { kind: input.kind, projectId: input.projectId ?? null },
-    prisma,
-  );
-  const watch = await prisma.sokoBotWatch.create({
-    data: {
-      ...draft,
-      turnId: originTurnId,
-      then: input.then,
-      expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000),
-      authority: jsonInput(watchAuthority),
-    },
-    select: { id: true, expiresAt: true },
-  });
+  const { isTaintBlocked, lockTurnRuntimeEvents, SokoBotTaintedActionError } =
+    await import("@/lib/soko-bot/turn-loop");
+  // Serialize the taint check, authority derivation, and watch insert under
+  // the turn's runtime-event advisory lock inside one serializable transaction
+  // so a concurrent web read cannot race watch creation for either `wait_for`
+  // or `send_message(..., { then })`.
+  const watch = await serializableTransaction(async (tx) => {
+    await lockTurnRuntimeEvents(tx, authorized.turn.id);
+    if (await isTaintBlocked(authorized.turn.id, "wait_for", undefined, tx)) {
+      throw new SokoBotTaintedActionError("wait_for");
+    }
+    const watchAuthority = await deriveWatchAuthority(
+      {
+        id: authorized.turn.id,
+        sokoBotId: authorized.turn.sokoBotId,
+        workspaceId: authorized.turn.workspaceId,
+        versionId: authorized.turn.versionId,
+        source: authorized.turn.source,
+        clientTurnId: authorized.turn.clientTurnId ?? null,
+        parentTurnId: authorized.turn.parentTurnId ?? null,
+        askedByUserId: authorized.turn.askedByUserId ?? null,
+        requestedByUserId: authorized.turn.requestedByUserId,
+        actingUserId: authorized.turn.actingUserId,
+        chainDepth: authorized.turn.chainDepth,
+        askedByKind: authorized.askedByKind,
+        botProjectId: authorized.turn.botProjectId ?? null,
+      },
+      { kind: input.kind, projectId: input.projectId ?? null },
+      tx,
+    );
+    return tx.sokoBotWatch.create({
+      data: {
+        ...draft,
+        turnId: originTurnId,
+        then: input.then,
+        expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000),
+        authority: jsonInput(watchAuthority),
+      },
+      select: { id: true, expiresAt: true },
+    });
+  }, "Watch creation collided with a concurrent turn update");
   return {
     waiting: true,
     watchId: watch.id,
@@ -720,6 +733,32 @@ export async function syncSokoBotWatches(input: {
       });
       continue;
     }
+    // Resolve wake authority before claiming FIRED. A permanent authority
+    // mismatch (such as OwnerAuthorityError on a legacy Project mismatch)
+    // still claims and records FAILED below so later watches continue
+    // unaffected.
+    let watchAuthority: ReturnType<typeof resolveWatchWakeAuthority> | null =
+      null;
+    let authorityError: unknown = null;
+    try {
+      watchAuthority = resolveWatchWakeAuthority(watch);
+    } catch (error) {
+      authorityError = error;
+    }
+    // Check live revocation before claiming FIRED. If Core cannot read whether
+    // authority was revoked (P2024 pool timeout, P2037 / PG 53300 connection
+    // limit, PG 57014 statement timeout, or any other DB/driver read failure),
+    // leave the watch WAITING for the next tick instead of failing or stranding
+    // it.
+    let revoked = false;
+    if (watchAuthority) {
+      try {
+        revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
+      } catch {
+        result.deferred += 1;
+        continue;
+      }
+    }
     const claimed = await prisma.sokoBotWatch.updateMany({
       where: { id: watch.id, status: "WAITING" },
       data: {
@@ -729,57 +768,58 @@ export async function syncSokoBotWatches(input: {
       },
     });
     if (claimed.count === 0) continue;
-    const watchAuthority = resolveWatchWakeAuthority(watch);
-    const sharedBot = watch.turn.sokoBot?.userId === null;
-    const actingUserId = sokoBotActingUserId({
-      requestedByUserId: watch.turn.requestedByUserId,
-      sokoBot: {
-        userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
-      },
-    });
-    const askedByKind: OwnerAuthorityAskedByKind =
-      watch.turn.chainDepth > 0
-        ? "ASSISTANT"
-        : watch.turn.askedByUserId !== null &&
-            watch.turn.askedByUserId !== watch.turn.requestedByUserId
-          ? "TEAMMATE"
-          : sharedBot
-            ? "TEAMMATE"
-            : "OWNER";
-    const liveProjectId =
-      watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
-    const revoked = await isOwnerAuthorityRevoked(watchAuthority, prisma);
-    const capabilities = capabilitiesForWatchFollowUp(
-      watch.kind,
-      watch.turn.capabilityNames,
-      {
-        authority: watchAuthority,
-        live: {
-          sokoBotId: watch.sokoBotId,
-          workspaceId: watch.turn.workspaceId,
-          versionId: watch.turn.versionId,
-          actingUserId,
-          askedByKind,
-          sharedBot,
-          source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
-          ...(watchAuthority.scheduleId
-            ? { scheduleId: watchAuthority.scheduleId }
-            : {}),
-          ...(liveProjectId
-            ? {
-                targetScope: {
-                  kind: "project" as const,
-                  projectId: liveProjectId,
-                },
-              }
-            : {}),
-          hasWorkspaceAccess: true,
-          botAlive: true,
-          ...(revoked ? { revoked: true } : {}),
-        },
-      },
-    );
     try {
+      if (authorityError !== null || !watchAuthority) {
+        throw authorityError ?? new Error("Missing watch authority");
+      }
+      const sharedBot = watch.turn.sokoBot?.userId === null;
+      const actingUserId = sokoBotActingUserId({
+        requestedByUserId: watch.turn.requestedByUserId,
+        sokoBot: {
+          userId: watch.turn.sokoBot?.userId ?? watch.turn.requestedByUserId,
+        },
+      });
+      const askedByKind: OwnerAuthorityAskedByKind =
+        watch.turn.chainDepth > 0
+          ? "ASSISTANT"
+          : watch.turn.askedByUserId !== null &&
+              watch.turn.askedByUserId !== watch.turn.requestedByUserId
+            ? "TEAMMATE"
+            : sharedBot
+              ? "TEAMMATE"
+              : "OWNER";
+      const liveProjectId =
+        watch.projectId ?? watch.turn.sokoBot?.projectId ?? null;
+      const capabilities = capabilitiesForWatchFollowUp(
+        watch.kind,
+        watch.turn.capabilityNames,
+        {
+          authority: watchAuthority,
+          live: {
+            sokoBotId: watch.sokoBotId,
+            workspaceId: watch.turn.workspaceId,
+            versionId: watch.turn.versionId,
+            actingUserId,
+            askedByKind,
+            sharedBot,
+            source: watch.turn.source === "CHAT" ? "CHAT" : "SCHEDULE",
+            ...(watchAuthority.scheduleId
+              ? { scheduleId: watchAuthority.scheduleId }
+              : {}),
+            ...(liveProjectId
+              ? {
+                  targetScope: {
+                    kind: "project" as const,
+                    projectId: liveProjectId,
+                  },
+                }
+              : {}),
+            hasWorkspaceAccess: true,
+            botAlive: true,
+            ...(revoked ? { revoked: true } : {}),
+          },
+        },
+      );
       const started = await sokoBotControlPlane.startTurn({
         ...turnProvenance(watch.turn),
         userId: watch.turn.requestedByUserId,

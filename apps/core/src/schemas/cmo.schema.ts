@@ -257,6 +257,16 @@ export const cmoProjectParamsSchema = z.object({
     }),
 });
 
+export const cmoSocialConnectionParamsSchema = cmoProjectParamsSchema.extend({
+  connectionId: z
+    .string()
+    .uuid()
+    .openapi({
+      param: { name: "connectionId", in: "path" },
+      example: "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb",
+    }),
+});
+
 export const cmoBrandFixRequestSchema = z
   .object({
     section: z.enum(CMO_BRAND_SECTION_KEYS),
@@ -836,6 +846,12 @@ export const cmoOverviewSchema = z
       ])
       .describe(
         "Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso's finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.",
+      ),
+    strategyCalendarIncomplete: z
+      .boolean()
+      .optional()
+      .describe(
+        "True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).",
       ),
     approvedStrategy: z
       .union([cmoPlanSchema, z.null()])

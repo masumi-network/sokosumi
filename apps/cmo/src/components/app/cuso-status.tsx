@@ -12,6 +12,7 @@ import { type CusoPose, cusoPose, cusoStatus } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { type CusoArt, cusoArt } from "../cuso";
+import { CusoWall } from "./cuso-scenery";
 import { ViewLink } from "./view-link";
 
 /** The drawing each state shows: he points at the owner when needed. */
@@ -52,8 +53,14 @@ const LOOKING: ReadonlySet<View> = new Set(["seo", "competitors"]);
 /** Cuso's state: his pose and the one line he says about it. */
 export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
   const needs = needsYou(overview).length;
-  const pose = needs > 0 ? "needs-you" : cusoPose(overview, now);
   const { production } = overview;
+  const generating =
+    needs === 0 &&
+    (production.state === "planning" ||
+      production.state === "running" ||
+      production.state === "starting");
+  const pose: CusoPose =
+    needs > 0 ? "needs-you" : generating ? "reading" : cusoPose(overview, now);
   const line =
     needs === 1
       ? "One thing needs you"
@@ -70,6 +77,7 @@ export function cusoMood(overview: CmoOverview, now: Date = new Date()): Mood {
     pose === "reading" ||
     pose === "thinking" ||
     production.state === "running" ||
+    production.state === "starting" ||
     production.state === "planning";
   // A month that stopped or could not start is said on every page.
   const alarm = production.state === "stuck" || production.state === "blocked";
@@ -222,6 +230,7 @@ export function CusoStatus({
         data-moving={moving ? "" : undefined}
         data-live={live ? "" : undefined}
       >
+        <CusoWall />
         <span className="cuso-ground" />
         {/* The rig adds his animated drawing here; React keeps these two. */}
         <span className="cuso-poses" data-art={art} ref={host}>

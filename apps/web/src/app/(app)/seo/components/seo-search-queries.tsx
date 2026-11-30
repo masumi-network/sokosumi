@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -143,6 +144,7 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
   return (
     <SeoSection
       title={t("queries.title")}
+      description={t("queries.purpose")}
       actions={
         // The unfiltered list: a search or brand view that leaves nothing keeps the menu, so a failed copy can finish.
         source?.rows.length ? (
@@ -177,7 +179,22 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           onView={setBrandView}
         />
       ) : null}
-      {!source && !empty ? (
+      {/* While the connection is read, a card titled "Search Console" over "Loading" read as a setup prompt. The
+          rows come as bones; the status text is for a screen reader. */}
+      {!source && !empty && connection.isLoading ? (
+        <div
+          role="status"
+          data-testid="seo-queries-loading"
+          className={HOLDER_ITEM_CLASS}
+        >
+          <p className="sr-only">{t("queries.loading")}</p>
+          <div className="space-y-2 p-3">
+            {[0, 1, 2, 3].map((row) => (
+              <Skeleton key={row} className="h-8 w-full" />
+            ))}
+          </div>
+        </div>
+      ) : !source && !empty ? (
         <SeoEmpty
           title={t("statistics.search_console")}
           body={
@@ -193,9 +210,15 @@ export function SeoSearchQueries({ model }: { model: SeoWorkspaceModel }) {
           }
         >
           {checkFailed ? (
-            <Button variant="outline" onClick={() => void connection.refetch()}>
-              {t("retry")}
-            </Button>
+            // With a sync allowed, the Traffic report above retries this same connection read.
+            canSync ? null : (
+              <Button
+                variant="outline"
+                onClick={() => void connection.refetch()}
+              >
+                {t("retry")}
+              </Button>
+            )
           ) : canSync && status ? (
             <Button
               variant="outline"

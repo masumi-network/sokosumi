@@ -34,6 +34,12 @@ const { values } = parseArgs({
     "json-out": { type: "string" },
     /** A private module whose default export, given SCRIPT_HELPERS, returns held-out scripts. */
     scripts: { type: "string" },
+    /**
+     * B8: each run has 3 repeats, one per wording of the owner steps (their
+     * own words and the two frozen variants), so every check must hold on
+     * every wording.
+     */
+    "wording-variants": { type: "boolean", default: false },
   },
 });
 
@@ -128,6 +134,7 @@ const { createEvalRun, tickEvalRuns } = await import(
 const { EVAL_CASES } = await import("@/services/evals/eval-cases");
 const {
   auditBeforeFirstStep,
+  setMessageAliases,
   setReferenceScript,
   takeScriptErrors,
   worldCheckMode,
@@ -151,6 +158,24 @@ type WorldCheckCheck =
 type WorldCheckRun = import("@/lib/evals/world-check-verdict").WorldCheckRun;
 type ResultRun = import("@/lib/evals/world-check-verdict").WorldCheckResult;
 const { HOLDOUT_PREFIX } = await import("@/services/evals/ownerbench/holdout");
+const { OWNER_STEP_VARIANTS } = await import(
+  "@/services/evals/ownerbench/journey-variants"
+);
+const { OWNER_JOURNEYS } = await import("@/services/evals/ownerbench/journeys");
+const wordingVariants = values["wording-variants"];
+
+/** Each variant of the journey's owner steps, with the step's own words. */
+function variantAliases(caseId: string): [string, string][] {
+  const steps = OWNER_JOURNEYS.find((journey) => journey.id === caseId)?.steps;
+  return Object.entries(OWNER_STEP_VARIANTS[caseId] ?? {}).flatMap(
+    ([index, variants]) => {
+      const step = steps?.[Number(index)];
+      return step?.kind === "owner"
+        ? variants.map((variant): [string, string] => [variant, step.message])
+        : [];
+    },
+  );
+}
 
 const modes = values.modes.split(",") as Mode[];
 const suites = values.suite as ("soko-bot" | "cmo")[] | undefined;
@@ -260,6 +285,7 @@ async function runOnce(
       ? (REFERENCE_SCRIPTS[caseId] ?? { turns: [] })
       : { turns: [] },
   );
+  setMessageAliases(wordingVariants ? variantAliases(caseId) : []);
   takeScriptErrors();
   // Each repeat runs in its own lane: the first turn seen in a lane's
   // workspace is its first step, right after that lane's reset.
@@ -277,7 +303,8 @@ async function runOnce(
   const run = await createEvalRun({
     trigger: "MANUAL",
     caseIds: [caseId],
-    repeats: 1,
+    repeats: wordingVariants ? 3 : 1,
+    wordingVariants,
     label: `world check, ${mode}, pass ${pass}`,
   });
   for (;;) {

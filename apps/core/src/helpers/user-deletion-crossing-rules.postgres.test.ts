@@ -64,7 +64,7 @@ async function referencedParents(
 ): Promise<ReferencedParents[]> {
   const keys = networks.flatMap((network) => [
     ...NETWORK_TO_SHARED_KEYS.map(
-      ([child, column, parent, onDelete, , , owners]) => ({
+      ([child, [column], parent, onDelete, , , owners]) => ({
         key: `${network} ${child}.${column}`,
         childTable: netTable(network, child),
         column,
@@ -74,7 +74,7 @@ async function referencedParents(
       }),
     ),
     ...SHARED_TO_NETWORK_KEYS.map(
-      ([child, column, parent, , , , owners, routing]) => ({
+      ([child, [column], parent, , , , owners, routing]) => ({
         key: `${network} ${child}.${column}`,
         childTable: sharedTable(child),
         column,
@@ -185,7 +185,7 @@ async function dropCrossingKeys(tx: Tx): Promise<number> {
     JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[1]
     JOIN unnest(
       ${keys.map(([child]) => child)}::text[],
-      ${keys.map(([, column]) => column)}::text[],
+      ${keys.map(([, [column]]) => column)}::text[],
       ${keys.map(([, , parent]) => parent)}::text[]
     ) AS key(child, child_column, parent)
       ON key.child = child.relname AND key.child_column = att.attname AND key.parent = parent.relname
@@ -337,6 +337,17 @@ describe.runIf(ON_POSTGRES)(
 
         await inWorld(async (tx, world) => {
           const { ada } = world;
+          // The split test layout drops this key (ticket 29, slice 3);
+          // production keeps it until ticket 54, so the rules are compared
+          // with it, back in this rolled-back transaction after each reset.
+          const withTheEventDebitKey = async () => {
+            if (!onSplitLayout) return;
+            const names = testSchemaNames();
+            await tx.$executeRawUnsafe(
+              `ALTER TABLE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" ADD CONSTRAINT "taskEvent_transactionId_fkey" FOREIGN KEY ("transactionId") REFERENCES "${names.DATABASE_SCHEMA_MAINNET}"."Transaction"(id) ON UPDATE CASCADE ON DELETE SET NULL NOT VALID`,
+            );
+          };
+          await withTheEventDebitKey();
           seeded = await tableDigests(tx);
           parents = await referencedParents(tx, networks);
 
@@ -345,12 +356,14 @@ describe.runIf(ON_POSTGRES)(
           byTheKeys = await tableDigests(tx);
           keysThatFired = await keysWithAParentGone(tx, parents);
           await backToTheWorld(tx);
+          await withTheEventDebitKey();
 
           await deleteAccount(tx, ada, { rules: true });
           changedBesideTheKeys = core.counts;
           await expectTheNamedRows(tx, world);
           byCoreBesideTheKeys = await tableDigests(tx);
           await backToTheWorld(tx);
+          await withTheEventDebitKey();
 
           droppedKeys = await dropCrossingKeys(tx);
           await deleteAccount(tx, ada, { rules: true });
@@ -360,8 +373,8 @@ describe.runIf(ON_POSTGRES)(
           orphansByCoreAlone = await countOrphans(tx);
         }, preprod);
 
-        // 23 keys from each Network into shared, 8 from shared into Mainnet.
-        expect(droppedKeys).toBe(23 * networks.length + 8);
+        // 24 keys from each Network into shared, 8 from shared into Mainnet.
+        expect(droppedKeys).toBe(24 * networks.length + 8);
         expect(byTheKeys).not.toEqual(seeded);
         expect(byCoreBesideTheKeys).toEqual(byTheKeys);
         expect(byCoreAlone).toEqual(byTheKeys);
@@ -426,7 +439,7 @@ describe.runIf(ON_POSTGRES)(
           ([, , , onDelete, , , owners]) =>
             onDelete === "Restrict" && ownedByUser(owners),
         )
-          .map(([child, column]) => `${child}.${column}`)
+          .map(([child, [column]]) => `${child}.${column}`)
           .sort(),
       );
     });

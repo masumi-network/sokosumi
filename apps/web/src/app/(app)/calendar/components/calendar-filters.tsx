@@ -161,7 +161,8 @@ export function CalendarFilters({
     sections.filter((section) =>
       section.id === "scope"
         ? section.value === "owned"
-        : section.value !== null,
+        : // A zone is always set; it reads the grid, it hides nothing.
+          section.id !== "timezone" && section.value !== null,
     ).length +
     Number(Boolean(onChange && selected.length < available.length)) +
     Number(canShowCanceled && showCanceled);

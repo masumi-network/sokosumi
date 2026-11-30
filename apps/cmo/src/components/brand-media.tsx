@@ -4,61 +4,35 @@ import { AGENT_NAME } from "../lib/agent";
 import type { BrandBrain } from "../lib/brand-sections";
 
 type Page = CmoBrandMedia["pages"][number];
-
-/** The homepage as visitors see it: a browser window with the phone in front. */
-export function SiteShowcase({
-  media,
-  host,
-}: {
-  media: CmoBrandMedia | null;
-  host: string;
-}) {
-  const desktop = media?.pages.find(
-    (page) => page.device === "desktop" && page.label === "Home",
-  );
-  const phone = media?.pages.find(
-    (page) => page.device === "mobile" && page.label === "Home",
-  );
-  if (!desktop) {
-    return media ? null : (
-      <div className="bm-show bm-pending" aria-hidden="true">
-        <Browser host={host} />
-      </div>
-    );
-  }
-  return (
-    <div className="bm-show">
-      <Browser host={host} page={desktop} />
-      {phone ? (
-        <div className="bm-phone">
-          <img src={phone.url} alt={`${host} on a phone`} loading="lazy" />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function Browser({ host, page }: { host: string; page?: Page }) {
-  return (
-    <figure className="bm-browser">
-      <div className="bm-bar">
-        <span className="bm-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="bm-address">{host}</span>
-      </div>
-      {page ? (
-        <img src={page.url} alt={`${host} homepage`} loading="lazy" />
-      ) : (
-        <div className="bm-shot-empty">Taking screenshots of {host}…</div>
-      )}
-    </figure>
-  );
-}
-
 type Section = CmoBrandMedia["sections"][number];
+
+interface CapturedPageGroup {
+  key: string;
+  label: string;
+  pageUrl: string;
+  desktop?: Page;
+  mobile?: Page;
+}
+
+/** Pairs desktop and mobile captures of the same page while the site index is still pending. */
+function groupedCapturedPages(pages: Page[]): CapturedPageGroup[] {
+  const groups = new Map<string, CapturedPageGroup>();
+  for (const page of pages) {
+    const key = `${page.pageUrl}\0${page.label}`;
+    const existing = groups.get(key) ?? {
+      key,
+      label: page.label,
+      pageUrl: page.pageUrl,
+    };
+    if (page.device === "mobile") {
+      existing.mobile ??= page;
+    } else {
+      existing.desktop ??= page;
+    }
+    groups.set(key, existing);
+  }
+  return [...groups.values()];
+}
 
 /** How a section of a page is named under its picture. */
 const SECTION_NAMES: Record<Section["kind"], string> = {
@@ -77,8 +51,7 @@ const SECTION_NAMES: Record<Section["kind"], string> = {
 export function siteFinds(media: CmoBrandMedia): number {
   return (
     Object.values(media.logos).filter(Boolean).length +
-    (media.site?.pages.length ??
-      media.pages.filter((page) => page.device === "desktop").length) +
+    (media.site?.pages.length ?? groupedCapturedPages(media.pages).length) +
     media.sections.length +
     media.pictures.length
   );
@@ -91,7 +64,7 @@ export function siteFinds(media: CmoBrandMedia): number {
  * full size.
  */
 export function SiteGallery({ media }: { media: CmoBrandMedia }) {
-  const pages = media.pages.filter((page) => page.device === "desktop");
+  const pages = groupedCapturedPages(media.pages);
   if (siteFinds(media) === 0) return null;
   const { logo, dark, mark } = media.logos;
   return (
@@ -128,21 +101,73 @@ export function SiteGallery({ media }: { media: CmoBrandMedia }) {
         <section>
           <h3>Pages I read</h3>
           <ul className="bm-pages">
-            {pages.map((page) => (
-              <li key={page.url}>
-                <a href={page.pageUrl} target="_blank" rel="noreferrer">
-                  <img
-                    src={page.url}
-                    alt={`${page.label} page`}
-                    loading="lazy"
-                  />
-                  <span className="bm-caption">
-                    {page.label}
+            {pages.map((entry) =>
+              entry.desktop && entry.mobile ? (
+                <li key={entry.key} className="bm-page-pair">
+                  <div className="bm-site-shots">
+                    <a
+                      href={entry.desktop.pageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <img
+                        src={entry.desktop.url}
+                        alt={`${entry.label} page`}
+                        loading="lazy"
+                      />
+                    </a>
+                    <a
+                      href={entry.mobile.pageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="bm-site-phone"
+                    >
+                      <img
+                        src={entry.mobile.url}
+                        alt={`${entry.label} page on a phone`}
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                  <a
+                    href={entry.pageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bm-caption"
+                  >
+                    {entry.label}
                     <ArrowUpRight size={14} aria-hidden="true" />
-                  </span>
-                </a>
-              </li>
-            ))}
+                  </a>
+                </li>
+              ) : (
+                <li key={entry.key}>
+                  <a
+                    href={entry.pageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={
+                      entry.mobile && !entry.desktop
+                        ? "bm-site-phone"
+                        : undefined
+                    }
+                  >
+                    <img
+                      src={(entry.desktop ?? entry.mobile)?.url}
+                      alt={
+                        entry.desktop
+                          ? `${entry.label} page`
+                          : `${entry.label} page on a phone`
+                      }
+                      loading="lazy"
+                    />
+                    <span className="bm-caption">
+                      {entry.label}
+                      <ArrowUpRight size={14} aria-hidden="true" />
+                    </span>
+                  </a>
+                </li>
+              ),
+            )}
           </ul>
         </section>
       ) : null}

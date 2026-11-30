@@ -119,6 +119,14 @@ export async function searchForBot(scope: NetworkScope, take: number) {
   };
 }
 
+export async function hasHireableForBot(scope: NetworkScope): Promise<boolean> {
+  const agent = await scope.networkDb.agent.findFirst({
+    where: SOKO_BOT_HIREABLE_AGENT_WHERE,
+    select: { id: true },
+  });
+  return agent !== null;
+}
+
 export function namesForClassifier(scope: NetworkScope) {
   return scope.networkDb.agent.findMany({
     where: { isShown: true, status: "ONLINE", apiBaseUrl: { not: null } },

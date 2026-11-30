@@ -253,6 +253,7 @@ import {
   deleteProjectsByIdNewsletterIssuesByIssueId as coreDeleteProjectsByIdNewsletterIssuesByIssueId,
   deleteProjectsByIdNewsletterSendingDomain as coreDeleteProjectsByIdNewsletterSendingDomain,
   deleteProjectsByIdNewsletterSubscribersBySubscriberId as coreDeleteProjectsByIdNewsletterSubscribersBySubscriberId,
+  deleteProjectsByIdShare as coreDeleteProjectsByIdShare,
   deleteProjectsByIdSocialConnectionsByConnectionId as coreDeleteProjectsByIdSocialConnectionsByConnectionId,
   deleteProjectsByIdStar as coreDeleteProjectsByIdStar,
   deleteProjectsByIdTasksByTaskId as coreDeleteProjectsByIdTasksByTaskId,
@@ -371,6 +372,7 @@ import {
   getProjectsByIdNewsletterSendingDomain as coreGetProjectsByIdNewsletterSendingDomain,
   getProjectsByIdNewsletterSendingDomainDomainConnect as coreGetProjectsByIdNewsletterSendingDomainDomainConnect,
   getProjectsByIdNewsletterSubscribers as coreGetProjectsByIdNewsletterSubscribers,
+  getProjectsByIdShare as coreGetProjectsByIdShare,
   getProjectsByIdSocialConnections as coreGetProjectsByIdSocialConnections,
   getProjectsByIdSocialConnectionsByConnectionIdSubscription as coreGetProjectsByIdSocialConnectionsByConnectionIdSubscription,
   getProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes as coreGetProjectsByIdSocialConnectionsByConnectionIdSuggestedTimes,
@@ -599,6 +601,7 @@ import {
   putProjectsByIdDesignMd as corePutProjectsByIdDesignMd,
   putProjectsByIdNewsletter as corePutProjectsByIdNewsletter,
   putProjectsByIdNewsletterSendingDomain as corePutProjectsByIdNewsletterSendingDomain,
+  putProjectsByIdShare as corePutProjectsByIdShare,
   putProjectsByIdSocialQueueSlots as corePutProjectsByIdSocialQueueSlots,
   putTasksByIdShare as corePutTasksByIdShare,
   putTasksByIdWorkspace as corePutTasksByIdWorkspace,
@@ -3371,6 +3374,32 @@ export function createCoreClient(getClient: GetCoreClient) {
           path: { id },
         }),
       "Failed to show project",
+    );
+  }
+
+  /** The Project's client progress link, or null. */
+  async function getProjectShare(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) =>
+        coreGetProjectsByIdShare({ client, path: { id }, cache: "no-store" }),
+      "Failed to fetch project share",
+    );
+  }
+
+  async function putProjectShare(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) => corePutProjectsByIdShare({ client, path: { id } }),
+      "Failed to share project",
+    );
+  }
+
+  async function deleteProjectShare(id: string) {
+    return executeCoreOperation(
+      getClient,
+      (client) => coreDeleteProjectsByIdShare({ client, path: { id } }),
+      "Failed to stop project share",
     );
   }
 
@@ -7641,6 +7670,9 @@ export function createCoreClient(getClient: GetCoreClient) {
     unpinProject,
     getProjectHide,
     hideProject,
+    getProjectShare,
+    putProjectShare,
+    deleteProjectShare,
     showProject,
     getProjectsById,
     postProjectsByIdNewsletterIssuesDraftWithAi,

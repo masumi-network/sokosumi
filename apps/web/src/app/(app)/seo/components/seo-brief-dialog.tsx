@@ -80,7 +80,7 @@ export function SeoBriefDialog({
             </Button>
           </div>
         ) : (
-          <p role="status">{t("loading")}</p>
+          <p role="status">{t("brief.loading")}</p>
         )}
       </DialogContent>
     </Dialog>

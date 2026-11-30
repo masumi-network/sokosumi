@@ -118,6 +118,23 @@ describe("resolveCalendarPageQuery", () => {
     }
   });
 
+  it("opens the week on today in the selected timezone, not in UTC", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Saturday 11 PM in Los Angeles is already Sunday in UTC.
+    vi.setSystemTime(new Date("2026-11-29T07:00:00Z"));
+    try {
+      const result = resolveCalendarPageQuery(
+        undefined,
+        undefined,
+        "week",
+        "America/Los_Angeles",
+      );
+      expect(result.initialDate).toBe("2026-11-28");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops an unknown status filter", () => {
     const result = resolveCalendarPageQuery(undefined, "not-a-status");
 

@@ -660,6 +660,14 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       },
     },
   },
+  seo_audit_set_action_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      actionId: "action-1",
+      dismissed: true,
+    },
+  },
   seo_audit_review_action: {
     id: "00000000-0000-4000-8000-0000000000a1",
     body: {
@@ -797,6 +805,14 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       },
     },
   },
+  seo_project_set_action_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      actionId: "action-1",
+      dismissed: false,
+    },
+  },
   seo_project_review_action: {
     id: "00000000-0000-4000-8000-0000000000b1",
     body: {
@@ -883,6 +899,8 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     },
   },
   drive_delete_folder: { body: { scope: "me", folderPath: "drafts" } },
+  drive_transcript: { pathname: "drive/users/u/call.m4a" },
+  drive_transcribe: { body: { pathname: "drive/users/u/call.m4a" } },
   drive_move: {
     body: {
       scope: "me",

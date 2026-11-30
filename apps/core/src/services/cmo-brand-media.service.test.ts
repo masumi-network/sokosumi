@@ -16,6 +16,7 @@ vi.mock("@/services/cmo-brand-visual.service", () => ({
 const files = vi.hoisted(() => ({
   put: vi.fn(),
   list: vi.fn(),
+  head: vi.fn(),
   reserve: vi.fn(),
   activate: vi.fn(),
   updateFileMetadata: vi.fn(),
@@ -33,7 +34,11 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({ ...actual.getEnv(), BLOB_READ_WRITE_TOKEN: "t" }),
   };
 });
-vi.mock("@vercel/blob", () => ({ put: files.put, list: files.list }));
+vi.mock("@vercel/blob", () => ({
+  put: files.put,
+  list: files.list,
+  head: files.head,
+}));
 vi.mock("@vercel/functions", () => ({ waitUntil: vi.fn() }));
 vi.mock("@/lib/files/in-process-indexer", () => ({
   nudgeFileIndexing: vi.fn(),
@@ -128,7 +133,9 @@ import {
   cmoBrandMedia,
   cmoCompetitorPages,
   cmoOwnPages,
+  isNonSoftwareBrand,
   listCmoBrandPictures,
+  readCmoBrandLogo,
   scheduleCmoBrandMedia,
   scheduleMissingCmoBrandIndex,
 } from "./cmo-brand-media.service";
@@ -683,6 +690,82 @@ describe("the Project's brand research", () => {
     ]);
   });
 
+  it("prioritizes real photos ahead of website screenshots for non-software brands", async () => {
+    const restaurantBrain = brain({
+      summary: "Haus Hiltl is Zurich's vegetarian restaurant and buffet.",
+      products: ["Vegetarian buffet", "Catering"],
+    });
+    const coffeeBrain = brain({
+      summary:
+        "Blue Bottle Coffee roasts specialty whole-bean coffee for cafes and home brewers.",
+      products: ["Whole-bean coffee", "Cafe espresso"],
+    });
+    const saasBrain = brain({
+      summary:
+        "Cal.com is open-source scheduling software and booking API for teams.",
+      products: ["Scheduling API", "Team routing"],
+    });
+
+    expect(isNonSoftwareBrand(restaurantBrain)).toBe(true);
+    expect(isNonSoftwareBrand(coffeeBrain)).toBe(true);
+    expect(isNonSoftwareBrand(saasBrain)).toBe(false);
+
+    const forRestaurant = await listCmoBrandPictures("project-1", {
+      brain: restaurantBrain,
+    });
+    expect(
+      forRestaurant.map((picture) => [picture.fileId, picture.kind]),
+    ).toEqual([
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+    ]);
+
+    const forSaas = await listCmoBrandPictures("project-1", {
+      brain: saasBrain,
+    });
+    expect(forSaas.map((picture) => [picture.fileId, picture.kind])).toEqual([
+      ["f-home", "page"],
+      ["f-pricing", "page"],
+      ["f-plans", "section"],
+      ["f-plain-part", "section"],
+      ["f-new", "photo"],
+      ["f-plain", "photo"],
+    ]);
+
+    // Physical products sold to a software audience still rank photos first.
+    const workwearForDevs = brain({
+      summary: "We sew workwear for software developers.",
+      products: ["Handmade apparel", "Cotton jackets"],
+    });
+    expect(isNonSoftwareBrand(workwearForDevs)).toBe(true);
+    const workwearImages = await listCmoBrandPictures("project-1", {
+      brain: workwearForDevs,
+    });
+    expect(workwearImages[0]?.kind).toBe("photo");
+
+    // Vertical SaaS serving physical/local buyers still ranks screenshots first.
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "Booking platform for dental clinics.",
+          products: ["Online scheduling dashboard", "SMS reminders"],
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isNonSoftwareBrand(
+        brain({
+          summary: "POS app for restaurants and bakeries.",
+          products: ["Table POS system"],
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("shows CMO the pages read, their sections, competitors and pictures from the Project's files", async () => {
     const stamp = new Date("2026-10-27T10:00:00Z").getTime();
     const media = await cmoBrandMedia({
@@ -773,5 +856,24 @@ describe("the Project's brand research", () => {
       }),
     ).toBeNull();
     expect(files.list).not.toHaveBeenCalled();
+  });
+
+  it("returns the dark logo's fileId when research saved only logo-dark.png", async () => {
+    db.fileProjectLink.findMany.mockResolvedValue([
+      researchFile("f-dark-logo", "Logo/logo-dark.png"),
+    ]);
+    files.head.mockResolvedValue({ url: "https://blob.example/logo-dark.png" });
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(new Uint8Array([9, 8, 7])));
+    try {
+      const result = await readCmoBrandLogo("project-1");
+      expect(result.logo).toBeNull();
+      expect(result.dark).toEqual(new Uint8Array([9, 8, 7]));
+      expect(result.fileId).toBe("f-dark-logo");
+      expect(result.darkFileId).toBe("f-dark-logo");
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

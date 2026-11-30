@@ -5,7 +5,7 @@ import { SEO_MAX_PACKET_CHARS } from "@/schemas/seo-task-pages.schema";
 import {
   seoTaskPacket,
   validateSeoAnalysis,
-} from "./project-seo-operations.service";
+} from "./project-seo-analysis-request";
 
 const page = "https://example.test/page";
 const request = () =>
@@ -255,4 +255,30 @@ it("retains approved same-origin sitemap hints and refuses off-site or private i
     { ...base, kind: "page_check" as const, ...inputs },
   ])
     expect(() => validateSeoAnalysis(rejected, [page])).toThrow();
+});
+
+describe("explicit Light audit approval", () => {
+  const body = {
+    ...request(),
+    kind: "audit_lite",
+    keywords: [],
+    lightAudit: true,
+    analyses: ["page.inspect", "links.refresh"],
+  };
+  it("accepts only the owned-page and backlink scope", () => {
+    expect(requestSeoAnalysisSchema.safeParse(body).success).toBe(true);
+    for (const invalid of [
+      { kind: "links" },
+      { analyses: ["page.inspect"] },
+      { analyses: ["page.inspect", "page.inspect"] },
+      { analyses: ["page.inspect", "links.refresh", "keyword.refresh"] },
+      { keywords: ["shop"] },
+      { competitorUrls: ["https://other.example/"] },
+      { lightAudit: false },
+    ]) {
+      expect(
+        requestSeoAnalysisSchema.safeParse({ ...body, ...invalid }).success,
+      ).toBe(false);
+    }
+  });
 });

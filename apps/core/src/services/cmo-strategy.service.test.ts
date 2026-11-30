@@ -1,5 +1,8 @@
 import { Prisma } from "@sokosumi/database";
-import type { MarketingStrategyPlan } from "@sokosumi/soko-bot";
+import {
+  type MarketingStrategyPlan,
+  marketingStrategyPlanSchema,
+} from "@sokosumi/soko-bot";
 import {
   afterEach,
   beforeEach,
@@ -23,7 +26,7 @@ import {
   postCreateMany,
   postFindFirst,
   postFindMany,
-  postUpdate,
+  postUpdateMany,
   projectFindFirst,
   projectUpdate,
   referenceFindMany,
@@ -125,6 +128,8 @@ import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
   cmoPlanAnswerNote,
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
   fixCmoBrandSection,
   keepCalendarWork,
   pauseCmoCalendarEntry,
@@ -1102,7 +1107,7 @@ describe("saving versions", () => {
         "p1 has a picture and no style",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
     });
 
     it("refuses a reference another piece of the month already uses", async () => {
@@ -1139,7 +1144,7 @@ describe("saving versions", () => {
         "Describe the scene only",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
       // cmo-v8 saves it as before.
       await expect(save(styledVisual, false)).resolves.toBeDefined();
       await expect(
@@ -1201,6 +1206,9 @@ describe("saving versions", () => {
       {
         id: postId,
         status: "DRAFT",
+        provider: "linkedin",
+        text: "Customer story",
+        revision: 0,
         planning: { id: "a", title: "Customer story", format: "post" },
       },
     ]);
@@ -1242,14 +1250,15 @@ describe("saving versions", () => {
       { turnId: "turn-2", part: "pieces" },
     );
 
-    expect(postUpdate).toHaveBeenCalledWith({
-      where: { id: postId },
+    expect(postUpdateMany).toHaveBeenCalledWith({
+      where: { id: postId, marketingStrategyId: running.id, revision: 0 },
       data: {
         planning: {
           id: "a",
           title: "Customer story",
           format: "post",
           hook: "Ten minutes.",
+          textAuthored: true,
         },
         scheduledAt: new Date("2026-10-20T09:00:00Z"),
         text: "Written.",
@@ -1437,6 +1446,8 @@ describe("saving versions", () => {
       id,
       status: "DRAFT",
       provider,
+      text: video.title,
+      revision: 0,
       planning: { title: video.title, format: video.format, ...planning },
     });
 
@@ -1510,12 +1521,20 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-fb" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: "p-fb",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        }),
         data: expect.objectContaining({ status: "CANCELED" }),
       });
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({ videoOf: "tv", script }),
         }),
@@ -1550,8 +1569,12 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({
             videoOf: "tv",
@@ -1560,7 +1583,7 @@ describe("saving versions", () => {
           }),
         }),
       });
-      const planning = postUpdate.mock.lastCall?.[0]?.data.planning;
+      const planning = postUpdateMany.mock.lastCall?.[0]?.data.planning;
       expect(planning?.videoOf).toBe("tv");
       expect(planning).not.toHaveProperty("alsoOn");
     });
@@ -3110,6 +3133,223 @@ describe("withoutUnaskedAds", () => {
     } as MarketingStrategyPlan;
     expect(withoutUnaskedAds(yes)).toBe(yes);
   });
+
+  it("clamps budget, currency, and ad destinations on approved-strategy patches without fresh owner authorization", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+    });
+    sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
+    const baseAds = {
+      monthly: 500,
+      currency: "USD",
+      expect: "Visits",
+      without: "Organic",
+      setByOwner: false,
+    };
+    const approved = marketingStrategyPlanSchema.parse({
+      ...strategy,
+      ads: baseAds,
+      channels: [{ channel: "google_ads", cadence: "weekly" }],
+    });
+    const row = seedStrategy(approved, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+
+    // Expanding budget, changing currency, and adding an unapproved ad network without setByOwner: true is blocked.
+    const saved = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: { ...baseAds, monthly: 5000, currency: "GBP" },
+        channels: [
+          ...approved.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "changed-budget", part: "patch", baseVersionId: row.id },
+    );
+    const result = saved.plan as MarketingStrategyPlan;
+    expect(result.ads?.monthly).toBe(500);
+    expect(result.ads?.currency).toBe("USD");
+    expect(result.channels.map((c) => c.channel)).toEqual(["google_ads"]);
+
+    // Even when the approved base had setByOwner: true, a patch omitting ads cannot sneak in a new ad destination.
+    const approvedWithYes = marketingStrategyPlanSchema.parse({
+      ...approved,
+      ads: { ...baseAds, setByOwner: true },
+    });
+    const yesRow = seedStrategy(approvedWithYes, {
+      approvedAt: new Date("2026-10-02T09:00:00Z"),
+    });
+    const snuck = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        channels: [
+          ...approvedWithYes.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "snuck-destination", part: "patch", baseVersionId: yesRow.id },
+    );
+    const snuckPlan = snuck.plan as MarketingStrategyPlan;
+    expect(snuckPlan.ads?.monthly).toBe(500);
+    expect(snuckPlan.channels.map((c) => c.channel)).toEqual(["google_ads"]);
+
+    // A fresh owner authorization (setByOwner: true on this patch) allows expanding budget and destinations.
+    const authorized = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: { ...baseAds, monthly: 2000, setByOwner: true },
+        channels: [
+          ...approved.channels,
+          { channel: "meta_ads", cadence: "weekly" },
+        ],
+      },
+      { turnId: "fresh-ad-yes", part: "patch", baseVersionId: row.id },
+    );
+    const authorizedPlan = authorized.plan as MarketingStrategyPlan;
+    expect(authorizedPlan.ads?.monthly).toBe(2000);
+    expect(authorizedPlan.channels.map((c) => c.channel)).toEqual([
+      "google_ads",
+      "meta_ads",
+    ]);
+  });
+
+  it("preserves already-approved paid ads during mid-month patches while still blocking unasked ads on unapproved plans", async () => {
+    cusoFind.mockResolvedValue({
+      sokoBotId: "bot-1",
+      projectId: "project-1",
+      workspaceId: "workspace-1",
+    });
+    sokoBotFindUnique.mockResolvedValue({ versionId: "cmo-v5" });
+    const approvedWithAds: MarketingStrategyPlan =
+      marketingStrategyPlanSchema.parse({
+        ...strategy,
+        channels: [
+          { channel: "linkedin", cadence: "3 a week", role: "main" },
+          { channel: "google_ads", cadence: "2 ads this month", role: "side" },
+        ],
+        calendar: [
+          {
+            ...strategy.calendar[0]!,
+            id: "li-1",
+            channel: "linkedin",
+            format: "post",
+          },
+          {
+            ...strategy.calendar[0]!,
+            id: "ad-1",
+            channel: "google_ads",
+            format: "search_ad",
+            title: "Approved search ad",
+          },
+        ],
+        funnel: [
+          {
+            stage: "awareness",
+            name: "Hear",
+            goal: "Reach buyers",
+            channels: ["linkedin", "google_ads"],
+            metric: "Visits",
+            plays: [
+              { channel: "linkedin", what: "Posts", cadence: "3 a week" },
+              {
+                channel: "google_ads",
+                what: "Search ads",
+                cadence: "2 ads this month",
+              },
+            ],
+          },
+        ],
+        ads: {
+          monthly: 500,
+          currency: "USD",
+          expect: "Qualified clicks",
+          without: "Organic reach",
+          setByOwner: false,
+        },
+      });
+    const approvedRow = seedStrategy(approvedWithAds, {
+      approvedAt: new Date("2026-10-01T09:00:00Z"),
+    });
+
+    // Round 1 patch on the approved base preserves approved paid ads.
+    const round1 = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Updated summary mid-month" },
+      {
+        turnId: "turn-patch-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+      },
+    );
+    const round1Plan = round1.plan as MarketingStrategyPlan;
+    expect(round1Plan.ads?.monthly).toBe(500);
+    expect(round1Plan.channels.map((item) => item.channel)).toContain(
+      "google_ads",
+    );
+    expect(
+      round1Plan.calendar.find((item) => item.id === "ad-1")?.status,
+    ).not.toBe("skipped");
+
+    // Round 2 repair patch with baseVersionId + candidateId still preserves approved ads.
+    const round2 = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Repaired summary mid-month" },
+      {
+        turnId: "turn-patch-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+        candidateId: round1.id,
+      },
+    );
+    const round2Plan = round2.plan as MarketingStrategyPlan;
+    expect(round2Plan.ads?.monthly).toBe(500);
+    expect(round2Plan.channels.map((item) => item.channel)).toContain(
+      "google_ads",
+    );
+
+    // Explicitly zeroing monthly ads still strips paid ad channels via withoutUnpaidAds.
+    const pausedAds = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        ads: {
+          monthly: 0,
+          currency: "USD",
+          expect: "None",
+          without: "Organic only",
+          setByOwner: true,
+        },
+      },
+      {
+        turnId: "turn-pause-ads",
+        part: "patch",
+        baseVersionId: approvedRow.id,
+      },
+    );
+    const pausedPlan = pausedAds.plan as MarketingStrategyPlan;
+    expect(pausedPlan.channels.map((item) => item.channel)).not.toContain(
+      "google_ads",
+    );
+
+    // Unapproved base with setByOwner: false still strips unasked ads.
+    const unapprovedRow = seedStrategy(approvedWithAds, { approvedAt: null });
+    const unapprovedPatch = await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      { summary: "Draft tweak" },
+      {
+        turnId: "turn-draft-ads",
+        part: "patch",
+        baseVersionId: unapprovedRow.id,
+      },
+    );
+    const unapprovedPlan = unapprovedPatch.plan as MarketingStrategyPlan;
+    expect(unapprovedPlan.ads?.monthly).toBe(0);
+    expect(unapprovedPlan.channels.map((item) => item.channel)).not.toContain(
+      "google_ads",
+    );
+  });
 });
 
 describe("cmo-v22: the plan and examples before payment", () => {
@@ -3239,5 +3479,103 @@ describe("cmo-v22: the plan and examples before payment", () => {
       }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("cmoStrategyCalendarIncomplete", () => {
+  it("stays true when four weeks meet cadence but a funnel-promised video is still missing", () => {
+    const week = (index: number) =>
+      new Date(Date.UTC(2026, 9, 6 + index * 7)).toISOString().slice(0, 10);
+    const missingVideo = {
+      ...strategy,
+      pace: { level: "all_in" as const, why: "Top volume", perWeek: 2 },
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "1 a week",
+          role: "main" as const,
+          setByOwner: true,
+        },
+        {
+          channel: "instagram",
+          cadence: "1 a week",
+          role: "side" as const,
+          setByOwner: true,
+        },
+      ],
+      funnel: [
+        {
+          stage: "interest" as const,
+          goal: "Show proof",
+          channels: ["instagram"],
+          owner: "cuso" as const,
+          cusoDoes: "Shares weekly video moments",
+          plays: [
+            {
+              channel: "instagram",
+              what: "Moments, including weekly video",
+            },
+          ],
+          metric: "Saves",
+        },
+      ],
+      calendar: [0, 1, 2, 3].flatMap((n) => [
+        {
+          id: `l${n}`,
+          date: week(n),
+          channel: "linkedin",
+          format: "post",
+          title: `Note ${n}`,
+          status: "idea" as const,
+        },
+        {
+          id: `i${n}`,
+          date: week(n),
+          channel: "instagram",
+          format: "image",
+          title: `Picture ${n}`,
+          status: "idea" as const,
+        },
+      ]),
+    };
+
+    // Numeric shortfall is null, yet Core's finish turn still needs to add the promised video.
+    expect(cmoStrategyShortfall("cmo-v10", missingVideo)).toBeNull();
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", missingVideo)).toBe(true);
+
+    // Once a talking video goes out on Instagram (and top-volume/cadence hold), calendar writing finishes.
+    const withVideo = {
+      ...missingVideo,
+      calendar: [
+        ...missingVideo.calendar,
+        {
+          id: "v1",
+          date: week(1),
+          channel: "linkedin",
+          format: "talking_video",
+          alsoOn: ["instagram"],
+          title: "Weekly demo",
+          status: "idea" as const,
+        },
+      ],
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", withVideo)).toBe(false);
+  });
+
+  it("checks the minimum example post count for cmo-v22 example-only versions", () => {
+    const partialExamples = {
+      ...strategy,
+      calendar: strategy.calendar.slice(0, 2),
+      monthWriter: { state: "examples" as const, attempts: 0 },
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v22", partialExamples)).toBe(
+      true,
+    );
+    expect(
+      cmoStrategyCalendarIncomplete("cmo-v22", {
+        ...partialExamples,
+        calendar: strategy.calendar,
+      }),
+    ).toBe(false);
   });
 });

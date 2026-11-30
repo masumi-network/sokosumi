@@ -2206,7 +2206,8 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(createTaskEventTransactionMock).toHaveBeenCalled();
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith({
-      network: "Preprod",
+      scope: expect.objectContaining({ network: "mainnet" }),
+      deploymentNetwork: "Preprod",
       blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
       purchasePayload: expect.objectContaining({
         blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
@@ -2220,7 +2221,10 @@ describe("POST /{id}/events", () => {
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
@@ -2580,7 +2584,8 @@ describe("POST /{id}/events", () => {
     );
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        network: "Preprod",
+        scope: expect.objectContaining({ network: "mainnet" }),
+        deploymentNetwork: "Preprod",
         purchasePayload: expect.objectContaining({
           blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
           identifierFromPurchaser:
@@ -3078,7 +3083,10 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(publishTaskEventDataMock).toHaveBeenCalledTimes(1);
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
   });
 
   it("rejects masumiPayment together with credits", async () => {

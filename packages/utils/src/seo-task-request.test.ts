@@ -91,6 +91,23 @@ describe("hideSeoAuditRequest", () => {
     expect(hideSeoAuditRequest('seo_audit: {"version":1}')).toBeNull();
   });
 
+  it("shows the Light audit summary and keeps the settlement packet private", () => {
+    const summary = "Light audit of two pages.";
+    const request = seoTaskDescription(summary, "seo_job", {
+      ...packet,
+      kind: "audit_lite",
+      analyses: ["page.inspect", "links.refresh"],
+      lightAudit: true,
+      price: {
+        kind: "cost_plus",
+        version: 1,
+        minimumCredits: 150,
+        markupPercent: 50,
+      },
+    });
+    expect(hideSeoAuditRequest(request)).toBe(summary);
+  });
+
   it("hides a crawl continuation's price terms", () => {
     expect(
       hideSeoAuditRequest(

@@ -109,33 +109,6 @@ vi.mock("@/clients/masumi", async (load) => {
   };
 });
 
-// shortcut: the event's response read joins Transaction on the default client,
-// which has no Network table on the split layout until ticket 27. There this
-// reads the same event without that join; drop it when that read moves.
-vi.mock(
-  "@/routes/v1/tasks/[id]/events/map-created-event",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("@/routes/v1/tasks/[id]/events/map-created-event")
-      >();
-    if (!onSplitLayout) return actual;
-    const { mapTaskEvent } = await import("@/helpers/task");
-    const { taskEventApiInclude } = await import("@/types/task");
-    const { transaction: _joined, ...include } = taskEventApiInclude;
-    return {
-      mapCreatedTaskEventForResponse: (async (tx, eventId) =>
-        mapTaskEvent({
-          ...(await tx.taskEvent.findUniqueOrThrow({
-            where: { id: eventId },
-            include,
-          })),
-          transaction: null,
-        })) satisfies typeof actual.mapCreatedTaskEventForResponse,
-    };
-  },
-);
-
 const enabled =
   process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
   process.env.DATABASE_URL?.startsWith("postgres");
@@ -639,8 +612,13 @@ function spent(answer: Sent, network: NetworkName): string[] {
 const ONE_CREDIT = `-${convertCreditsToCents(1)}`;
 
 /** A credit cost of 1 credit per unit, removed with the fixture. */
-async function creditCost(loaded: Loaded, world: World, unit: string) {
-  const scope = loaded.createNetworkScope("mainnet");
+async function creditCost(
+  loaded: Loaded,
+  world: World,
+  unit: string,
+  network: "mainnet" | "preprod" = "mainnet",
+) {
+  const scope = loaded.createNetworkScope(network);
   const existing = await scope.networkDb.creditCost.findFirst({
     where: { unit },
   });
@@ -714,6 +692,27 @@ const PAY_TO = "0x1111111111111111111111111111111111111111";
 /** The managed wallet the fixture's node signs with. */
 const PAYER = privateKeyToAccount(`0x${"01".repeat(32)}`);
 
+/** A `sync_metadata` row set to `cursorId`, restored with the fixture. */
+async function syncMetadata(
+  loaded: Loaded,
+  world: World,
+  key: string,
+  cursorId: string,
+) {
+  const { prisma } = loaded;
+  const kept = await prisma.syncMetadata.findUnique({ where: { key } });
+  world.removals.push(() =>
+    kept
+      ? prisma.syncMetadata.update({ where: { key }, data: kept })
+      : prisma.syncMetadata.deleteMany({ where: { key } }),
+  );
+  await prisma.syncMetadata.upsert({
+    where: { key },
+    create: { key, cursorId, lastSyncedAt: new Date() },
+    update: { cursorId, lastSyncedAt: new Date() },
+  });
+}
+
 /**
  * A listed x402 Agent that asks 2 credits on the chain of the deployment's
  * `NETWORK`, buy-side ready, and the 402 it answers.
@@ -723,30 +722,22 @@ async function x402Agent(
   world: World,
   deploymentNetwork: "Mainnet" | "Preprod",
 ) {
-  const { prisma } = loaded;
   const { caip2Network, asset, name } = X402_CHAINS[deploymentNetwork];
   const db = world.networkDb("mainnet");
-  const key = "x402-buy-side-readiness";
-  const kept = await prisma.syncMetadata.findUnique({ where: { key } });
-  world.removals.push(() =>
-    kept
-      ? prisma.syncMetadata.update({ where: { key }, data: kept })
-      : prisma.syncMetadata.deleteMany({ where: { key } }),
+  await syncMetadata(
+    loaded,
+    world,
+    "x402-buy-side-readiness",
+    JSON.stringify([
+      {
+        caip2Network,
+        asset,
+        decimals: 6,
+        evmWalletId: "fixture-wallet",
+        evmWalletAddress: PAYER.address.toLowerCase(),
+      },
+    ]),
   );
-  const cursorId = JSON.stringify([
-    {
-      caip2Network,
-      asset,
-      decimals: 6,
-      evmWalletId: "fixture-wallet",
-      evmWalletAddress: PAYER.address.toLowerCase(),
-    },
-  ]);
-  await prisma.syncMetadata.upsert({
-    where: { key },
-    create: { key, cursorId, lastSyncedAt: new Date() },
-    update: { cursorId, lastSyncedAt: new Date() },
-  });
   await creditCost(loaded, world, `${caip2Network}/erc20:${asset}`);
   const ids = { agent: randomUUID(), pricing: randomUUID() };
   world.removals.push(async () => {
@@ -1300,11 +1291,10 @@ describe.runIf(enabled && onSplitLayout)(
       status: 422,
       body: { kind: "insufficient_balance" },
     };
-    // Preprod costs no credits: the charge is recorded at its price on
-    // Preprod's Transaction, and the event's write refuses it, because
-    // `taskEvent.transactionId` has a foreign key to Mainnet's Transaction
-    // (ticket 29). The request rolls back: nothing stays on either Network.
-    const crossingKey = { status: 500 };
+    // Every Preprod Task charge is refused before any side effect (29-3b),
+    // also with `taskEvent.transactionId`'s key to Mainnet's Transaction
+    // dropped in the test layout: nothing is written on either Network.
+    const preprodRefused = { status: 403, body: { kind: "network_mismatch" } };
 
     it(
       "routes authenticated registry browsing and refuses deferred Preprod payments before booking or sending",
@@ -1396,14 +1386,40 @@ describe.runIf(enabled && onSplitLayout)(
             expect(node.requests).toHaveLength(2);
             const before = await world.ledger();
             const id = randomUUID();
+            // Ticket 25: the hire is on the request's Network, no longer
+            // refused by it. An Agent Preprod's catalog does not hold is not
+            // found there, before any booking or send. Preprod is open: a
+            // paused one answers 503 before the catalog.
+            await creditCost(loaded, world, "lovelace", "preprod");
+            await syncMetadata(loaded, world, "network-pause:preprod", "open");
+            const hired = await loaded.app.request(
+              `${ORIGIN}/v1/agents/${id}/jobs`,
+              {
+                method: "POST",
+                headers: {
+                  ...preprod,
+                  authorization: `Bearer ${keys.preprod}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify(job),
+              },
+            );
+            expect(hired.status).toBe(404);
+            const refund = await loaded.app.request(
+              `${ORIGIN}/v1/jobs/${id}/refund`,
+              {
+                method: "POST",
+                headers: {
+                  ...preprod,
+                  authorization: `Bearer ${keys.preprod}`,
+                },
+              },
+            );
+            expect(refund.status).toBe(403);
+            expect(await refund.json()).toMatchObject({
+              message: "You can only access your own jobs",
+            });
             for (const [path, body, token, kind] of [
-              [`/v1/agents/${id}/jobs`, job, keys.preprod, "network_mismatch"],
-              [
-                `/v1/jobs/${id}/refund`,
-                undefined,
-                keys.preprod,
-                "network_mismatch",
-              ],
               [
                 `/v1/tasks/${task}/jobs`,
                 { ...job, agentId: id },
@@ -1497,12 +1513,13 @@ describe.runIf(enabled && onSplitLayout)(
           const node = stubMasumiSyncHttp();
           outside.useNode = true;
           try {
+            // The x402 payment still stops on the split layout (29-5).
             expectCoreLog(
               "error",
               "Kept a database schema mismatch out of Sentry",
-              2,
+              1,
             );
-            const before = await world.ledger();
+            const before = plain(world, await world.ledger()) as Sent["rows"];
             const claim = await send(
               loaded,
               world,
@@ -1517,9 +1534,44 @@ describe.runIf(enabled && onSplitLayout)(
               agent.pay("split-mainnet"),
               mainnet,
             );
-            expect([claim.status, x402.status]).toEqual([500, 500]);
-            expect(node.requests).toEqual([]);
-            expect(await world.ledger()).toEqual(before);
+            expect([claim.status, x402.status]).toEqual([201, 500]);
+            // One purchase on Mainnet's node, the claim's own Network.
+            expect(
+              node.requests.map((request) => [
+                request.method,
+                new URL(request.url).pathname,
+                request.credential,
+                JSON.parse(request.body ?? "{}").network,
+              ]),
+            ).toEqual([
+              ["POST", "/payment/purchase", "mainnet payment", "Mainnet"],
+            ]);
+            // The debit, its one consumption, the event and the claim, all on
+            // Mainnet; nothing on Preprod. The x402 request wrote nothing.
+            const [debit] = claim.rows.mainnet.transactions.slice(
+              before.mainnet.transactions.length,
+            );
+            expect(claim.rows).toEqual({
+              ...before,
+              mainnet: {
+                ...before.mainnet,
+                transactions: [
+                  ...before.mainnet.transactions,
+                  { amount: debit?.amount, _count: { creditConsumptions: 1 } },
+                ],
+                consumptions: [{ amount: String(-BigInt(debit?.amount ?? 0)) }],
+                claims: [
+                  {
+                    network: "Mainnet",
+                    status: "PURCHASED",
+                    blockchainIdentifier: "<split claim>",
+                  },
+                ],
+              },
+              events: [expect.objectContaining({ network: "mainnet" })],
+            });
+            expect(BigInt(debit?.amount ?? 0)).toBeLessThan(0n);
+            expect(plain(world, await world.ledger())).toEqual(claim.rows);
           } finally {
             outside.useNode = false;
             vi.unstubAllGlobals();
@@ -1538,10 +1590,10 @@ describe.runIf(enabled && onSplitLayout)(
       expect(answer.rows.events).toEqual([]);
     }
 
-    // A Preprod charge cannot commit here yet (`crossingKey`). So the proof is
-    // which Network the charge goes to: Preprod's rolls back and leaves
-    // Mainnet's credits untouched, and a Mainnet charge without Mainnet
-    // credits pauses the Task as out of credits.
+    // A Preprod charge is refused (`preprodRefused`). So the proof is which
+    // Network the charge goes to: Preprod's is refused and leaves Mainnet's
+    // credits untouched, and a Mainnet charge without Mainnet credits pauses
+    // the Task as out of credits.
     it(
       "charges a Task event's credits on the Network the request names, and only there",
       {
@@ -1559,6 +1611,12 @@ describe.runIf(enabled && onSplitLayout)(
             { preprod: 20 },
             true,
           );
+          await world.networkDb("mainnet").creditBucket.deleteMany({
+            where: { userId: onPreprod.id },
+          });
+          await world.networkDb("mainnet").transaction.deleteMany({
+            where: { userId: onPreprod.id },
+          });
           const charge = async (
             owner: { id: string; workspaceId: string },
             headers?: Record<string, string>,
@@ -1572,7 +1630,7 @@ describe.runIf(enabled && onSplitLayout)(
             );
 
           const namedPreprod = await charge(onMainnet, preprod);
-          expect(namedPreprod).toMatchObject(crossingKey);
+          expect(namedPreprod).toMatchObject(preprodRefused);
           expectNothingWritten(namedPreprod);
 
           for (const headers of [undefined, mainnet]) {
@@ -1630,7 +1688,7 @@ describe.runIf(enabled && onSplitLayout)(
           expectNothingWritten(inClosed);
 
           // The Organization's flag is on; its member needs none. The charge
-          // passes the access check and reaches the event (`crossingKey`).
+          // passes the access check and is refused after it (`preprodRefused`).
           const open = await world.organization(
             plain.id,
             { mainnet: 10 },
@@ -1643,7 +1701,7 @@ describe.runIf(enabled && onSplitLayout)(
             { credits: 1 },
             preprod,
           );
-          expect(inOpen).toMatchObject(crossingKey);
+          expect(inOpen).toMatchObject(preprodRefused);
           expectNothingWritten(inOpen);
         }),
     );

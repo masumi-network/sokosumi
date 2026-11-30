@@ -9,6 +9,7 @@ import type {
   ChatRoomMessageUnfurl,
   ChatRoomSokoBotParticipant,
 } from "@sokosumi/core-client";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
@@ -54,6 +55,7 @@ import {
   CoworkerLiveThought,
   CoworkerThoughtTrace,
 } from "@/app/chat/components/coworker-thought-ui";
+import { RoomMessageTaskLinkCards } from "@/app/chat/components/room-message-task-link-cards";
 import { useClampedOverflow } from "@/app/chat/hooks/use-clamped-overflow";
 import { useClientLocalCalendarReady } from "@/app/chat/hooks/use-client-local-calendar-ready";
 import { CHAT_SAVED_PATH } from "@/app/chat/utils/chat-route-base";
@@ -331,7 +333,6 @@ function MessageQuoteAttachmentThumb({
     case "image":
       return (
         <div className={thumbClassName} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={attachment.url}
             alt=""
@@ -506,7 +507,6 @@ function MessageUnfurlImage({
   const [loaded, setLoaded] = useState(size.width != null);
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={imageUrl}
       alt={t("imageAlt", { title })}
@@ -3112,7 +3112,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
-                      content={message.content}
+                      content={
+                        message.sender.type === "sokoBot"
+                          ? replyBesideCards(
+                              message.content,
+                              message.resultPreviews?.length ?? 0,
+                            )
+                          : message.content
+                      }
                       onSaveTranscript={
                         canEdit && onSaveTranscript
                           ? (transcript) =>
@@ -3158,6 +3165,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                         : undefined
                     }
                   />
+                  {/* A bot's own result cards already show its Tasks. */}
+                  {message.resultPreviews?.length ? null : (
+                    <RoomMessageTaskLinkCards content={message.content} />
+                  )}
                   <ResultPreviews
                     descriptors={message.resultPreviews ?? []}
                     source={{ roomId: message.roomId, messageId: message.id }}

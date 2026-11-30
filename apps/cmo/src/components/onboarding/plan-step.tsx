@@ -10,10 +10,11 @@ import {
   useState,
   useTransition,
 } from "react";
+import { useTabFallbackFocus } from "../../hooks/effects/use-tab-fallback-focus";
 import { AGENT_NAME } from "../../lib/agent";
 import { channelLabel } from "../../lib/calendar";
 import { changeIdeas } from "../../lib/change-ideas";
-import { channelInfo } from "../../lib/channels";
+import { channelInfo, formatMedia } from "../../lib/channels";
 import { calendarIsExamples, strategyApproved } from "../../lib/strategy";
 import { WriteNewStrategy } from "../app/write-new-strategy";
 import { ChannelIcon } from "../channel-icon";
@@ -27,9 +28,9 @@ import {
   Checklist,
   type ChecklistItem,
   EXAMPLE_PLANNING_PHASES,
+  INITIAL_PLANNING_PHASES,
   PLANNING_PHASES,
   useElapsed,
-  workChecklist,
   workNow,
 } from "./checklist";
 import { CusoScene } from "./cuso-scene";
@@ -37,6 +38,7 @@ import {
   MonthPanel,
   PlanPanel,
   type PlanTab,
+  planTabs,
   ResultsPanel,
   TABS,
 } from "./plan-tabs";
@@ -61,16 +63,94 @@ type FeedRow = Omit<Step, "at">;
 export function planTabAfterKey(
   event: Pick<KeyboardEvent<HTMLButtonElement>, "key">,
   index: number,
+  count = TABS.length,
 ): number | null {
+  if (count <= 0) return null;
   if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-    return (index + 1) % TABS.length;
+    return (index + 1) % count;
   }
   if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-    return (index - 1 + TABS.length) % TABS.length;
+    return (index - 1 + count) % count;
   }
   if (event.key === "Home") return 0;
-  if (event.key === "End") return TABS.length - 1;
+  if (event.key === "End") return count - 1;
   return null;
+}
+
+const DAY_MS = 86_400_000;
+/** Matches CMO_STRATEGY_EXAMPLES.min in packages/soko-bot. */
+const MIN_EXAMPLE_POSTS = 3;
+/** Matches Core's cmoCalendarWeeks >= 4 review gate. */
+const FULL_MONTH_WEEKS = 4;
+const PROMISES_VIDEO = /\b(videos?|shorts|reels?|clips?)\b/i;
+const VIDEO_ONLY_NETWORKS = ["youtube", "tiktok"];
+
+/** Weeks spanned by non-skipped calendar entries (0..4), matching Core's cmoCalendarWeeks. */
+function savedCalendarWeeks(calendar: Strategy["calendar"]): number {
+  const days = calendar
+    .filter((entry) => entry.status !== "skipped")
+    .map((entry) => Date.parse(entry.date))
+    .filter(Number.isFinite);
+  if (days.length === 0) return 0;
+  const span = (Math.max(...days) - Math.min(...days)) / DAY_MS;
+  return Math.min(FULL_MONTH_WEEKS, Math.floor(span / 7) + 1);
+}
+
+function goesOutOn(entry: Entry, network: string): boolean {
+  const key = network.toLowerCase();
+  return (
+    entry.channel.toLowerCase() === key ||
+    (entry.alsoOn ?? []).some((item) => item.toLowerCase() === key)
+  );
+}
+
+function isVideoEntry(entry: Entry): boolean {
+  return formatMedia(entry.channel, entry.format) === "video";
+}
+
+function hasMissingFunnelVideo(
+  strategy: Strategy,
+  live: readonly Entry[],
+): boolean {
+  const planned = new Set(
+    strategy.channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  const videoOn = (key: string) =>
+    live.some((entry) => isVideoEntry(entry) && goesOutOn(entry, key));
+  for (const stage of strategy.funnel ?? []) {
+    for (const play of stage.plays ?? []) {
+      const key = play.channel.toLowerCase();
+      if (planned.has(key) && PROMISES_VIDEO.test(play.what) && !videoOn(key)) {
+        return true;
+      }
+    }
+  }
+  return VIDEO_ONLY_NETWORKS.some((key) => planned.has(key) && !videoOn(key));
+}
+
+/**
+ * Whether the strategy's calendar holds enough saved coverage to move past
+ * writing into final checks. Prefers Core's authoritative
+ * `strategyCalendarIncomplete` flag (which uses `cmoPromiseGaps` and the bot's
+ * version rules, catching missing weeks, shortfalls, and missing funnel-promised
+ * videos during finish turns), falling back to calendar inspection when absent.
+ */
+function calendarComplete(
+  strategy: Strategy | null,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
+): boolean {
+  if (!strategy) return false;
+  const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
+  if (live.length === 0) return false;
+  if (calendarIncomplete === true) return false;
+  if (calendarIncomplete === false) return true;
+  if (calendarIsExamples(strategy)) {
+    return live.length >= MIN_EXAMPLE_POSTS;
+  }
+  if (strategyShort) return false;
+  if (savedCalendarWeeks(live) < FULL_MONTH_WEEKS) return false;
+  return !hasMissingFunnelVideo(strategy, live);
 }
 
 /**
@@ -82,6 +162,8 @@ export function planningRows(
   steps: Step[],
   strategy: Strategy | null,
   running: boolean,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): FeedRow[] {
   const rows: FeedRow[] = steps.filter((step) => step.kind !== "strategy");
   if (strategy) {
@@ -121,7 +203,11 @@ export function planningRows(
       kind: "strategy",
       label: !strategy
         ? "Choosing your idea, channels and pillars"
-        : "Writing four weeks, day by day",
+        : calendarComplete(strategy, strategyShort, calendarIncomplete)
+          ? "Checking the strategy against your brand"
+          : calendarIsExamples(strategy)
+            ? "Writing example posts"
+            : "Writing four weeks, day by day",
       url: null,
       status: "running",
     });
@@ -129,25 +215,56 @@ export function planningRows(
   return rows;
 }
 
+function hasStrategyCore(strategy: Strategy | null): boolean {
+  if (!strategy) return false;
+  return (
+    strategy.channels.length > 0 ||
+    strategy.pillars.length > 0 ||
+    (strategy.funnel?.length ?? 0) > 0 ||
+    strategy.summary.trim().length > 0
+  );
+}
+
 /**
- * The planning checklist. Once the plan's idea and channels are saved, Cuso
- * is on the calendar, whatever steps Core has reported so far; the checklist
- * then agrees with the feed below it.
+ * The planning checklist, strictly forward-only from real Core tool calls and
+ * saved strategy fields: channels reviewed -> core strategy saved -> expected
+ * calendar coverage saved -> final checks until the turn finishes.
  */
 export function planningChecklist(
   steps: Step[],
   strategy: Strategy | null,
   running: boolean,
+  strategyShort: CmoOverview["strategyShort"] = null,
+  calendarIncomplete?: boolean,
 ): ChecklistItem[] {
-  const phases =
-    strategy && calendarIsExamples(strategy)
+  const phases = !strategy
+    ? INITIAL_PLANNING_PHASES
+    : calendarIsExamples(strategy)
       ? EXAMPLE_PLANNING_PHASES
       : PLANNING_PHASES;
-  const items = workChecklist(steps, phases, running);
-  if (!running || !strategy) return items;
-  return items.map((item, at) => ({
-    ...item,
-    state: at === items.length - 1 ? "working" : "done",
+  const hasCalendarDone = calendarComplete(
+    strategy,
+    strategyShort,
+    calendarIncomplete,
+  );
+  const hasCore =
+    hasCalendarDone ||
+    Boolean(strategy && strategy.calendar.length > 0) ||
+    hasStrategyCore(strategy);
+  const hasStrategyStep = steps.some((step) => step.kind === "strategy");
+  const channelsDone =
+    hasCore ||
+    hasStrategyStep ||
+    steps.some((step) => step.kind === "other" && step.status === "done");
+  const completed = hasCalendarDone ? 3 : hasCore ? 2 : channelsDone ? 1 : 0;
+  return phases.map((phase, index) => ({
+    label: phase.label,
+    state:
+      index < completed
+        ? "done"
+        : index === completed && running
+          ? "working"
+          : "next",
   }));
 }
 
@@ -249,11 +366,19 @@ function Planning({
   const noCredits = !running && overview.billing.availableCredits <= 0;
   const elapsed = useElapsed(work?.startedAt, running);
   const steps = work?.kind === "strategy" ? work.steps : [];
-  const rows = planningRows(steps, overview.strategy ?? null, running);
+  const rows = planningRows(
+    steps,
+    overview.strategy ?? null,
+    running,
+    overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
+  );
   const checklist = planningChecklist(
     steps,
     overview.strategy ?? null,
     running,
+    overview.strategyShort ?? null,
+    overview.strategyCalendarIncomplete,
   );
   return (
     <section className="ob-wait">
@@ -279,9 +404,11 @@ function Planning({
         ) : (
           <p className="muted">
             {running
-              ? overview.strategy && calendarIsExamples(overview.strategy)
-                ? `Your plan and a few example posts. This takes a few minutes.`
-                : `Every post and ad ${AGENT_NAME} will make, and when. This takes a few minutes.`
+              ? overview.strategy
+                ? calendarIsExamples(overview.strategy)
+                  ? `Your plan and a few example posts. This takes a few minutes.`
+                  : `Every post and ad ${AGENT_NAME} will make, and when. This takes a few minutes.`
+                : `Your strategy and first posts. This takes a few minutes.`
               : `Nothing was lost. Try again and I start over.`}
           </p>
         )}
@@ -417,11 +544,30 @@ export function PlanReview({
   skip = null,
 }: PlanReviewProps) {
   const strategy = overview.strategy as Strategy;
+  const tabs = planTabs(strategy);
   const [tab, selectTab] = useState<PlanTab>("plan");
+  const [tabFallbackCount, setTabFallbackCount] = useState(0);
+  const tabAvailable = tabs.some((candidate) => candidate.id === tab);
+  const activeTab: PlanTab = tabAvailable ? tab : "plan";
+  if (!tabAvailable) {
+    // Commit the fallback so restoring "Your month" later keeps "Your funnel" selected.
+    selectTab("plan");
+    setTabFallbackCount((count) => count + 1);
+  }
   // The plan's detail, folded until asked for. On the app's Strategy page
   // the plan is the page, so it starts open.
   const [full, setFull] = useState(readOnly);
   const fullHead = useRef<HTMLHeadingElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+  const tabPanelRef = useRef<HTMLDivElement>(null);
+  const fallbackTabRef = useRef<HTMLButtonElement>(null);
+  useTabFallbackFocus({
+    fallbackCount: tabFallbackCount,
+    enabled: full,
+    tabListRef,
+    panelRef: tabPanelRef,
+    fallbackTabRef,
+  });
   const [open, setOpen] = useState<Entry | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -809,7 +955,7 @@ export function PlanReview({
             >
               <span>The full strategy</span>
               <span className="ob-small">
-                {TABS.map((candidate) => candidate.label).join(" · ")}
+                {tabs.map((candidate) => candidate.label).join(" · ")}
               </span>
             </button>
           </h2>
@@ -823,25 +969,30 @@ export function PlanReview({
               animate={{ height: full ? "auto" : 0, opacity: full ? 1 : 0 }}
               transition={{ type: "spring", bounce: 0, duration: 0.5 }}
             >
-              <div className="ob-tabs" role="tablist" aria-label="Strategy">
-                {TABS.map((candidate, index) => (
+              <div
+                ref={tabListRef}
+                className="ob-tabs"
+                role="tablist"
+                aria-label="Strategy"
+              >
+                {tabs.map((candidate, index) => (
                   <button
                     key={candidate.id}
+                    ref={candidate.id === "plan" ? fallbackTabRef : undefined}
                     type="button"
                     role="tab"
                     id={`ob-tab-${candidate.id}`}
-                    aria-selected={tab === candidate.id}
+                    aria-selected={activeTab === candidate.id}
                     aria-controls={`ob-tabpanel-${candidate.id}`}
-                    tabIndex={tab === candidate.id ? 0 : -1}
+                    tabIndex={activeTab === candidate.id ? 0 : -1}
                     onClick={() => selectTab(candidate.id)}
                     onKeyDown={(event) => {
-                      const next = planTabAfterKey(event, index);
+                      const next = planTabAfterKey(event, index, tabs.length);
                       if (next === null) return;
                       event.preventDefault();
-                      selectTab(TABS[next]!.id);
-                      document
-                        .getElementById(`ob-tab-${TABS[next]!.id}`)
-                        ?.focus();
+                      const nextTab = tabs[next]!;
+                      selectTab(nextTab.id);
+                      document.getElementById(`ob-tab-${nextTab.id}`)?.focus();
                     }}
                   >
                     {candidate.label}
@@ -849,12 +1000,13 @@ export function PlanReview({
                 ))}
               </div>
               <div
+                ref={tabPanelRef}
                 className="ob-tabpanel"
                 role="tabpanel"
-                id={`ob-tabpanel-${tab}`}
-                aria-labelledby={`ob-tab-${tab}`}
+                id={`ob-tabpanel-${activeTab}`}
+                aria-labelledby={`ob-tab-${activeTab}`}
               >
-                {tab === "plan" ? (
+                {activeTab === "plan" ? (
                   <PlanPanel
                     overview={overview}
                     strategy={strategy}
@@ -865,7 +1017,7 @@ export function PlanReview({
                             send(label ?? text, () => onRequest(text))
                     }
                   />
-                ) : tab === "month" ? (
+                ) : activeTab === "month" ? (
                   <MonthPanel
                     strategy={strategy}
                     onOpen={setOpen}

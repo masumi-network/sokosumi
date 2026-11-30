@@ -25,6 +25,7 @@
  * notice, which the charge decides, runs.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   configureSqlTables,
@@ -122,10 +123,49 @@ const PRICE = sokoBotUsageCents(COST_USD_MICROS, true);
 const CHECK_CREDITS = 3;
 const CHECK_PRICE = convertCreditsToCents(CHECK_CREDITS);
 
+const BASE_PATH = fileURLToPath(
+  new URL("./soko-bot-usage-spend.base.json", import.meta.url),
+);
 const { expectAsOnBase } = baseFile(
-  fileURLToPath(new URL("./soko-bot-usage-spend.base.json", import.meta.url)),
+  BASE_PATH,
   process.env.RECORD_SOKO_BOT_USAGE_SPEND_BASE === "true",
 );
+
+/**
+ * `expectedNow` for a stale Preprod turn (30-3, Carbon, PR 2 round 3): its
+ * settlement enqueues the outbox as a failed Mainnet turn's does, so before
+ * its commit it sends what `origin/main` sent for one, the expired turn of
+ * "a person, an empty wallet": the turn's read, the delivery's upsert and
+ * the nudge's release, on this turn.
+ */
+function withAFailedTurnsOutbox(transactions: Statement[][]): Statement[][] {
+  const failed = (
+    JSON.parse(readFileSync(BASE_PATH, "utf8"))["a person, an empty wallet"]
+      .statements.transactions[0] as Statement[]
+  ).slice(15, 20);
+  if (
+    !/"soko_bot_turn"/.test(failed[0]?.sql ?? "") ||
+    !/^UPDATE "public"\."soko_bot_nudge"/.test(failed[4]?.sql ?? "")
+  ) {
+    throw new Error("Not the outbox statements origin/main recorded");
+  }
+  const outbox = failed.map((statement) => ({
+    ...statement,
+    values: statement.values.map((value) =>
+      value === "<turn empty>" ? "<turn stale Preprod>" : value,
+    ),
+  }));
+  return transactions.map((transaction) => {
+    const commit = transaction.findIndex(({ sql }) => sql === "COMMIT");
+    return commit < 0
+      ? transaction
+      : [
+          ...transaction.slice(0, commit),
+          ...outbox,
+          ...transaction.slice(commit),
+        ];
+  });
+}
 
 const mainnet = () => createNetworkScope("mainnet").networkDb;
 
@@ -896,6 +936,12 @@ describe.skipIf(!enabled)(
           const payer = await person("Preprod wallet owner", [
             { name: "crossing", cents: PRICE / 2n, expiresInDays: 30 },
           ]);
+          // The asker's access is decided at admission (30-3); settlement of an
+          // admitted turn does not check it again.
+          await prisma.user.update({
+            where: { id: payer.memberId },
+            data: { preprodEnabled: true },
+          });
           const id = await turn(payer, "admitted", "preprod");
           await prisma.sokoBotTurn.update({
             where: { id },
@@ -1142,6 +1188,8 @@ describe.skipIf(!enabled)(
         expectAsOnBase(
           "a person, a stale Preprod turn",
           await observe(payer, () => plane().finishStaleTurn(turnId)),
+          undefined,
+          withAFailedTurnsOutbox,
         );
       },
       CASE_TIMEOUT,

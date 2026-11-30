@@ -204,21 +204,25 @@ export function cusoStatus(overview: CmoOverview): string {
 }
 
 /**
- * Running is steady: thinking while the month is made, reading while
- * research runs, reporting for a day after a report is filed, else done.
+ * Running is steady: reading (active working pose) while research or month
+ * planning/generation runs, thinking for other turns, reporting for a day
+ * after a report is filed, else done.
  */
 export function cusoPose(
   overview: CmoOverview,
   now: Date = new Date(),
 ): CusoPose {
   const state = cusoState(overview);
+  const generatingMonth =
+    overview.production.state === "planning" ||
+    overview.production.state === "running" ||
+    overview.production.state === "starting";
+  if ((state === "running" || state === "working") && generatingMonth) {
+    return "reading";
+  }
   if (state !== "running") return STATE_POSE[state];
   if (overview.work?.kind === "research") return "reading";
-  if (
-    overview.production.state === "running" ||
-    overview.production.state === "planning" ||
-    overview.work?.status === "running"
-  ) {
+  if (overview.work?.status === "running") {
     return "thinking";
   }
   const filed = overview.updates.some(

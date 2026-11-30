@@ -13,7 +13,7 @@ export const jobEventRepository = {
   async createJobEventForJobId(
     jobId: string,
     data: CreateJobEventData,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobEvent">,
   ): Promise<JobEvent> {
     return await tx.jobEvent.create({
       data: {
@@ -31,7 +31,7 @@ export const jobEventRepository = {
 
   async getLatestJobEventByJobId(
     jobId: string,
-    tx: Prisma.TransactionClient,
+    tx: Pick<Prisma.TransactionClient, "jobEvent">,
   ): Promise<JobEvent | null> {
     return await tx.jobEvent.findFirst({
       where: { jobId },

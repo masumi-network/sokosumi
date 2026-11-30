@@ -39,7 +39,10 @@ import { setSeoAuditArchivedAction } from "@/lib/actions/seo/set-audit-archived"
 import { cn } from "@/lib/utils";
 import { seoAuditHref, seoIndexHref, seoProjectHref } from "../seo-href";
 import { SeoAuditForm } from "./seo-audit-form";
-import { SeoAuditOnboarding } from "./seo-audit-onboarding";
+import {
+  SEO_ONBOARDING_TITLE_ID,
+  SeoAuditOnboarding,
+} from "./seo-audit-onboarding";
 import { type SeoAuditLastCheck, seoAuditCheckState } from "./seo-audit-status";
 import { SeoDate } from "./seo-shared";
 import { useCreateSeoAudit } from "./use-create-seo-audit";
@@ -76,6 +79,8 @@ export function SeoAuditIndex({
     { projectId, archived, cursor, searching },
   );
   const hasAudits = audits.length > 0 || Boolean(nextCursor);
+  // The first run has one heading, beside the list menu; the card explains what to enter.
+  const onboarding = !archived && !hasAudits && !searching && !cursor;
   const form = useCreateSeoAudit(projectId, !archived && addOpen && hasAudits);
   const [pending, startRestore] = useTransition();
   const [restoreId, setRestoreId] = useState<string | null>(null);
@@ -90,7 +95,7 @@ export function SeoAuditIndex({
       try {
         const result = await setSeoAuditArchivedAction({
           auditId: audit.id,
-          projectId: audit.projectId,
+          projectId,
           archived: false,
         });
         if (!result.ok) {
@@ -112,12 +117,20 @@ export function SeoAuditIndex({
     <div className="space-y-6">
       <div className="@container/page-toolbar flex flex-wrap items-center justify-between gap-3">
         <h2
-          id={SAVED_AUDITS_TITLE_ID}
+          id={onboarding ? SEO_ONBOARDING_TITLE_ID : SAVED_AUDITS_TITLE_ID}
           className="text-xl font-semibold sm:flex-1"
         >
-          {t(archived ? "audits.archived" : "audits.saved")}
+          {onboarding
+            ? t(
+                projectId
+                  ? "audits.onboarding.titleProject"
+                  : "audits.onboarding.title",
+              )
+            : t(archived ? "audits.archived" : "audits.saved")}
         </h2>
-        <PageSearchActions>
+        {/* On a phone the buttons sit beside the heading when they fit; the full-width group
+            left the heading alone on a row of its own above them. */}
+        <PageSearchActions className="@max-md/page-toolbar:w-auto">
           {searchField}
           {!archived && hasAudits ? (
             <>
@@ -172,15 +185,20 @@ export function SeoAuditIndex({
                   <SearchCheck className="size-5 shrink-0" aria-hidden />
                   <div className="min-w-0 flex-1 space-y-2">
                     <h3 className="font-medium break-words">{audit.name}</h3>
-                    <p className="text-muted-foreground text-sm">
-                      {t("pages.count", { count: audit.pageCount })}
-                    </p>
-                    <p className="text-muted-foreground text-xs">
-                      {t("audits.created")} <SeoDate value={audit.createdAt} />
-                    </p>
+                    {/* The newest check leads: it is why the reader comes back to an audit. */}
                     {audit.lastCheck ? (
                       <SeoAuditCheckStatus check={audit.lastCheck} />
                     ) : null}
+                    <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
+                      <span>
+                        {t("pages.count", { count: audit.pageCount })}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <span>
+                        {t("audits.created")}{" "}
+                        <SeoDate value={audit.createdAt} />
+                      </span>
+                    </p>
                   </div>
                 </>
               );
@@ -215,7 +233,7 @@ export function SeoAuditIndex({
                     </div>
                   ) : (
                     <Link
-                      href={seoAuditHref(audit.id, audit.projectId)}
+                      href={seoAuditHref(audit.id, projectId)}
                       className={cn(
                         HOLDER_ITEM_CLASS,
                         HOLDER_ITEM_HOVER_CLASS,
@@ -311,7 +329,7 @@ function SeoAuditCheckStatus({ check }: { check: SeoAuditLastCheck }) {
     );
   }
   return (
-    <p className="text-muted-foreground text-xs">
+    <p className="text-sm">
       {t("audits.lastCheck", { kind: t(`analysis.${check.kind}`) })}{" "}
       <SeoDate value={check.updatedAt} />
     </p>

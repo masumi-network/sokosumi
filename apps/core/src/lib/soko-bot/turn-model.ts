@@ -1,4 +1,8 @@
-import type { SokoBotVersion, TurnClassification } from "@sokosumi/soko-bot";
+import {
+  CMO_PRODUCTION_TURN_PREFIX,
+  type SokoBotVersion,
+  type TurnClassification,
+} from "@sokosumi/soko-bot";
 import {
   cmoStrategyStepTurn,
   STRATEGY_TURN_PREFIX,
@@ -15,7 +19,20 @@ export type TurnModelReason =
   | "background_run"
   | "orchestration"
   | "complex"
-  | "complex_thread";
+  | "complex_thread"
+  | "owner_chat"
+  | "post_rewrite";
+
+/**
+ * Whether `clientTurnId` is a CMO month-review rewrite run (single or chunked:
+ * `cmo:production:<botId>:<approvedAtMs>:review:<ready>` or `…:<chunk>`).
+ */
+export function isCmoMonthReviewRewriteTurn(clientTurnId: string): boolean {
+  return (
+    clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+    /:review:\d+(?::\d+)?$/.test(clientTurnId)
+  );
+}
 
 const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
   "orchestration",
@@ -38,12 +55,20 @@ export const COMPLEX_THREAD_WINDOW_MS = 30 * 60_000;
 export const MIN_REFERS_TO_EARLIER = 0.7;
 
 export interface TurnModelInput {
-  version: Pick<SokoBotVersion, "model" | "strongModel">;
+  version: Pick<
+    SokoBotVersion,
+    "model" | "strongModel" | "profile" | "strongOwnerChat" | "strongPostWriter"
+  >;
   clientTurnId: string;
   /** Core wrote the turn's route itself: a rhythm, a sync or a CMO step. */
   preset: boolean;
   /** Set for a run another turn started (`start_background_run`, CMO production). */
   background: boolean;
+  /**
+   * Direct top-level human CHAT turn (not preset, background, schedule/event/
+   * ingest, bot-to-bot, or a teammate on a personal bot).
+   */
+  ownerChat?: boolean;
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
   previous: { modelReason: string | null; createdAt: Date } | null;
@@ -76,6 +101,12 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
   // (owner, 2026-11-21). Sol passed all 11 strategy cases, Luna 7.
   if (input.clientTurnId.startsWith(STRATEGY_TURN_PREFIX)) return "strategy";
   if (
+    input.version.profile === "cmo" &&
+    input.version.strongPostWriter === true &&
+    isCmoMonthReviewRewriteTurn(input.clientTurnId)
+  )
+    return "post_rewrite";
+  if (
     input.background &&
     input.clientTurnId.startsWith(BACKGROUND_RUN_CLIENT_TURN_PREFIX)
   )
@@ -99,21 +130,42 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
       COMPLEX_THREAD_WINDOW_MS
   )
     return "complex_thread";
+  if (
+    input.version.strongOwnerChat === true &&
+    input.ownerChat === true &&
+    !input.background
+  )
+    return "owner_chat";
   return null;
 }
 
 const LIGHT_COMPLEXITY: ReadonlySet<string> = new Set(["SIMPLE", "NORMAL"]);
 
 /**
- * Provider options for how hard the model thinks: low for a chat turn Jev
- * reads as simple or normal on the version's own model. Every other turn
- * keeps the provider's default (medium).
+ * Provider options for how hard the model thinks: medium for opted-in
+ * `strongPostWriter` CMO month-review rewrites on `strongModel`, low for a
+ * chat turn Jev reads as simple or normal on the version's own model. Every
+ * other turn keeps the provider's default (medium).
  */
 export function turnReasoningEffortOptions(input: {
-  version: Pick<SokoBotVersion, "model">;
+  version: Pick<
+    SokoBotVersion,
+    "model" | "strongModel" | "profile" | "strongPostWriter"
+  >;
   model: string;
   complexity: string | undefined;
-}): { openai: { reasoningEffort: "low" } } | Record<string, never> {
+  clientTurnId?: string | null;
+}): { openai: { reasoningEffort: "low" | "medium" } } | Record<string, never> {
+  if (
+    input.version.profile === "cmo" &&
+    input.version.strongPostWriter === true &&
+    input.version.strongModel &&
+    input.model === input.version.strongModel &&
+    input.clientTurnId &&
+    isCmoMonthReviewRewriteTurn(input.clientTurnId)
+  ) {
+    return { openai: { reasoningEffort: "medium" } };
+  }
   return input.model === input.version.model &&
     input.complexity !== undefined &&
     LIGHT_COMPLEXITY.has(input.complexity)

@@ -2,6 +2,7 @@ import { gateway, generateText, Output } from "ai";
 import sharp from "sharp";
 import { z } from "zod";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { flattenSurfaceColor } from "@/lib/image-studio/brand-overlay";
 import {
   localChatGptPlanEnabled,
   localChatGptPlanModel,
@@ -70,10 +71,12 @@ const BRAND_PICTURES = `
 Images after the reference (and the logo, when given) are the brand's own pictures (its site, a screen, its product), which the picture was told to show inside the style. Words, numbers and the brand's own logo that stand in them may appear in the picture as part of that page, screen or product: they do not count against headlineCorrect, are not extraMarks and are not garbled when they read as in the brand's picture. The brand's picture may sit in a plain browser frame (a light bar with three dots) that Core placed: the frame is not an alteration, and a page shown smaller inside it, or only its top part (its first screen), is unchanged. Every other rule stays.`;
 
 async function jpeg(bytes: Uint8Array): Promise<Buffer> {
-  // A logo is often a transparent PNG; flattened, it is not black on black.
+  // A logo is often a transparent PNG; pick dark charcoal for white logos and
+  // white for dark logos so neither disappears when flattened to JPEG.
+  const background = await flattenSurfaceColor(bytes);
   return sharp(bytes)
     .rotate()
-    .flatten({ background: "#ffffff" })
+    .flatten({ background })
     .resize(CHECK_PX, CHECK_PX, { fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85 })
     .toBuffer();

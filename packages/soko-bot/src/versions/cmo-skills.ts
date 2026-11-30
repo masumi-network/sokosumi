@@ -9,8 +9,10 @@ import {
 import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
+import { CMO_READ_LINKS } from "./cmo-read-links-skill.js";
 import {
   EVERY_NETWORK_STRATEGY_SKILL,
   everyNetworkStrategy,
@@ -42,7 +44,11 @@ import {
   CMO_SITE_PAGES,
   cmoV20Strategy,
 } from "./cmo-v20-skills.js";
-import { CMO_INDUSTRY, cmoV21Strategy } from "./cmo-v21-skills.js";
+import {
+  CMO_INDUSTRY,
+  cmoArchetypeStrategy,
+  cmoV21Strategy,
+} from "./cmo-v21-skills.js";
 import { cmoV22Strategy } from "./cmo-v22-skills.js";
 import { CMO_CONTEXT_ON_DEMAND } from "./cmo-v23-skills.js";
 import { CMO_TOOL_HIGHLIGHTS } from "./cmo-v24-skills.js";
@@ -734,6 +740,39 @@ const claims = claimsStrategy(everyNetwork);
 const seo = SKILLS.find((skill) => skill.id === "cmo-seo");
 if (!seo) throw new Error("cmo-seo is missing");
 
+/**
+ * Upgraded parallel Brand Brain research skill (new versioned identity so
+ * frozen `cmo-brand-brain-groups` remains immutable): broadens review channels
+ * (Google Maps, PDPs, GitHub/HN) and keeps competitor-category observations
+ * strictly separate from the brand's own `voiceOfCustomer`.
+ */
+export const CMO_BRAND_BRAIN_GROUPS_V2_SKILL = "cmo-brand-brain-groups-v2";
+
+const GROUP_BRIEFS_V2: Record<string, string> = {
+  ...GROUP_BRIEFS,
+  reviews: `Up to 5 searches and 2 page reads. Search where its customers write reviews: software and developer tools on g2.com, capterra.com, trustpilot.com, reddit.com, producthunt.com, github.com and news.ycombinator.com; restaurants, hotels, shops and local services on Google Maps reviews, tripadvisor.com, yelp.com, trustpilot.com, thefork.com and reddit.com; consumer and e-commerce products on trustpilot.com, reddit.com, amazon.com and the site's own product-page reviews. Ask what customers say about the business first; verify the business name and location or domain so you never mix in another brand. When direct brand reviews are thin (for example a brand-new launch), also search what buyers complain about or praise in the two closest competitors' reviews and community threads to capture real buyer pains, triggers and objections for this market. Copy customers' exact words as you read: a quote is a customer's only when a customer wrote it (a review, a forum post, a testimonial with a name or a company); the business's own headlines and taglines never are. Keep competitor-category observations out of voiceOfCustomer: place buyer pains, triggers or objections drawn from competitors' reviews in profile.problems or profile.competition with explicit competitor attribution so only quotes about this business enter voiceOfCustomer. Look for named customers, case studies, awards and trust signals.
+Hand over: up to 12 customer quotes about this business, copied word for word, each tagged pain, trigger, outcome or objection, with its sourceUrl (a quote you cannot link stays out); any competitor-category buyer observations labeled clearly by competitor for profile.problems or profile.competition (never voiceOfCustomer); the named customers; the recurring praise and complaints; and the awards and trust signals.`,
+};
+
+const BRAND_BRAIN_GROUP_RESEARCH_V2 = BRAND_BRAIN_GROUP_RESEARCH.replace(
+  CMO_RESEARCH_GROUPS.map(
+    (group) =>
+      `### ${group.label}\nSections: ${group.sections.join(", ")}. ${GROUP_BRIEFS[group.key]}`,
+  ).join("\n\n"),
+  CMO_RESEARCH_GROUPS.map(
+    (group) =>
+      `### ${group.label}\nSections: ${group.sections.join(", ")}. ${GROUP_BRIEFS_V2[group.key]}`,
+  ).join("\n\n"),
+);
+
+const BRAND_BRAIN_GROUPS_V2: SokoBotSkill = {
+  id: CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
+  name: "Brand Brain",
+  description:
+    "Learns the business in six research parts at once (website, buyers, competitors, social accounts, reviews, news), with broader review channels and separate competitor buyer evidence.",
+  content: `${BRAND_BRAIN_INTRO}${BRAND_BRAIN_GROUP_RESEARCH_V2}${BRAND_BRAIN_SECTIONS}${BRAND_BRAIN_GROUP_SAVING}${BRAND_BRAIN_ESSENTIALS}`,
+};
+
 const v21Strategy = cmoV21Strategy(
   cmoV20Strategy(
     stageSpreadStrategy(
@@ -741,9 +780,11 @@ const v21Strategy = cmoV21Strategy(
     ),
   ),
 );
+const v22Strategy = cmoV22Strategy(v21Strategy);
 
 export const CMO_SKILLS: readonly SokoBotSkill[] = [
   ...SKILLS,
+  BRAND_BRAIN_GROUPS_V2,
   productionWithStyles(production),
   batched,
   varied,
@@ -763,13 +804,16 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
     ),
   ),
   v21Strategy,
-  cmoV22Strategy(v21Strategy),
+  v22Strategy,
+  cmoArchetypeStrategy(v22Strategy),
   seoPlain(seoReports(seo)),
   CMO_MONTH_POINTS,
   CMO_SITE_PAGES,
   CMO_INDUSTRY,
   CMO_CONTEXT_ON_DEMAND,
   CMO_STRATEGY_STEP,
+  CMO_APPLY_CHANGES,
+  CMO_READ_LINKS,
   CMO_PLAYBOOKS,
   CMO_TOOL_HIGHLIGHTS,
   CMO_VIDEO_SHAPES,

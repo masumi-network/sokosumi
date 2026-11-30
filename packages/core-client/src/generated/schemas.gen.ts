@@ -7915,9 +7915,16 @@ export const EvalRunSchema = {
         models: {
             type: 'object',
             additionalProperties: {
-                type: [
-                    'string',
-                    'null'
+                anyOf: [
+                    {
+                        type: 'string'
+                    },
+                    {
+                        type: 'boolean'
+                    },
+                    {
+                        type: 'null'
+                    }
                 ]
             }
         }
@@ -20584,6 +20591,57 @@ export const MoveDriveItemRequestSchema = {
     ]
 } as const;
 
+export const DriveFileExistingTranscriptSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        pathname: {
+            type: 'string'
+        },
+        sizeBytes: {
+            type: [
+                'integer',
+                'null'
+            ]
+        },
+        contentRevision: {
+            type: 'integer'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'pathname',
+        'sizeBytes',
+        'contentRevision'
+    ]
+} as const;
+
+export const DriveFileTranscriptSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string'
+        },
+        name: {
+            type: 'string'
+        },
+        pathname: {
+            type: 'string'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'pathname'
+    ]
+} as const;
+
 export const RenameDriveFileRequestSchema = {
     type: 'object',
     properties: {
@@ -31758,6 +31816,15 @@ export const BrandBrainSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -34049,6 +34116,15 @@ export const BrandBrainRequestSchema = {
                 },
                 promiseByOwner: {
                     type: 'boolean'
+                },
+                supersededQuestionIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        minLength: 1,
+                        maxLength: 40
+                    },
+                    maxItems: 12
                 }
             },
             required: [
@@ -36690,6 +36766,14 @@ export const MarketingStrategySchema = {
                                     type: 'string',
                                     maxLength: 40
                                 },
+                                candidateDigest: {
+                                    type: 'string',
+                                    maxLength: 64
+                                },
+                                actorUserId: {
+                                    type: 'string',
+                                    maxLength: 64
+                                },
                                 state: {
                                     type: 'string',
                                     enum: [
@@ -36759,9 +36843,20 @@ export const MarketingStrategySchema = {
                                                         ],
                                                         maxLength: 40
                                                     },
+                                                    timezone: {
+                                                        type: [
+                                                            'string',
+                                                            'null'
+                                                        ],
+                                                        maxLength: 80
+                                                    },
                                                     text: {
                                                         type: 'string',
                                                         maxLength: 10000
+                                                    },
+                                                    media: {
+                                                        type: 'string',
+                                                        maxLength: 40000
                                                     },
                                                     planning: {
                                                         type: [
@@ -36777,6 +36872,27 @@ export const MarketingStrategySchema = {
                                                         ],
                                                         maxLength: 64
                                                     },
+                                                    scheduledByUserId: {
+                                                        type: [
+                                                            'string',
+                                                            'null'
+                                                        ],
+                                                        maxLength: 64
+                                                    },
+                                                    scheduledByCoworkerId: {
+                                                        type: [
+                                                            'string',
+                                                            'null'
+                                                        ],
+                                                        maxLength: 64
+                                                    },
+                                                    nextAttemptAt: {
+                                                        type: [
+                                                            'string',
+                                                            'null'
+                                                        ],
+                                                        maxLength: 40
+                                                    },
                                                     revision: {
                                                         type: 'integer'
                                                     }
@@ -36789,6 +36905,179 @@ export const MarketingStrategySchema = {
                                                     'socialConnectionId',
                                                     'revision'
                                                 ]
+                                            },
+                                            targetScheduledAt: {
+                                                type: [
+                                                    'string',
+                                                    'null'
+                                                ],
+                                                maxLength: 40
+                                            },
+                                            copyPriors: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        media: {
+                                                            type: 'string',
+                                                            maxLength: 40000
+                                                        },
+                                                        planning: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 20000
+                                                        },
+                                                        scheduledByUserId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        scheduledByCoworkerId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'status',
+                                                        'media',
+                                                        'planning',
+                                                        'scheduledByUserId',
+                                                        'scheduledByCoworkerId',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 20
+                                            },
+                                            quotePriors: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        scheduledAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        targetScheduledAt: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'scheduledAt',
+                                                        'targetScheduledAt',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
+                                            },
+                                            flaggedQuotePriors: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'status',
+                                                        'nextAttemptAt',
+                                                        'lastError',
+                                                        'needsAttentionReason',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
                                             },
                                             state: {
                                                 type: 'string',
@@ -36817,11 +37106,293 @@ export const MarketingStrategySchema = {
                                                             'null'
                                                         ],
                                                         maxLength: 64
+                                                    },
+                                                    createdRevision: {
+                                                        type: [
+                                                            'integer',
+                                                            'null'
+                                                        ]
+                                                    },
+                                                    copies: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                prior: {
+                                                                    type: 'object',
+                                                                    properties: {
+                                                                        status: {
+                                                                            type: 'string',
+                                                                            maxLength: 40
+                                                                        },
+                                                                        media: {
+                                                                            type: 'string',
+                                                                            maxLength: 40000
+                                                                        },
+                                                                        planning: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 20000
+                                                                        },
+                                                                        scheduledByUserId: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 64
+                                                                        },
+                                                                        scheduledByCoworkerId: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 64
+                                                                        },
+                                                                        nextAttemptAt: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 40
+                                                                        },
+                                                                        lastError: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 4000
+                                                                        },
+                                                                        needsAttentionReason: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 400
+                                                                        },
+                                                                        revision: {
+                                                                            type: 'integer'
+                                                                        }
+                                                                    },
+                                                                    required: [
+                                                                        'status',
+                                                                        'media',
+                                                                        'planning',
+                                                                        'scheduledByUserId',
+                                                                        'scheduledByCoworkerId',
+                                                                        'nextAttemptAt',
+                                                                        'revision'
+                                                                    ]
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'prior',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 20
+                                                    },
+                                                    quotes: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                prior: {
+                                                                    type: 'object',
+                                                                    properties: {
+                                                                        scheduledAt: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 40
+                                                                        },
+                                                                        targetScheduledAt: {
+                                                                            type: 'string',
+                                                                            maxLength: 40
+                                                                        },
+                                                                        nextAttemptAt: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 40
+                                                                        },
+                                                                        revision: {
+                                                                            type: 'integer'
+                                                                        }
+                                                                    },
+                                                                    required: [
+                                                                        'scheduledAt',
+                                                                        'targetScheduledAt',
+                                                                        'nextAttemptAt',
+                                                                        'revision'
+                                                                    ]
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'prior',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 50
+                                                    },
+                                                    flaggedQuotes: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                prior: {
+                                                                    type: 'object',
+                                                                    properties: {
+                                                                        status: {
+                                                                            type: 'string',
+                                                                            maxLength: 40
+                                                                        },
+                                                                        nextAttemptAt: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 40
+                                                                        },
+                                                                        lastError: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 4000
+                                                                        },
+                                                                        needsAttentionReason: {
+                                                                            type: [
+                                                                                'string',
+                                                                                'null'
+                                                                            ],
+                                                                            maxLength: 400
+                                                                        },
+                                                                        revision: {
+                                                                            type: 'integer'
+                                                                        }
+                                                                    },
+                                                                    required: [
+                                                                        'status',
+                                                                        'nextAttemptAt',
+                                                                        'lastError',
+                                                                        'needsAttentionReason',
+                                                                        'revision'
+                                                                    ]
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'prior',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 50
                                                     }
                                                 },
                                                 required: [
                                                     'revision',
                                                     'postId'
+                                                ]
+                                            },
+                                            undone: {
+                                                type: 'object',
+                                                properties: {
+                                                    revision: {
+                                                        type: [
+                                                            'integer',
+                                                            'null'
+                                                        ]
+                                                    },
+                                                    copies: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 20
+                                                    },
+                                                    quotes: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 50
+                                                    },
+                                                    flaggedQuotes: {
+                                                        type: 'array',
+                                                        items: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                postId: {
+                                                                    type: 'string',
+                                                                    maxLength: 64
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'postId',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        maxItems: 50
+                                                    }
+                                                },
+                                                required: [
+                                                    'revision'
                                                 ]
                                             }
                                         },
@@ -38903,6 +39474,14 @@ export const MarketingStrategyRequestSchema = {
                             type: 'string',
                             maxLength: 40
                         },
+                        candidateDigest: {
+                            type: 'string',
+                            maxLength: 64
+                        },
+                        actorUserId: {
+                            type: 'string',
+                            maxLength: 64
+                        },
                         state: {
                             type: 'string',
                             enum: [
@@ -38972,9 +39551,20 @@ export const MarketingStrategyRequestSchema = {
                                                 ],
                                                 maxLength: 40
                                             },
+                                            timezone: {
+                                                type: [
+                                                    'string',
+                                                    'null'
+                                                ],
+                                                maxLength: 80
+                                            },
                                             text: {
                                                 type: 'string',
                                                 maxLength: 10000
+                                            },
+                                            media: {
+                                                type: 'string',
+                                                maxLength: 40000
                                             },
                                             planning: {
                                                 type: [
@@ -38990,6 +39580,27 @@ export const MarketingStrategyRequestSchema = {
                                                 ],
                                                 maxLength: 64
                                             },
+                                            scheduledByUserId: {
+                                                type: [
+                                                    'string',
+                                                    'null'
+                                                ],
+                                                maxLength: 64
+                                            },
+                                            scheduledByCoworkerId: {
+                                                type: [
+                                                    'string',
+                                                    'null'
+                                                ],
+                                                maxLength: 64
+                                            },
+                                            nextAttemptAt: {
+                                                type: [
+                                                    'string',
+                                                    'null'
+                                                ],
+                                                maxLength: 40
+                                            },
                                             revision: {
                                                 type: 'integer'
                                             }
@@ -39002,6 +39613,179 @@ export const MarketingStrategyRequestSchema = {
                                             'socialConnectionId',
                                             'revision'
                                         ]
+                                    },
+                                    targetScheduledAt: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 40
+                                    },
+                                    copyPriors: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                status: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                media: {
+                                                    type: 'string',
+                                                    maxLength: 40000
+                                                },
+                                                planning: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 20000
+                                                },
+                                                scheduledByUserId: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 64
+                                                },
+                                                scheduledByCoworkerId: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 64
+                                                },
+                                                nextAttemptAt: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 40
+                                                },
+                                                lastError: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 4000
+                                                },
+                                                needsAttentionReason: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 400
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'status',
+                                                'media',
+                                                'planning',
+                                                'scheduledByUserId',
+                                                'scheduledByCoworkerId',
+                                                'nextAttemptAt',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 20
+                                    },
+                                    quotePriors: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                scheduledAt: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 40
+                                                },
+                                                targetScheduledAt: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                nextAttemptAt: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 40
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'scheduledAt',
+                                                'targetScheduledAt',
+                                                'nextAttemptAt',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    flaggedQuotePriors: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                status: {
+                                                    type: 'string',
+                                                    maxLength: 40
+                                                },
+                                                nextAttemptAt: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 40
+                                                },
+                                                lastError: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 4000
+                                                },
+                                                needsAttentionReason: {
+                                                    type: [
+                                                        'string',
+                                                        'null'
+                                                    ],
+                                                    maxLength: 400
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'status',
+                                                'nextAttemptAt',
+                                                'lastError',
+                                                'needsAttentionReason',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
                                     },
                                     state: {
                                         type: 'string',
@@ -39030,11 +39814,293 @@ export const MarketingStrategyRequestSchema = {
                                                     'null'
                                                 ],
                                                 maxLength: 64
+                                            },
+                                            createdRevision: {
+                                                type: [
+                                                    'integer',
+                                                    'null'
+                                                ]
+                                            },
+                                            copies: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        prior: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                status: {
+                                                                    type: 'string',
+                                                                    maxLength: 40
+                                                                },
+                                                                media: {
+                                                                    type: 'string',
+                                                                    maxLength: 40000
+                                                                },
+                                                                planning: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 20000
+                                                                },
+                                                                scheduledByUserId: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 64
+                                                                },
+                                                                scheduledByCoworkerId: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 64
+                                                                },
+                                                                nextAttemptAt: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 40
+                                                                },
+                                                                lastError: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 4000
+                                                                },
+                                                                needsAttentionReason: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 400
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'status',
+                                                                'media',
+                                                                'planning',
+                                                                'scheduledByUserId',
+                                                                'scheduledByCoworkerId',
+                                                                'nextAttemptAt',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'prior',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 20
+                                            },
+                                            quotes: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        prior: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                scheduledAt: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 40
+                                                                },
+                                                                targetScheduledAt: {
+                                                                    type: 'string',
+                                                                    maxLength: 40
+                                                                },
+                                                                nextAttemptAt: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 40
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'scheduledAt',
+                                                                'targetScheduledAt',
+                                                                'nextAttemptAt',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'prior',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
+                                            },
+                                            flaggedQuotes: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        prior: {
+                                                            type: 'object',
+                                                            properties: {
+                                                                status: {
+                                                                    type: 'string',
+                                                                    maxLength: 40
+                                                                },
+                                                                nextAttemptAt: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 40
+                                                                },
+                                                                lastError: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 4000
+                                                                },
+                                                                needsAttentionReason: {
+                                                                    type: [
+                                                                        'string',
+                                                                        'null'
+                                                                    ],
+                                                                    maxLength: 400
+                                                                },
+                                                                revision: {
+                                                                    type: 'integer'
+                                                                }
+                                                            },
+                                                            required: [
+                                                                'status',
+                                                                'nextAttemptAt',
+                                                                'lastError',
+                                                                'needsAttentionReason',
+                                                                'revision'
+                                                            ]
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'prior',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
                                             }
                                         },
                                         required: [
                                             'revision',
                                             'postId'
+                                        ]
+                                    },
+                                    undone: {
+                                        type: 'object',
+                                        properties: {
+                                            revision: {
+                                                type: [
+                                                    'integer',
+                                                    'null'
+                                                ]
+                                            },
+                                            copies: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 20
+                                            },
+                                            quotes: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
+                                            },
+                                            flaggedQuotes: {
+                                                type: 'array',
+                                                items: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        postId: {
+                                                            type: 'string',
+                                                            maxLength: 64
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'postId',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                maxItems: 50
+                                            }
+                                        },
+                                        required: [
+                                            'revision'
                                         ]
                                     }
                                 },
@@ -40399,6 +41465,46 @@ export const ProjectCloseRecoveryRequestSchema = {
         'operationId',
         'expectedProjectRevision',
         'reason'
+    ]
+} as const;
+
+export const ProjectShareSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            example: 'share_123'
+        },
+        token: {
+            type: 'string',
+            example: 'public-share-token'
+        },
+        allowSearchIndexing: {
+            type: 'boolean',
+            example: true
+        },
+        createdAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        projectId: {
+            type: 'string',
+            example: 'prj_123'
+        }
+    },
+    required: [
+        'id',
+        'token',
+        'allowSearchIndexing',
+        'createdAt',
+        'updatedAt',
+        'projectId'
     ]
 } as const;
 
@@ -45693,6 +46799,9 @@ export const SocialPostSchema = {
                 },
                 applyCreateOpId: {
                     type: 'string'
+                },
+                textAuthored: {
+                    type: 'boolean'
                 }
             },
             required: [
@@ -53106,6 +54215,9 @@ export const ProjectSeoActionSchema = {
                 }
             ]
         },
+        dismissed: {
+            type: 'boolean'
+        },
         taskId: {
             type: [
                 'string',
@@ -56257,6 +57369,64 @@ export const ProjectSeoRunDiffSchema = {
                 moveCount: {
                     type: 'integer',
                     minimum: 0
+                },
+                pageLinks: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            pageUrl: {
+                                type: 'string',
+                                format: 'uri'
+                            },
+                            backlinks: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    from: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    to: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'from',
+                                    'to'
+                                ]
+                            },
+                            referringDomains: {
+                                type: [
+                                    'object',
+                                    'null'
+                                ],
+                                properties: {
+                                    from: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    },
+                                    to: {
+                                        type: 'integer',
+                                        minimum: 0
+                                    }
+                                },
+                                required: [
+                                    'from',
+                                    'to'
+                                ]
+                            }
+                        },
+                        required: [
+                            'pageUrl',
+                            'backlinks',
+                            'referringDomains'
+                        ]
+                    },
+                    maxItems: 10
                 }
             },
             required: [
@@ -57011,6 +58181,13 @@ export const RequestProjectSeoAnalysisRequestSchema = {
             minItems: 1,
             maxItems: 3
         },
+        lightAudit: {
+            type: 'boolean',
+            enum: [
+                true
+            ],
+            description: 'Approve a Light audit from 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.'
+        },
         maxProviderCalls: {
             type: 'integer',
             minimum: 0,
@@ -57421,6 +58598,30 @@ export const AcknowledgeProjectSeoReviewRequestSchema = {
         'kind',
         'baselineObservationId',
         'observationId'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SetProjectSeoActionDismissedRequestSchema = {
+    type: 'object',
+    properties: {
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        actionId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 200
+        },
+        dismissed: {
+            type: 'boolean'
+        }
+    },
+    required: [
+        'observationId',
+        'actionId',
+        'dismissed'
     ],
     additionalProperties: false
 } as const;
@@ -61471,13 +62672,17 @@ export const PublicSharedResourceResponseSchema = {
         },
         {
             $ref: '#/components/schemas/PublicSharedTaskResource'
+        },
+        {
+            $ref: '#/components/schemas/PublicSharedProjectResource'
         }
     ],
     discriminator: {
         propertyName: 'kind',
         mapping: {
             job: '#/components/schemas/PublicSharedJobResource',
-            task: '#/components/schemas/PublicSharedTaskResource'
+            task: '#/components/schemas/PublicSharedTaskResource',
+            project: '#/components/schemas/PublicSharedProjectResource'
         }
     }
 } as const;
@@ -61863,6 +63068,100 @@ export const PublicSharedTaskFileSchema = {
         'mimeType',
         'size',
         'createdAt'
+    ]
+} as const;
+
+export const PublicSharedProjectResourceSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'project'
+            ]
+        },
+        project: {
+            $ref: '#/components/schemas/PublicSharedProject'
+        },
+        share: {
+            $ref: '#/components/schemas/ProjectShare'
+        }
+    },
+    required: [
+        'kind',
+        'project',
+        'share'
+    ]
+} as const;
+
+export const PublicSharedProjectSchema = {
+    type: 'object',
+    properties: {
+        name: {
+            type: 'string',
+            example: 'Spring launch'
+        },
+        taskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Every public, unarchived Task in the Project. `tasks` lists at most the first 500.',
+            example: 12
+        },
+        doneTaskCount: {
+            type: 'integer',
+            minimum: 0,
+            description: 'Of those, the Completed and Canceled ones.',
+            example: 5
+        },
+        tasks: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/PublicSharedProjectTask'
+            }
+        }
+    },
+    required: [
+        'name',
+        'taskCount',
+        'doneTaskCount',
+        'tasks'
+    ]
+} as const;
+
+export const PublicSharedProjectTaskSchema = {
+    type: 'object',
+    properties: {
+        id: {
+            type: 'string',
+            example: 'tsk_123'
+        },
+        name: {
+            type: 'string',
+            example: 'Homepage copy'
+        },
+        status: {
+            $ref: '#/components/schemas/TaskStatus'
+        },
+        dueOn: {
+            type: [
+                'string',
+                'null'
+            ],
+            pattern: '^\\d{4}-\\d{2}-\\d{2}$',
+            example: '2026-12-04'
+        },
+        updatedAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        }
+    },
+    required: [
+        'id',
+        'name',
+        'status',
+        'dueOn',
+        'updatedAt'
     ]
 } as const;
 
@@ -64297,6 +65596,15 @@ export const CmoOverviewSchema = {
                         },
                         promiseByOwner: {
                             type: 'boolean'
+                        },
+                        supersededQuestionIds: {
+                            type: 'array',
+                            items: {
+                                type: 'string',
+                                minLength: 1,
+                                maxLength: 40
+                            },
+                            maxItems: 12
                         }
                     },
                     required: [
@@ -64381,6 +65689,10 @@ export const CmoOverviewSchema = {
                 }
             ],
             description: 'Set while the newest draft does not hold what it promises: fewer pieces than its own pace and cadences, or no video where its funnel or a video network promises one (after Cuso\'s finish turns). Approving it is refused (409); the owner asks for a new strategy instead. `promised` equals `planned` when only a video is missing.'
+        },
+        strategyCalendarIncomplete: {
+            type: 'boolean',
+            description: 'True while the newest unapproved draft still has remaining calendar writing work (missing weeks, shortfalls, funnel-promised videos, or fewer than the minimum example posts).'
         },
         approvedStrategy: {
             anyOf: [
@@ -67123,6 +68435,14 @@ export const CmoPlanSchema = {
                     type: 'string',
                     maxLength: 40
                 },
+                candidateDigest: {
+                    type: 'string',
+                    maxLength: 64
+                },
+                actorUserId: {
+                    type: 'string',
+                    maxLength: 64
+                },
                 state: {
                     type: 'string',
                     enum: [
@@ -67192,9 +68512,20 @@ export const CmoPlanSchema = {
                                         ],
                                         maxLength: 40
                                     },
+                                    timezone: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 80
+                                    },
                                     text: {
                                         type: 'string',
                                         maxLength: 10000
+                                    },
+                                    media: {
+                                        type: 'string',
+                                        maxLength: 40000
                                     },
                                     planning: {
                                         type: [
@@ -67210,6 +68541,27 @@ export const CmoPlanSchema = {
                                         ],
                                         maxLength: 64
                                     },
+                                    scheduledByUserId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    scheduledByCoworkerId: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 64
+                                    },
+                                    nextAttemptAt: {
+                                        type: [
+                                            'string',
+                                            'null'
+                                        ],
+                                        maxLength: 40
+                                    },
                                     revision: {
                                         type: 'integer'
                                     }
@@ -67222,6 +68574,179 @@ export const CmoPlanSchema = {
                                     'socialConnectionId',
                                     'revision'
                                 ]
+                            },
+                            targetScheduledAt: {
+                                type: [
+                                    'string',
+                                    'null'
+                                ],
+                                maxLength: 40
+                            },
+                            copyPriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        media: {
+                                            type: 'string',
+                                            maxLength: 40000
+                                        },
+                                        planning: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 20000
+                                        },
+                                        scheduledByUserId: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 64
+                                        },
+                                        scheduledByCoworkerId: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 64
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        lastError: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 4000
+                                        },
+                                        needsAttentionReason: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 400
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'status',
+                                        'media',
+                                        'planning',
+                                        'scheduledByUserId',
+                                        'scheduledByCoworkerId',
+                                        'nextAttemptAt',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 20
+                            },
+                            quotePriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        scheduledAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        targetScheduledAt: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'scheduledAt',
+                                        'targetScheduledAt',
+                                        'nextAttemptAt',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 50
+                            },
+                            flaggedQuotePriors: {
+                                type: 'array',
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        postId: {
+                                            type: 'string',
+                                            maxLength: 64
+                                        },
+                                        status: {
+                                            type: 'string',
+                                            maxLength: 40
+                                        },
+                                        nextAttemptAt: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 40
+                                        },
+                                        lastError: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 4000
+                                        },
+                                        needsAttentionReason: {
+                                            type: [
+                                                'string',
+                                                'null'
+                                            ],
+                                            maxLength: 400
+                                        },
+                                        revision: {
+                                            type: 'integer'
+                                        }
+                                    },
+                                    required: [
+                                        'postId',
+                                        'status',
+                                        'nextAttemptAt',
+                                        'lastError',
+                                        'needsAttentionReason',
+                                        'revision'
+                                    ]
+                                },
+                                maxItems: 50
                             },
                             state: {
                                 type: 'string',
@@ -67250,11 +68775,293 @@ export const CmoPlanSchema = {
                                             'null'
                                         ],
                                         maxLength: 64
+                                    },
+                                    createdRevision: {
+                                        type: [
+                                            'integer',
+                                            'null'
+                                        ]
+                                    },
+                                    copies: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        media: {
+                                                            type: 'string',
+                                                            maxLength: 40000
+                                                        },
+                                                        planning: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 20000
+                                                        },
+                                                        scheduledByUserId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        scheduledByCoworkerId: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 64
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'status',
+                                                        'media',
+                                                        'planning',
+                                                        'scheduledByUserId',
+                                                        'scheduledByCoworkerId',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 20
+                                    },
+                                    quotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        scheduledAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        targetScheduledAt: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'scheduledAt',
+                                                        'targetScheduledAt',
+                                                        'nextAttemptAt',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    flaggedQuotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                prior: {
+                                                    type: 'object',
+                                                    properties: {
+                                                        status: {
+                                                            type: 'string',
+                                                            maxLength: 40
+                                                        },
+                                                        nextAttemptAt: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 40
+                                                        },
+                                                        lastError: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 4000
+                                                        },
+                                                        needsAttentionReason: {
+                                                            type: [
+                                                                'string',
+                                                                'null'
+                                                            ],
+                                                            maxLength: 400
+                                                        },
+                                                        revision: {
+                                                            type: 'integer'
+                                                        }
+                                                    },
+                                                    required: [
+                                                        'status',
+                                                        'nextAttemptAt',
+                                                        'lastError',
+                                                        'needsAttentionReason',
+                                                        'revision'
+                                                    ]
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'prior',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
                                     }
                                 },
                                 required: [
                                     'revision',
                                     'postId'
+                                ]
+                            },
+                            undone: {
+                                type: 'object',
+                                properties: {
+                                    revision: {
+                                        type: [
+                                            'integer',
+                                            'null'
+                                        ]
+                                    },
+                                    copies: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 20
+                                    },
+                                    quotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    },
+                                    flaggedQuotes: {
+                                        type: 'array',
+                                        items: {
+                                            type: 'object',
+                                            properties: {
+                                                postId: {
+                                                    type: 'string',
+                                                    maxLength: 64
+                                                },
+                                                revision: {
+                                                    type: 'integer'
+                                                }
+                                            },
+                                            required: [
+                                                'postId',
+                                                'revision'
+                                            ]
+                                        },
+                                        maxItems: 50
+                                    }
+                                },
+                                required: [
+                                    'revision'
                                 ]
                             }
                         },
@@ -76108,7 +77915,7 @@ export const MasumiPaymentSchema = {
                     amount: {
                         type: 'string',
                         minLength: 1,
-                        maxLength: 25,
+                        maxLength: 19,
                         pattern: '^\\d+$',
                         example: '470000000000'
                     },

@@ -2,7 +2,7 @@
 
 import type { CmoOverview, CmoSubscriptionPlan } from "@sokosumi/core-client";
 import { Loader2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { AGENT_NAME } from "../../lib/agent";
 import type { BrandBrain } from "../../lib/brand-sections";
 import {
@@ -304,6 +304,11 @@ export type ConnectChannel = (
   provider: Provider,
 ) => Promise<{ url: string | null; error: string | null }>;
 
+/** Disconnects a connected social account and returns the refreshed overview. */
+export type DisconnectChannel = (
+  socialConnectionId: string,
+) => Promise<{ overview: CmoOverview | null; error: string | null }>;
+
 /** Networks where one sign-in reaches several accounts, so the pick can change. */
 const PICKED_ACCOUNT: ReadonlySet<Provider> = new Set(["linkedin", "facebook"]);
 
@@ -321,6 +326,7 @@ export function ChannelsPage({
   connectError = null,
   adsError = null,
   change,
+  disconnect,
   openSeo,
   connectMeasurement,
   measureError = null,
@@ -335,6 +341,8 @@ export function ChannelsPage({
   adsError?: string | null;
   /** Signs in again to put another account in a connection's place. */
   change?: (socialConnectionId: string) => ReturnType<ConnectChannel>;
+  /** Disconnects a connected social account from this Cuso's Project. */
+  disconnect?: DisconnectChannel;
   /** Opens the SEO tab, where search work and Search Console live. */
   openSeo: () => void;
   connectMeasurement: ConnectMeasurement;
@@ -342,10 +350,23 @@ export function ChannelsPage({
   measureError?: string | null;
 }) {
   const [pending, setPending] = useState<Provider | null>(null);
+  const [confirming, setConfirming] = useState<Provider | null>(null);
+  const [disconnecting, setDisconnecting] = useState<Provider | null>(null);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(adsError ?? connectError);
   const [, startTransition] = useTransition();
+  const disconnectInFlightRef = useRef(false);
+  const disconnectButtonsRef = useRef<
+    Partial<Record<Provider, HTMLButtonElement | null>>
+  >({});
+  const focusAfterDisconnectRef = useRef<Provider | null>(null);
+  const busy = pending !== null || disconnecting !== null;
 
   function start(provider: Provider, replaceId?: string) {
+    setConfirming(null);
+    setDisconnectError(null);
+    setNotice(null);
     setPending(provider);
     setError(null);
     startTransition(async () => {
@@ -364,6 +385,46 @@ export function ChannelsPage({
     });
   }
 
+  function toggleConfirm(provider: Provider) {
+    if (busy) return;
+    setDisconnectError(null);
+    setNotice(null);
+    setConfirming((current) => (current === provider ? null : provider));
+  }
+
+  function cancelConfirm(provider: Provider) {
+    if (disconnecting) return;
+    setConfirming(null);
+    setDisconnectError(null);
+    disconnectButtonsRef.current[provider]?.focus();
+  }
+
+  async function confirmDisconnect(provider: Provider, connectionId: string) {
+    if (!disconnect || disconnectInFlightRef.current) return;
+    disconnectInFlightRef.current = true;
+    setDisconnecting(provider);
+    setDisconnectError(null);
+    setNotice(null);
+    try {
+      const result = await disconnect(connectionId);
+      if (result.error || !result.overview) {
+        setDisconnectError(
+          result.error ?? "Could not disconnect the account. Try again.",
+        );
+        return;
+      }
+      focusAfterDisconnectRef.current = provider;
+      setConfirming(null);
+      setNotice(`Disconnected ${channelLabel(provider)}.`);
+      onChange(result.overview);
+    } catch {
+      setDisconnectError("Could not disconnect the account. Try again.");
+    } finally {
+      disconnectInFlightRef.current = false;
+      setDisconnecting(null);
+    }
+  }
+
   return (
     <div className="page-body">
       {error ? (
@@ -373,38 +434,68 @@ export function ChannelsPage({
       ) : null}
       <section className="card">
         <h3>Social accounts</h3>
+        {notice ? (
+          <p className="note" role="status">
+            {notice}
+          </p>
+        ) : null}
         <ul className="list">
           {SOCIAL_PROVIDERS.filter(
             // TikTok only where Core can connect it (it holds a Zernio key).
             (provider) => provider !== "tiktok" || overview.tiktokEnabled,
           ).map((provider) => {
+            const label = channelLabel(provider);
             const account = overview.channels.find(
               (channel) => channel.provider.toLowerCase() === provider,
             );
-            const active = account?.status.toUpperCase() === "ACTIVE";
+            const status = account?.status.toUpperCase();
+            const active = status === "ACTIVE";
+            const disconnected = !account || status === "DISCONNECTED";
+            const needsReconnect = Boolean(account && !active && !disconnected);
+            const accountName = account
+              ? (account.handle ?? account.displayName)
+              : null;
+            const isConfirming =
+              active &&
+              Boolean(account) &&
+              Boolean(disconnect) &&
+              confirming === provider;
             return (
-              <li key={provider} className="crow">
+              <li
+                key={provider}
+                className="crow"
+                onKeyDown={(event) => {
+                  if (
+                    isConfirming &&
+                    event.key === "Escape" &&
+                    !disconnecting
+                  ) {
+                    event.preventDefault();
+                    cancelConfirm(provider);
+                  }
+                }}
+              >
                 <ChannelIcon channel={provider} size={20} />
                 <span className="grow">
-                  <b>{channelLabel(provider)}</b>
+                  <b>{label}</b>
                   <br />
                   <span className="note">
-                    {account
-                      ? `${account.handle ?? account.displayName ?? "Connected"}${account.personalProfile ? " · your personal profile" : ""}`
-                      : "Not connected"}
+                    {disconnected
+                      ? "Not connected"
+                      : `${accountName ?? "Connected"}${account.personalProfile ? " · your personal profile" : ""}`}
                     {provider === "tiktok"
                       ? ". You confirm each video before it goes out."
                       : null}
                   </span>
                 </span>
                 {active ? (
-                  <>
+                  <span className="crow-actions">
                     <StatusText>Connected</StatusText>
                     {account && change && PICKED_ACCOUNT.has(provider) ? (
                       <button
                         type="button"
                         className="button button-secondary button-small"
-                        disabled={pending !== null}
+                        disabled={busy}
                         onClick={() => start(provider, account.id)}
                       >
                         {pending === provider ? (
@@ -417,20 +508,90 @@ export function ChannelsPage({
                         Change
                       </button>
                     ) : null}
-                  </>
+                    {account && disconnect ? (
+                      <button
+                        ref={(node) => {
+                          disconnectButtonsRef.current[provider] = node;
+                        }}
+                        type="button"
+                        className="button button-ghost button-small"
+                        aria-label={`Disconnect ${label}`}
+                        aria-expanded={isConfirming}
+                        disabled={busy}
+                        onClick={() => toggleConfirm(provider)}
+                      >
+                        Disconnect
+                      </button>
+                    ) : null}
+                  </span>
                 ) : (
                   <button
+                    ref={(node) => {
+                      if (
+                        node &&
+                        focusAfterDisconnectRef.current === provider
+                      ) {
+                        focusAfterDisconnectRef.current = null;
+                        node.focus();
+                      }
+                    }}
                     type="button"
                     className="button button-secondary button-small"
-                    disabled={pending !== null}
+                    disabled={busy}
                     onClick={() => start(provider)}
                   >
                     {pending === provider ? (
                       <Loader2 size={14} className="spin" aria-hidden="true" />
                     ) : null}
-                    {account ? "Reconnect" : "Connect"}
+                    {needsReconnect ? "Reconnect" : "Connect"}
                   </button>
                 )}
+                {isConfirming && account ? (
+                  <div
+                    className="crow-confirm"
+                    role="region"
+                    aria-label={`Disconnect ${label}`}
+                  >
+                    <p className="note">
+                      Disconnect {label}
+                      {accountName ? ` (${accountName})` : ""}? Scheduled posts
+                      on {label} will not go out until you connect an account
+                      again.
+                    </p>
+                    {disconnectError ? (
+                      <p className="note" role="alert">
+                        {disconnectError}
+                      </p>
+                    ) : null}
+                    <div className="crow-confirm-actions">
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={busy}
+                        onClick={() => confirmDisconnect(provider, account.id)}
+                      >
+                        {disconnecting === provider ? (
+                          <Loader2
+                            size={14}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {disconnecting === provider
+                          ? "Disconnecting…"
+                          : "Yes, disconnect"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-ghost button-small"
+                        disabled={busy}
+                        onClick={() => cancelConfirm(provider)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </li>
             );
           })}

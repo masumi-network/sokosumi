@@ -376,7 +376,7 @@ export async function documentCmoSitePages(
       ];
       index = {
         startedAt: now.toISOString(),
-        queue: pickSitePages(site.href, found, robots),
+        queue: pickSitePages(cuso.websiteUrl, found, robots),
         pages: [],
       };
       // The month's re-read keeps last month's pages listed until each is read again.

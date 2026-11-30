@@ -25,7 +25,7 @@ import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { worldCheckMode, worldCheckModel } from "@/lib/evals/world-check";
-import { runAsBackgroundWork } from "@/lib/evlog";
+import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
 import { gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
@@ -35,6 +35,7 @@ import {
   sokoBotInferenceEvidence,
   sokoBotModelRequest,
 } from "@/lib/soko-bot/model-policy";
+import { storedTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import { SokoBotReconciliationLeaseLostError } from "@/lib/soko-bot/reconciliation-lease";
 import { SETTLEMENT_TRIGGER_EVENT_TYPES } from "@/lib/soko-bot/runtime-stream";
 import { IN_PROCESS_RUNTIME_VERSION } from "@/lib/soko-bot/runtime-version";
@@ -60,6 +61,7 @@ import {
   closeTurn,
   failTurn,
   finishTurn,
+  isOwnerScheduleTurnBudget,
   prepareTurn,
   RuntimeEventLog,
   runTurnTool,
@@ -102,26 +104,50 @@ async function turnBudget(turnId: string): Promise<{
       source: true,
       versionId: true,
       parentTurnId: true,
+      classification: true,
     },
   });
   const untilDeadline =
     turn.deadlineAt.getTime() - (await databaseNow()).getTime();
+  const durationMs = turn.deadlineAt.getTime() - turn.createdAt.getTime();
+  const budgetClass = storedTurnBudgetClass(turn.classification);
   const background = Boolean(turn.parentTurnId);
+  const invocationCapped =
+    Boolean(process.env.VERCEL) && untilDeadline > VERCEL_TURN_BUDGET_MS;
+  if (invocationCapped && budgetClass === "owner_schedule") {
+    recordCoreWarning(
+      { operation: "soko_bot_in_process_vercel_budget_cap" },
+      {
+        message: "In-process Soko Bot turn capped at Vercel invocation budget",
+        why: "InProcessSokoBotRuntime runs inside a Vercel serverless invocation (maxDuration 300s), so runs requiring >4 minutes must run on the default sandbox runtime (SOKO_BOT_RUNTIME_ADAPTER=sandbox).",
+        fix: "Use SOKO_BOT_RUNTIME_ADAPTER=sandbox in deployed environments for long-running turns (30m owner schedules, 60m chat, 6h background runs).",
+      },
+      {
+        turnId,
+        source: turn.source,
+        budgetClass: budgetClass ?? "inferred",
+        effectiveBudgetMs: VERCEL_TURN_BUDGET_MS,
+        turnDeadlineRemainingMs: untilDeadline,
+      },
+    );
+  }
   return {
     background,
-    maxSteps: sokoBotMaxSteps(
-      turn.deadlineAt.getTime() - turn.createdAt.getTime(),
-    ),
+    maxSteps: sokoBotMaxSteps(durationMs, budgetClass),
     ms: Math.max(
       MIN_TURN_BUDGET_MS,
-      process.env.VERCEL
-        ? Math.min(VERCEL_TURN_BUDGET_MS, untilDeadline)
-        : untilDeadline,
+      invocationCapped ? VERCEL_TURN_BUDGET_MS : untilDeadline,
     ),
     inputTokens: sokoBotInputTokenBudget({
       source: turn.source,
       cmo: getSokoBotVersion(turn.versionId).profile === "cmo",
       background,
+      budgetClass,
+      ownerSchedule: isOwnerScheduleTurnBudget(
+        turn.source,
+        durationMs,
+        budgetClass,
+      ),
     }),
   };
 }
@@ -212,6 +238,9 @@ async function runTurn(
             openai: {
               ...options.providerOptions?.openai,
               ...turn.reasoningEffort.openai,
+              ...(turn.parallelReads && turn.model.startsWith("openai/")
+                ? { parallelToolCalls: true }
+                : {}),
             },
           },
           telemetry: modelCallTelemetryFor("soko-bot-agent"),
@@ -223,9 +252,13 @@ async function runTurn(
               role: "agent",
             });
             await options.onStepFinish?.(step);
+            const toolCallCount = (
+              Array.isArray(step.toolCalls) ? step.toolCalls : []
+            ).filter((call) => call.providerExecuted !== true).length;
             await log.append(
               runtimeEvent("step.completed", {
                 modelId: turn.model,
+                toolCallCount,
                 inference: sokoBotInferenceEvidence(step.providerMetadata),
                 usage: {
                   inputTokens: step.usage?.inputTokens ?? 0,

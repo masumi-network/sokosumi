@@ -11,6 +11,8 @@ function WorklistHarness({
   showSecondFilter = true,
   showStrategyRow = true,
   showSummaryRow = false,
+  returned,
+  showReturnedRow = false,
 }: {
   focusStrategy: boolean;
   onFocusHandled: () => void;
@@ -18,11 +20,20 @@ function WorklistHarness({
   showSecondFilter?: boolean;
   showStrategyRow?: boolean;
   showSummaryRow?: boolean;
+  returned?: { key: string | null; handled: () => void };
+  showReturnedRow?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const filterLine = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLUListElement>(null);
-  useSeoWorklistFocus(root, filterLine, list, focusStrategy, onFocusHandled);
+  useSeoWorklistFocus(
+    root,
+    filterLine,
+    list,
+    focusStrategy,
+    onFocusHandled,
+    returned,
+  );
   return (
     <div>
       <button type="button">Outside</button>
@@ -48,6 +59,13 @@ function WorklistHarness({
           {showStrategyRow ? (
             <li data-strategy-row>
               <button type="button">Strategy action</button>
+            </li>
+          ) : null}
+          {showReturnedRow ? (
+            <li>
+              <button type="button" data-action-key="returned">
+                Restored action
+              </button>
             </li>
           ) : null}
         </ul>
@@ -136,6 +154,34 @@ describe("useSeoWorklistFocus", () => {
     );
     expect(screen.getByText("Evidence item")).toHaveFocus();
     expect(onFocusHandled).not.toHaveBeenCalled();
+  });
+
+  it("gives the focus to a row that comes back, once the list shows it", () => {
+    const onFocusHandled = vi.fn();
+    const handled = vi.fn();
+    const returned = { key: "returned", handled };
+    const { rerender } = render(
+      <WorklistHarness
+        focusStrategy={false}
+        onFocusHandled={onFocusHandled}
+        returned={returned}
+      />,
+    );
+    // The read has not shown the row yet: nothing moves, and the request stays.
+    expect(document.body).toHaveFocus();
+    expect(handled).not.toHaveBeenCalled();
+    rerender(
+      <WorklistHarness
+        focusStrategy={false}
+        onFocusHandled={onFocusHandled}
+        returned={returned}
+        showReturnedRow
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Restored action" }),
+    ).toHaveFocus();
+    expect(handled).toHaveBeenCalledOnce();
   });
 
   it("leaves focus alone when focus was outside the worklist", () => {

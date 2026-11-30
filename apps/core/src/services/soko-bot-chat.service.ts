@@ -6,7 +6,10 @@ import {
   SOKO_BOT_INTRODUCTION_METADATA,
 } from "@sokosumi/soko-bot";
 import { readSokoBotAttemptAt } from "@sokosumi/utils";
-import { RESULT_SNAPSHOTS_KEY } from "@/helpers/chat-result-metadata";
+import {
+  preprodTag,
+  RESULT_SNAPSHOTS_KEY,
+} from "@/helpers/chat-result-metadata";
 import { invalidateChatRoomMessageReaders } from "@/helpers/chat-room-message-created-effects";
 import {
   resolveNoticeRoom,
@@ -99,6 +102,7 @@ interface ChatLinkedTurn {
   chatMentionId: string | null;
   chatResponseMessageId: string | null;
   chainDepth: number;
+  network: string | null;
 }
 
 async function publishRealtime(
@@ -171,6 +175,7 @@ async function loadChatLinkedTurn(
     where: { id: turnId },
     select: {
       id: true,
+      network: true,
       status: true,
       finalAnswer: true,
       chainDepth: true,
@@ -296,7 +301,7 @@ export async function publishSokoBotChatProgress(
           thought_timing_ms: {
             start: (turn.startedAt ?? turn.createdAt).getTime(),
           },
-          soko_bot: { turn_id: turn.id, ...attemptAt },
+          soko_bot: { turn_id: turn.id, ...preprodTag(turn), ...attemptAt },
         },
       },
     });
@@ -549,6 +554,7 @@ export async function persistSokoBotChatTurn(
           thought_timing_ms: { start: startedAtMs, end: endedAtMs },
           soko_bot: {
             turn_id: turn.id,
+            ...preprodTag(turn),
             pending_decision_ids: turn.pendingDecisionIds,
             task_ids: turn.taskIds,
             ...attemptAt,
@@ -588,7 +594,7 @@ export async function persistSokoBotChatTurn(
         mention_id: mention.id,
         mention_failed: true,
         ...(mentionFailure && { mention_failure: mentionFailure }),
-        soko_bot: { turn_id: turn.id, ...attemptAt },
+        soko_bot: { turn_id: turn.id, ...preprodTag(turn), ...attemptAt },
       },
     },
   });

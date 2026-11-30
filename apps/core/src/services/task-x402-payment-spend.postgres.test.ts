@@ -1382,6 +1382,9 @@ describe.runIf(enabled).each(["Mainnet", "Preprod"] as const)(
           const again = await observe(loaded, world, () =>
             pay(loaded, world, taskId, body),
           );
+          // On the split layout the payment stops before the charge (29-5),
+          // so the throw was not used: it must not reach the next case.
+          outside.failAfterCharge = false;
 
           expectStepsAsOnBase(key("a failed transaction, then charged"), {
             failed,

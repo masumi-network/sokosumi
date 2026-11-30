@@ -93,6 +93,18 @@ it("gives a step the actions of its own report only, and keeps a step whose acti
   expect(message?.steps[1]).toMatchObject({ action: "Gone", actions: [] });
 });
 
+it("keeps a dismissed action out of its step and out of the count of the rest", () => {
+  const gone = { ...action("1"), dismissed: true };
+  const rest = { ...action("2"), dismissed: true };
+  const message = seoPlanMessage(
+    { actions: [gone, rest, action("3")] },
+    report({ steps: [step({ actionIds: ["1"] })] }),
+    none,
+  );
+  expect(message?.steps[0]).toMatchObject({ actions: [] });
+  expect(message?.rest).toBe(1);
+});
+
 it("rates a step by the worst issue its actions fix", () => {
   const actions = [action("1"), action("2"), action("3")];
   const message = seoPlanMessage(
@@ -103,6 +115,71 @@ it("rates a step by the worst issue its actions fix", () => {
     (row) => (row.id === "1" ? "minor" : row.id === "2" ? "critical" : null),
   );
   expect(message?.steps.map((row) => row.severity)).toEqual(["critical", null]);
+});
+
+it("gives a step only the actions it names that are on its own page", () => {
+  const home = action("1", { pageUrl: "https://example.com/" });
+  const guide = action("2", {
+    pageUrl: "https://example.com/guides/cycle-count",
+  });
+  const charge = action("3", {
+    pageUrl: "https://example.com/features/charge-limit",
+  });
+  // An older plan named every page's action of one finding under the home step; no other step names them.
+  const misplaced = seoPlanMessage(
+    { actions: [charge, guide, home] },
+    report({
+      steps: [
+        step({ pageUrl: home.pageUrl, actionIds: ["1", "2", "3"] }),
+        step({ pageUrl: guide.pageUrl, actionIds: [] }),
+      ],
+    }),
+    none,
+  );
+  expect(misplaced?.steps[0].actions).toEqual([home]);
+  expect(misplaced?.steps[1].actions).toEqual([]);
+  // The wrong-page references stay among the actions no step names.
+  expect(misplaced?.rest).toBe(2);
+  // The step for the guide's own page places the guide's action where it names it.
+  const placed = seoPlanMessage(
+    { actions: [charge, guide, home] },
+    report({
+      steps: [
+        step({ pageUrl: home.pageUrl, actionIds: ["1", "2", "3"] }),
+        step({ pageUrl: guide.pageUrl, actionIds: ["2"] }),
+      ],
+    }),
+    none,
+  );
+  expect(placed?.steps[0].actions).toEqual([home]);
+  expect(placed?.steps[1].actions).toEqual([guide]);
+  expect(placed?.rest).toBe(1);
+  // A step that names no page takes every action it names.
+  expect(
+    seoPlanMessage(
+      { actions: [home, guide] },
+      report({ steps: [step({ actionIds: ["1", "2"] })] }),
+      none,
+    )?.steps[0].actions,
+  ).toEqual([home, guide]);
+});
+
+it("keeps a measurement open when the linked page fix was verified", () => {
+  const fix = action("price", { status: "verified" });
+  const result = seoPlanMessage(
+    { actions: [fix] },
+    report({
+      steps: [
+        step({ kind: "measure", pageUrl: fix.pageUrl, actionIds: [fix.id] }),
+      ],
+    }),
+    () => "critical",
+  );
+  expect(result?.steps[0]).toMatchObject({
+    state: "open",
+    severity: null,
+    actions: [],
+  });
 });
 
 it("marks a step done only when each of its actions is on the page, and started once one has a Task", () => {

@@ -564,6 +564,7 @@ model Project {
   events           ProjectEvent[]
   stars            ProjectStar[]
   hides            ProjectHide[]
+  publicShare      PublicShare?
 
   socialConnections       ProjectSocialConnection[]
   socialPosts             SocialPost[]
@@ -1637,6 +1638,7 @@ model Transaction {
   job                      Job?              @relation("TransactionJob")
   refundedJob              Job?              @relation("RefundedTransactionJob")
   taskEvents               TaskEvent[]       @relation("TransactionTaskEvent")
+  taskEventCharges         TaskEventCharge[]
   taskPaymentClaim         TaskPaymentClaim? @relation("TransactionTaskPaymentClaim")
   refundedTaskPaymentClaim TaskPaymentClaim? @relation("RefundedTransactionTaskPaymentClaim")
   taskX402Payment          TaskX402Payment?  @relation("TransactionTaskX402Payment")
@@ -2119,6 +2121,7 @@ enum TaskFileOrigin {
   TASK_OUTPUT
 }
 
+/// SQL-only check `jobShare_single_target_check`: exactly one of jobId, taskId and projectId is set.
 model PublicShare {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -2129,6 +2132,10 @@ model PublicShare {
 
   taskId String? @unique
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  /// A Project's client progress link: names, statuses and due dates of its public Tasks only.
+  projectId String?  @unique @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   // Security & Access
   token String @unique
@@ -4166,12 +4173,38 @@ model TaskEvent {
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
   mentions     TaskEventMention[]
+  charge       TaskEventCharge?
 
+  /// The target of `TaskEventCharge`'s key to the event and its tag.
+  @@unique([id, network], map: "taskEvent_id_network_key")
   @@index([transactionId])
   @@index([sokoBotId])
   @@index([taskId, createdAt])
   @@index([createdAt])
   @@map("taskEvent")
+}
+
+/// A charged Task event's debit, in the Network that holds the debit (ticket
+/// 54). The key to the event takes the event's `network` tag as its second
+/// column, so a link sits only in the Network its event's tag names, and an
+/// untagged event cannot be linked. The CHECK `task_event_charge_network_check`
+/// fixes `network` to the physical table's Network as a literal ('mainnet', and
+/// 'preprod' in Preprod's table); it lives in SQL only, because Prisma cannot
+/// express CHECKs. No default on `network`: a writer names its Network.
+model TaskEventCharge {
+  taskEventId String
+  network     String
+  taskEvent   TaskEvent @relation(fields: [taskEventId, network], references: [id, network], onDelete: Cascade, onUpdate: NoAction)
+
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  /// The pair is the key the relation needs to be one-to-one. It is still one
+  /// row per event: each table's CHECK fixes `network`, and the key to the
+  /// event admits only the event's own tag.
+  @@id([taskEventId, network])
+  @@index([transactionId])
+  @@map("task_event_charge")
 }
 
 model TaskPaymentClaim {

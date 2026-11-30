@@ -100,7 +100,6 @@ export function SpreadsheetView({
 
       {sheet.images.map((src, index) => (
         // Not `next/image`: a data URL read from the workbook, not an asset.
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           // Pictures have no identity beyond their place on the sheet.
           key={index}

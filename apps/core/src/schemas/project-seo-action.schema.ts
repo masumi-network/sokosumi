@@ -257,6 +257,7 @@ export const seoActionSchema = z
     bodyDraft: seoBodyDraftSchema.optional(),
     decision: decisionDetail.optional(),
     followUpReview: seoFollowUpReview.optional(),
+    dismissed: z.boolean().optional(),
     taskId: z.string().nullable(),
     status: z.enum([
       "recommended",

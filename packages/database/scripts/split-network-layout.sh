@@ -24,6 +24,10 @@
 # 3. The copy is restored as `preprod`: the same tables, its own enums, and its
 #    keys into `shared`; no shared table points at it. It also gets its own
 #    copy of the Network functions, and its triggers and CHECKs run that copy.
+#    One table definition differs by Network: `task_event_charge`'s CHECK is
+#    a fixed literal, its physical table's Network. The copy holds Mainnet's,
+#    so in the same transaction it is dropped and re-added under its name with
+#    'preprod', on the empty table; a nonempty table stops it.
 # 4. The two unique keys that do not hold the Network are dropped:
 #    `history_kind_entityId_key` and
 #    `notification_userId_kind_referenceId_eventId_messageKey_key`. The keys
@@ -32,6 +36,10 @@
 #    script mirrors the window: until the old keys are gone, a second
 #    Network's row with the same id is refused, and once they are gone the
 #    migrations' History bodies fail on their conflict target.
+#    Also dropped, in this test layout only: `taskEvent_transactionId_fkey`
+#    from shared `taskEvent` to Mainnet's `Transaction`, so a Task event can
+#    link a Preprod debit (ticket 29, slice 3). Production keeps the key until
+#    ticket 54.
 #    `prisma/network-layout/shared-trigger-bodies.sql` replaces the bodies of
 #    the functions behind the triggers on shared tables, with every name given
 #    its schema. Its guard refuses when a migration changed one of them since
@@ -175,7 +183,17 @@ SQL
 dump=$("${pg_dump[@]}" --schema-only --no-owner --no-privileges --schema=preprod "$url")
 "${psql[@]}" "$url" --quiet --output=/dev/null -v ON_ERROR_STOP=1 --single-transaction \
   <<<"ALTER SCHEMA preprod RENAME TO mainnet;
-$dump"
+$dump
+DO \$\$
+BEGIN
+  IF EXISTS (SELECT FROM preprod.task_event_charge) THEN
+    RAISE EXCEPTION 'preprod.task_event_charge is not empty: its CHECK literal is set only on the empty copy';
+  END IF;
+END
+\$\$;
+ALTER TABLE preprod.task_event_charge
+  DROP CONSTRAINT task_event_charge_network_check,
+  ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod');"
 
 bodies="${here%/scripts}/prisma/network-layout/shared-trigger-bodies.sql"
 network_bodies="${here%/scripts}/prisma/network-layout/network-trigger-bodies.sql"
@@ -188,6 +206,10 @@ SQL
   cat <<'SQL'
 DROP INDEX shared."history_kind_entityId_key";
 DROP INDEX shared."notification_userId_kind_referenceId_eventId_messageKey_key";
+-- Test only, never in production (ticket 29, slice 3): a shared Task event
+-- links the debit of its own Network, and a Preprod debit has no Mainnet row.
+-- Ticket 54 owns the production drop and what replaces the key.
+ALTER TABLE shared."taskEvent" DROP CONSTRAINT "taskEvent_transactionId_fkey";
 SQL
   cat "$bodies"
   sed 's/@network@/mainnet/g' "$network_bodies"
