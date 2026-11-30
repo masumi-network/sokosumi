@@ -4,6 +4,7 @@ import {
   type SeoAuditPlan,
   seoAuditPlanKinds,
   seoAuditPlanMonth,
+  seoAuditPlanPriority,
   seoAuditPlanSchema,
 } from "@/schemas/seo-audit-plan.schema";
 import { seoUrlSchema } from "@/schemas/seo-page.schema";
@@ -20,6 +21,7 @@ const MAX_LINKS = 3;
 const workerStep = z.object({
   pageUrl: part(seoUrlSchema),
   kind: part(z.enum(seoAuditPlanKinds)),
+  priority: part(seoAuditPlanPriority),
   action: words(limits.action),
   why: words(limits.why),
   nextCheck: words(limits.nextCheck),
@@ -61,7 +63,7 @@ const defined = <T extends Record<string, unknown>>(row: T) =>
 /**
  * The worker's plan for a full audit, bound to the audit's own pages and actions. A step keeps a page only when the
  * audit holds it, and an action only when the payload holds one for the cited findings. No plan when the first
- * step is not readable or names no audited page; the steps end before the first later step that is not readable.
+ * step is not readable or names no audited page, except a site-wide off-site lead. The steps end before the first later step that is not readable.
  */
 export function readAuditPlan(
   raw: unknown,
@@ -117,7 +119,15 @@ export function readAuditPlan(
     source,
     ...first
   } = lead.data;
-  if (!first.pageUrl || !audited.has(auditedSeoPageKey(first.pageUrl))) return;
+  const siteWideLead =
+    report.kind === "site" &&
+    first.kind === "offsite" &&
+    reportObject(report.recommendedPlan)?.pageUrl === undefined;
+  if (
+    !siteWideLead &&
+    (!first.pageUrl || !audited.has(auditedSeoPageKey(first.pageUrl)))
+  )
+    return;
   const steps = [step(first)];
   for (const next of nextSteps ?? []) {
     const parsed = workerStep.safeParse(next);
@@ -135,9 +145,17 @@ export function readAuditPlan(
 export function scopedAuditPlan(
   stored: unknown,
   inView: (url: string) => boolean,
+  reportPages: readonly string[],
 ): SeoAuditPlan | undefined {
   const plan = seoAuditPlanSchema.safeParse(stored);
   if (!plan.success) return;
+  const [first] = plan.data.steps;
+  if (
+    first?.kind === "offsite" &&
+    !first.pageUrl &&
+    (!reportPages.length || !reportPages.every(inView))
+  )
+    return;
   return plan.data.steps.every((row) => !row.pageUrl || inView(row.pageUrl))
     ? plan.data
     : undefined;

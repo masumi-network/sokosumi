@@ -13,7 +13,8 @@ import messages from "../../../../../messages/en.json";
 import { SeoActionWorklist } from "./seo-action-worklist";
 import { seoActionsExport } from "./seo-export-model";
 import type { SeoIssueSeverity } from "./seo-overview-model";
-import { seoTestWorkspace } from "./seo-test-fixture";
+import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
+import type { SeoEvidenceAction } from "./seo-worklist-evidence";
 import { type SeoWorkspaceModel, seoActionKey } from "./use-seo-workspace";
 
 afterEach(cleanup);
@@ -372,7 +373,7 @@ describe("SEO action dismissal", () => {
     expect(screen.queryByText(/^Dismissed \(/)).toBeNull();
   });
 
-  it("offers no Dismiss without the edit right, nor for a verified action", async () => {
+  it("requires edit rights and allows the dismissal of a verified action", async () => {
     const user = userEvent.setup();
     const verified = { ...low, status: "verified" as const };
     const { rerender } = render(
@@ -396,7 +397,7 @@ describe("SEO action dismissal", () => {
       within(screen.getByRole("dialog")).queryByRole("button", {
         name: "Dismiss",
       }),
-    ).toBeNull();
+    ).toBeVisible();
   });
 
   it("shows the fold under an empty list, so a dismissed action is never lost", () => {
@@ -626,4 +627,125 @@ it("shows the private organic metric, periods and sample sizes in English withou
   const current = seoActionsExport([{ ...item, status: "implemented" }], t);
   expect(current.rows).toHaveLength(1);
   expect(current.header).not.toContain("Review again");
+});
+
+const speedRow: SeoEvidenceAction = {
+  key: "lcp",
+  kind: "evidence",
+  bucket: "high",
+  title: "Improve mobile loading speed",
+  url: model.data.pages[0]!.url,
+  facts: ["The largest item appeared after 7.35 s in the test."],
+  review: {
+    kind: "page_speed",
+    observationId: "5b0f4c1e-4a55-4a43-9a41-0f2f4f7f2b10",
+    targetId: JSON.stringify([model.data.pages[0]!.url, "mobile"]),
+  },
+};
+
+function withEvidence(
+  evidence: SeoEvidenceAction[],
+  dismissedEvidence: SeoEvidenceAction[],
+  currentModel: Partial<SeoWorkspaceModel> = {},
+) {
+  return (
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoActionWorklist
+        actions={[]}
+        evidence={evidence}
+        dismissedEvidence={dismissedEvidence}
+        severity={severity}
+        model={{ ...model, ...currentModel } as unknown as SeoWorkspaceModel}
+      />
+    </NextIntlClientProvider>
+  );
+}
+
+it("dismisses a recommendation from its row, keeps one copy in the fold, and restores it", async () => {
+  const user = userEvent.setup();
+  const setReviewDismissed = vi.fn().mockResolvedValue(true);
+  const fold = () => screen.getByText("Dismissed (1)").closest("summary");
+  const { rerender } = render(
+    withEvidence([speedRow], [], { setReviewDismissed }),
+  );
+  await user.click(screen.getByText("Improve mobile loading speed"));
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(setReviewDismissed).toHaveBeenCalledWith(speedRow.review, true);
+  // Core confirms: the row left the list, and the fold holds it once, with its Restore.
+  rerender(withEvidence([], [speedRow], { setReviewDismissed }));
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  expect(fold()).toBeVisible();
+  expect(screen.getAllByText("Improve mobile loading speed")).toHaveLength(1);
+  expect(screen.getByText("Improve mobile loading speed")).not.toBeVisible();
+  await user.click(fold()!);
+  const row = screen.getByText("Improve mobile loading speed");
+  expect(row).toBeVisible();
+  // Dismissed leads the row's labels, apart from its group.
+  const labels = row.closest("li")!;
+  expect(within(labels).getByText("Dismissed")).toBeVisible();
+  expect(within(labels).getByText("High impact")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Restore" }));
+  expect(setReviewDismissed).toHaveBeenCalledWith(speedRow.review, false);
+  // Without the edit right nothing offers a change.
+  rerender(
+    withEvidence([speedRow], [], {
+      setReviewDismissed,
+      data: {
+        ...model.data,
+        availableActions: { ...model.data.availableActions, canEdit: false },
+      },
+    }),
+  );
+  await user.click(screen.getByText("Improve mobile loading speed"));
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  // A row whose check cannot carry a decision offers none either.
+  rerender(
+    withEvidence([{ ...speedRow, review: undefined }], [], {
+      setReviewDismissed,
+    }),
+  );
+  await user.click(screen.getByText("Improve mobile loading speed"));
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+});
+
+it("shows the plan's own rating of an action's step, and none where the plan rated none", () => {
+  // The plan of the check the action belongs to rates the step that names it.
+  const report = { ...seoTestObservation(model.data), id: high.observationId };
+  const rated = {
+    ...model.data,
+    observations: [
+      {
+        ...report,
+        kind: "audit_full",
+        auditPlan: {
+          summary: "Fix the price first.",
+          steps: [
+            {
+              priority: "high" as const,
+              action: "Give the page one price",
+              why: "Two prices.",
+              nextCheck: "One price.",
+              actionIds: [high.id],
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const { rerender } = render(
+    view([high, low], {
+      ...model,
+      data: rated,
+    } as unknown as SeoWorkspaceModel),
+  );
+  expect(screen.getByText("High priority")).toBeVisible();
+  expect(screen.queryByText("Low priority")).toBeNull();
+  // An unrated action shows no rating at all: it never reads as low.
+  expect(
+    within(
+      screen.getByRole("button", { name: /Fix the redirect/ }),
+    ).queryByText(/priority/),
+  ).toBeNull();
+  rerender(view([high, low]));
+  expect(screen.queryByText(/priority/)).toBeNull();
 });

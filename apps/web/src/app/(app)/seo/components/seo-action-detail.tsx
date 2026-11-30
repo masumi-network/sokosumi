@@ -13,6 +13,7 @@ import { SeoActionTaskButton, useSeoActionFinding } from "./seo-action-finding";
 import { SeoActionImpact } from "./seo-action-impact";
 import { SeoBriefFollowUp, SeoBriefPagePriority } from "./seo-brief-summary";
 import { seoFollowUpText } from "./seo-followup-review";
+import { SeoFindingList } from "./seo-overview";
 import { type SeoIssueSeverity, seoOverviewModel } from "./seo-overview-model";
 import {
   SEO_SEVERITY_MARK_CLASS,
@@ -71,6 +72,8 @@ export function SeoActionDetail({
     observations.push(report("actions.rankingEvidence"));
   const overview = seoOverviewModel(model.data);
   const problem = overview.actionProblem(action);
+  // The issues the action fixes, each with its own evidence and its own Dismiss: the action stays.
+  const findings = overview.actionFindings(action);
   const page = model.data.pages.find((item) => item.url === action.pageUrl);
   const followUp = model.brief?.data?.followUps?.find(
     (item) => item.pageId === page?.id,
@@ -176,28 +179,25 @@ export function SeoActionDetail({
           )}
         </div>
         {/* The words keep a dismissed action from reading as verified: the check still finds the issue. */}
-        {dismissed && (
+        {dismissed && action.status !== "verified" && (
           <p className="text-muted-foreground text-xs">
             {t("actions.dismissed.note")}
           </p>
         )}
         {/* A quiet word under the facts, not a fourth button in the bar: the bar is for the work. Dismiss only
             with the edit right, and never in place of a verification; Restore is the way back. */}
-        {model.data.availableActions.canEdit &&
-          (dismissed || action.status !== "verified") && (
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              className="text-muted-foreground h-auto p-0 text-xs"
-              loading={model.pending}
-              onClick={() => void model.setActionDismissed(action, !dismissed)}
-            >
-              {dismissed
-                ? t("actions.dismissed.restore")
-                : t("actions.dismiss")}
-            </Button>
-          )}
+        {model.data.availableActions.canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            className="text-muted-foreground h-auto p-0 text-xs"
+            loading={model.pending}
+            onClick={() => void model.setActionDismissed(action, !dismissed)}
+          >
+            {dismissed ? t("actions.dismissed.restore") : t("actions.dismiss")}
+          </Button>
+        )}
       </div>
       {/* The body gives up its room first, down to a floor: on a very short screen the whole dialog scrolls, so
           the buttons at the foot stay in reach. */}
@@ -220,6 +220,16 @@ export function SeoActionDetail({
             {problem?.footnote ? ` ${problem.footnote}` : null}
           </p>
         )}
+        {findings.length ? (
+          <DetailPart title={report("overview.findings")}>
+            {/* The dialog's head names the action's page: the rows need not repeat its link. */}
+            <SeoFindingList
+              model={model}
+              findings={findings}
+              showPage={false}
+            />
+          </DetailPart>
+        ) : null}
         {/* The change and the draft come first after the finding: they are what the owner acts on. The goal, the
             impact and the later review are its reasons and its measurements, and follow. Before and after stack, so a
             long title reads on whole lines and the two boxes start at the same edge. */}

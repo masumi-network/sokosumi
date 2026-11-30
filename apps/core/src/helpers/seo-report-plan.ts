@@ -322,7 +322,7 @@ export function scopedReportEvidence(
   }
   const rank = (item: Candidate) =>
     item.severity ? severities.indexOf(item.severity) : severities.length;
-  const auditPlan = scopedAuditPlan(data.plan, reportPage);
+  const auditPlan = scopedAuditPlan(data.plan, reportPage, data.pageUrls);
   const planCandidates = [...groups.values()].flatMap((group) =>
     group.sort((a, b) => rank(a) - rank(b)),
   );

@@ -5,6 +5,7 @@ import type {
   ProjectSeoCompetitor,
   ProjectSeoKeyword,
   ProjectSeoWorkspace,
+  SetProjectSeoReviewDismissedRequest,
 } from "@sokosumi/core-client";
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +33,10 @@ import {
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
 import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
+import {
+  type SeoReviewTarget,
+  seoReviewDismissals,
+} from "./seo-review-dismissals";
 import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
 import { seoSameSelection } from "./seo-workspace-selection";
@@ -148,6 +153,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         : false,
   });
   const data = result.data ?? initialData;
+  const reviewDismissals = seoReviewDismissals(data);
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);
   const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
@@ -552,6 +558,36 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         : t("actions.dismissed.restored"),
     );
   }
+  /**
+   * Dismissed hides a finding, a plan step or a recommendation from its lists; the evidence stays. Core reads the
+   * current view to find the item, as the lists did that show it.
+   */
+  function setReviewDismissed(
+    target: SeoReviewTarget &
+      Pick<SetProjectSeoReviewDismissedRequest, "additionalFindingIds">,
+    dismissed: boolean,
+    success = dismissed
+      ? t("actions.dismissed.reviewSaved")
+      : t("actions.dismissed.reviewRestored"),
+  ) {
+    return execute(
+      {
+        kind: "set_review_dismissed",
+        body: {
+          ...target,
+          dismissed,
+          view: {
+            scopeId: data.scope.id ?? undefined,
+            pageId:
+              !data.scope.id && filters.pageId ? filters.pageId : undefined,
+            from: data.scope.from ?? undefined,
+            to: data.scope.to ?? undefined,
+          },
+        },
+      },
+      success,
+    );
+  }
   function createActionTask(action: ProjectSeoAction) {
     return execute({
       kind: "create_action_task",
@@ -620,6 +656,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   });
   return {
     data,
+    reviewDismissals,
     brief,
     setupGoalAdvanced,
     setSetupGoalAdvanced,
@@ -666,6 +703,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     createActionTask,
     acknowledgeReview,
     setActionDismissed,
+    setReviewDismissed,
     loadingScope: !result.data && !waitingForSession,
     /** The page shows the read of other dates while the read of the picked ones loads. */
     updating: result.isPlaceholderData,

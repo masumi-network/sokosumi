@@ -78,6 +78,11 @@ export const SEO_COMMAND_CATALOG = [
     operation: "PUT /seo/audits/{id}/actions/dismissal",
   },
   {
+    command: "seo audit-set-review-dismissed",
+    usage: "AUDIT_ID",
+    operation: "PUT /seo/audits/{id}/review-dismissals",
+  },
+  {
     command: "seo audit-review-action",
     usage: "AUDIT_ID",
     operation: "POST /seo/audits/{id}/actions/reviews",
@@ -186,6 +191,11 @@ export const SEO_COMMAND_CATALOG = [
     command: "seo project-set-action-dismissed",
     usage: "PROJECT_ID",
     operation: "PUT /projects/{id}/seo/actions/dismissal",
+  },
+  {
+    command: "seo project-set-review-dismissed",
+    usage: "PROJECT_ID",
+    operation: "PUT /projects/{id}/seo/review-dismissals",
   },
   {
     command: "seo project-review-action",

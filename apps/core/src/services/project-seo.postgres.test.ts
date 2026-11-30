@@ -30,6 +30,7 @@ import seo from "@/routes/v1/projects/[id]/seo";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import mountRunNow from "@/routes/v1/tasks/schedules/[id]/runs/post";
 import {
+  projectSeoWorkspaceSchema,
   requestSeoAnalysisSchema,
   type SeoActor,
 } from "@/schemas/project-seo.schema";
@@ -91,6 +92,10 @@ import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import {
+  readSeoReviewDismissals,
+  setSeoReviewDismissed,
+} from "./seo-review-dismissals";
 import {
   changeTaskScheduleState,
   createTaskSchedule,
@@ -379,6 +384,222 @@ describe.skipIf(!enabled)(
         expect.arrayContaining([first.id, second.id]),
       );
       expect(selectedBody.data.scope.pageIds).toHaveLength(2);
+    });
+
+    it("dismisses and restores report findings and standalone steps without changing the report", async () => {
+      const url = "https://example.test/review-decisions";
+      const page = await addProjectSeoPage(actor, {
+        url,
+        relationship: "primary",
+      });
+      const raw = { ...legacyReport(), request: { url } };
+      const titleFinding = raw.findings[0]!;
+      titleFinding.devices.push("mobile");
+      raw.findings.push({
+        ...titleFinding,
+        id: "description",
+        row: "description",
+        name: "Missing description",
+        devices: ["mobile"],
+      });
+      const source = parsePublicSeoArtifact(raw);
+      const firstAction = source.actions[0]!;
+      const secondAction = {
+        ...firstAction,
+        id: "title-snippet",
+        title: "Check the search snippet",
+      };
+      const payload = publicSeoPayloadSchema.parse({
+        ...source,
+        actions: [firstAction, secondAction],
+        plan: {
+          summary: "Review the title.",
+          steps: [
+            {
+              pageUrl: url,
+              kind: "measure",
+              action: "Check the next search snippet",
+              why: "The current title is empty.",
+              nextCheck: "Read the indexed snippet after a crawl.",
+              actionIds: [],
+            },
+            {
+              pageUrl: url,
+              kind: "fix",
+              action: "Add a title",
+              why: "The current title is empty.",
+              nextCheck: "Read the page title after the edit.",
+              actionIds: [firstAction.id, firstAction.id],
+            },
+            {
+              pageUrl: url,
+              kind: "fix",
+              action: "Improve the page title and search snippet",
+              why: "The current title is empty.",
+              nextCheck: "Compare the title with the indexed snippet.",
+              actionIds: [firstAction.id, secondAction.id],
+            },
+          ],
+        },
+      });
+      const observation = await storeResult(page.id, payload, {
+        points: false,
+      });
+      const endpoint = `http://localhost/projects/${projectId}/seo`;
+      function testApp(viewer: SeoActor) {
+        return createTaskScheduleTestApp(
+          (app) => app.route("/projects/:id/seo", seo),
+          {
+            actor: "user",
+            userId: viewer.userId,
+            organizationId: viewer.organizationId,
+            role: "user",
+          },
+          {
+            workspaceId: viewer.workspaceId,
+            userId: viewer.userId,
+            organizationId: viewer.organizationId,
+          },
+        );
+      }
+      const app = testApp(actor);
+      const read = async () => {
+        const response = await app.request(`${endpoint}?pageId=${page.id}`);
+        expect(response.status).toBe(200);
+        return projectSeoWorkspaceSchema.parse((await response.json()).data);
+      };
+      const before = await read();
+      expect(before.reviewDismissals).toBeUndefined();
+      const finding = before.findings.find(
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row,
+      );
+      expect(finding).toBeDefined();
+      expect(before.actions.map((action) => action.id)).toEqual([
+        firstAction.id,
+        secondAction.id,
+      ]);
+      expect(before.actions[0]?.findingIds).toContain(finding!.id);
+      const findingTarget = {
+        kind: "finding",
+        observationId: observation.id,
+        targetId: finding!.id,
+      };
+      const otherDevice = before.findings.find(
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row &&
+          row.id !== finding!.id,
+      )!;
+      const bothDevices = {
+        ...findingTarget,
+        additionalFindingIds: [otherDevice.id],
+      };
+      const stepTarget = {
+        kind: "plan_step",
+        observationId: observation.id,
+        targetId: "0",
+      };
+      const compoundTarget = { ...stepTarget, targetId: "2" };
+      const view = { pageId: page.id };
+      const dismiss = (target: unknown) =>
+        app.request(
+          `${endpoint}/review-dismissals`,
+          jsonRequest("PUT", target),
+        );
+      expect(
+        (await dismiss({ ...stepTarget, targetId: "1", dismissed: true, view }))
+          .status,
+      ).toBe(404);
+      const foreign = testApp({
+        ...actor,
+        workspaceId: otherWorkspaceId,
+        userId: otherId,
+      });
+      expect(
+        (
+          await foreign.request(
+            `${endpoint}/review-dismissals`,
+            jsonRequest("PUT", { ...findingTarget, dismissed: true, view }),
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [otherDevice.id, "missing-device"],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      const differentIssue = before.findings.find(
+        (row) => row.rowId === "description",
+      )!;
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [differentIssue.id],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await read()).reviewDismissals).toBeUndefined();
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: true, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual(
+        expect.arrayContaining([
+          findingTarget,
+          { ...findingTarget, targetId: otherDevice.id },
+        ]),
+      );
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toBeUndefined();
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...stepTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...compoundTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      const after = await read();
+      expect(after.reviewDismissals).toEqual([
+        findingTarget,
+        stepTarget,
+        compoundTarget,
+      ]);
+      expect(after.findings).toEqual(before.findings);
+      expect(after.actions).toEqual(before.actions);
+      expect(after.observations).toEqual(before.observations);
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([
+        stepTarget,
+        compoundTarget,
+      ]);
+      expect(
+        (await dismiss({ ...stepTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([compoundTarget]);
+      expect(
+        (await dismiss({ ...compoundTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      const restored = await read();
+      expect(restored.reviewDismissals).toBeUndefined();
+      expect(restored.actions).toEqual(before.actions);
     });
 
     it("scopes pages, freezes group versions and fences cancelled writes", async () => {
@@ -3800,6 +4021,25 @@ describe.skipIf(!enabled)(
                 ...metrics([page.url]),
                 provider: "search_console",
                 propertyId: "sc-domain:example.test",
+                auditDiscovery: {
+                  checkedAt: now.toISOString(),
+                  status: "available",
+                  sitemaps: [
+                    {
+                      path: "https://example.test/sitemap.xml",
+                      type: "sitemap",
+                      index: false,
+                      pending: false,
+                      submittedAt: null,
+                      downloadedAt: null,
+                      errors: 1,
+                      warnings: 0,
+                      webUrls: 3,
+                    },
+                  ],
+                  inspections: [],
+                  changes: [],
+                },
                 auditPropertyTotals: {
                   clicks: 900,
                   impressions: 9000,
@@ -3844,6 +4084,75 @@ describe.skipIf(!enabled)(
           retry: [],
           propertyClicks: [900],
         });
+        const payload = parsePublicSeoArtifact({
+          ...legacyReport(),
+          request: { url: page.url },
+        });
+        await prisma.projectSeoObservation.create({
+          data: {
+            projectId: sharedProjectId,
+            kind: "audit_full",
+            source: "seo_coworker",
+            sourceKey: randomUUID(),
+            sourceTaskId: audits.PUBLIC,
+            pageIds: [page.id],
+            artifactHash: "shared-review-audit",
+            observedAt: now,
+            payload,
+          },
+        });
+        const reviewView = { pageId: page.id };
+        const colleague = { ...requester, userId: otherId };
+        const projected = (viewer: SeoActor) =>
+          getProjectSeoWorkspace(viewer, reviewView, {
+            includeAuditPerformance: true,
+          });
+        const consoleEvidence = (
+          await projected(colleague)
+        ).auditSearchConsole?.find((row) => row.taskId === audits.PUBLIC);
+        const discoveryAction = consoleEvidence?.discovery?.actions[0];
+        expect(consoleEvidence?.observationId).toBeDefined();
+        expect(discoveryAction).toBeDefined();
+        const review = {
+          kind: "discovery_action" as const,
+          observationId: consoleEvidence!.observationId!,
+          targetId: JSON.stringify([
+            discoveryAction!.url,
+            discoveryAction!.action,
+          ]),
+        };
+        const dismiss = { ...review, dismissed: true, view: reviewView };
+        await expect(
+          setSeoReviewDismissed(requester, dismiss),
+        ).rejects.toMatchObject({
+          status: 404,
+        });
+        await prisma.projectSeoAnalysis.updateMany({
+          where: { taskId: audits.PUBLIC },
+          data: {
+            request: {
+              searchConsoleAccess: {
+                propertyId: "sc-domain:example.test",
+                connectionVersion: approved,
+                includeSitemaps: true,
+              },
+            },
+          },
+        });
+        const decisions = async (viewer: SeoActor) =>
+          (await readSeoReviewDismissals(viewer, await projected(viewer)))
+            .reviewDismissals;
+        await setSeoReviewDismissed(requester, dismiss);
+        expect(await decisions(requester)).toEqual([review]);
+        expect(await decisions(colleague)).toBeUndefined();
+        await setSeoReviewDismissed(colleague, dismiss);
+        await setSeoReviewDismissed(requester, {
+          ...dismiss,
+          dismissed: false,
+        });
+        expect(await decisions(requester)).toBeUndefined();
+        expect(await decisions(colleague)).toEqual([review]);
+
         // An archived audit Task leaves the workspace, so its snapshot leaves with it.
         await prisma.task.update({
           where: { id: audits.PUBLIC },
@@ -3853,6 +4162,12 @@ describe.skipIf(!enabled)(
           snapshots: [],
           retry: [],
           propertyClicks: [],
+        });
+        expect(await decisions(colleague)).toBeUndefined();
+        await expect(
+          setSeoReviewDismissed(colleague, dismiss),
+        ).rejects.toMatchObject({
+          status: 404,
         });
         // The retry candidates leave out the archived audit too.
         expect(await read(userId)).toEqual({

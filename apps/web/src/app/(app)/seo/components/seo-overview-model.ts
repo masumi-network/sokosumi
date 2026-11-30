@@ -75,16 +75,30 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
         ]),
     ).values(),
   ];
+  const linkedToAction = (action: Action, issue: (typeof issues)[number]) =>
+    action.observationId === issue.observationId &&
+    action.findingIds.some((id) => issue.findingIds.includes(id));
+  const actionFindings = (action: Action) =>
+    issues.filter((issue) => linkedToAction(action, issue));
+  const findingKey = (observationId: string, id: string) =>
+    JSON.stringify([observationId, id]);
   // A device row takes the rating of its issue, so an action and its issue show the same severity.
   const findingRanks = new Map(
     issues.flatMap((issue) =>
-      issue.findingIds.map((id) => [id, issueRank(issue)] as const),
+      issue.findingIds.map(
+        (id) =>
+          [findingKey(issue.observationId, id), issueRank(issue)] as const,
+      ),
     ),
   );
   const actionRank = (action: Action) =>
     Math.min(
       NON_ISSUE_RANK,
-      ...action.findingIds.map((id) => findingRanks.get(id) ?? NON_ISSUE_RANK),
+      ...action.findingIds.map(
+        (id) =>
+          findingRanks.get(findingKey(action.observationId, id)) ??
+          NON_ISSUE_RANK,
+      ),
     );
   // Preserve strategic proposals without findings and all existing Task history.
   const experiments = new Set(
@@ -135,9 +149,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
   // What is wrong, in the check's own words: the worst issue the action fixes and its first evidence line, named as its issue row names it.
   // The line alone can be a bare count ("4 of 20 images"), so the name of the check goes with it.
   const actionProblem = (action: Action) => {
-    const issue = issues.find((issue) =>
-      action.findingIds.some((id) => issue.findingIds.includes(id)),
-    );
+    const issue = issues.find((issue) => linkedToAction(action, issue));
     // A line of white space only says nothing.
     const line = issue?.evidence.find((line) => line.trim());
     if (!issue || !line) return null;
@@ -165,10 +177,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
   // An issue with an action has its card on the Actions tab; the list under the cards keeps the rest. A dismissed
   // action still stands for its issue: the issue does not come back as one without an action.
   const unplanned = issues.filter(
-    (issue) =>
-      !sortedActions.some((action) =>
-        action.findingIds.some((id) => issue.findingIds.includes(id)),
-      ),
+    (issue) => !sortedActions.some((action) => linkedToAction(action, issue)),
   );
   const recommendedActions = actions.filter(
     (action) => action.status === "recommended",
@@ -200,6 +209,7 @@ export function seoOverviewModel(workspace: ProjectSeoWorkspace) {
     hasMeasuredGoal,
     isExperiment,
     actionProblem,
+    actionFindings,
     unplanned,
     recommendedActions,
     hasFailedChecks,
