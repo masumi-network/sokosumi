@@ -146,6 +146,115 @@ describe.runIf(ON_POSTGRES)("task_event_charge", () => {
     return rows.length;
   }
 
+  const enabled = onSplitLayout
+    ? (["mainnet", "preprod"] as const)
+    : (["mainnet"] as const);
+
+  /**
+   * What is wrong with the CHECKs of the enabled Networks' tables: each table
+   * must hold exactly one, its own Network as a literal, and no tag may pass
+   * two tables' CHECKs. Two tables that accept one tag could each hold a link
+   * for the same shared event.
+   */
+  async function networkCheckProblems() {
+    const problems: string[] = [];
+    const accepted = new Map<Network, string[]>();
+    for (const on of enabled) {
+      const { rows } = await db.query<{
+        definition: string;
+        expression: string;
+      }>(
+        `SELECT pg_get_constraintdef(oid, true) AS definition,
+           pg_get_expr(conbin, conrelid) AS expression
+         FROM pg_constraint WHERE conrelid = $1::regclass AND contype = 'c'
+         ORDER BY conname`,
+        [link(on)],
+      );
+      const definitions = rows.map(({ definition }) => definition);
+      if (
+        JSON.stringify(definitions) !==
+        JSON.stringify([`CHECK (network = '${on}'::text)`])
+      ) {
+        problems.push(`${on}: ${definitions.join("; ") || "no CHECK"}`);
+      }
+      // A CHECK refuses only a false result; no CHECK accepts every tag. Each
+      // tag is the table's own row type, so the column's type and collation
+      // decide equality as they do for a write.
+      const { rows: tags } = await db.query<{ tag: string }>(
+        `SELECT tag FROM unnest($1::text[]) AS tags(tag),
+           jsonb_populate_record(NULL::${link(on)}, jsonb_build_object('network', tag)) AS row
+         WHERE ${rows.map(({ expression }) => `(${expression}) IS NOT FALSE`).join(" AND ") || "true"}
+         ORDER BY tag`,
+        [["mainnet", "preprod"]],
+      );
+      const own = tags.map(({ tag }) => tag);
+      if (JSON.stringify(own) !== JSON.stringify([on])) {
+        problems.push(`${on} accepts ${own.join(", ") || "no tag"}`);
+      }
+      accepted.set(on, own);
+    }
+    const [first, second] = enabled.map((on) => accepted.get(on) ?? []);
+    for (const tag of first.filter((tag) => second?.includes(tag))) {
+      problems.push(`both tables accept ${tag}`);
+    }
+    return problems;
+  }
+
+  it("fixes each physical table's Network as a literal in its one CHECK, and no tag passes two tables", async () => {
+    expect(await networkCheckProblems()).toEqual([]);
+  });
+
+  it("reports a wrong literal or a missing CHECK", async () => {
+    const last = enabled[enabled.length - 1];
+    const other = last === "mainnet" ? "preprod" : "mainnet";
+    await db.query("SAVEPOINT fault");
+    // NOT VALID: the fault must not depend on rows other runs left.
+    await db.query(
+      `ALTER TABLE ${link(last)} DROP CONSTRAINT task_event_charge_network_check,
+         ADD CONSTRAINT task_event_charge_network_check CHECK (network = '${other}') NOT VALID`,
+    );
+    expect(await networkCheckProblems()).toEqual([
+      `${last}: CHECK (network = '${other}'::text) NOT VALID`,
+      `${last} accepts ${other}`,
+      ...(onSplitLayout ? [`both tables accept ${other}`] : []),
+    ]);
+    await db.query("ROLLBACK TO SAVEPOINT fault");
+    await db.query(
+      `ALTER TABLE ${link(last)} DROP CONSTRAINT task_event_charge_network_check`,
+    );
+    expect(await networkCheckProblems()).toEqual([
+      `${last}: no CHECK`,
+      `${last} accepts mainnet, preprod`,
+      ...(onSplitLayout ? ["both tables accept mainnet"] : []),
+    ]);
+    await db.query("ROLLBACK TO SAVEPOINT fault");
+    expect(await networkCheckProblems()).toEqual([]);
+  });
+
+  // A nondeterministic collation on the column widens the CHECK while its
+  // text stays the same. PostgreSQL 18 refuses it while the key to the event
+  // exists (its columns' collations differ); PostgreSQL 17 need not, so the
+  // check reads acceptance through the column, not the text.
+  it("reports a column collation that widens the CHECK although its text is unchanged", async () => {
+    const last = enabled[enabled.length - 1];
+    const other = last === "mainnet" ? "preprod" : "mainnet";
+    await db.query("SAVEPOINT fault");
+    await db.query(
+      `CREATE COLLATION ${table(names.DATABASE_SCHEMA_SHARED, "charge_test_same")}
+         (provider = icu, locale = 'und', deterministic = false,
+          rules = '&m=p=n=r=a &e=i=o &t=d')`,
+    );
+    await db.query(
+      `ALTER TABLE ${link(last)} DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
+         ALTER COLUMN network TYPE text COLLATE ${table(names.DATABASE_SCHEMA_SHARED, "charge_test_same")}`,
+    );
+    expect(await networkCheckProblems()).toEqual([
+      `${last} accepts mainnet, preprod`,
+      ...(onSplitLayout ? [`both tables accept ${other}`] : []),
+    ]);
+    await db.query("ROLLBACK TO SAVEPOINT fault");
+  });
+
   it("accepts a link for an event tagged mainnet", async () => {
     expect(
       await insertLink("mainnet", world.mainnetEvent, "mainnet", world.debit),

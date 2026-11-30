@@ -23,13 +23,13 @@ import {
 import {
   applicationRoles,
   type Check,
-  chargeCheckBindingGate,
+  chargeNetworkCheck,
+  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   ledger,
   nonemptyPreprodGate,
   orphanGate,
-  ownNetworkGate,
   sequenceChecksum,
   sokoBotCatchUpGate,
   statusCounts,
@@ -204,13 +204,14 @@ function compareInventory(
           ? [schema, "preprod"]
           : [schema];
     for (const target of targetSchemas) {
-      // Preprod's own_network() returns its own name; ownNetworkGate checks
-      // that copy's body and attributes instead of this comparison.
-      const ownBody =
+      // Preprod's task_event_charge CHECK names Preprod: the one clone
+      // definition that differs from Mainnet's.
+      const ownLiteral =
         !reverse &&
         target === "preprod" &&
-        row.kind === "function" &&
-        row.name === "own_network()";
+        row.kind === "constraint" &&
+        row.table === "task_event_charge" &&
+        row.name === "task_event_charge_network_check";
       const ref = row.details.reference;
       const owner = row.details.ownedBy;
       const parentSchema = (name: string, original: string) =>
@@ -241,8 +242,8 @@ function compareInventory(
       const key = objectKey(expected);
       const actual = found.get(key);
       found.delete(key);
-      if (ownBody && actual)
-        expected.definitionChecksum = actual.definitionChecksum;
+      if (ownLiteral)
+        expected.definitionChecksum = digest(chargeNetworkCheck("preprod"));
       if (!equivalent(expected, actual)) {
         const difference = actual
           ? Object.keys(expected)
@@ -853,8 +854,7 @@ export async function rehearse(
           );
           gates.push(
             await nonemptyPreprodGate(db, preprod),
-            await ownNetworkGate(db),
-            await chargeCheckBindingGate(db),
+            await chargeNetworkCheckGate(db),
             await validatedKeysGate(db),
             await orphanGate(
               db,

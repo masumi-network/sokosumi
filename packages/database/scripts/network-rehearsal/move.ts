@@ -20,12 +20,11 @@ import {
   userSchemas,
 } from "./catalog.js";
 import {
-  chargeCheckBindingGate,
+  chargeNetworkCheckGate,
   historyJobTagsGate,
   layouts,
   nonemptyPreprodGate,
   orphanGate,
-  ownNetworkGate,
   sokoBotCatchUpGate,
   taskEventTagsGate,
   taskPaymentClaimsGate,
@@ -493,10 +492,22 @@ export async function move(
           );
         }
       }
-      // The one clone whose body differs: Preprod's own_network() returns
-      // 'preprod', as in prisma/network-layout/network-trigger-bodies.sql.
-      await db.query(`CREATE OR REPLACE FUNCTION preprod.own_network() RETURNS text
-        LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $function$ SELECT 'preprod'::text $function$`);
+      // The one clone definition that differs: task_event_charge's CHECK is
+      // its physical table's Network as a literal, so Preprod's copy gets
+      // 'preprod', under the same name, while it is empty (as in
+      // split-network-layout.sh).
+      const {
+        rows: [charges],
+      } = await db.query<{ occupied: boolean }>(
+        "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
+      );
+      if (charges.occupied)
+        throw new RehearsalError(
+          "Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy.",
+        );
+      await db.query(`ALTER TABLE preprod.task_event_charge
+        DROP CONSTRAINT task_event_charge_network_check,
+        ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'preprod')`);
     });
 
     for (const row of crossingKeys(catalog)) {
@@ -555,8 +566,7 @@ export async function move(
         await sokoBotCatchUpGate(db, layouts.split),
         await validatedKeysGate(db),
         await nonemptyPreprodGate(db, clones),
-        await ownNetworkGate(db),
-        await chargeCheckBindingGate(db),
+        await chargeNetworkCheckGate(db),
         await orphanGate(
           db,
           split.filter(

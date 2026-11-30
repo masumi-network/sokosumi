@@ -61,7 +61,6 @@
     "enforce_job_project_workspace_placement()",
     "history_job_amount(text)",
     "normalize_task_x402_payment_replay_key()",
-    "own_network()",
     "record_task_x402_payment_failure_outcome()",
     "sync_history_from_job()",
     "sync_history_from_job_event()",

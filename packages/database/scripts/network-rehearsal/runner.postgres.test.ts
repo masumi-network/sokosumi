@@ -186,8 +186,7 @@ describe.skipIf(!databaseUrl)(
         '"preprod"."jobInput"."history_job_input_sync" | NOT CHECKED:',
       );
       for (const gate of [
-        "Each Network's own_network() returns its name | PASS",
-        "Each Network's task_event_charge CHECK runs its own own_network() | PASS",
+        "Each Network's task_event_charge CHECK accepts only its own tag | PASS",
         "Preprod is empty | PASS",
         "Orphans on catalogued keys | PASS",
       ]) {
@@ -226,16 +225,26 @@ describe.skipIf(!databaseUrl)(
         /unsupported procedure shared\.fixture_procedure\(\) \| FAIL/,
       ],
       [
-        "check_binding",
+        "wrong_literal",
         `ALTER TABLE preprod.task_event_charge DROP CONSTRAINT task_event_charge_network_check,
-          ADD CONSTRAINT task_event_charge_network_check CHECK (network = mainnet.own_network())`,
-        /Each Network's task_event_charge CHECK runs its own own_network\(\) \| FAIL \| Expected zero\. missing_tables = 0, unbound_checks = 1, checks_bound_elsewhere = 1/,
+          ADD CONSTRAINT task_event_charge_network_check CHECK (network = 'mainnet')`,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
       ],
       [
-        "own_network",
-        `CREATE OR REPLACE FUNCTION preprod.own_network() RETURNS text
-          LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $f$ SELECT 'mainnet'::text $f$`,
-        /Each Network's own_network\(\) returns its name \| FAIL \| Expected zero\. wrong_network = 1, attributes_differ = 0/,
+        "missing_check",
+        "ALTER TABLE mainnet.task_event_charge DROP CONSTRAINT task_event_charge_network_check",
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 1, shared_tags = 1/,
+      ],
+      [
+        "widening_collation",
+        // The CHECK's text stays the same; the column's collation equates
+        // the two tags (PostgreSQL 18 refuses it while the key exists).
+        `CREATE COLLATION shared.fault_same (provider = icu, locale = 'und',
+           deterministic = false, rules = '&m=p=n=r=a &e=i=o &t=d');
+         ALTER TABLE mainnet.task_event_charge
+           DROP CONSTRAINT "task_event_charge_taskEventId_network_fkey",
+           ALTER COLUMN network TYPE text COLLATE shared.fault_same`,
+        /Each Network's task_event_charge CHECK accepts only its own tag \| FAIL \| Expected zero\. missing_tables = 0, wrong_checks = 0, shared_tags = 1/,
       ],
       [
         "preprod_link",
@@ -258,9 +267,19 @@ describe.skipIf(!databaseUrl)(
          SET LOCAL session_replication_role = origin`,
         /Orphans on catalogued keys \| FAIL \| Expected zero\. orphan_rows = 1/,
       ],
+      [
+        "nonempty_charge_clone",
+        // Before Preprod's CHECK gets its literal: the move refuses.
+        `SET LOCAL session_replication_role = replica;
+         INSERT INTO preprod.task_event_charge("taskEventId", network, "transactionId")
+           VALUES ('fault-event', 'mainnet', 'fault-debit');
+         SET LOCAL session_replication_role = origin`,
+        /Preprod's task_event_charge is not empty: its CHECK literal is set only on the empty copy\./,
+        "SELECT EXISTS (SELECT FROM preprod.task_event_charge) AS occupied",
+      ],
     ])(
       "detects a %s fault injected just before commit",
-      async (kind, fault, failure) => {
+      async (kind, fault, failure, at = "COMMIT") => {
         const database = await copy(`${prefix}_${kind.toLowerCase()}`);
         const directory = join(output, kind);
         let injected = false;
@@ -270,7 +289,7 @@ describe.skipIf(!databaseUrl)(
               get(target, key, receiver) {
                 if (key !== "query") return Reflect.get(target, key, receiver);
                 return async (sql: string, values?: unknown[]) => {
-                  if (sql === "COMMIT") {
+                  if (sql === at) {
                     await db.query(
                       `SET LOCAL search_path TO mainnet, shared, public; ${fault}`,
                     );

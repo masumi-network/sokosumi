@@ -43,10 +43,7 @@
 -- once for this text, and every later change to a body is reviewed against its
 -- migration before its digest is updated. Apart from schema names, the
 -- differences are the two below, both in the History functions. Keep them when
--- you copy a migration's new body over one of these. `own_network()` differs
--- from its migration's body too, on purpose, in the value it returns: each
--- copy returns `'@network@'`, its own Network, where the migration's returns
--- 'mainnet'.
+-- you copy a migration's new body over one of these.
 --
 -- A Job's History row belongs to its Network. `upsert_history_job` writes the
 -- Network into `network` and upserts on (network, kind, entityId), the key
@@ -111,7 +108,6 @@ BEGIN
       ('enforce_job_project_workspace_placement()', '236c56cf1e4537c8dc2ad7c2b8f1639c'),
       ('history_job_amount(text)', 'dac4d7e001dafb319b0639ea64f99cfb'),
       ('normalize_task_x402_payment_replay_key()', '03c423a077261b9551e660240868ab3c'),
-      ('own_network()', '667aab2286c34d07acc36407fb11da80'),
       ('record_task_x402_payment_failure_outcome()', '6d2c9c21bd2204ad67840cc5a6cc0b40'),
       ('sync_history_from_job()', '744228a94191023b5c32e1ef8b13f0a4'),
       ('sync_history_from_job_event()', '446d58b8108a70029a99816a868d037c'),
@@ -427,12 +423,6 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
-
-CREATE OR REPLACE FUNCTION @network@.own_network()
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE
-AS $function$ SELECT '@network@'::text $function$;
 
 CREATE OR REPLACE FUNCTION @network@.record_task_x402_payment_failure_outcome()
  RETURNS trigger

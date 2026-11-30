@@ -4184,9 +4184,9 @@ model TaskEvent {
 /// 54). The key to the event takes the event's `network` tag as its second
 /// column, so a link sits only in the Network its event's tag names, and an
 /// untagged event cannot be linked. The CHECK `task_event_charge_network_check`
-/// ("network" = own_network(), the schema's own Network) lives in SQL only,
-/// because Prisma cannot express CHECKs. No default on `network`: a writer
-/// names its Network.
+/// fixes `network` to the physical table's Network as a literal ('mainnet', and
+/// 'preprod' in Preprod's table); it lives in SQL only, because Prisma cannot
+/// express CHECKs. No default on `network`: a writer names its Network.
 model TaskEventCharge {
   taskEventId String
   network     String
