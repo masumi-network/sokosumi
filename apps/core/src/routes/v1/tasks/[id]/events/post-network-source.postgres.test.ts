@@ -6,12 +6,10 @@
  * real PostgreSQL, every payload kind with and without a Network header: the
  * answer, every debit and claim in both Network schemas and the Task's events
  * and status in the shared one (raw SQL), and the node called. A Mainnet
- * payment is charged on Mainnet wherever Mainnet is its scope; a credit-only
- * charge whose scope is Preprod's is recorded on Preprod, open in this file,
- * at its price with no credits taken; a Cardano payment whose scope is
- * Preprod's is refused with 403 before any row is written or any node is
- * called (29-3c's second part opens it); a payload that names Preprod is
- * never charged on Mainnet.
+ * payment is charged on Mainnet wherever Mainnet is its scope; a payment
+ * whose scope is Preprod's, open in this file, is recorded on Preprod at its
+ * price with no credits taken, and a Cardano one is bought on Preprod's node;
+ * a payload that names Preprod is never charged on Mainnet.
  *
  * Today's layout keeps `origin/main`'s check against `NETWORK`, with Preprod
  * off (Core refuses to start there with it on): its 27 slots assert the
@@ -195,12 +193,9 @@ function expected(
     // The payload names its Network; a header naming the other is 400.
     if (named && header && named !== header)
       return { status: 400, kind: "network_mismatch" };
-    // A Preprod credit charge is recorded there; a Preprod Cardano payment
-    // is refused after its scope, before any write.
+    // A Preprod payment is recorded there and bought on Preprod's node.
     if ((named ?? header) === "preprod")
-      return payload === "credits"
-        ? { status: 201, charged: "preprod" }
-        : { status: 403, kind: "network_mismatch" };
+      return { status: 201, charged: "preprod" };
     return { status: 201, charged: "mainnet" };
   }
   // Otherwise every payment is Mainnet's: a source naming Preprod fails the

@@ -605,7 +605,7 @@ describe.runIf(enabled && onSplitLayout).each([
     );
 
     it(
-      "refuses a claim refund on Preprod's scope before it reads or writes either ledger",
+      "refuses a claim refund on Preprod's scope without its fence, before it reads or writes either ledger",
       async () => {
         const { loaded } = fixture.state;
         const owner = await fixture.payer(10);

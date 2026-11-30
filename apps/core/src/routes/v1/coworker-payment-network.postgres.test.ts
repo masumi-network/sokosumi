@@ -1308,10 +1308,8 @@ describe.runIf(enabled && onSplitLayout)(
             true,
           );
           const task = await world.task(owner);
-          const payment = (await masumiPayments(loaded, world))(
-            "preprod claim",
-            { network: "Preprod" },
-          );
+          // A Cardano Task payment on Preprod is no longer refused (29-3c):
+          // `routes/v1/tasks/[id]/events/post-preprod-claim.postgres.test.ts`.
           const agent = await x402Agent(loaded, world, "Preprod");
           const stored = (await x402Agent(loaded, world, "Mainnet")).pay(
             "verified-replay",
@@ -1433,12 +1431,6 @@ describe.runIf(enabled && onSplitLayout)(
                 undefined,
                 (await world.coworker()).token,
                 "preprod_access_required",
-              ],
-              [
-                `/v1/tasks/${task}/events`,
-                { masumiPayment: payment },
-                (await world.coworker()).token,
-                "network_mismatch",
               ],
               [
                 `/v1/tasks/${task}/x402-payments`,
