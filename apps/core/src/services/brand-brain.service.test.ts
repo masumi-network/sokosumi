@@ -942,20 +942,196 @@ describe("Brand Brain fixes", () => {
   });
 });
 
-it("keeps Core's mark on the promise out of Cuso's packet", () => {
-  const packet = compactBrandBrain({
+describe("compactBrandBrain", () => {
+  const baseBrain = {
     summary: "Acme sells rockets.",
     voice: { tone: "Direct", do: [], dont: [], examples: [] },
-    audience: [],
-    products: [],
+    audience: ["Founders"],
+    products: ["Rockets"],
     offers: [],
     competitors: [],
     alternatives: [],
     channels: [],
     profile: {},
     questions: [],
-    promiseByOwner: true,
-  } as Parameters<typeof compactBrandBrain>[0]);
-  expect(packet).not.toHaveProperty("promiseByOwner");
-  expect(packet).toHaveProperty("summary", "Acme sells rockets.");
+  };
+
+  it("keeps Core's mark on the promise out of Cuso's packet", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      promiseByOwner: true,
+    } as Parameters<typeof compactBrandBrain>[0]);
+    expect(packet).not.toHaveProperty("promiseByOwner");
+    expect(packet).toHaveProperty("summary", "Acme sells rockets.");
+  });
+
+  it("preserves owner answers, UI-added confirmed facts without implication, and key profile findings", () => {
+    const packet = compactBrandBrain({
+      ...baseBrain,
+      profile: {
+        offer: {
+          answer: "Launch API and turnkey minting.",
+          findings: [
+            {
+              point: "Launch API handles 10,000 rockets per batch.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/api",
+            },
+            {
+              point: "Probably targets aerospace hobbyists.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+          openQuestions: [],
+        },
+        pricing: {
+          answer: "Starts at $29/mo.",
+          findings: [
+            {
+              point: "Starter plan is $29/mo with no setup fee.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Enterprise includes a dedicated launch engineer.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point: "Annual billing saves 20%.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Free sandbox has 50 test launches.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Usage overages are $0.02 per call.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+            {
+              point: "Fifth scraped fact should sit past the cap.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/pricing",
+            },
+          ],
+          openQuestions: ["Do agencies get volume pricing?"],
+        },
+        marketing: {
+          answer: "Posts weekly on LinkedIn.",
+          findings: [
+            {
+              point: "Scraped marketing observation without implication.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/blog",
+            },
+            {
+              point: "Owner-added UI fact without implication.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point: "Has a strategic implication.",
+              implication: "Lead with case studies on LinkedIn.",
+              evidence: "fact",
+              confidence: "high",
+              sourceUrl: "https://acme.io/blog",
+            },
+          ],
+          openQuestions: [],
+        },
+        reputation: {
+          answer: "Mixed third-party reviews.",
+          findings: [
+            {
+              point: "One Trustpilot user complained about support wait times.",
+              evidence: "claim",
+              confidence: "high",
+              sourceUrl: "https://trustpilot.com/acme",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+      questions: [
+        {
+          id: "q1",
+          section: "sales",
+          question: "Do enterprise buyers start with a pilot?",
+          statement: "Enterprise buyers start with a two-week paid pilot.",
+          answer: "yes",
+        },
+        {
+          id: "q2",
+          section: "company",
+          question: "Are you based in Zurich?",
+          statement: "Acme is based in Zurich.",
+          answer: "no",
+          note: "We moved HQ to Berlin in 2025.",
+        },
+        {
+          id: "q3",
+          section: "positioning",
+          question: "Is speed your top differentiator?",
+          statement: "Speed is the main differentiator.",
+          answer: "unsure",
+          note: "Reliability matters just as much.",
+        },
+      ],
+    } as Parameters<typeof compactBrandBrain>[0]) as {
+      profile: Record<
+        string,
+        {
+          answer: string;
+          facts?: string[];
+          soWhat?: string[];
+          openQuestions?: string[];
+          findingsStored: number;
+        }
+      >;
+    };
+
+    expect(packet.profile.offer?.facts).toEqual([
+      "Launch API handles 10,000 rockets per batch.",
+    ]);
+    expect(packet.profile.pricing?.facts).toEqual([
+      "Enterprise includes a dedicated launch engineer.",
+      "Starter plan is $29/mo with no setup fee.",
+      "Annual billing saves 20%.",
+      "Free sandbox has 50 test launches.",
+      "Usage overages are $0.02 per call.",
+    ]);
+    expect(packet.profile.pricing?.openQuestions).toEqual([
+      "Do agencies get volume pricing?",
+    ]);
+    expect(packet.profile.marketing?.facts).toEqual([
+      "Owner-added UI fact without implication.",
+    ]);
+    expect(packet.profile.marketing?.soWhat).toEqual([
+      "Lead with case studies on LinkedIn.",
+    ]);
+    // Non-key scraped findings stay out unless owner-confirmed.
+    expect(packet.profile.reputation?.facts).toBeUndefined();
+    // Answered onboarding questions survive even if not mirrored into findings.
+    expect(packet.profile.sales?.facts).toEqual([
+      "Enterprise buyers start with a two-week paid pilot.",
+    ]);
+    expect(packet.profile.company?.facts).toEqual([
+      "We moved HQ to Berlin in 2025.",
+    ]);
+    expect(packet.profile.positioning?.facts).toEqual([
+      "Reliability matters just as much.",
+    ]);
+  });
 });

@@ -1059,6 +1059,42 @@ describe("cmoDraftProblems", () => {
       "d uses \"it's not X, it's Y\".",
     ]);
   });
+
+  it("scopes MAX_DRAFT_PROBLEMS to options.only while still checking against earlier batches", async () => {
+    const priorProblems = Array.from({ length: 7 }, (_, index) =>
+      piece(
+        `b1-${index}`,
+        `Prior draft ${index}: It's not a shoe, it's a lifestyle for daily studio travel.`,
+      ),
+    );
+    const { problems } = await cmoDraftProblems(
+      [
+        // Batch 2 piece placed earlier in calendar order than prior opening match.
+        piece("b2-open", "Before picking a boot, pack your rain jacket."),
+        ...priorProblems,
+        piece("b1-open", "Before picking a boot, inspect the stitched welt."),
+        piece("b1-topic", "The $110 Wool Mule keeps toes warm in winter."),
+        piece(
+          "b2-banned",
+          "Check the product page for our new launch materials.",
+        ),
+        piece(
+          "b2-phrase",
+          "Fresh drop: a lifestyle for daily studio travel starts at $98.",
+        ),
+        piece("b2-repeat", "Winter errands stay cozy in the $110 Wool Mule."),
+      ],
+      topicEmbed([/Wool Mule/i]),
+      { only: new Set(["b2-open", "b2-banned", "b2-phrase", "b2-repeat"]) },
+    );
+
+    expect(problems).toEqual([
+      'b2-open opens like b1-open ("before picking a boot…"); give it its own first line.',
+      "b2-banned tells people to check the details instead of giving one: name the product, its price or a real detail of the business.",
+      '"a lifestyle for daily studio" is in 8 drafts (b1-0, b1-1, b2-phrase); keep it in at most 2 and say something new in the rest.',
+      "b2-repeat says nearly what b1-topic says; give it its own message from its pillar.",
+    ]);
+  });
 });
 
 describe("repeated phrases in drafts", () => {

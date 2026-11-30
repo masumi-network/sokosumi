@@ -141,6 +141,8 @@ const SKIPPED_SEGMENT =
   /^(privacy|privacy-policy|terms|terms-of-service|terms-and-conditions|tos|legal|imprint|impressum|datenschutz|agb|cookies?|cookie-policy|gdpr|dpa|disclaimer|login|log-in|signin|sign-in|signup|sign-up|register|logout|account|auth|password|reset-password|cart|checkout|basket|wp-admin|wp-json|wp-login\.php|admin|dashboard|feed|rss|tag|tags|category|categories|author|search|cdn-cgi|page)$/i;
 const SKIPPED_FILE =
   /\.(pdf|jpe?g|png|gif|webp|svg|xml|json|txt|zip|mp4|mp3|webm|ics|csv)$/i;
+/** Primary language prefixes kept when the page has no unprefixed copy. */
+const KEPT_LANGUAGE_PREFIX = /^(en|de|en-[a-z]{2}|de-[a-z]{2})$/i;
 /** A translated copy of the site under a language prefix: the original is read instead. */
 const LANGUAGE_PREFIX =
   /^(de|fr|es|it|pt|nl|ja|zh|ko|ru|pl|sv|da|fi|nb|no|tr|ar|he|cs|hu|ro|uk|el|id|vi|th|en|en-[a-z]{2}|de-[a-z]{2}|fr-[a-z]{2}|es-[a-z]{2}|pt-[a-z]{2}|zh-[a-z]{2,4})$/i;
@@ -166,8 +168,16 @@ export function pickSitePages(
   const site = new URL(websiteUrl);
   const host = (url: URL) => url.hostname.replace(/^www\./, "");
   const home = pageAddress(new URL("/", site));
+  const siteFirst = site.pathname.split("/").filter(Boolean)[0]?.toLowerCase();
+  const siteLang =
+    siteFirst && LANGUAGE_PREFIX.test(siteFirst) ? siteFirst : null;
   const seen = new Set<string>([home]);
-  const candidates: { address: string; segments: string[] }[] = [];
+  const unprefixed = new Set<string>();
+  const rawCandidates: {
+    address: string;
+    segments: string[];
+    langPrefix: string | null;
+  }[] = [];
   for (const raw of found) {
     const url = URL.parse(raw, site);
     if (!url || !/^https?:$/.test(url.protocol) || host(url) !== host(site))
@@ -176,23 +186,51 @@ export function pickSitePages(
     if (seen.has(address)) continue;
     seen.add(address);
     const segments = new URL(address).pathname.split("/").filter(Boolean);
+    const first = segments[0]?.toLowerCase() ?? "";
+    const isLang = LANGUAGE_PREFIX.test(first);
+    const keepLang =
+      isLang &&
+      (siteLang ? first === siteLang : KEPT_LANGUAGE_PREFIX.test(first));
     if (
       segments.some((segment) => SKIPPED_SEGMENT.test(segment)) ||
       SKIPPED_FILE.test(address) ||
-      LANGUAGE_PREFIX.test(segments[0] ?? "") ||
+      (isLang && !keepLang) ||
       !robots.allows(new URL(address).pathname)
     )
       continue;
-    candidates.push({ address, segments });
+    if (!isLang) unprefixed.add(`/${segments.join("/")}`.toLowerCase());
+    rawCandidates.push({
+      address,
+      segments,
+      langPrefix: isLang ? first : null,
+    });
   }
+  const candidates = rawCandidates.filter(({ segments, langPrefix }) => {
+    if (!langPrefix || langPrefix === siteLang) return true;
+    const stripped = `/${segments.slice(1).join("/")}`.toLowerCase();
+    if (stripped === "/") return unprefixed.size === 0;
+    return !unprefixed.has(stripped);
+  });
   const perPart = new Map<string, number>();
   const picked = [home];
   const ordered = candidates
-    .map((candidate, order) => ({ ...candidate, order }))
-    .sort((a, b) => a.segments.length - b.segments.length || a.order - b.order);
-  for (const { address, segments } of ordered) {
+    .map((candidate, order) => ({
+      ...candidate,
+      contentSegments: candidate.langPrefix
+        ? candidate.segments.slice(1)
+        : candidate.segments,
+      order,
+    }))
+    .sort(
+      (a, b) =>
+        a.contentSegments.length - b.contentSegments.length ||
+        a.segments.length - b.segments.length ||
+        a.order - b.order,
+    );
+  for (const { address, contentSegments } of ordered) {
     if (picked.length >= max) break;
-    const part = segments.length > 1 ? (segments[0] as string) : "";
+    const part =
+      contentSegments.length > 1 ? (contentSegments[0] as string) : "";
     const count = perPart.get(part) ?? 0;
     if (part && count >= MAX_PAGES_PER_PART) continue;
     perPart.set(part, count + 1);

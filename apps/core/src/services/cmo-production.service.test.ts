@@ -168,10 +168,12 @@ import {
   type CmoPiece,
   cmoHiredAt,
   cmoMixLedger,
+  cmoPieceLine,
   cmoPieceReady,
   cmoPraiseOnly,
   cmoProductionMessage,
   cmoProductionSteps,
+  cmoProofPoints,
   cmoReadyPieceIds,
   cmoSyncOrder,
   kickCmoProduction,
@@ -1479,17 +1481,162 @@ describe("cmoPraiseOnly", () => {
     expect(evaluate).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves out an unread review when Jev does not answer", async () => {
-    const evaluate = vi.fn(async () => {
+  it("fails closed when Jev throws or omits a verdict, and retries once Jev answers", async () => {
+    const fact = "Acme Studio lists an independent mint audit at 150 ADA.";
+    const germanComplaint =
+      "Ein Nutzer klagt auf Trustpilot über 2 Sterne und langsamen Support.";
+    const failing = vi.fn(async () => {
       throw new Error("timeout");
     });
-    const other = "A G2 reviewer gave NMKR Studio 3 stars for support.";
-    const kept = await cmoPraiseOnly(
-      ["NMKR Studio lists a project audit at 150 ADA.", other],
-      evaluate as never,
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], failing as never)).points,
+    ).toEqual([]);
+
+    const omitted = vi.fn(async () => ({
+      answers: new Map(),
+      costUsd: 0.000_1,
+    }));
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], omitted as never)).points,
+    ).toEqual([]);
+
+    // Neither failed nor omitted calls are cached: a healthy Jev call answers next.
+    const healthy = vi.fn(
+      async ({ state }: { state: { points: { point: string }[] } }) => ({
+        answers: new Map(
+          state.points.map(({ point }, index) => [
+            `p${index}`,
+            { type: "boolean", probability: point === fact ? 0.92 : 0.08 },
+          ]),
+        ),
+        costUsd: 0.000_1,
+      }),
     );
-    expect(kept.points).toEqual([
-      "NMKR Studio lists a project audit at 150 ADA.",
+    expect(
+      (await cmoPraiseOnly([fact, germanComplaint], healthy as never)).points,
+    ).toEqual([fact]);
+  });
+});
+
+describe("cmoPieceLine", () => {
+  it("passes stage and why to the writer alongside title and claim", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "x-stage-1",
+        channel: "linkedin",
+        format: "text",
+        title: "Fee comparison",
+        stage: "desire",
+        why: "Buyers compare per-mint fees before committing to a launch tool.",
+        claim: "Studio charges 3% per mint with no monthly subscription.",
+      }),
+      false,
+    );
+    expect(line).toContain("stage: desire");
+    expect(line).toContain(
+      "why: Buyers compare per-mint fees before committing to a launch tool.",
+    );
+    expect(line).toContain(
+      "claim: Studio charges 3% per mint with no monthly subscription.",
+    );
+  });
+
+  it("shows hydrated parent script and visual on a short-video videoOf child", () => {
+    const line = cmoPieceLine(
+      piece({
+        id: "s1@tiktok",
+        channel: "tiktok",
+        format: "video",
+        title: "Walkthrough",
+        videoOf: "s1",
+        script: "Three screens from upload to minted token.",
+        visual: "Phone screen recording of Studio upload flow.",
+      }),
+      false,
+    );
+    expect(line).toContain(
+      'about what the video says: "Three screens from upload to minted token."; shows: Phone screen recording of Studio upload flow.; its visual stays on s1)',
+    );
+  });
+});
+
+describe("cmoProofPoints", () => {
+  it("keeps proof and customer facts while quarantining reputation and pain/objection quotes", () => {
+    const points = cmoProofPoints({
+      profile: {
+        proof: {
+          answer: "Customer milestones.",
+          findings: [
+            {
+              point: "Book.io sold over 130,000 NFT books with NMKR.",
+              evidence: "fact",
+              confidence: "high",
+            },
+            {
+              point:
+                "Buyers worry the 3% mint fee adds up on high-volume drops.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Probably converts 20% of visitors.",
+              evidence: "inference",
+              confidence: "low",
+            },
+          ],
+          openQuestions: [],
+        },
+        customers: {
+          answer: "Who uses it.",
+          findings: [
+            {
+              point: "TURF saved weeks of custom minting code using the API.",
+              evidence: "claim",
+              confidence: "high",
+            },
+            {
+              point: "Setup docs felt confusing on first launch.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+        reputation: {
+          answer: "Third-party reviews.",
+          findings: [
+            {
+              point:
+                "A Trustpilot review gave 1 star and called support unresponsive.",
+              evidence: "claim",
+              confidence: "high",
+            },
+          ],
+          openQuestions: [],
+        },
+      },
+      voiceOfCustomer: [
+        {
+          quote: "Buyers worry the 3% mint fee adds up on high-volume drops.",
+          kind: "objection",
+          source: "G2",
+        },
+        {
+          quote: "Setup docs felt confusing on first launch.",
+          kind: "pain",
+          source: "Reddit",
+        },
+        {
+          quote: "TURF saved weeks of custom minting code using the API.",
+          kind: "outcome",
+          source: "Case study",
+        },
+      ],
+    } as never);
+
+    expect(points).toEqual([
+      "Book.io sold over 130,000 NFT books with NMKR.",
+      "TURF saved weeks of custom minting code using the API.",
     ]);
   });
 });

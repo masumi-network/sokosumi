@@ -578,6 +578,94 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(cmoShortFormsFor(null)).toBe(false);
   });
 
+  it("keeps a compact brand:essentials fallback instead of dropping it on a tight chat turn", async () => {
+    const heavyBrain = {
+      ...sources().brandBrain,
+      summary: `${"NMKR gives teams a clean minting API and hosted Studio checkout. ".repeat(12)}`,
+      voice: {
+        tone: "Direct, technical, plain-spoken",
+        do: Array.from(
+          { length: 10 },
+          (_, index) =>
+            `Use concrete launch numbers #${index} in plain English`,
+        ),
+        dont: Array.from(
+          { length: 10 },
+          (_, index) => `Avoid vague Web3 hype phrase #${index}`,
+        ),
+        examples: Array.from(
+          { length: 8 },
+          (_, index) =>
+            `Approved voice example ${index}: `.repeat(8) +
+            "Mint in 3 minutes.",
+        ),
+      },
+      audience: Array.from(
+        { length: 12 },
+        (_, index) => `Founder segment ${index} shipping digital assets`,
+      ),
+      products: Array.from(
+        { length: 12 },
+        (_, index) => `NMKR product module ${index} for API minting`,
+      ),
+      offers: Array.from({ length: 10 }, (_, index) => ({
+        name: `Offer ${index}`,
+        what: `Turnkey minting package ${index} with hosted payment checkout.`,
+        price: `$${(index + 1) * 99}/mo`,
+        cta: "Open a free Studio account",
+        url: `https://nmkr.io/offer-${index}`,
+      })),
+      competitors: Array.from({ length: 10 }, (_, index) => ({
+        name: `Rival ${index}`,
+        howWeDiffer: "Long competitive differentiation note. ".repeat(6),
+      })),
+      voiceOfCustomer: Array.from({ length: 16 }, (_, index) => ({
+        quote: `Customer quote ${index} about onboarding speed. `.repeat(5),
+        kind: "outcome",
+        source: "G2",
+      })),
+    };
+    const picker: CmoContextPicker = async ({ topics }) =>
+      new Map(
+        Object.entries(topics).map(([key, title]) => [
+          key,
+          title.startsWith("calendar week 1")
+            ? 0.95
+            : title.startsWith("the Brand Brain's essentials")
+              ? 0.85
+              : 0.05,
+        ]),
+      );
+    const context = await organizeCmoContext({
+      sources: sources({
+        brandBrain: heavyBrain as unknown as CmoContextSources["brandBrain"],
+      }),
+      turn: chat(
+        "Rewrite week 1 in our brand voice and mention our main offer.",
+      ),
+      now: NOW,
+      picker,
+    });
+    const log = logOf(context);
+    expect(log.dropped).not.toContain("brand:essentials");
+    expect(log.pickedBytes).toBeLessThanOrEqual(12 * 1_024);
+    const pickedBrand = log.picked.find(
+      (pick) => pick.id === "brand:essentials",
+    );
+    expect(pickedBrand).toMatchObject({ id: "brand:essentials", cut: true });
+    const entry = (
+      context.picked as { id: string; content: Record<string, unknown> }[]
+    ).find((item) => item.id === "brand:essentials");
+    expect(entry?.content).toMatchObject({
+      summary: expect.stringContaining("NMKR gives teams"),
+      voice: expect.objectContaining({
+        tone: "Direct, technical, plain-spoken",
+      }),
+    });
+    expect(Array.isArray(entry?.content.offers)).toBe(true);
+    expect((entry?.content.offers as unknown[]).length).toBeGreaterThan(0);
+  });
+
   it("asks Jev nothing new and names no tools without highlights", async () => {
     let asked: string[] = [];
     const context = await organizeCmoContext({

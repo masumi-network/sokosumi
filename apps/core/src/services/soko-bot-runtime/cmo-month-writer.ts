@@ -221,6 +221,16 @@ export function cmoShortOf(
   };
 }
 
+function shortVideoRefusalReason(
+  written: Pick<WrittenPiece, "shortFormat" | "script">,
+): string {
+  const script = written.script?.trim() ?? "";
+  if (!written.shortFormat) {
+    return `Short video needs shortFormat (${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}) and a spoken script (${TALKING_VIDEO_SCRIPT_MIN_LENGTH} to ${TALKING_VIDEO_SCRIPT_MAX_LENGTH} characters).`;
+  }
+  return `Short video needs a spoken script between ${TALKING_VIDEO_SCRIPT_MIN_LENGTH} and ${TALKING_VIDEO_SCRIPT_MAX_LENGTH} characters (got ${script.length}).`;
+}
+
 /** A piece Core could not save, with the reason its check gave. */
 export interface CmoRefusedPiece {
   id: string;
@@ -280,6 +290,7 @@ export function cmoWriterSystem(input: {
   const live = strategy.calendar.filter((entry) => entry.status !== "skipped");
   return [
     `You are Cuso, the CMO of ${input.businessName}. You write pieces of its approved month. Core checks and saves each piece you return, makes its picture or video and schedules it.`,
+    `Voice and cleanliness: Always write in ${input.businessName}'s own first-person voice ("we"/"our" or the founder's "I", matching the brand's language and Brand Brain voice). Never write in third-person brand self-citation (never "${input.businessName}'s page states…", "${input.businessName} offers…", "At ${input.businessName}…", or "A reviewer wrote…" from the brand's own account). Never include prompt meta-labels (such as "Hook:", "CTA:", "Caption:", or "Slide 1:") in drafts, scripts, hookLine, headline, or slides. Never add meta or compliance disclaimers (such as "sample rules, not a recommended model" or "for illustrative purposes only") unless the Brand Brain explicitly requires one.`,
     input.picked
       ? CMO_PICKED_PIECE_WRITING_GUIDE
       : input.scenes
@@ -558,8 +569,7 @@ export async function writeCmoMonthPieces(
   left: number;
   next: string;
 }> {
-  const startedAt = Date.now();
-  const deadline = startedAt + cmoMonthWriterBudgetMs();
+  const deadline = Date.now() + cmoMonthWriterBudgetMs();
   const turn = await prisma.sokoBotTurn.findUnique({
     where: { id: authorized.turn.id },
     select: { clientTurnId: true },
@@ -578,7 +588,19 @@ export async function writeCmoMonthPieces(
     throw new SokoBotRuntimeValidationError(
       "No strategy is approved: there is no month to write.",
     );
-  const batch = cmoWriterPieces(pending).slice(0, PIECES_PER_CALL);
+  // Write parent video pieces before their videoOf child copies so child
+  // captions always see the parent's finished script and visual.
+  const allWriterPieces = cmoWriterPieces(pending);
+  const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
+  const orderedPending = [
+    ...allWriterPieces.filter(
+      (piece) => !piece.videoOf || !pendingIds.has(piece.videoOf),
+    ),
+    ...allWriterPieces.filter((piece) =>
+      Boolean(piece.videoOf && pendingIds.has(piece.videoOf)),
+    ),
+  ];
+  const batch = orderedPending.slice(0, PIECES_PER_CALL);
   if (batch.length === 0)
     return {
       written: 0,
@@ -765,41 +787,97 @@ export async function writeCmoMonthPieces(
       };
   }
 
+  const parentVideos = new Map<string, { script?: string; visual?: string }>();
+  const savedShorts = new Set<string>();
+  for (const entry of strategy.calendar) {
+    if (entry.script || entry.visual) {
+      parentVideos.set(entry.id, {
+        ...(entry.script ? { script: entry.script } : {}),
+        ...(entry.visual ? { visual: entry.visual } : {}),
+      });
+    }
+    if (entry.shortFormat && entry.script) savedShorts.add(entry.id);
+  }
+  const recordParentVideo = (entry: CmoCalendarEntry) => {
+    if (entry.shortFormat && entry.script) savedShorts.add(entry.id);
+    if (!entry.script && !entry.visual) return;
+    const prev = parentVideos.get(entry.id);
+    parentVideos.set(entry.id, {
+      ...prev,
+      ...(entry.script ? { script: entry.script } : {}),
+      ...(entry.visual ? { visual: entry.visual } : {}),
+    });
+  };
+  const hydrateVideoChild = (piece: CmoPiece): CmoPiece => {
+    if (!piece.videoOf) return piece;
+    const parent = parentVideos.get(piece.videoOf);
+    if (!parent) return piece;
+    return {
+      ...piece,
+      ...(parent.script && !piece.script ? { script: parent.script } : {}),
+      ...(parent.visual && !piece.visual ? { visual: parent.visual } : {}),
+    };
+  };
+
+  type EntryResult =
+    | { ok: true; entry: CmoCalendarEntry | null }
+    | { ok: false; reason: string };
+
   const entryOf = async (
     piece: CmoPiece,
     written: WrittenPiece,
-  ): Promise<CmoCalendarEntry | null> => {
+  ): Promise<EntryResult> => {
     const talking = cmoPieceIsTalking(piece) && !piece.videoOf;
     if (talking)
-      return written.script
-        ? {
-            ...pieceEntry(piece),
-            script: written.script,
-            ...(written.presenter ? { presenter: written.presenter } : {}),
-            ...(written.voice ? { voice: written.voice } : {}),
-            ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
-              ? { languageCode: written.languageCode as string }
-              : {}),
-          }
-        : null;
+      return {
+        ok: true,
+        entry: written.script
+          ? {
+              ...pieceEntry(piece),
+              script: written.script,
+              ...(written.presenter ? { presenter: written.presenter } : {}),
+              ...(written.voice ? { voice: written.voice } : {}),
+              ...(/^[a-z]{2}$/.test(written.languageCode ?? "")
+                ? { languageCode: written.languageCode as string }
+                : {}),
+            }
+          : null,
+      };
+    const needsShortScript = shorts && cmoPieceIsVideo(piece) && !piece.videoOf;
+    const hasSavedShort = Boolean(
+      (piece.shortFormat && piece.script) || savedShorts.has(piece.id),
+    );
+    const short = needsShortScript
+      ? cmoShortOf(written, Boolean(cuso.websiteUrl))
+      : null;
     if (
-      !cmoPieceNeedsMedia(piece) ||
-      cmoPieceIsTalking(piece) ||
-      !written.visual
-    )
-      return null;
-    // A short video of its own (not another network's copy) takes its script.
-    const short =
-      shorts && cmoPieceIsVideo(piece) && !piece.videoOf
-        ? cmoShortOf(written, Boolean(cuso.websiteUrl))
+      needsShortScript &&
+      !short &&
+      (!hasSavedShort ||
+        written.shortFormat !== null ||
+        written.script !== null)
+    ) {
+      return { ok: false, reason: shortVideoRefusalReason(written) };
+    }
+    const visual = written.visual?.trim()
+      ? written.visual
+      : short && piece.visual?.trim()
+        ? piece.visual
         : null;
-    if (shorts && cmoPieceIsVideo(piece) && !piece.videoOf && !short)
-      return null;
+    if (needsShortScript && short && !visual) {
+      return {
+        ok: false,
+        reason:
+          "Short video needs a visual description alongside its shortFormat and spoken script.",
+      };
+    }
+    if (!cmoPieceNeedsMedia(piece) || cmoPieceIsTalking(piece) || !visual)
+      return { ok: true, entry: null };
     let styleReferenceId: string | undefined;
     if (styles && cmoPieceTakesStyle(piece)) {
       const purpose = varied ? (written.purpose ?? undefined) : undefined;
       const found = await findStyleReferences({
-        about: written.styleLook || written.visual,
+        about: written.styleLook || visual,
         limit: 8,
         exclude: [...usedStyles],
         ...(varied
@@ -840,25 +918,28 @@ export async function writeCmoMonthPieces(
         : undefined;
     if (pictureKind) pictureKinds.set(piece.id, pictureKind);
     return {
-      ...pieceEntry(piece),
-      visual: written.visual,
-      visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
-      ...(short ?? {}),
-      ...(pictureKind ? { pictureKind } : {}),
-      ...(written.slides?.length
-        ? { slides: written.slides.slice(0, 10) }
-        : {}),
-      ...(styleReferenceId ? { styleReferenceId } : {}),
-      ...(styleReferenceId && written.headline
-        ? { headline: written.headline.slice(0, 60) }
-        : {}),
-      ...(styleReferenceId && written.slideHeadlines?.length
-        ? {
-            slideHeadlines: written.slideHeadlines
-              .slice(0, 10)
-              .map((line) => line.slice(0, 60)),
-          }
-        : {}),
+      ok: true,
+      entry: {
+        ...pieceEntry(piece),
+        visual,
+        visualFileIds: (written.visualFileIds ?? []).slice(0, 3),
+        ...(short ?? {}),
+        ...(pictureKind ? { pictureKind } : {}),
+        ...(written.slides?.length
+          ? { slides: written.slides.slice(0, 10) }
+          : {}),
+        ...(styleReferenceId ? { styleReferenceId } : {}),
+        ...(styleReferenceId && written.headline
+          ? { headline: written.headline.slice(0, 60) }
+          : {}),
+        ...(styleReferenceId && written.slideHeadlines?.length
+          ? {
+              slideHeadlines: written.slideHeadlines
+                .slice(0, 10)
+                .map((line) => line.slice(0, 60)),
+            }
+          : {}),
+      },
     };
   };
 
@@ -871,8 +952,13 @@ export async function writeCmoMonthPieces(
     // One at a time, in date order: each pick sees the kind its neighbour took.
     const entries: CmoCalendarEntry[] = [];
     for (const written of mine) {
-      const entry = await entryOf(byId.get(written.id)!, written);
-      if (entry) entries.push(entry);
+      const piece = byId.get(written.id)!;
+      const result = await entryOf(piece, written);
+      if (!result.ok) {
+        refused.set(piece.id, { draft: written.draft, reason: result.reason });
+        continue;
+      }
+      if (result.entry) entries.push(result.entry);
     }
     if (entries.length > 0 && Date.now() < deadline) {
       // One save for the chunk; a refusal there is retried piece by piece,
@@ -882,6 +968,7 @@ export async function writeCmoMonthPieces(
           part: "pieces",
           strategy: { calendar: entries },
         });
+        for (const entry of entries) recordParentVideo(entry);
       } catch {
         for (const entry of entries) {
           try {
@@ -889,6 +976,7 @@ export async function writeCmoMonthPieces(
               part: "pieces",
               strategy: { calendar: [entry] },
             });
+            recordParentVideo(entry);
           } catch (error) {
             refused.set(entry.id, { draft: null, reason: errorReason(error) });
           }
@@ -898,6 +986,7 @@ export async function writeCmoMonthPieces(
     for (const written of mine) {
       if (Date.now() > deadline) break;
       const piece = byId.get(written.id)!;
+      if (refused.has(piece.id)) continue;
       if (!written.draft?.trim() || piece.draft?.trim()) continue;
       const offerMissing = offers.has(piece.id)
         ? cmoOfferLinkProblem(piece.channel, written)
@@ -932,7 +1021,6 @@ export async function writeCmoMonthPieces(
   };
 
   const none = new Map<string, { draft: string | null; reason: string }>();
-  const chunks = cmoWriterChunks(batch);
   const said = cmoSaidLines(strategy.calendar);
   const refused = new Map<string, { draft: string | null; reason: string }>();
   // Each chunk is saved as soon as it is written, one save at a time, so
@@ -942,8 +1030,19 @@ export async function writeCmoMonthPieces(
     (saving = saving.then(async () => {
       for (const [id, why] of await save(results)) refused.set(id, why);
     }));
+  const batchIds = new Set(batch.map((piece) => piece.id));
+  const primaryPieces = batch
+    .filter((piece) => !piece.videoOf || !batchIds.has(piece.videoOf))
+    .map(hydrateVideoChild);
+  const childPieces = batch.filter((piece) =>
+    Boolean(piece.videoOf && batchIds.has(piece.videoOf)),
+  );
+  const primaryChunks = cmoWriterChunks(primaryPieces);
+  const totalChunks =
+    primaryChunks.length +
+    (childPieces.length > 0 ? cmoWriterChunks(childPieces).length : 0);
   await Promise.all(
-    chunks.map((chunk, index) =>
+    primaryChunks.map((chunk, index) =>
       writeChunkWithRetry(
         input,
         request,
@@ -953,7 +1052,7 @@ export async function writeCmoMonthPieces(
           chunk,
           failedMedia,
           none,
-          cmoChunkProof(proof, index, chunks.length),
+          cmoChunkProof(proof, index, totalChunks),
           said,
           { skill: skillOf(chunk[0]!.channel), offers },
         ),
@@ -963,40 +1062,86 @@ export async function writeCmoMonthPieces(
         .then(saveInTurn),
     ),
   );
+  await saving;
+  const readyChildPieces = childPieces.filter(
+    (piece) => piece.videoOf && parentVideos.has(piece.videoOf),
+  );
+  if (readyChildPieces.length > 0 && Date.now() < deadline) {
+    const childChunks = cmoWriterChunks(
+      readyChildPieces.map(hydrateVideoChild),
+    );
+    await Promise.all(
+      childChunks.map((chunk, index) =>
+        writeChunkWithRetry(
+          input,
+          request,
+          modelId,
+          system,
+          chunkPrompt(
+            chunk,
+            failedMedia,
+            none,
+            cmoChunkProof(proof, primaryChunks.length + index, totalChunks),
+            said,
+            { skill: skillOf(chunk[0]!.channel), offers },
+          ),
+          deadline,
+        )
+          .catch(chunkFailed(input.turnId))
+          .then(saveInTurn),
+      ),
+    );
+    await saving;
+  }
 
   // The month's own checks over every draft, as save_strategy answers them
   // to Cuso: a repeated opening or phrase, a banned line, the same message
-  // in other words. What they find in this batch is rewritten below too.
-  // Left for the next call when the deadline is near: it checks the month again.
+  // in other words. Scoped to this batch so earlier leftover problems cannot
+  // starve later batches under MAX_DRAFT_PROBLEMS.
   const month = await read();
   const drafts =
     deadline - Date.now() > CHECKS_RESERVE_MS
-      ? await cmoDraftProblems(month.strategy?.calendar ?? [])
+      ? await cmoDraftProblems(month.strategy?.calendar ?? [], undefined, {
+          only: batchIds,
+        })
       : { problems: [], costUsd: 0 };
   await chargeCheck(input, EMBEDDING_MODEL, drafts.costUsd);
-  const ids = new Set(batch.map((piece) => piece.id));
   for (const problem of drafts.problems) {
-    const id = cmoProblemPiece(problem, ids);
+    const id = cmoProblemPiece(problem, batchIds);
     if (!id || refused.has(id)) continue;
     const draft =
       month.strategy?.calendar.find((entry) => entry.id === id)?.draft ?? null;
     refused.set(id, { draft, reason: problem });
   }
 
-  // One repair round: the refused pieces again, each with its reason.
-  if (refused.size > 0 && Date.now() - startedAt < REPAIR_START_MS) {
-    const again = batch.filter((piece) => refused.has(piece.id));
+  // One repair round: the refused pieces again, each with its reason,
+  // preserving proof lead and written openings while enough deadline remains.
+  if (refused.size > 0 && deadline - Date.now() > REPAIR_START_MS) {
+    const again = batch
+      .filter((piece) => refused.has(piece.id))
+      .map(hydrateVideoChild);
+    const repairSaid = cmoSaidLines(
+      month.strategy?.calendar ?? strategy.calendar,
+    );
+    const repairChunks = cmoWriterChunks(again);
     const repaired = await Promise.all(
-      cmoWriterChunks(again).map((chunk) =>
+      repairChunks.map((chunk, index) =>
         writeChunk(
           input,
           request,
           modelId,
           system,
-          chunkPrompt(chunk, failedMedia, refused, [], [], {
-            skill: skillOf(chunk[0]!.channel),
-            offers,
-          }),
+          chunkPrompt(
+            chunk,
+            failedMedia,
+            refused,
+            cmoChunkProof(proof, index, repairChunks.length),
+            repairSaid,
+            {
+              skill: skillOf(chunk[0]!.channel),
+              offers,
+            },
+          ),
           deadline,
         ).catch(chunkFailed(input.turnId)),
       ),
