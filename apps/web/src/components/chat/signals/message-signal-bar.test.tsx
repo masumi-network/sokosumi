@@ -354,3 +354,59 @@ describe("MessageSignalBar tag editor", () => {
     );
   });
 });
+
+describe("on the name line", () => {
+  function nameLineBar(message: ChatRoomMessage) {
+    return (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <MessageSignalBar
+          message={message}
+          currentUserId="user-1"
+          placement="nameLine"
+        />
+      </NextIntlClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    touch.current = false;
+  });
+
+  it("offers the tags it folds, shows them all on a tap, and focuses the first one shown", async () => {
+    render(nameLineBar(tagged(["decisionMade", "announcement", "review"])));
+
+    const more = screen.getByRole("button", { name: "+2 Show all" });
+    expect(screen.getByTestId("message-signal-bar")).not.toHaveAttribute(
+      "data-expanded",
+    );
+
+    await userEvent.click(more);
+
+    expect(screen.getByTestId("message-signal-bar")).toHaveAttribute(
+      "data-expanded",
+    );
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove tag: Announcement" }),
+    );
+  });
+
+  it("shows a narrow line's first tag as its icon, named in full, until expanded", async () => {
+    touch.current = true;
+    render(nameLineBar(tagged(["decisionMade", "announcement"])));
+
+    const first = screen.getByRole("button", { name: "Decision" });
+    expect(first).toHaveAttribute("title", "Decision");
+    expect(first.querySelector("span")).toHaveClass("@max-3xl:sr-only");
+
+    await userEvent.click(screen.getByRole("button", { name: /Show all/ }));
+
+    expect(first.querySelector("span")).not.toHaveClass("@max-3xl:sr-only");
+  });
+
+  it("folds nothing when there is one tag", () => {
+    render(nameLineBar(tagged(["decisionMade"])));
+
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+});

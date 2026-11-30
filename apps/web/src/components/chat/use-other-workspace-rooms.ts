@@ -115,6 +115,8 @@ interface UseOtherWorkspaceRoomsOptions {
   activeRoomId?: string | null;
   /** Whether this surface reads the rooms, or only paints. */
   enabled: boolean;
+  /** Pinned rooms the server read with the page, held until the first read. */
+  initialPins?: ChatRoom[];
 }
 
 /** The row an open room keeps, decided once per room opened. */
@@ -166,6 +168,7 @@ export function useOtherWorkspaceRooms({
   organizationId,
   activeRoomId = null,
   enabled,
+  initialPins = NO_ROOMS,
 }: UseOtherWorkspaceRoomsOptions) {
   const queryClient = useQueryClient();
   // A room of the workspace just left is not "elsewhere" any more, and one of
@@ -181,9 +184,11 @@ export function useOtherWorkspaceRooms({
   } = useQuery({
     queryKey,
     queryFn: readOtherWorkspaceRooms,
-    // Pinned keeps its rows while a new workspace's first read is on its way.
+    // Pinned keeps its rows while a new workspace's first read is on its way,
+    // and on a fresh load paints the server's pins with the rest of the list.
     placeholderData: () => {
-      const pins = getRememberedPinnedRooms(currentUserId);
+      const remembered = getRememberedPinnedRooms(currentUserId);
+      const pins = remembered.length > 0 ? remembered : initialPins;
       return pins.length > 0 ? [...pins] : undefined;
     },
     enabled: enabled && currentUserId !== null,

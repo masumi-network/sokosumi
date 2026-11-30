@@ -48,8 +48,11 @@ async function joinByInviteLink(page: Page, inviteLink: string) {
   await page.waitForURL((url) => !url.pathname.startsWith("/join"));
 }
 
-/** Shows the chat list: the Chats tab on a phone, the sidebar above. */
-async function showChatList(page: Page, name: string) {
+/**
+ * Shows the chat list: the Chats tab on a phone, the sidebar above. Not the
+ * shared `showChatList` (chat-list.ts): a phone here goes to the list by URL.
+ */
+async function openChatListForReply(page: Page, name: string) {
   if (name === "phone") {
     await page.goto(`${BASE_URL}/chat/rooms`);
     return;
@@ -100,7 +103,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       await joinByInviteLink(teammate, inviteLink);
 
       // A channel with everyone, the teammate included.
-      await showChatList(owner, name);
+      await openChatListForReply(owner, name);
       await owner
         .getByRole("button", { name: "Create channel" })
         .first()
@@ -127,7 +130,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
 
       // The owner starts a Direct with the teammate and leaves a draft there.
-      await showChatList(owner, name);
+      await openChatListForReply(owner, name);
       await owner
         .getByRole("button", { name: /^(Start a message|New direct message)$/ })
         .first()
