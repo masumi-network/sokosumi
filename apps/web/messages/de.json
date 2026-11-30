@@ -13888,7 +13888,14 @@
           },
           "short": "Ideen",
           "name": "Keyword-Ideen",
-          "more": "{count, plural, one {# weitere Idee anzeigen} other {# weitere Ideen anzeigen}}"
+          "more": "{count, plural, one {# weitere Idee anzeigen} other {# weitere Ideen anzeigen}}",
+          "filter": {
+            "label": "Keyword-Ideen filtern",
+            "all": "Alle",
+            "recommended": "Empfohlen",
+            "needsAssessment": "Bewertung fehlt",
+            "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
+          }
         },
         "addButton": "Keyword hinzufügen",
         "keywordAndPage": "Keyword und seine Seite",
@@ -13995,32 +14002,31 @@
         "shortlist": {
           "label": "Empfohlen",
           "chartKey": "Empfohlen · geschätzte zusätzliche Klicks auf Platz 10",
-          "summary": "{count, plural, one {# empfohlene Idee steht} other {# empfohlene Ideen stehen}} standardmäßig zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr geschätzten zusätzlichen Klicks auf Platz 10 zuerst.",
-          "none": "Diese Ideen sind standardmäßig nach den geschätzten zusätzlichen Klicks auf Platz 10 sortiert.",
-          "noEstimates": "Für diese Ideen gibt es keine Klickschätzungen.",
+          "summary": "{count, plural, one {# Idee wird empfohlen} other {# Ideen werden empfohlen}}: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "none": "Keine Idee in dieser Ansicht erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "noEstimates": "Für keine Idee mit hoher Conversion-Chance und wenig Konkurrenz gibt es bisher eine Klickschätzung.",
+          "difficult": "{cause, select, needsAssessment {Keine Idee wird empfohlen, weil für die meisten Ideen noch keine Conversion-Chance geschätzt ist.} fit {Keine bewertete Idee hat eine hohe Conversion-Chance. Such nach Suchanfragen, die direkt nach dem Produkt fragen.} competition {Für keine Idee mit hoher Conversion-Chance ist wenig Konkurrenz bekannt. Such nach engeren, längeren Suchanfragen.} other {Für keine Idee mit hoher Conversion-Chance und wenig Konkurrenz sind auf Platz 3 mindestens {min, number} zusätzliche Klicks pro Monat geschätzt. Such nach verwandten Suchanfragen mit Luft nach oben.}}",
+          "badge": "Schwieriges Thema",
+          "articleIdeas": "Artikelideen anzeigen",
           "gain": "Geschätztes Plus auf Platz 10",
           "clicks": "{count, plural, =0 {0 Klicks/Monat} one {+# Klick/Monat} other {+# Klicks/Monat}}",
-          "lift": "{percent} mehr monatliche Klicks als aktuell geschätzt.",
-          "priority": "Hohe Conversion-Chance und geringe Schwierigkeit. Platz 10 könnte {count, plural, one {# zusätzlichen Klick} other {# zusätzliche Klicks}} pro Monat bringen.",
-          "fitUnknown": "Produktpassung ungeprüft. Das Audit hat noch nicht bewertet, ob jemand mit dieser Suchanfrage die gewünschte Aktion auf der Seite ausführen würde.",
+          "priority": "Hohe Conversion-Chance, geringe Schwierigkeit und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
+          "needsAssessment": "Bewertung fehlt: Die Conversion-Chance wurde noch nicht geschätzt.",
           "medium": "Die Conversion-Chance ist mittel.",
           "low": "Die Conversion-Chance ist niedrig.",
           "difficultyUnknown": "Die Schwierigkeit wurde noch nicht gemessen.",
           "competition": "Die Konkurrenz ist für eine Empfehlung zu stark.",
-          "gainUnknown": "Für Platz 10 fehlt eine Klickschätzung.",
-          "noGain": "Platz 10 verspricht keine zusätzlichen Klicks.",
-          "smallerGain": "Platz 10 brächte weniger zusätzliche Klicks als in diesem Markt üblich.",
-          "smallerLift": "Der Zuwachs auf Platz 10 ist im Verhältnis zu den heutigen Klicks kleiner als in diesem Markt üblich.",
+          "gainUnknown": "Für Platz 3 fehlt eine Klickschätzung.",
+          "noGain": "Platz 3 verspricht keine zusätzlichen Klicks.",
+          "smallGain": "Platz 3 brächte weniger als {min, number} zusätzliche Klicks pro Monat.",
           "gainCondition": "Die Schätzung setzt voraus, dass die Seite den angegebenen Platz erreicht.",
           "help": {
             "title": "So entstehen Empfehlungen",
             "criteria": "Das Audit empfiehlt eine Idee, wenn sie diese Bedingungen erfüllt.",
             "fit": "Laut Audit führen Suchende wahrscheinlich die gewünschte Aktion auf dieser Seite aus.",
             "difficulty": "Die gemessene Schwierigkeit liegt unter {limit} von 100.",
-            "gain": "Die geschätzten zusätzlichen Klicks pro Monat auf Platz 10 liegen über 0 und mindestens beim Median des Marktes.",
-            "lift": "Liegen die derzeit geschätzten Klicks über null, muss auch der prozentuale Zuwachs mindestens den Median des Marktes erreichen.",
-            "medians": "Der Median ist der mittlere Schätzwert der Ideen mit Daten für dasselbe Land und dieselbe Sprache. Filtern ändert diesen Vergleichswert nicht.",
-            "order": "Bei gleichem Klickzuwachs zählt der höhere prozentuale Anstieg, dann die ursprüngliche Reihenfolge im Audit. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
+            "gain": "Platz 3 brächte mindestens {min, number} zusätzliche Klicks pro Monat.",
+            "order": "Standardmäßig stehen empfohlene Ideen zuerst. Innerhalb jeder Gruppe stehen Ideen mit mehr zusätzlichen Klicks auf Platz 3 vorn, dann die mit mehr auf Platz 10. Wähle eine Spaltenüberschrift oder nutze auf dem Smartphone die Sortierauswahl."
           },
           "why": {
             "recommended": "Warum diese Idee empfohlen wird",
@@ -15903,7 +15909,8 @@
         },
         "ideas": {
           "title": "Ideen für Artikel",
-          "help": "Suchen, die deine Nutzer machen, bevor sie das Produkt brauchen. Ein Artikel dazu bringt Leser, die es später brauchen könnten."
+          "help": "Suchen, die deine Nutzer machen, bevor sie das Produkt brauchen. Ein Artikel dazu bringt Leser, die es später brauchen könnten.",
+          "cause": "{cause, select, fit {Das Audit hat diese Themen gesucht, weil kein Keyword eine hohe Conversion-Chance hat.} competition {Das Audit hat diese Themen gesucht, weil kein Keyword mit hoher Conversion-Chance wenig Konkurrenz hat.} other {Das Audit hat diese Themen gesucht, weil kein Keyword mit hoher Conversion-Chance und wenig Konkurrenz genug zusätzliche Klicks bringt.}}"
         }
       },
       "pageSpeed": {

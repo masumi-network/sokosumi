@@ -78,10 +78,13 @@ import type { SeoWorkspaceModel } from "./use-seo-workspace";
 export function SeoKeywords({
   model,
   section = "keywords",
+  onArticleIdeas,
 }: {
   model: SeoWorkspaceModel;
   /** The list of the Rankings tab that shows. */
   section?: SeoRankingsSection;
+  /** Shows the Keywords list with the article ideas open. */
+  onArticleIdeas?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
@@ -710,6 +713,7 @@ export function SeoKeywords({
           model={model}
           ideas={ideas}
           comparisonIdeas={all.ideas}
+          onArticleIdeas={onArticleIdeas}
         />
         <SeoSeasonalIdeas model={model} />
       </div>

@@ -1466,7 +1466,7 @@ describe.skipIf(!enabled)("turn ownership under application clock skew", () => {
     await skewApplicationClock(2 * 60 * MINUTE);
 
     const prepared = await prepareTurn(sessionId, turnId, { sandbox: false });
-    expect(prepared.system).toContain("You: The recent answer");
+    expect(prepared.preamble).toContain("You: The recent answer");
   });
 
   it("hands the runner a remaining budget measured on the PostgreSQL clock", async () => {

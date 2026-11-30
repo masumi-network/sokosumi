@@ -2,11 +2,18 @@ import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
+import deMessages from "../../../../../messages/de.json";
 import messages from "../../../../../messages/en.json";
 import { SeoKeywordIdeas } from "./seo-keyword-ideas";
 import { keywordGroups, type SeoKeywordGroup } from "./seo-keyword-rows-model";
-import { seoTestKeyword, seoTestWorkspace } from "./seo-test-fixture";
+import {
+  seoTestKeyword,
+  seoTestStrategy,
+  seoTestWorkspace,
+} from "./seo-test-fixture";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
@@ -15,7 +22,7 @@ type Keyword = ProjectSeoWorkspace["keywords"][number];
 
 afterEach(cleanup);
 
-/** Clicks now and at the first-page places, with `extra` more at position 10. */
+/** Clicks now and at the first-page places, with `extra` more at position 10 and twice that at position 3. */
 function clicks(extra: number) {
   return { now: 0, top10: extra, top3: extra * 2, top1: extra * 3 };
 }
@@ -49,14 +56,38 @@ const ideas = keywordGroups([
     volume: 110,
     difficulty: 4,
     conversion: "high",
-    clicks: clicks(1),
+    // 6 more clicks at position 3 clears the floor of 5.
+    clicks: clicks(3),
   }),
   idea(ZERO, { volume: 0, difficulty: 2, clicks: clicks(0) }),
   idea(POPULAR, { volume: 960 }),
   idea(UNKNOWN),
 ]).ideas;
 
+/** A workspace whose audit found article ideas. */
+function withArticleIdeas() {
+  const data = seoTestWorkspace();
+  data.strategy = {
+    ...seoTestStrategy(),
+    articleIdeas: [
+      {
+        topic: "how long should a macbook battery last",
+        feature: "Cycle count",
+        keyword: null,
+        demand: null,
+        reach: "open",
+        position: null,
+        note: null,
+        suggestions: null,
+      },
+    ],
+  };
+  return data;
+}
+
 const RESTORE = "Restore recommended order";
+const NO_ESTIMATES =
+  "No idea with a high chance to convert and low competition has a click estimate yet.";
 const SEARCHES = /Searches a month/;
 const GAIN = /Est\. gain at #10/;
 
@@ -70,9 +101,11 @@ const model = {
 
 function renderIdeas(ideas: SeoKeywordGroup[], viewer = model) {
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={ideas} model={viewer} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={viewer} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   return screen.getByRole("table");
 }
@@ -98,13 +131,103 @@ function sortButton(table: HTMLElement, name: RegExp) {
 
 describe("SEO keyword idea sorting", () => {
   it("says when every click estimate is missing", () => {
-    const table = renderIdeas(keywordGroups([idea(APP), idea(CYCLES)]).ideas);
+    // Assessed ideas: an unassessed list names that cause first.
+    const table = renderIdeas(
+      keywordGroups([
+        idea(APP, { conversion: "high", difficulty: 4 }),
+        idea(CYCLES, { conversion: "high", difficulty: 0 }),
+      ]).ideas,
+    );
     expect(
       within(table).queryByRole("columnheader", { name: GAIN }),
     ).toBeNull();
+    expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
+  });
+
+  it("names missing estimates from the matched ideas that pass fit and competition", () => {
+    // A low-fit match has an estimate, and a recommended idea sits outside the search: neither explains why the
+    // easy match is not recommended.
+    const matches = keywordGroups([
+      idea(CYCLES, { conversion: "high", difficulty: 0 }),
+      idea(ZERO, { conversion: "low", difficulty: 2, clicks: clicks(3) }),
+    ]).ideas;
+    const outside = keywordGroups([
+      idea(APP, { conversion: "high", difficulty: 4, clicks: clicks(3) }),
+    ]).ideas;
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordIdeas
+            ideas={matches}
+            comparisonIdeas={[...matches, ...outside]}
+            model={{ ...model, data: withArticleIdeas() }}
+            onArticleIdeas={vi.fn()}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+    expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
+    expect(screen.queryByText(/room to gain/)).toBeNull();
+    // The audit has a recommended idea: the topic is not difficult, and the article ideas stay out of the way.
+    expect(screen.queryByText("Difficult topic")).toBeNull();
     expect(
-      screen.getByText("These ideas have no click estimates."),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "Show the article ideas" }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["no", 0],
+    ["a small", 2],
+  ])(
+    "names too few clicks when an easy, high-fit idea has %s measured gain",
+    (_, extra) => {
+      renderIdeas(
+        keywordGroups([
+          idea(CYCLES, { conversion: "high", difficulty: 0 }),
+          idea(APP, {
+            conversion: "high",
+            difficulty: 4,
+            clicks: clicks(extra),
+          }),
+        ]).ideas,
+      );
+      expect(screen.getByText(/room to gain/)).toBeVisible();
+      expect(screen.queryByText(NO_ESTIMATES)).toBeNull();
+    },
+  );
+
+  it("gives the article ideas link in the app language when estimates are missing", async () => {
+    const user = userEvent.setup();
+    const onArticleIdeas = vi.fn();
+    const data = withArticleIdeas();
+    render(
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider
+          locale="de"
+          messages={deMessages}
+          timeZone="UTC"
+        >
+          <SeoResultMessagesProvider messages={messages.App.Seo}>
+            <SeoKeywordIdeas
+              ideas={
+                keywordGroups([
+                  idea(CYCLES, { conversion: "high", difficulty: 0 }),
+                ]).ideas
+              }
+              model={{ ...model, data }}
+              onArticleIdeas={onArticleIdeas}
+            />
+          </SeoResultMessagesProvider>
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
+    );
+    // Result text stays English; the control follows the app language.
+    expect(screen.getByText("Difficult topic")).toBeVisible();
+    expect(screen.getByText(NO_ESTIMATES)).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Artikelideen anzeigen" }),
+    );
+    expect(onArticleIdeas).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -225,13 +348,15 @@ it.each(["filter", "track"])(
   async (operation) => {
     const user = userEvent.setup();
     const view = (matches: SeoKeywordGroup[]) => (
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <SeoKeywordIdeas
-          ideas={matches}
-          comparisonIdeas={operation === "filter" ? ideas : matches}
-          model={model}
-        />
-      </NextIntlClientProvider>
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordIdeas
+            ideas={matches}
+            comparisonIdeas={operation === "filter" ? ideas : matches}
+            model={model}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>
     );
     const { rerender } = render(view(ideas));
     const sort = screen.getByRole("combobox", { name: "Sort by" });
@@ -260,3 +385,57 @@ it.each(["filter", "track"])(
     else expect(gain).toBeNull();
   },
 );
+
+it("lists only the recommended ideas, and their file says so", async () => {
+  const user = userEvent.setup();
+  const table = renderIdeas(ideas);
+  const filter = screen.getByRole("group", { name: "Filter keyword ideas" });
+  await user.click(
+    within(filter).getByRole("button", { name: "Recommended 1" }),
+  );
+  expect(order(table)).toEqual([APP]);
+  // The hint speaks for ideas without an estimate, not for recommended ones.
+  expect(screen.queryByText(/^No check has estimated/)).toBeNull();
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  await user.click(
+    screen.getByRole("button", { name: "Export: Keyword ideas" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Download CSV" }),
+  );
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(
+    /^keyword-ideas-recommended-\d{4}-\d{2}-\d{2}\.csv$/,
+  );
+});
+
+it("opens with the sort a shared link names, and restoring clears it from the link", async () => {
+  const user = userEvent.setup();
+  const onUrlUpdate = vi.fn();
+  render(
+    <NuqsTestingAdapter
+      hasMemory
+      searchParams="?ideaSort=volume:desc"
+      onUrlUpdate={onUrlUpdate}
+    >
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  const table = screen.getByRole("table");
+  expect(order(table)[0]).toBe(POPULAR);
+  await user.click(screen.getByRole("button", { name: RESTORE }));
+  expect(order(table)[0]).toBe(APP);
+  expect(
+    onUrlUpdate.mock.lastCall?.[0].searchParams.get("ideaSort"),
+  ).toBeNull();
+  await user.click(sortButton(table, SEARCHES));
+  const link = onUrlUpdate.mock.lastCall?.[0].searchParams;
+  expect(link.get("ideaSort")).toBe("volume:desc");
+  // The sort names its section: a tracked idea must not turn the link into one for Keywords.
+  expect(link.get("rankings")).toBe("ideas");
+});

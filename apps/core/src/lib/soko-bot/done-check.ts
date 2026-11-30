@@ -5,7 +5,11 @@ import {
   isExternalEffectToolCall,
   STUDIO_JOB_CAPABILITIES,
 } from "@/lib/soko-bot/action-receipts";
-import { parseActionNarrativeText } from "@/lib/soko-bot/action-response";
+import {
+  parseActionNarrativeText,
+  type RecoverableCall,
+  sameEffect,
+} from "@/lib/soko-bot/action-response";
 import {
   buildCompletionBouncePrompt,
   COMPLETION_DECIDER_EVENT,
@@ -24,6 +28,7 @@ import {
   resolveRequestId,
 } from "@/lib/soko-bot/request-chain";
 import {
+  CHANGE_CLAIM,
   changeTools,
   RECORDED_SAVES,
   RuntimeEventLog,
@@ -143,13 +148,187 @@ export async function openStepsNote(turnId: string): Promise<string | null> {
 function savesSince(
   found: NonNullable<Awaited<ReturnType<typeof turnPlan>>>,
   turnIds: readonly string[],
+  revision = found.plan.revision,
 ) {
   return savesSincePlan(
     found.turn.sokoBotId,
     found.requestId,
-    found.plan,
+    revision,
     turnIds,
   );
+}
+
+/**
+ * Saves of the request that did not end done and that no later done call
+ * made good (the same effect: input covering the failed call's, a retry of
+ * the same message, or a target/field-aware retry; the same target alone is
+ * not): refused, failed, unconfirmed, or a Studio job still running with
+ * nothing waiting on it. Unconfirmed (`UNKNOWN`) saves are never silently
+ * cleared by a later done call because they still require read-back. All of
+ * them count, however many the request made.
+ */
+function unsettled(saves: readonly SaveReceipt[]): SaveReceipt[] {
+  return saves.filter(
+    (save) =>
+      save.outcome !== "done" &&
+      (save.outcome === "unconfirmed" ||
+        !saves.some(
+          (later) =>
+            later.outcome === "done" && sameEffect(save.call, later.call),
+        )) &&
+      (save.outcome !== "started" ||
+        STUDIO_JOB_CAPABILITIES.has(save.capability)),
+  );
+}
+
+/**
+ * Every step is marked done (or done + skipped with none blocked), yet Core's
+ * receipts for the request disagree: the turn goes back once to recover, or
+ * to mark the step blocked and say so, rather than answering that it all
+ * worked.
+ */
+/**
+ * The reply says the bot itself made a change ("I scheduled", "we've
+ * published"), in the claim check's words; a report of what someone else
+ * did ("Jamie scheduled it") is not one, nor are quoted words, blockquotes,
+ * code spans, conditional hypotheses ("If I scheduled..."), or generic
+ * chat-delivery verbs ("I prepared a summary below") without a tool artifact.
+ */
+const OWN_CHANGE_CLAIM = new RegExp(
+  String.raw`\b(?:I|we)(?:'ve| have| just| also| now){0,4}\s+${CHANGE_CLAIM.source}`,
+  "gi",
+);
+const QUOTED = /“[^“”]*”|"[^"]*"|«[^«»]*»|„[^„“”]*[“”]/g;
+const BLOCKQUOTE_LINE = /^[ \t]*>.*$/gm;
+const CONDITIONAL_PREFIX =
+  /\b(?:if|unless|whether|suppose|assuming|in case)\s+$/i;
+const GENERIC_DELIVERY_VERBS = new Set(["prepared", "made", "started"]);
+const TOOL_ARTIFACT_FOLLOWING =
+  /^(?:\s+(?:the|a|an|your|our|this|that|these|those|new|updated|final|\d+)){0,3}\s+(?:social\s+posts?|posts?|threads?|tasks?|schedules?|campaigns?|ad\s+campaigns?|emails?|email\s+drafts?|messages?|files?|folders?|tables?|rows?|columns?|contacts?|projects?|reminders?|newsletters?|issues?|announcements?|strategies|strategy|images?|videos?|voiceovers?|reels?|shorts?|jobs?|runs?|agents?|skills?|brand\s+brain)\b/i;
+
+/** Strips Markdown fenced code blocks and inline backtick code spans in O(n) time. */
+function stripCodeSpans(text: string): string {
+  const lines = text.split("\n");
+  const keptLines: string[] = [];
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+  for (const line of lines) {
+    const trimmed = line.trimStart();
+    if (fenceChar === null) {
+      const open = /^(`{3,}|~{3,})/.exec(trimmed);
+      if (open?.[1]) {
+        fenceChar = open[1][0] as "`" | "~";
+        fenceLen = open[1].length;
+        continue;
+      }
+      keptLines.push(line);
+    } else {
+      const close =
+        fenceChar === "`"
+          ? /^(`{3,})\s*$/.exec(trimmed)
+          : /^(~{3,})\s*$/.exec(trimmed);
+      if (close?.[1] && close[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+    }
+  }
+  const withoutFences = keptLines.join("\n");
+  if (!withoutFences.includes("`")) return withoutFences;
+  const runs: Array<{ start: number; end: number; len: number }> = [];
+  const byLen = new Map<number, number[]>();
+  for (let i = 0; i < withoutFences.length; ) {
+    if (withoutFences[i] !== "`") {
+      i += 1;
+      continue;
+    }
+    let end = i + 1;
+    while (end < withoutFences.length && withoutFences[end] === "`") {
+      end += 1;
+    }
+    const len = end - i;
+    const idx = runs.length;
+    runs.push({ start: i, end, len });
+    const bucket = byLen.get(len);
+    if (bucket) bucket.push(idx);
+    else byLen.set(len, [idx]);
+    i = end;
+  }
+  const cursors = new Map<number, number>();
+  let out = "";
+  let pos = 0;
+  for (let r = 0; r < runs.length; r++) {
+    const open = runs[r];
+    if (!open || open.start < pos) continue;
+    const bucket = byLen.get(open.len);
+    if (!bucket) continue;
+    let cursor = cursors.get(open.len) ?? 0;
+    while (cursor < bucket.length && (bucket[cursor] ?? 0) <= r) cursor += 1;
+    cursors.set(open.len, cursor);
+    if (cursor >= bucket.length) continue;
+    const closeIdx = bucket[cursor];
+    const close = closeIdx !== undefined ? runs[closeIdx] : undefined;
+    if (!close) continue;
+    cursors.set(open.len, cursor + 1);
+    out += withoutFences.slice(pos, open.start);
+    pos = close.end;
+  }
+  return out + withoutFences.slice(pos);
+}
+
+/** Whether `draft` makes an unquoted, non-conditional first-person change claim. */
+export function hasOwnChangeClaim(draft: string): boolean {
+  const raw = parseActionNarrativeText(draft)?.message ?? draft;
+  const words = stripCodeSpans(raw.replace(BLOCKQUOTE_LINE, "")).replace(
+    QUOTED,
+    "",
+  );
+  for (const match of words.matchAll(OWN_CHANGE_CLAIM)) {
+    const index = match.index ?? 0;
+    const before = words.slice(Math.max(0, index - 32), index);
+    if (CONDITIONAL_PREFIX.test(before)) continue;
+    const verb = (match[1] ?? "").toLowerCase();
+    if (!GENERIC_DELIVERY_VERBS.has(verb)) return true;
+    const after = words.slice(
+      index + match[0].length,
+      index + match[0].length + 80,
+    );
+    if (TOOL_ARTIFACT_FOLLOWING.test(after)) return true;
+  }
+  return false;
+}
+
+async function receiptsDisagree(
+  planRef: { sokoBotId: string; requestId: string; plan: ChainPlan },
+  turnIds: readonly string[],
+  draft: string,
+): Promise<string | null> {
+  if (
+    openSteps(planRef.plan).length > 0 ||
+    planRef.plan.steps.some((step) => step.status === "blocked") ||
+    !planRef.plan.steps.some((step) => step.status === "done")
+  ) {
+    return null;
+  }
+  // Query ALL request change calls across turnIds with no rev-1 createdAt
+  // cutoff so writes made before or concurrently with update_plan(rev 1) are
+  // never dropped.
+  const saves = await savesSincePlan(
+    planRef.sokoBotId,
+    planRef.requestId,
+    undefined,
+    turnIds,
+  );
+  // A plan can be all reading and answering; but one whose reply says the
+  // bot made a change, with no change even tried anywhere in the request,
+  // is done only in words. A change on record, however it ended, is judged
+  // by its receipt below (read back an unconfirmed one, never redo it).
+  if (!saves.length && hasOwnChangeClaim(draft))
+    return `Your plan marks every step done and your reply says you made or changed something, but Core has no record of any change in this request. If the owner asked for that change in this request, make it now with the tools, or call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. If they did not ask for it, or those are someone else's words, change nothing: reword the reply so it does not say you made a change, and say whose words they are.`;
+  const left = unsettled(saves);
+  if (!left.length) return null;
+  const lines = receiptLines(left);
+  return `Your plan marks every step done, but Core's receipts for this request show:\n${lines}\nBefore you answer, put each right. A save that did not happen: do it again if you can. One Core could not confirm: read back whether it happened, and never repeat it blind. A Studio job still running: wait_for it so its result follows. One you cannot put right: call update_plan (revision ${planRef.plan.revision}) and mark its step blocked with the reason. Then reply, saying plainly what did not happen.`;
 }
 
 const MAX_REQUEST_DEPTH = 6;
@@ -247,6 +426,23 @@ interface SaveReceipt {
   /** The artifact's name as a step might say it, lower case. */
   names: string[];
   outcome: ReceiptOutcome;
+  /** The call itself, to match a recovery to the effect it was for. */
+  call: RecoverableCall;
+}
+
+const SHOWN_RECEIPTS = 20;
+
+/** One line per receipt, the newest last, cut to a readable number. */
+function receiptLines(saves: readonly SaveReceipt[]): string {
+  const shown = saves.slice(-SHOWN_RECEIPTS);
+  const hidden = saves.length - shown.length;
+  return [
+    ...(hidden ? [`- (${hidden} earlier not shown)`] : []),
+    ...shown.map(
+      (save) =>
+        `- ${save.capability}${save.label ? ` (${save.label})` : ""}: ${OUTCOME_WORDS[save.outcome]}`,
+    ),
+  ].join("\n");
 }
 
 const nameSchema = z.object({
@@ -298,19 +494,73 @@ function names(step: PlanStep, name: string): boolean {
 const STUDIO_RUNNING = new Set(["PENDING", "SUBMITTING", "QUEUED", "RUNNING"]);
 const STUDIO_NOT_MADE = new Set(["FAILED", "CANCELED", "ORPHANED"]);
 
+function isRecordedChangeCall(
+  call: { capability: string; disposition: string | null; input: unknown },
+  writes: ReadonlySet<string>,
+): boolean {
+  return (
+    writes.has(call.capability) ||
+    call.disposition === "UNKNOWN" ||
+    isExternalEffectToolCall(call.capability, call.input)
+  );
+}
+
+/**
+ * Loads Studio job statuses in a single batched query so receipt resolution
+ * never issues N+1 `projectImageJob.findUnique` calls.
+ */
+async function loadStudioJobStatuses(
+  calls: ReadonlyArray<{
+    capability: string;
+    status?: string;
+    disposition: string | null;
+    targetId: string | null;
+    result: unknown;
+  }>,
+): Promise<Map<string, string>> {
+  const studioIds = [
+    ...new Set(
+      calls
+        .filter(
+          (call) =>
+            call.disposition !== "REJECTED" &&
+            call.disposition !== "UNKNOWN" &&
+            call.status !== "FAILED" &&
+            call.status !== "PENDING" &&
+            !z.object({ writing: z.literal(true) }).safeParse(call.result)
+              .success &&
+            !RECORDED_SAVES[call.capability] &&
+            STUDIO_JOB_CAPABILITIES.has(call.capability) &&
+            typeof call.targetId === "string" &&
+            call.targetId.length > 0,
+        )
+        .map((call) => call.targetId as string),
+    ),
+  ];
+  if (studioIds.length === 0) return new Map();
+  const jobs = await prisma.projectImageJob.findMany({
+    where: { id: { in: studioIds } },
+    select: { id: true, status: true },
+  });
+  return new Map(jobs.map((job) => [job.id, job.status]));
+}
+
 /**
  * The outcome Core recorded. Refused is not done; uncertain is unconfirmed,
  * since it may have happened. A Studio job is done only once it made its
  * asset. A Core-checked save (#8278's recorded saves) is done when its own
  * check says so; anything else completed is done.
  */
-async function receiptOutcome(call: {
-  capability: string;
-  status?: string;
-  disposition: string | null;
-  targetId: string | null;
-  result: unknown;
-}): Promise<ReceiptOutcome> {
+function receiptOutcome(
+  call: {
+    capability: string;
+    status?: string;
+    disposition: string | null;
+    targetId: string | null;
+    result: unknown;
+  },
+  studioStatuses: ReadonlyMap<string, string>,
+): ReceiptOutcome {
   if (call.disposition === "REJECTED") return "not done";
   if (call.disposition === "UNKNOWN") return "unconfirmed";
   if (call.status === "FAILED") return "not done";
@@ -325,62 +575,53 @@ async function receiptOutcome(call: {
       : "not done";
   if (!STUDIO_JOB_CAPABILITIES.has(call.capability)) return "done";
   if (!call.targetId) return "unconfirmed";
-  const job = await prisma.projectImageJob.findUnique({
-    where: { id: call.targetId },
-    select: { status: true },
-  });
-  if (job?.status === "SUCCEEDED") return "done";
-  if (job && STUDIO_RUNNING.has(job.status)) return "started";
-  return job && STUDIO_NOT_MADE.has(job.status) ? "not done" : "unconfirmed";
+  const status = studioStatuses.get(call.targetId);
+  if (status === "SUCCEEDED") return "done";
+  if (status && STUDIO_RUNNING.has(status)) return "started";
+  return status && STUDIO_NOT_MADE.has(status) ? "not done" : "unconfirmed";
 }
 
 /**
- * What the request saved after its plan's newest revision, from Core's own
- * receipts and their recorded outcomes: the plan's text may not show those
- * steps yet, and the bot must not be told, or tell the owner, that a save
- * that worked is still to do, nor that one that failed was done.
+ * What the request saved across `turnIds` (optionally scoped to calls strictly
+ * after `update_plan` `revision`, for open-step notes "Since your plan's
+ * revision N"), from Core's own receipts and their recorded outcomes. When
+ * `revision` is omitted, every recorded change call across the request is
+ * included, including writes made before or concurrently with rev 1 and
+ * non-`changeTools` external effects matching `completionEvidence`.
  */
 async function savesSincePlan(
   sokoBotId: string,
   requestId: string,
-  plan: ChainPlan,
+  revision: number | undefined,
   turnIds: readonly string[],
-  includeFailed = false,
 ): Promise<SaveReceipt[]> {
-  const written = await prisma.sokoBotToolCall.findFirst({
+  let since: Date | undefined;
+  if (revision !== undefined) {
+    const written = await prisma.sokoBotToolCall.findFirst({
+      where: {
+        turn: { sokoBotId },
+        capability: "update_plan",
+        status: { not: "FAILED" },
+        AND: [
+          { result: { path: ["requestId"], equals: requestId } },
+          { result: { path: ["revision"], equals: revision } },
+        ],
+      },
+      select: { createdAt: true },
+    });
+    if (!written) return [];
+    since = written.createdAt;
+  }
+  const writes = changeTools();
+  const calls = await prisma.sokoBotToolCall.findMany({
     where: {
-      turn: { sokoBotId },
-      capability: "update_plan",
-      status: { not: "FAILED" },
-      AND: [
-        { result: { path: ["requestId"], equals: requestId } },
-        { result: { path: ["revision"], equals: plan.revision } },
+      turnId: { in: [...turnIds] },
+      ...(since ? { createdAt: { gt: since } } : {}),
+      OR: [
+        { status: { in: ["COMPLETED", "FAILED"] } },
+        { status: "PENDING", disposition: "UNKNOWN" },
       ],
     },
-    select: { createdAt: true },
-  });
-  if (!written) return [];
-  const calls = await prisma.sokoBotToolCall.findMany({
-    where: includeFailed
-      ? {
-          turnId: { in: [...turnIds] },
-          capability: {
-            in: [...changeTools()],
-          },
-          createdAt: { gt: written.createdAt },
-          OR: [
-            { status: { in: ["COMPLETED", "FAILED"] } },
-            { status: "PENDING", disposition: "UNKNOWN" },
-          ],
-        }
-      : {
-          turnId: { in: [...turnIds] },
-          status: "COMPLETED",
-          capability: {
-            in: [...changeTools()],
-          },
-          createdAt: { gt: written.createdAt },
-        },
     orderBy: { createdAt: "asc" },
     select: {
       capability: true,
@@ -388,17 +629,21 @@ async function savesSincePlan(
       disposition: true,
       targetId: true,
       result: true,
+      input: true,
+      createdAt: true,
     },
-    ...(includeFailed ? {} : { take: 20 }),
   });
-  return Promise.all(
-    calls.map(async (call) => ({
-      capability: call.capability,
-      label: receiptLabel(call.targetId, call.result),
-      names: receiptNames(call.result),
-      outcome: await receiptOutcome(call),
-    })),
+  const changeCalls = calls.filter((call) =>
+    isRecordedChangeCall(call, writes),
   );
+  const studioStatuses = await loadStudioJobStatuses(changeCalls);
+  return changeCalls.map((call) => ({
+    capability: call.capability,
+    label: receiptLabel(call.targetId, call.result),
+    names: receiptNames(call.result),
+    outcome: receiptOutcome(call, studioStatuses),
+    call,
+  }));
 }
 
 const OUTCOME_WORDS: Record<ReceiptOutcome, string> = {
@@ -411,12 +656,7 @@ const OUTCOME_WORDS: Record<ReceiptOutcome, string> = {
 /** The saves the plan does not show yet, and what to do about them. */
 function savedNote(saves: readonly SaveReceipt[], revision: number): string {
   if (!saves.length) return "";
-  const lines = saves
-    .map(
-      (save) =>
-        `- ${save.capability}${save.label ? ` (${save.label})` : ""}: ${OUTCOME_WORDS[save.outcome]}`,
-    )
-    .join("\n");
+  const lines = receiptLines(saves);
   return `Since your plan's revision ${revision}, Core's receipts show:\n${lines}\nA step these saves finished is done: mark it done with update_plan (revision ${revision}), do not do it again, and never call it still to do. A saved file proves only that it was saved: a step that also needs it attached, sent or used is done only once that is done too. A step whose save did not happen is still open: do it again if you can, or mark it blocked with the reason. One whose work only started is under way: do not start it again; wait for it (follow what its tool said) and keep its step in progress until it finishes. One Core could not confirm may have happened: read back whether it did before anything else, never repeat it blind, and if you cannot tell, mark it blocked with the reason and say so.\n`;
 }
 
@@ -501,20 +741,17 @@ async function completionEvidence(
   ]);
 
   const isChangeCall = (call: (typeof calls)[number]) =>
-    writes.has(call.capability) ||
-    call.disposition === "UNKNOWN" ||
-    isExternalEffectToolCall(call.capability, call.input);
+    isRecordedChangeCall(call, writes);
 
   const writeCalls = calls.filter(isChangeCall);
-  const receipts: CompletionReceiptSummary[] = await Promise.all(
-    writeCalls.map(async (call) => ({
-      capability: call.capability,
-      label: receiptLabel(call.targetId, call.result),
-      outcome: await receiptOutcome(call),
-      errorKind: call.errorKind,
-      errorDetail: call.errorDetail,
-    })),
-  );
+  const studioStatuses = await loadStudioJobStatuses(writeCalls);
+  const receipts: CompletionReceiptSummary[] = writeCalls.map((call) => ({
+    capability: call.capability,
+    label: receiptLabel(call.targetId, call.result),
+    outcome: receiptOutcome(call, studioStatuses),
+    errorKind: call.errorKind,
+    errorDetail: call.errorDetail,
+  }));
 
   const readsByCap = new Map<string, CompletionReadSummary>();
   for (const call of calls) {
@@ -642,9 +879,30 @@ async function runPlanLoopDoneCheck(input: {
   requestId: string;
   plan: ChainPlan;
   turnIds: readonly string[];
+  hasTools: boolean;
 }): Promise<string | null> {
   const open = openSteps(input.plan);
-  if (!open.length) return null;
+  const claim = () =>
+    new RuntimeEventLog(input.turnId, input.sessionId).appendUnless(
+      runtimeEvent(DONE_CHECK_BOUNCED_EVENT, {
+        openSteps: open.map((step) => step.id),
+      }),
+      [DONE_CHECK_BOUNCED_EVENT],
+    );
+  if (!open.length) {
+    if (!input.hasTools) return null;
+    if (await waitingOnOthers(input.turnId, input.turnIds)) return null;
+    const disagree = await receiptsDisagree(
+      {
+        sokoBotId: input.sokoBotId,
+        requestId: input.requestId,
+        plan: input.plan,
+      },
+      input.turnIds,
+      input.draft,
+    );
+    return disagree && (await claim()) ? disagree : null;
+  }
   const working = open.some((step) => step.status === "in_progress");
   if (!working && (await waitingOnOthers(input.turnId, input.turnIds)))
     return null;
@@ -655,19 +913,10 @@ async function runPlanLoopDoneCheck(input: {
   const saves = await savesSincePlan(
     input.sokoBotId,
     input.requestId,
-    input.plan,
+    input.plan.revision,
     input.turnIds,
   );
-  const claimed = await new RuntimeEventLog(
-    input.turnId,
-    input.sessionId,
-  ).appendUnless(
-    runtimeEvent(DONE_CHECK_BOUNCED_EVENT, {
-      openSteps: open.map((step) => step.id),
-    }),
-    [DONE_CHECK_BOUNCED_EVENT],
-  );
-  if (!claimed) return null;
+  if (!(await claim())) return null;
   const known = savedNote(saves, input.plan.revision);
   if (onOwner)
     return `You are waiting on the owner, and your plan still lists open steps:\n${stepList(open, saves)}\n${known}Call update_plan (revision ${input.plan.revision}) and mark each step that needs their answer blocked, with blockedOn owner and the question as its reason. Do the steps that do not need it now. Then reply, asking your question again.`;
@@ -676,12 +925,15 @@ async function runPlanLoopDoneCheck(input: {
 
 /**
  * The done check (planLoop + optional E3 Jev completion decider):
- * - planLoop only (#8340): a foreground owner turn about to answer while its
- *   plan still lists steps to do is sent back once.
+ * - planLoop only (#8340, #8413): a foreground owner turn about to answer
+ *   while its plan still lists steps to do, or when every step is marked done
+ *   but Core's receipts disagree, is sent back once.
  * - completionDecider (E3): Jev chooses finish / continue / ask_owner from
  *   Core receipts, the plan (if any), and the draft, with host pre-filtering,
  *   stale re-check, structured decision receipts, and fallback to planLoop or
- *   finish. Works standalone or combined with planLoop.
+ *   finish. Works standalone or combined with planLoop (when combined,
+ *   deterministic receipt disagreement on an all-done plan runs first on the
+ *   same single-bounce lock).
  */
 export async function evaluateTurnDoneCheck(input: {
   turnId: string;
@@ -706,7 +958,6 @@ export async function evaluateTurnDoneCheck(input: {
     const plan = await readRequestPlan(turn.sokoBotId, requestId);
     if (!plan || !(await ownerRequest(input.turnId, { turn, requestId, plan })))
       return null;
-    if (!openSteps(plan).length) return null;
     const turnIds = await requestTurnIds(
       turn.sokoBotId,
       requestId,
@@ -720,6 +971,7 @@ export async function evaluateTurnDoneCheck(input: {
       requestId,
       plan,
       turnIds,
+      hasTools: turn.capabilityNames.length > 0,
     });
   }
 
@@ -739,8 +991,39 @@ export async function evaluateTurnDoneCheck(input: {
     }),
   ]);
   const open = plan ? openSteps(plan) : [];
+  let precheckedWaiting: boolean | undefined;
+  if (
+    hasPlanLoop &&
+    plan &&
+    !open.length &&
+    bouncedEvent === null &&
+    turn.capabilityNames.length > 0
+  ) {
+    precheckedWaiting = await waitingOnOthers(input.turnId, turnIds);
+    if (!precheckedWaiting) {
+      const disagree = await receiptsDisagree(
+        { sokoBotId: turn.sokoBotId, requestId, plan },
+        turnIds,
+        input.draft,
+      );
+      if (disagree) {
+        const claimed = await new RuntimeEventLog(
+          input.turnId,
+          input.sessionId,
+        ).appendUnless(
+          runtimeEvent(DONE_CHECK_BOUNCED_EVENT, {
+            openSteps: [],
+          }),
+          [DONE_CHECK_BOUNCED_EVENT],
+        );
+        return claimed ? disagree : null;
+      }
+    }
+  }
   const [waiting, evidence] = await Promise.all([
-    waitingOnOthers(input.turnId, turnIds),
+    precheckedWaiting !== undefined
+      ? Promise.resolve(precheckedWaiting)
+      : waitingOnOthers(input.turnId, turnIds),
     completionEvidence(input.turnId, turnIds),
   ]);
 
@@ -828,6 +1111,7 @@ export async function evaluateTurnDoneCheck(input: {
           requestId,
           plan: freshPlan,
           turnIds,
+          hasTools: turn.capabilityNames.length > 0,
         })
       : null;
     await recordReceipt({
@@ -868,9 +1152,8 @@ export async function evaluateTurnDoneCheck(input: {
       ? await savesSincePlan(
           turn.sokoBotId,
           requestId,
-          effectivePlan,
+          effectivePlan.revision,
           turnIds,
-          true,
         )
       : [];
     const effectiveCtx: CompletionDeciderContext =

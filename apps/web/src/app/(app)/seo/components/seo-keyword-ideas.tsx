@@ -2,9 +2,15 @@
 
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import {
   Table,
   TableBody,
@@ -41,10 +47,14 @@ import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
   type IdeaAssessment,
+  MIN_GAIN_AT_3,
+  type ShortlistCause,
+  shortlistCause,
 } from "./seo-keyword-shortlist";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
+  SEO_RANKINGS_SECTIONS,
   SeoBarNumber,
   SeoPageText,
   SeoSection,
@@ -54,6 +64,25 @@ import {
 } from "./seo-shared";
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+/** The table's views: every idea, the recommended ones, or those with no conversion estimate yet. */
+const IDEA_FILTERS = ["all", "recommended", "needsAssessment"] as const;
+type IdeaFilter = (typeof IDEA_FILTERS)[number];
+const FILTER_REASON = {
+  recommended: "priority",
+  needsAssessment: "needsAssessment",
+} as const satisfies Record<Exclude<IdeaFilter, "all">, string>;
+
+/**
+ * The column sort lives in the URL, so a shared link opens the same order. A sort also names the Ideas section:
+ * an ideas-only audit opens on Ideas without a link, but a tracked idea makes Keywords the default.
+ */
+const IDEA_SORT_QUERY = {
+  ideaSort: parseAsStringLiteral(
+    SEO_IDEA_SORT_OPTIONS.map(({ value }) => value),
+  ),
+  rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+};
 
 // A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
 // minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
@@ -67,39 +96,95 @@ const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
- * clicks at position 10. A column header sorts the whole matching list; the fold applies after the sort.
+ * clicks at position 3. A column header sorts the whole matching list; the fold applies after the sort.
  */
 export function SeoKeywordIdeas({
   model,
   ideas,
   comparisonIdeas = ideas,
+  onArticleIdeas,
 }: {
   model: SeoWorkspaceModel;
   ideas: SeoKeywordGroup[];
   comparisonIdeas?: SeoKeywordGroup[];
+  /** Shows the audit's article ideas, the topics it found for a difficult keyword topic. */
+  onArticleIdeas?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState<IdeaFilter>("all");
   // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
-  const [sort, setSort] = useState<SeoIdeaSort | null>(null);
+  const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY);
+  const sort =
+    SEO_IDEA_SORT_OPTIONS.find(({ value }) => value === ideaSort)?.sort ?? null;
+  const setSort = (next: SeoIdeaSort | null) =>
+    void setQuery(
+      next
+        ? {
+            ideaSort: `${next.key}:${next.ascending ? "asc" : "desc"}`,
+            rankings: "ideas",
+          }
+        : { ideaSort: null },
+    );
   const sortId = useId();
   const keywordHeader = useRef<HTMLButtonElement>(null);
   if (!ideas.length) return null;
-  // A search already narrows the list; it shows every match.
-  const assessments = assessKeywordIdeas(ideas, comparisonIdeas);
+  // A search already narrows the list; it shows every match of the chosen filter.
+  const assessments = assessKeywordIdeas(ideas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
   const ordered = orderKeywordIdeas(ideas, assessments, sort);
   const priorityCount = ordered.filter(
     (group) => assess(group).reason === "priority",
   ).length;
-  // The fold counts rows, not which rows: a sort or a reset swaps the rows and keeps how many show.
-  const visible = priorityCount || SEO_LIST_PAGE_SIZE;
+  const counts: Record<IdeaFilter, number> = {
+    all: ordered.length,
+    recommended: priorityCount,
+    needsAssessment: ordered.filter(
+      (group) => assess(group).reason === "needsAssessment",
+    ).length,
+  };
+  // A view is offered only when it splits the list: some ideas, not all, fall in it.
+  const offered = IDEA_FILTERS.filter(
+    (key) => key === "all" || (counts[key] > 0 && counts[key] < counts.all),
+  );
+  const filterable = offered.length > 1;
+  // A view that no longer splits the list falls back to every idea.
+  if (!offered.includes(filter)) {
+    setFilter("all");
+    setExpanded(false);
+  }
+  const listed =
+    filter === "all" || !offered.includes(filter)
+      ? ordered
+      : ordered.filter(
+          (group) => assess(group).reason === FILTER_REASON[filter],
+        );
+  // The recommended ideas lead the full list; the filtered list holds none of them. The fold counts rows, not
+  // which rows: a sort or a reset swaps the rows and keeps how many show.
+  const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
   const rows =
-    expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
-  const hasClickEstimates = ideas.some((group) => group.clicks != null);
-  // Columns follow the whole market, so a search or a sort never hides one and moves the others. The active
-  // column also stays when tracking leaves only rows with missing values.
+    expanded || model.keywordSearch ? listed : listed.slice(0, visible);
+  // The cause comes from the ideas the heading counts: a search's matches, before the filter (which can hide the
+  // recommended ideas). Most ideas without an estimate is no difficult topic: the sentence says so, and the filter
+  // lists them.
+  const cause = priorityCount ? null : shortlistCause(assessments);
+  // The label and the way to article ideas speak for the whole audit: a search can hide its recommended idea.
+  const audit = priorityCount
+    ? null
+    : shortlistCause(assessKeywordIdeas(comparisonIdeas));
+  const difficult = Boolean(
+    cause &&
+      cause !== "needsAssessment" &&
+      audit &&
+      audit !== "needsAssessment",
+  );
+  // Too few clicks rests on the ideas that pass fit and competition: none of them has a click estimate.
+  const unmeasured =
+    cause === "demand" &&
+    ![...assessments.values()].some(
+      ({ reason }) => reason === "noGain" || reason === "smallGain",
+    );
   const shown = {
     volume:
       sort?.key === "volume" ||
@@ -163,30 +248,97 @@ export function SeoKeywordIdeas({
       // The three lists of the switch start with a title of one size.
       strong
       actions={
-        // Every idea the search matches, not only the rows in view, with the difficulty of each. The file keeps
-        // the order on screen, so a column sort sorts the export too.
+        // Every idea the search and the filter match, not only the rows in view, with the difficulty of each. The
+        // file keeps the order on screen, so a column sort sorts the export too.
         <SeoExportMenu
-          name="keyword-ideas"
+          // The file of a filtered list says which ideas it holds.
+          name={
+            listed === ordered
+              ? "keyword-ideas"
+              : filter === "recommended"
+                ? "keyword-ideas-recommended"
+                : "keyword-ideas-needs-assessment"
+          }
           titleKey="keywords.ideas.name"
           workspace={model.data}
-          table={(report) =>
-            seoKeywordIdeasExport(ordered, assessments, report)
-          }
+          table={(report) => seoKeywordIdeasExport(listed, assessments, report)}
         />
       }
       // The one Track sentence: it names the next position check, so it has no place where none can run.
       // The Keywords list has none, because a check tracks its keywords from the start.
       description={
-        priorityCount
-          ? result("keywords.shortlist.summary", { count: priorityCount })
-          : result(
-              hasClickEstimates
-                ? "keywords.shortlist.none"
-                : "keywords.shortlist.noEstimates",
-            )
+        <>
+          {/* The label of an empty shortlist, so it reads at a glance; the sentence gives the reason. */}
+          {difficult ? (
+            <>
+              <Badge variant="outline" className="align-text-bottom">
+                {result("keywords.shortlist.badge")}
+              </Badge>{" "}
+            </>
+          ) : null}
+          {seoShortlistSentence(result, priorityCount, cause, unmeasured)}
+          {/* A difficult topic sent the audit to look for article topics: the way to them. */}
+          {difficult &&
+          onArticleIdeas &&
+          model.data.strategy?.articleIdeas?.length ? (
+            <>
+              {" "}
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                className="h-auto p-0 align-baseline"
+                onClick={onArticleIdeas}
+              >
+                {/* A control: it follows the app language, like the filter. */}
+                {t("keywords.shortlist.articleIdeas")}
+              </Button>
+            </>
+          ) : null}
+        </>
       }
     >
       <SeoContentPlanning groups={ideas} model={model} />
+      {filterable ? (
+        // The worklist's segmented control. On a phone the parts keep one line and the track scrolls.
+        <div className="flex px-2">
+          <fieldset
+            className={cn(
+              SEGMENTED_CONTROL_CLASS_NAME,
+              "min-w-0 overflow-x-auto",
+            )}
+          >
+            <legend className="sr-only">
+              {t("keywords.ideas.filter.label")}
+            </legend>
+            {offered.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                data-state={filter === key ? "on" : "off"}
+                className={cn(
+                  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                  "flex-none max-sm:h-10",
+                )}
+                onClick={() => {
+                  if (key === filter) return;
+                  setFilter(key);
+                  setExpanded(false);
+                }}
+              >
+                {t(`keywords.ideas.filter.${key}`)}
+                <span className="tabular-nums">{counts[key]}</span>
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      ) : null}
+      {listed === ordered || filter !== "needsAssessment" ? null : (
+        <p className="text-muted-foreground px-2 text-sm">
+          {t("keywords.ideas.filter.hint")}
+        </p>
+      )}
       <div className="flex items-start justify-between gap-2 px-2">
         <SeoKeywordRecommendationHelp />
         {/* Always in the layout, so the toolbar keeps its height; hidden and out of the tab order without a sort. */}
@@ -286,10 +438,10 @@ export function SeoKeywordIdeas({
             {result("keywords.help")}
           </p>
         )}
-      {ideas.length > visible && !model.keywordSearch ? (
+      {listed.length > visible && !model.keywordSearch ? (
         <SeoShowMore
           more={t("keywords.ideas.more", {
-            count: ideas.length - visible,
+            count: listed.length - visible,
           })}
           expanded={expanded}
           onToggle={() => setExpanded((open) => !open)}
@@ -454,4 +606,19 @@ function SeoIdeaRow({
       )}
     </>
   );
+}
+
+function seoShortlistSentence(
+  result: ReturnType<typeof useSeoResultTranslations>,
+  count: number,
+  cause: ShortlistCause | null,
+  unmeasured: boolean,
+) {
+  if (count)
+    return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });
+  // Too few clicks needs a click estimate: without one, the sentence says the estimates are missing.
+  if (unmeasured) return result("keywords.shortlist.noEstimates");
+  return cause
+    ? result("keywords.shortlist.difficult", { cause, min: MIN_GAIN_AT_3 })
+    : result("keywords.shortlist.none", { min: MIN_GAIN_AT_3 });
 }
