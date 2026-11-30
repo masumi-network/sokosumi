@@ -6,6 +6,7 @@ import JobDetailsView from "@/components/jobs/job-details/job-details-view";
 import { siteConfig } from "@/config/site";
 import { getAgentResolvedImage } from "@/lib/helpers/agent";
 import { shareService } from "@/lib/services/share.service";
+import { SharedProjectView } from "../components/shared-project-view";
 import { SharedTaskView } from "../components/shared-task-view";
 
 export const instant = false;
@@ -20,12 +21,13 @@ export async function generateMetadata({
   const translationsPromise = Promise.all([
     getTranslations("Share.Jobs.Metadata"),
     getTranslations("Share.Tasks.Metadata"),
+    getTranslations("Share.Projects.Metadata"),
   ]);
   await connection();
   const { token } = await params;
   const resourcePromise = shareService.getPubliclySharedResource(token);
 
-  const [[tJobs, tTasks], resource] = await Promise.all([
+  const [[tJobs, tTasks, tProjects], resource] = await Promise.all([
     translationsPromise,
     resourcePromise,
   ]);
@@ -77,6 +79,11 @@ export async function generateMetadata({
     };
   }
 
+  if (resource.kind === "project") {
+    // Generic on purpose: link previews in chat apps never show the Project's name.
+    return { title: tProjects("title"), ...robotsMetadata };
+  }
+
   return {
     title: tTasks("title", { name: resource.task.name }),
     description: tTasks("description"),
@@ -122,6 +129,14 @@ export default async function SharePage({
           readOnly
           publicJobLayout
         />
+      </div>
+    );
+  }
+
+  if (resource.kind === "project") {
+    return (
+      <div className="container mx-auto flex justify-center p-4 md:p-0 md:px-8">
+        {await SharedProjectView({ project: resource.project })}
       </div>
     );
   }

@@ -4,6 +4,7 @@ import {
   CircleStop,
   Eye,
   EyeOff,
+  Link2,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -36,6 +37,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { closeProject } from "@/lib/actions/project/action";
 import { cn } from "@/lib/utils";
 
+import { getProjectShareAction } from "../actions";
+import { ProjectShareDialog, type ShareState } from "./project-share-dialog";
 import {
   type ProjectHideLabels,
   type ProjectMenuChange,
@@ -46,6 +49,8 @@ export interface ProjectDetailActionsLabels {
   moreActions: string;
   /** Omitted on a project card, which opens the project to edit it. */
   edit?: string;
+  /** Header only: opens the client progress link dialog. */
+  share?: { label: string; readError: string };
   close: string;
   /** Only on a project card; the header has its own Pin button. */
   pin?: { pin: string; unpin: string; error: string };
@@ -81,8 +86,8 @@ interface ProjectDetailActionsProps {
 }
 
 /**
- * The project's menu: Edit (header only), Pin or Unpin (card only), Hide or
- * Show, and Close behind a confirmation. Shared by the project header and the
+ * The project's menu: Edit and Share with client (header only), Pin or Unpin
+ * (card only), Hide or Show, and Close behind a confirmation. Shared by the project header and the
  * Projects list card.
  */
 export function ProjectDetailActions({
@@ -119,6 +124,17 @@ export function ProjectDetailActions({
   const [isCloseDialogOpen, setIsCloseDialogOpen] = useState(false);
   const [closeReason, setCloseReason] = useState("");
   const [isClosing, startCloseTransition] = useTransition();
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [share, setShare] = useState<ShareState>(undefined);
+
+  function openShare(readError: string) {
+    setShare(undefined);
+    setIsShareOpen(true);
+    getProjectShareAction({ projectId }).then(setShare, () => {
+      setIsShareOpen(false);
+      toast.error(readError);
+    });
+  }
 
   if (
     isClosingOrClosed &&
@@ -187,6 +203,14 @@ export function ProjectDetailActions({
               </Link>
             </DropdownMenuItem>
           ) : null}
+          {labels.share && !readOnly && !isClosingOrClosed ? (
+            <DropdownMenuItem
+              onSelect={() => labels.share && openShare(labels.share.readError)}
+            >
+              <Link2 className="size-4" aria-hidden />
+              {labels.share.label}
+            </DropdownMenuItem>
+          ) : null}
           {pinItem ? (
             <DropdownMenuItem
               disabled={projectActions.isPending}
@@ -230,6 +254,16 @@ export function ProjectDetailActions({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {labels.share ? (
+        <ProjectShareDialog
+          projectId={projectId}
+          open={isShareOpen}
+          onOpenChange={setIsShareOpen}
+          share={share}
+          onShareChange={setShare}
+        />
+      ) : null}
 
       <AlertDialog
         open={isCloseDialogOpen && !isClosingOrClosed}

@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { TaskStatus } from "@sokosumi/database";
-import { SokosumiJobStatus } from "@sokosumi/utils";
+import { calendarDateSchema, SokosumiJobStatus } from "@sokosumi/utils";
 
 import { dateTimeSchema } from "@/helpers/datetime.js";
 import {
@@ -8,7 +8,11 @@ import {
   taskStatusSchema,
 } from "@/schemas/domain-enums.schema";
 import { jobSchema } from "@/schemas/job.schema.js";
-import { jobShareSchema, taskShareSchema } from "@/schemas/share.schema.js";
+import {
+  jobShareSchema,
+  projectShareSchema,
+  taskShareSchema,
+} from "@/schemas/share.schema.js";
 import {
   taskEventChannelField,
   taskEventDeprecatedOriginField,
@@ -127,9 +131,34 @@ const publicSharedTaskResourceSchema = z
   })
   .openapi("PublicSharedTaskResource");
 
+/** A client's view of one Project Task: no brief, result, files or people. */
+const publicSharedProjectTaskSchema = z
+  .object({
+    id: z.string().openapi({ example: "tsk_123" }),
+    name: z.string().openapi({ example: "Homepage copy" }),
+    status: taskStatusSchema.openapi({ example: TaskStatus.RUNNING }),
+    dueOn: calendarDateSchema.nullable().openapi({ example: "2026-12-04" }),
+    updatedAt: dateTimeSchema,
+  })
+  .openapi("PublicSharedProjectTask");
+
+const publicSharedProjectResourceSchema = z
+  .object({
+    kind: z.literal("project"),
+    project: z
+      .object({
+        name: z.string().openapi({ example: "Spring launch" }),
+        tasks: z.array(publicSharedProjectTaskSchema),
+      })
+      .openapi("PublicSharedProject"),
+    share: projectShareSchema,
+  })
+  .openapi("PublicSharedProjectResource");
+
 export const publicSharedResourceResponseSchema = z
   .discriminatedUnion("kind", [
     publicSharedJobResourceSchema,
     publicSharedTaskResourceSchema,
+    publicSharedProjectResourceSchema,
   ])
   .openapi("PublicSharedResourceResponse");

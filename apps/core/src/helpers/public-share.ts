@@ -149,6 +149,12 @@ async function getSplitPublicSharedTask(token: string) {
   // shortcut: a Job token on the split layout reads as on today's layout; ticket 33.
   if (share.jobId !== null) return "job" as const;
   const { task, ...shareRow } = share;
+  if (shareRow.projectId !== null) {
+    return getPublicSharedProject({
+      ...shareRow,
+      projectId: shareRow.projectId,
+    });
+  }
   if (!task) {
     throw new Error(`Public share ${share.id} is missing a target resource`);
   }
@@ -353,5 +359,54 @@ export async function getPublicSharedResourceByToken(token: string) {
     };
   }
 
+  if (share.projectId !== null) {
+    return getPublicSharedProject({ ...share, projectId: share.projectId });
+  }
+
   throw new Error(`Public share ${share.id} is missing a target resource`);
+}
+
+/**
+ * A Project's client progress link: the Project name and, for each public,
+ * unarchived Task in it, only the name, status, due day and last change.
+ * Private Tasks never leave Core, nor do briefs, results, files or people.
+ */
+async function getPublicSharedProject<Share extends { projectId: string }>(
+  share: Share,
+) {
+  const project = await prisma.project.findUnique({
+    where: { id: share.projectId },
+    select: {
+      name: true,
+      tasks: {
+        where: { visibility: TaskVisibility.PUBLIC, archivedAt: null },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          dueOn: true,
+          updatedAt: true,
+        },
+        orderBy: [
+          { dueOn: { sort: "asc", nulls: "last" } },
+          { createdAt: "asc" },
+        ],
+        // ponytail: first 500 Tasks only; page the list if a Project outgrows it.
+        take: 500,
+      },
+    },
+  });
+  if (!project) return null;
+
+  return {
+    kind: "project" as const,
+    share,
+    project: {
+      name: project.name,
+      tasks: project.tasks.map((task) => ({
+        ...task,
+        dueOn: task.dueOn ? task.dueOn.toISOString().slice(0, 10) : null,
+      })),
+    },
+  };
 }

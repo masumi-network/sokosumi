@@ -721,6 +721,21 @@
     "POST /projects/{id}/seo/console-exports/{taskId}": {
       "cli": "seo project-import-console-export",
       "mcp": "seo_project_import_console_export"
+    },
+    "GET /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
+    },
+    "PUT /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
+    },
+    "DELETE /projects/{id}/share": {
+      "cli": false,
+      "mcp": false,
+      "reason": "Public share link: a person shares a Project in the app."
     }
   }
 }

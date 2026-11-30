@@ -105,6 +105,7 @@ import mountAddNewsletterSubscriber from "./[id]/newsletter/subscribers/post.js"
 import mountPatchProject from "./[id]/patch.js";
 import mountGetProjectPostingInstructions from "./[id]/posting-instructions/get.js";
 import seo from "./[id]/seo/index.js";
+import mountProjectShareRoutes from "./[id]/share/routes.js";
 import mountRecycleSocialAccountPost from "./[id]/social-account-posts/[accountPostId]/recycle/post.js";
 import mountDeleteProjectSocialConnection from "./[id]/social-connections/[connectionId]/delete.js";
 import mountRefreshSocialAccountStatistics from "./[id]/social-connections/[connectionId]/statistics/refresh/post.js";
@@ -191,6 +192,7 @@ mountPostProjectDesignMdFromOrganization(app);
 mountDeleteProjectDesignMd(app);
 mountGetProjectCalendar(app);
 mountProjectCloseRoutes(app);
+mountProjectShareRoutes(app);
 mountGetProjectNeedsAttention(app);
 mountGetProjectNewsletter(app);
 mountGetNewsletterAnalytics(app);

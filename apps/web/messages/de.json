@@ -3813,7 +3813,25 @@
           "title": "Bots für dieses Projekt",
           "empty": "Noch keine Bots für dieses Projekt. Ein Projekt-Bot sieht die öffentlichen Tasks des Projekts, und alle sprechen in einem Raum mit ihm."
         },
-        "sectionTitle": "{section} · {project}"
+        "sectionTitle": "{section} · {project}",
+        "share": {
+          "menu": "Mit Kunden teilen",
+          "readError": "Teilen konnte nicht geöffnet werden. Versuche es noch einmal.",
+          "title": "Fortschritt mit einem Kunden teilen",
+          "description": "Alle mit diesem Link sehen dieses Projekt ohne Anmeldung.",
+          "sees": "Sie sehen den Projektnamen und zu jeder Aufgabe Name, Status und Fälligkeitsdatum.",
+          "neverSees": "Briefings, Ergebnisse, Dateien, Kommentare, Personen und private Aufgaben sehen sie nie.",
+          "later": "Neue Aufgaben erscheinen ebenfalls, bis du das Teilen beendest.",
+          "linkLabel": "Kundenlink",
+          "copy": "Kopieren",
+          "copied": "Link kopiert",
+          "copyError": "Der Link konnte nicht kopiert werden.",
+          "create": "Link erstellen",
+          "createError": "Der Link konnte nicht erstellt werden. Versuche es noch einmal.",
+          "stop": "Teilen beenden",
+          "stopped": "Teilen beendet. Der Link funktioniert nicht mehr.",
+          "stopError": "Teilen konnte nicht beendet werden. Versuche es noch einmal."
+        }
       },
       "Newsletter": {
         "title": "Newsletter",
@@ -16154,6 +16172,16 @@
         "parValue": "Nennwert",
         "websites": "{count, plural, one {Website} other {Websites}}",
         "formation": "Gründungsunterlagen"
+      }
+    },
+    "Projects": {
+      "Metadata": {
+        "title": "Projektfortschritt"
+      },
+      "Page": {
+        "eyebrow": "Projektfortschritt",
+        "progress": "{done} von {total} Aufgaben erledigt",
+        "empty": "Noch keine Aufgaben zu zeigen."
       }
     }
   },
