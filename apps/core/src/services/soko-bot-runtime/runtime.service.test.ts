@@ -24,9 +24,11 @@ import {
   actionInputHash,
   actionOperationKey,
 } from "@/lib/soko-bot/action-receipts";
+import * as composioTools from "@/services/composio-integration-tools.service";
 import { websiteOnlyBrain } from "@/services/evals/eval-cmo-cases";
 import cmoBrandBrains from "@/services/evals/fixtures/cmo-brand-brains.json";
 import * as portfolio from "@/services/fundraising-paths.service";
+import * as integrations from "@/services/soko-bot-integrations.service";
 import { dispatchFilesTools } from "./dispatch-files";
 
 const {
@@ -1181,6 +1183,80 @@ describe("SokoBotRuntimeService authorization", () => {
       });
       return service;
     }
+
+    it("continues a replayed Gmail search with the provider's original page token", async () => {
+      const service = serviceForDispatch();
+      const token = "pm_abcdefghijkl";
+      const gmail = {
+        id: "integration",
+        sokoBotId: SCOPE.sokoBotId,
+        composioAccountId: "mailbox",
+        connectorUserId: null,
+        cursor: null,
+        provider: integrations.resolveProvider("gmail"),
+      };
+      const accounts = vi
+        .spyOn(integrations, "activeIntegrationsForBot")
+        .mockResolvedValue([gmail]);
+      const provider = vi
+        .spyOn(composioTools, "executeIntegrationTool")
+        .mockResolvedValueOnce({
+          messages: [{ messageId: "first", subject: token }],
+          nextPageToken: token,
+        })
+        .mockResolvedValueOnce({ messages: [{ messageId: "second" }] });
+      onTestFinished(() => {
+        accounts.mockRestore();
+        provider.mockRestore();
+      });
+      const call = {
+        ...SCOPE,
+        capability: "search_inbox",
+        toolCallId: "search-first",
+        input: { provider: "gmail", query: "in:inbox", nextPageToken: token },
+      } as const;
+      await service.executeTool(call);
+      const inputRow = transactionToolCallCreateMock.mock.lastCall?.[0].data;
+      expect(inputRow.input.nextPageToken).toBe("[Sensitive value removed]");
+      toolCallFindUniqueMock.mockResolvedValueOnce({
+        ...inputRow,
+        status: "COMPLETED",
+        result: toolCallUpdateManyMock.mock.lastCall?.[0].data.result,
+      });
+      const replay = (await service.executeTool(call)) as {
+        nextPageToken: string;
+      };
+      expect(replay).toMatchObject({
+        messages: [{ id: "first", subject: "[Sensitive value removed]" }],
+        nextPageToken: token,
+      });
+      expect(provider).toHaveBeenCalledTimes(1);
+      await expect(
+        service.executeTool({
+          ...call,
+          toolCallId: "search-second",
+          input: {
+            provider: "gmail",
+            query: call.input.query,
+            pageToken: replay.nextPageToken,
+          },
+        }),
+      ).resolves.toMatchObject({
+        messages: [{ id: "second" }],
+        nextPageToken: null,
+      });
+      expect(provider).toHaveBeenLastCalledWith(
+        gmail,
+        gmail.provider.tools.listMessages,
+        expect.objectContaining({
+          query: call.input.query,
+          page_token: token,
+        }),
+      );
+      expect(
+        toolCallUpdateManyMock.mock.lastCall?.[0].data.result.nextPageToken,
+      ).toBeNull();
+    });
 
     it.each(fundraising.FUNDRAISING_CAPABILITIES)(
       "returns and records the %s handler result",

@@ -2,13 +2,36 @@ import { describe, expect, it } from "vitest";
 
 import { citationsIn } from "./citations";
 import {
+  PROVIDER_INBOX_PAGE_TOKEN,
   persistedToolResult,
   storableJsonValue,
+  TOOL_RESULT_MAX_BYTES,
   truncateUtf8,
 } from "./persisted-value";
 import { RECORDED_SAVES } from "./turn-loop";
 
 describe("persistedToolResult", () => {
+  it("keeps the inbox cursor on a truncated page and redacts same-named mail fields", () => {
+    const cursor = "pm_abcdefghijkl";
+    const page = {
+      messages: [{ nextPageToken: cursor }],
+      nextPageToken: cursor,
+      [PROVIDER_INBOX_PAGE_TOKEN]: cursor,
+    };
+    expect(persistedToolResult(page, "search_inbox")).toMatchObject({
+      messages: [{ nextPageToken: "[Sensitive value removed]" }],
+      nextPageToken: cursor,
+    });
+    const stored = persistedToolResult(
+      { ...page, note: "x".repeat(TOOL_RESULT_MAX_BYTES) },
+      "search_inbox",
+    );
+    expect(stored).toMatchObject({ truncated: true, nextPageToken: cursor });
+    expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(
+      TOOL_RESULT_MAX_BYTES,
+    );
+  });
+
   it("drops NUL and lone surrogates Postgres jsonb refuses", () => {
     const stored = JSON.stringify(
       persistedToolResult({

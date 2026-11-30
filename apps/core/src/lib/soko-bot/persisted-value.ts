@@ -3,10 +3,15 @@ import {
   containsSokoBotSensitiveMaterial,
   type RuntimeJsonValue,
   redactSokoBotSensitiveText,
+  sokoBotSearchInboxInputSchema,
 } from "@sokosumi/soko-bot";
 import { jsonInput } from "@/helpers/prisma-json";
 import { calendarMailboxReferences } from "@/lib/soko-bot/calendar-contact-links";
 import { urlsIn } from "@/lib/soko-bot/citations";
+
+// Only the inbox adapter can supply this metadata. Tool input and mail JSON
+// cannot set a symbol property, even if they contain a nextPageToken field.
+export const PROVIDER_INBOX_PAGE_TOKEN = Symbol("providerInboxPageToken");
 
 const PERSISTED_VALUE_MAX_DEPTH = 8;
 /** What a tool call row keeps whole; past it only a preview. */
@@ -433,6 +438,23 @@ export function persistedToolResult(
   options?: PersistedToolResultOptions,
 ): Prisma.InputJsonValue {
   const sanitized = sanitizePersistedValue(value);
+  const cursor =
+    capability === "search_inbox" &&
+    value !== null &&
+    typeof value === "object" &&
+    PROVIDER_INBOX_PAGE_TOKEN in value
+      ? value[PROVIDER_INBOX_PAGE_TOKEN]
+      : undefined;
+  // Keep only a cursor the next search can actually use, including when a
+  // large page is stored as a preview. Null marks the last page.
+  const pagination =
+    cursor === null ||
+    (typeof cursor === "string" &&
+      sokoBotSearchInboxInputSchema.shape.pageToken.safeParse(cursor).success)
+      ? { nextPageToken: cursor === null ? null : storableText(cursor) }
+      : {};
+  if (sanitized && typeof sanitized === "object" && !Array.isArray(sanitized))
+    Object.assign(sanitized, pagination);
   const serialized = JSON.stringify(sanitized);
   if (Buffer.byteLength(serialized, "utf8") <= TOOL_RESULT_MAX_BYTES) {
     return jsonInput(sanitized);
@@ -454,6 +476,7 @@ export function persistedToolResult(
       : {};
   const kept = {
     ...fields,
+    ...pagination,
     ...(capability === "list_calendar_events" &&
       compactCalendarReferences(sanitized)),
     ...((capability === "write_strategy" || capability === "save_strategy") &&
