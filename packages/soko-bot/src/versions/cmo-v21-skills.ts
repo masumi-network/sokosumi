@@ -6,6 +6,15 @@ import type { SokoBotSkill } from "./skills.js";
  */
 export const CMO_V21_STRATEGY_SKILL = "cmo-strategy-v21";
 
+/**
+ * Archetype-generalized strategy skill (new versioned identity so frozen
+ * `cmo-strategy-v21` and `cmo-strategy-v22` remain immutable): keeps B2B/SaaS
+ * industry-topic pillars while allowing physical, local, hospitality, retail
+ * and DTC brands to ground pillars and mix in craft, products and Brand Brain
+ * evidence.
+ */
+export const CMO_ARCHETYPE_STRATEGY_SKILL = "cmo-strategy-archetype";
+
 /** cmo-v21's skill: Core researches the buyer's industry and Cuso works from it. */
 export const CMO_INDUSTRY_SKILL = "cmo-industry";
 
@@ -56,6 +65,33 @@ export function cmoV21Strategy(v20Strategy: SokoBotSkill): SokoBotSkill {
     ...v20Strategy,
     id: CMO_V21_STRATEGY_SKILL,
     content: `${swap(v20Strategy.content.slice(0, at), OLD_PILLARS_LINE, NEW_PILLARS_LINE)}${TOPICS_SECTION}`,
+  };
+}
+
+const ARCHETYPE_TOPICS_SECTION = `
+
+# Topics from the buyer's world
+
+People follow an account that helps them or shows real craft, not one that explains software menus. industryResearch in your context is Core's research into the buyer's industry: news, trends, common problems and mistakes, and competitors, each with its id (i1, i2, …) and its source.
+
+- **Pillars are 3 or 4 topics the buyers care about in their own world**: for B2B, software and complex-purchase brands, build them from industryResearch (running their work well, what is changing in their field, the mistakes people like them make, what the market and competitors do), never software tutorial steps ("Prepare token assets", "Choose a minting setup", "Set up the dashboard"). For local shops, restaurants, venues, services and consumer/DTC brands, pillars should reflect what makes buyers choose them: their craft and ingredients, signature products or dishes, behind-the-scenes process, local community and buyer trust, grounded in the Brand Brain, site pages and industryResearch where relevant. When a pillar rests on industryResearch, its why names the research item ids (at least three of them).
+- **The product comes in because it helps**, inside these topics: a product piece shows the product doing one job the topic is about. Product, proof and offer pieces are spread across the topics like the helpful tips.
+- **The mix**: adapt the mix to the business type and buyer barrier instead of forcing one ratio on every brand. For B2B, software and information-heavy markets, start at about 60 educational (help with the industry topics, from industryResearch), 20 product-led (the product doing a job inside a topic), 10 social-proof and 10 promotional. For local shops, hospitality, retail and consumer/DTC brands, shift more share into product-led, people-led and social-proof (craft, dishes, physical products, sourcing, team and customer trust) so the month feels real rather than filled with generic trade tips. Keep social-proof whenever the Brand Brain names a customer, a project built with the business or a result: a few pieces each tell one of them, by name. Only with none at all give its share to educational or product-led.
+- **Helpful tips match the buyer's world**: for B2B and software, what a buyer can do today in their own work, a lesson or mistake from real projects, or what news means for them (never a UI click-path tutorial disguised as a tip); for local and DTC brands, craft, tasting, care, sourcing and behind-the-scenes stories count as real value.
+- **Sources**: a fact about the industry (a number, a trend, a piece of news, a competitor's move) comes only from industryResearch, and the entry's brief names its id ("i4"). Never invent a market number, a study or a trend. Facts about the product (features, prices, plans, customers) still come only from the Brand Brain and the site's pages.
+- **Keep it current**: build on the newest items first; an item older than a year is background, never news.
+- The strategy review checks each pillar's evidence (industryResearch for B2B/software brands, or Brand Brain and site pages for local, hospitality, retail and DTC brands) and names a pillar that is a software tutorial step or rests on fewer than three facts: reframe it around what the buyer cares about, then move its calendar entries.`;
+
+/** Derives the archetype-generalized strategy skill from `v22Strategy` without mutating frozen skills. */
+export function cmoArchetypeStrategy(v22Strategy: SokoBotSkill): SokoBotSkill {
+  return {
+    ...v22Strategy,
+    id: CMO_ARCHETYPE_STRATEGY_SKILL,
+    content: swap(
+      v22Strategy.content,
+      TOPICS_SECTION,
+      ARCHETYPE_TOPICS_SECTION,
+    ),
   };
 }
 

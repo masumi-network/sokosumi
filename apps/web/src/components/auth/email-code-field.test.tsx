@@ -269,23 +269,22 @@ describe("EmailCodeField", () => {
     );
   });
 
-  it("on the auth pages, says where the code went above it and offers a new one below it", () => {
+  it("on the auth pages, points at the address chip above it and offers a new code below it", () => {
     render(
       <EmailCodeField
         centered
         value=""
         onChange={vi.fn()}
-        email="ada@example.com"
         sentAt={0}
         onResend={vi.fn()}
         isResending={false}
       />,
     );
 
-    const sent = screen.getByText("sent");
+    // The chip above shows the address; the line does not repeat it.
+    const sent = screen.getByText("sentToThisAddress");
     expect(sent).toBeVisible();
-    // A long address wraps instead of being cut off.
-    expect(sent).toHaveClass("wrap-anywhere");
+    expect(codeField()).toHaveAccessibleDescription("sentToThisAddress");
     const resendLine = screen.getByText("didntGetIt", { exact: false });
     expect(resendLine).toContainElement(
       screen.getByRole("button", { name: "resend" }),

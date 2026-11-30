@@ -660,4 +660,67 @@ describe("the brief", () => {
       "Points the month already makes as often as it may, which these must not argue again:\n- A clear mint day sells",
     );
   });
+
+  it("passes campaigns, weeks and start holiday notes into the brief and preserves campaignId", () => {
+    const system = cmoMonthCalendarSystem({
+      businessName: "Hiltl",
+      websiteUrl: "https://hiltl.ch",
+      plan: plan({
+        campaigns: [
+          {
+            id: "winter-buffet",
+            name: "Winter Buffet",
+            message: "Warm seasonal dishes in Zurich",
+            channels: ["instagram"],
+            assets: [],
+            start: "2026-12-08",
+            end: "2026-12-14",
+            metric: "Bookings",
+          },
+        ],
+        weeks: [
+          {
+            focus: "Week 1: Winter warmers",
+            tasks: [
+              {
+                task: "Keep Dec 8 quiet.",
+                owner: "cuso",
+                due: "2026-12-08",
+                approval: false,
+              },
+            ],
+          },
+        ],
+        start: {
+          working: [
+            { text: "Dec 8: Public holiday, stay quiet.", basis: "fact" },
+          ],
+          gaps: [],
+          resources: [],
+        },
+      }),
+      brain: null,
+      proof: [],
+      industry: [],
+    });
+    expect(system).toContain("winter-buffet");
+    expect(system).toContain("Week 1: Winter warmers");
+    expect(system).toContain("Dec 8: Public holiday, stay quiet.");
+
+    const prompt = cmoMonthChunkPrompt(
+      [slot("m-1", { campaignId: "winter-buffet" })],
+      [],
+    );
+    expect(prompt).toContain("campaign winter-buffet");
+
+    const entry = cmoSlotEntry(slot("m-1", { campaignId: "winter-buffet" }), {
+      id: "m-1",
+      title: "Warm winter buffet dishes",
+      brief: "Show the seasonal buffet counter.",
+      why: "Drives dinner visits",
+      claim: "Fresh winter dishes rotate daily.",
+      story: null,
+    });
+    expect(entry?.campaignId).toBe("winter-buffet");
+  });
 });

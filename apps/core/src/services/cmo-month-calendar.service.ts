@@ -50,6 +50,7 @@ import {
   type CmoMonthSlot,
   cmoMonthChunks,
   cmoPlanMonthSlots,
+  cmoQuietDayShortfall,
   cmoSeedItemId,
   cmoSlotNetworks,
   createCmoIndustrySeedDistributor,
@@ -390,6 +391,7 @@ export function cmoMonthCalendarSystem(input: {
     '- A post named "Build on" in its line rests on that material.',
     "- A short video (tiktok video, instagram reel, youtube short) shows something that moves: a product in use, a before and after, a screen changing, one step of a how-to. A talking video is a person explaining one idea to camera.",
     "- A side network's posts are for its buyer.",
+    "- When a slot names a campaign id, align its title, brief and claim with that campaign's message, audience and offer; follow each week's focus from weeks and respect any seasonal timing or holiday notes in start.",
     "- No em dashes, no hashtags, no emoji, no hype words.",
     "Strategy:",
     JSON.stringify({
@@ -401,6 +403,9 @@ export function cmoMonthCalendarSystem(input: {
       focus: plan.focus,
       pillars: plan.pillars,
       mix: plan.mix,
+      ...(plan.campaigns?.length ? { campaigns: plan.campaigns } : {}),
+      ...(plan.weeks?.length ? { weeks: plan.weeks } : {}),
+      ...(plan.start ? { start: plan.start } : {}),
       funnel: plan.funnel.map((stage) => ({
         stage: stage.stage,
         goal: stage.goal,
@@ -444,7 +449,7 @@ export function cmoMonthChunkPrompt(
     `Write these ${slots.length} posts. Answer every id, in this order.`,
     ...slots.map(
       (slot) =>
-        `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.seed ? ` · Build on ${slot.seed}` : ""}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`,
+        `- ${slot.id} · ${slot.date} ${slot.time} · ${cmoSlotNetworks(slot).join("+")} ${slot.format} · pillar ${slot.pillar} · ${slot.approach} · ${slot.stage}${slot.campaignId ? ` · campaign ${slot.campaignId}` : ""}${slot.seed ? ` · Build on ${slot.seed}` : ""}${repair?.repeated.get(slot.id) ? ` · Repeated ${repair.repeated.get(slot.id)}: make another point with another title` : ""}`,
     ),
     avoid.length > 0
       ? [
@@ -490,6 +495,7 @@ export function cmoSlotEntry(
     pillar: slot.pillar,
     approach: slot.approach,
     stage: slot.stage,
+    ...(slot.campaignId ? { campaignId: slot.campaignId } : {}),
     ...(slot.alsoOn?.length ? { alsoOn: slot.alsoOn } : {}),
   });
   return entry.success ? entry.data : null;
@@ -1147,7 +1153,11 @@ export async function runCmoMonthCalendar(
     const whole = result.missing === 0;
     const calendar = [...plan.calendar, ...result.entries];
     const problems = cmoMonthCalendarProblems(plan, calendar);
-    const floor = cmoMonthFloor(plan.channels, level).total;
+    const quietShortfall = cmoQuietDayShortfall(plan, level, start);
+    const floor = Math.max(
+      0,
+      cmoMonthFloor(plan.channels, level).total - quietShortfall,
+    );
     const planned = cmoMonthPostsPlanned(
       calendar.filter((entry) => {
         const day = (Date.parse(entry.date) - Date.parse(start)) / DAY_MS;
