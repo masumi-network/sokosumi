@@ -15,6 +15,7 @@ import {
   PROJECT_SOCIAL_PROVIDERS,
   type ProjectSocialProvider,
 } from "@/config/social-providers";
+import prisma from "@/lib/db/prisma";
 import { tikTokPostSettingsSchema } from "@/schemas/social-post.schema";
 import {
   confirmBrandBrain,
@@ -30,13 +31,12 @@ import {
   CmoForbiddenError,
   CmoNotFoundError,
   listCusosForUser,
-  startCmoProductionForProject,
 } from "@/services/cmo-cuso.service";
+import { declineCmoDraft, editCmoDraft } from "@/services/cmo-drafts.service";
 import {
-  approveCmoDraft,
-  declineCmoDraft,
-  editCmoDraft,
-} from "@/services/cmo-drafts.service";
+  retryCmoOnboarding,
+  startDeferredCmoResearchForProject,
+} from "@/services/cmo-hiring.service";
 import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
@@ -47,13 +47,20 @@ import {
 } from "@/services/cmo-strategy.service";
 import {
   answerMarketingStrategyQuestion,
-  approveMarketingStrategy,
+  mayApproveMarketingStrategy,
   newestMarketingStrategy,
 } from "@/services/marketing-strategy.service";
 import { initiateProjectSocialConnection } from "@/services/project-social-connections.service";
 
-import type { CmoMcpCaller } from "./auth";
-import { signCmoSocialCallbackState } from "./callbacks";
+import {
+  type CmoMcpCaller,
+  listUserCmoAgentTokens,
+  revokeUserCmoAgentTokens,
+} from "./auth";
+import {
+  createCmoHumanApprovalLink,
+  signCmoSocialCallbackState,
+} from "./callbacks";
 import { listCmoMcpChatHistory, sendCmoMcpChatMessage } from "./chat";
 import {
   CmoMcpRegisterError,
@@ -67,6 +74,7 @@ import {
   CMO_MCP_STATUS_SECTIONS,
   CMO_MCP_WAIT_TARGETS,
   formatCmoMcpStatus,
+  readCmoMcpBillingSnapshot,
   requireCmoMcpCuso,
   requireCmoMcpOverview,
   waitForCmoMcpTarget,
@@ -88,6 +96,13 @@ const socialProviderSchema = z.enum(
     ...ProjectSocialProvider[],
   ],
 );
+
+class CmoPaymentRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CmoPaymentRequiredError";
+  }
+}
 
 function jsonToolResult(payload: Record<string, unknown>): CallToolResult {
   return {
@@ -127,6 +142,9 @@ export function sanitizeCmoErrorMessage(message: string): string {
 }
 
 function mapToolError(error: unknown): CallToolResult {
+  if (error instanceof CmoPaymentRequiredError) {
+    return errorToolResult("payment_required", error.message);
+  }
   if (error instanceof CmoMcpRegisterError) {
     return errorToolResult(
       error.code,
@@ -182,6 +200,20 @@ function requireAuthenticatedCaller(
   return context.caller;
 }
 
+/**
+ * Blocks pending-payment registration tokens from operational reads/writes
+ * until Polar confirms payment (or tester credits activate the project).
+ */
+function requireOperationalCaller(context: CmoMcpRequestContext): CmoMcpCaller {
+  const caller = requireAuthenticatedCaller(context);
+  if (caller.accessLevel === "pending_payment") {
+    throw new CmoPaymentRequiredError(
+      "This registration token is awaiting Polar subscription confirmation. Share checkoutUrl with the owner and wait with cuso_wait(target='subscription') before running operational tools.",
+    );
+  }
+  return caller;
+}
+
 function runTool(
   fn: () => Promise<CallToolResult> | CallToolResult,
 ): Promise<CallToolResult> {
@@ -208,7 +240,7 @@ function resolveTemplateVariable(
 /**
  * Creates a stateless per-request CMO.xyz (Cuso) MCP server with:
  * - Official SEP-2640 Skills (`SkillsExtension` with `skill://cuso/{slug}/SKILL.md`)
- * - 14 curated Phase 1 tools
+ * - 15 curated Phase 1 tools (including owner agent-token management)
  * - 7 live read-only `cuso://` resources & templates
  * - 3 operational MCP prompts
  */
@@ -234,7 +266,7 @@ export function createCmoMcpServer(
     {
       title: "Register a new CMO.xyz Cuso",
       description:
-        "Provisions a new CMO.xyz owner account and pending Cuso for a website without starting any paid LLM research yet. Returns a scoped agentToken (use as Authorization: Bearer) and a direct Polar checkoutUrl. Once Polar confirms payment, Cuso starts Brand Brain research automatically.",
+        "Provisions a new CMO.xyz pending account and Cuso for a website without starting any paid LLM research yet. Returns a short-lived pending agentToken (limited to checkout/status/wait until payment confirms) and a direct Polar checkoutUrl. Once Polar confirms payment, the token upgrades and Cuso starts Brand Brain research automatically.",
       inputSchema: cusoRegisterInputSchema,
       annotations: {
         readOnlyHint: false,
@@ -280,6 +312,7 @@ export function createCmoMcpServer(
           ? all.filter((item) => item.projectId === caller.boundProjectId)
           : all;
         return jsonToolResult({
+          accessLevel: caller.accessLevel,
           cusos: items.map((item) => ({
             projectId: item.projectId,
             businessName: item.businessName,
@@ -319,6 +352,37 @@ export function createCmoMcpServer(
     (args) =>
       runTool(async () => {
         const caller = requireAuthenticatedCaller(context);
+        if (caller.accessLevel === "pending_payment") {
+          if (args.section !== "overview" && args.section !== "billing") {
+            throw new CmoPaymentRequiredError(
+              "Only overview and billing status are available before Polar subscription confirmation.",
+            );
+          }
+          const snapshot = await readCmoMcpBillingSnapshot(
+            caller,
+            args.projectId,
+          );
+          return jsonToolResult({
+            projectId: snapshot.cuso.projectId,
+            businessName: snapshot.cuso.businessName,
+            websiteUrl: snapshot.cuso.websiteUrl,
+            stage: snapshot.paid ? "researching" : "awaiting_subscription",
+            subscriptionActive: snapshot.subscribed,
+            paid: snapshot.paid,
+            researchStarted: snapshot.researchStarted,
+            billing: {
+              tier: snapshot.tier,
+              interval: snapshot.billing.interval,
+              status: snapshot.billing.status,
+              hasTesterCredits: snapshot.hasTesterCredits,
+              periodEnd: snapshot.billing.periodEnd?.toISOString() ?? null,
+              cancelAtPeriodEnd: snapshot.billing.cancelAtPeriodEnd,
+            },
+            nextAction: snapshot.paid
+              ? "Subscription confirmed. Retry your operational tool call now."
+              : "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').",
+          });
+        }
         const overview = await requireCmoMcpOverview(caller, args.projectId);
         return jsonToolResult(formatCmoMcpStatus(overview, args.section));
       }),
@@ -332,7 +396,7 @@ export function createCmoMcpServer(
     {
       title: "Wait for Cuso background work",
       description:
-        "Waits up to 25 seconds for asynchronous CMO.xyz work (subscription confirmation, Brand Brain research, strategy generation, a chat/edit turn, or monthly production) while emitting MCP progress notifications. Call again if timedOut is true.",
+        "Waits up to 25 seconds for asynchronous CMO.xyz work (subscription confirmation, Brand Brain research, strategy generation, a chat reply, a turn, or monthly production) while emitting MCP progress notifications. Call again if timedOut is true.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         target: z.enum(CMO_MCP_WAIT_TARGETS),
@@ -341,6 +405,20 @@ export function createCmoMcpServer(
           .min(1)
           .optional()
           .describe("Specific turn ID to wait on when target is 'turn'."),
+        mentionId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Mention ID returned by cuso_chat_send when waiting for target='chat_reply' or 'turn'.",
+          ),
+        messageId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Message ID returned by cuso_chat_send when waiting for target='chat_reply' or 'turn'.",
+          ),
         timeoutSeconds: z
           .number()
           .int()
@@ -358,13 +436,18 @@ export function createCmoMcpServer(
     },
     (args, ctx) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller =
+          args.target === "subscription"
+            ? requireAuthenticatedCaller(context)
+            : requireOperationalCaller(context);
         const progressToken = ctx.mcpReq._meta?.progressToken;
         const result = await waitForCmoMcpTarget({
           caller,
           projectId: args.projectId,
           target: args.target,
           ...(args.turnId ? { turnId: args.turnId } : {}),
+          ...(args.mentionId ? { mentionId: args.mentionId } : {}),
+          ...(args.messageId ? { messageId: args.messageId } : {}),
           timeoutSeconds: args.timeoutSeconds,
           ...(context.waitPollIntervalMs !== undefined
             ? { pollIntervalMs: context.waitPollIntervalMs }
@@ -397,9 +480,9 @@ export function createCmoMcpServer(
   server.registerTool(
     "cuso_brand_update",
     {
-      title: "Update or confirm Brand Brain",
+      title: "Update, retry, or confirm Brand Brain",
       description:
-        "Confirms the Brand Brain, answers one of Cuso's yes/no Brand Brain questions, requests a targeted section fix, or updates summary/audience/tone copy directly.",
+        "Confirms the Brand Brain, answers one of Cuso's yes/no Brand Brain questions, requests a targeted section fix, updates summary/audience/tone copy directly, or retries Brand Brain research if startup stalled after payment.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         action: z.enum([
@@ -407,6 +490,7 @@ export function createCmoMcpServer(
           "answer_question",
           "request_fix",
           "update_copy",
+          "retry_research",
         ]),
         questionId: z
           .string()
@@ -466,8 +550,37 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
+
+        if (args.action === "retry_research") {
+          await assertCmoMcpPaidForWork(cuso);
+          const deferred = await startDeferredCmoResearchForProject(
+            cuso.projectId,
+          );
+          if (deferred.started) {
+            return jsonToolResult({
+              action: "retry_research",
+              projectId: cuso.projectId,
+              turnId: deferred.turnId ?? null,
+              status: "researching",
+              nextAction:
+                "Brand Brain research started. Call cuso_wait(target='research') to track progress.",
+            });
+          }
+          const retried = await retryCmoOnboarding({
+            userId: caller.userId,
+            projectId: cuso.projectId,
+          });
+          return jsonToolResult({
+            action: "retry_research",
+            projectId: cuso.projectId,
+            turnId: retried.turnId,
+            status: "researching",
+            nextAction:
+              "Brand Brain research restarted. Call cuso_wait(target='research') to track progress.",
+          });
+        }
 
         if (args.action === "confirm") {
           const confirmed = await confirmBrandBrain(
@@ -601,7 +714,7 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         await assertCmoMcpPaidForWork(cuso);
         const started = await requestCmoStrategy({
@@ -654,7 +767,7 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         const targetStrategyId =
           args.strategyId ??
@@ -692,68 +805,93 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 8. cuso_strategy_approve (ADR 0077 explicit human confirmation gate)
+  // 8. cuso_strategy_approve (ADR 0077 server-verifiable single-use human link)
   // ===========================================================================
   server.registerTool(
     "cuso_strategy_approve",
     {
-      title: "Approve marketing strategy",
+      title: "Request human approval link for marketing strategy",
       description:
-        "Approves the current 4-week marketing strategy and starts monthly content production. Requires an organization owner or admin and explicit human confirmation (confirm: true).",
+        "Validates a specific strategy version (strategyId from cuso_get_status section='strategy') and generates a single-use signed CMO.xyz human approval link. Per ADR 0077, agents cannot approve publishing or monthly production directly; the owner confirms by clicking the link.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         strategyId: z
           .string()
           .uuid()
-          .optional()
-          .describe("Defaults to the newest strategy version when omitted."),
-        confirm: z
-          .boolean()
           .describe(
-            "Must be true only after the human owner explicitly approved this strategy.",
+            "Exact strategy version ID reviewed with the owner (from cuso_get_status section='strategy').",
           ),
       }),
       annotations: {
         readOnlyHint: false,
-        destructiveHint: true,
+        destructiveHint: false,
         idempotentHint: false,
         openWorldHint: true,
       },
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
-        if (args.confirm !== true) {
+
+        const [project, strategy] = await Promise.all([
+          prisma.project.findFirst({
+            where: { id: cuso.projectId, workspaceId: cuso.workspaceId },
+            select: {
+              workspace: {
+                select: { id: true, userId: true, organizationId: true },
+              },
+            },
+          }),
+          prisma.marketingStrategy.findFirst({
+            where: { id: args.strategyId, projectId: cuso.projectId },
+            select: { id: true, updatedAt: true, approvedAt: true },
+          }),
+        ]);
+        if (!project) {
+          return errorToolResult("not_found", "Project not found.");
+        }
+        if (
+          !(await mayApproveMarketingStrategy(
+            caller.userId,
+            project.workspace,
+            prisma,
+            cuso.projectId,
+          ))
+        ) {
           return errorToolResult(
-            "confirmation_required",
-            "Strategy approval commits Cuso to produce and schedule the month. Present the strategy summary to the human owner first, then call cuso_strategy_approve with confirm: true.",
+            "forbidden",
+            "Only the workspace's owners and admins can approve a marketing strategy.",
           );
         }
-        const targetStrategyId =
-          args.strategyId ??
-          (await newestMarketingStrategy(cuso.projectId))?.id;
-        if (!targetStrategyId) {
+        if (!strategy) {
           return errorToolResult(
             "not_found",
-            "No marketing strategy exists for this project yet.",
+            "That marketing strategy version was not found on this project.",
           );
         }
-        await requireCmoStrategyFitted(cuso, targetStrategyId);
-        const approved = await approveMarketingStrategy({
+        await requireCmoStrategyFitted(cuso, strategy.id);
+
+        const link = await createCmoHumanApprovalLink({
+          action: "approve_strategy",
           userId: caller.userId,
           projectId: cuso.projectId,
           workspaceId: cuso.workspaceId,
-          strategyId: targetStrategyId,
+          strategyId: strategy.id,
+          strategyUpdatedAt: strategy.updatedAt.toISOString(),
+          requestUrl: context.requestUrl,
+          hostHeader: context.hostHeader,
         });
-        await startCmoProductionForProject(cuso.projectId);
+
         return jsonToolResult({
+          status: "approval_required",
           projectId: cuso.projectId,
-          strategyId: approved.id,
-          approvedAt: approved.approvedAt?.toISOString() ?? null,
-          status: "producing",
-          nextAction:
-            "Strategy approved and monthly production started. Call cuso_wait(target='production') or connect social channels with cuso_connect_channel.",
+          strategyId: strategy.id,
+          strategyUpdatedAt: strategy.updatedAt.toISOString(),
+          approvalUrl: link.approvalUrl,
+          expiresAt: link.expiresAt,
+          instructions:
+            "Send approvalUrl directly to the human owner. After reviewing the strategy summary and clicking Approve (no website login needed), monthly production starts automatically. Call cuso_wait(target='production') once approved.",
         });
       }),
   );
@@ -829,7 +967,7 @@ export function createCmoMcpServer(
                 currency: plan.currency,
               })) ?? [],
           instructions:
-            "Share checkoutUrl with the human owner. After paying they will see a 'Subscribed' confirmation page and can close the tab. Call cuso_wait(target='subscription') to confirm activation.",
+            "Share checkoutUrl with the human owner. After paying they will see a confirmation page and can close the tab. Call cuso_wait(target='subscription') to confirm activation.",
         });
       }),
   );
@@ -852,7 +990,7 @@ export function createCmoMcpServer(
           .uuid()
           .optional()
           .describe(
-            "Required when action is 'reconnect' or 'replace' (from cuso_get_status section='channels').",
+            "Required when action is 'reconnect' or 'replace' (from cuso_get_status section='channels'). Must belong to the same provider.",
           ),
       }),
       annotations: {
@@ -864,21 +1002,46 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
 
-        if (args.action !== "connect" && !args.socialConnectionId) {
-          return errorToolResult(
-            "invalid_input",
-            "socialConnectionId is required when action is 'reconnect' or 'replace'.",
-          );
+        let resolvedProvider: ProjectSocialProvider = args.provider;
+        if (args.action !== "connect") {
+          if (!args.socialConnectionId) {
+            return errorToolResult(
+              "invalid_input",
+              "socialConnectionId is required when action is 'reconnect' or 'replace'.",
+            );
+          }
+          // Verify concrete provider BEFORE calling initiateProjectSocialConnection
+          // so a mismatched provider can never retire a different active channel.
+          const existing = await prisma.projectSocialConnection.findFirst({
+            where: {
+              id: args.socialConnectionId,
+              projectId: cuso.projectId,
+            },
+            select: { id: true, provider: true },
+          });
+          if (!existing) {
+            return errorToolResult(
+              "not_found",
+              "That social connection was not found on this project.",
+            );
+          }
+          if (existing.provider.toLowerCase() !== args.provider.toLowerCase()) {
+            return errorToolResult(
+              "conflict",
+              `Social connection ${existing.id} belongs to '${existing.provider}', not '${args.provider}'. Pass the matching provider to avoid disconnecting another channel.`,
+            );
+          }
+          resolvedProvider = existing.provider as ProjectSocialProvider;
         }
 
         const state = signCmoSocialCallbackState({
           userId: caller.userId,
           projectId: cuso.projectId,
           workspaceId: cuso.workspaceId,
-          provider: args.provider,
+          provider: resolvedProvider,
         });
         const callbackUrl = new URL(
           cmoMcpCallbackUrl(
@@ -896,7 +1059,7 @@ export function createCmoMcpServer(
                 workspaceId: cuso.workspaceId,
                 userId: caller.userId,
                 action: "connect",
-                provider: args.provider,
+                provider: resolvedProvider,
                 callbackUrl: callbackUrl.href,
                 accountChoice: true,
               }
@@ -913,7 +1076,7 @@ export function createCmoMcpServer(
 
         return jsonToolResult({
           projectId: cuso.projectId,
-          provider: args.provider,
+          provider: resolvedProvider,
           connectionId: initiated.connectionId,
           connectUrl: initiated.redirectUrl,
           instructions:
@@ -930,7 +1093,7 @@ export function createCmoMcpServer(
     {
       title: "Send a message to Cuso",
       description:
-        "Sends a message into Cuso's shared room with MCP provenance and triggers Cuso asynchronously. Use cuso_wait(target='turn') and cuso_chat_history to read Cuso's reply.",
+        "Sends a message into Cuso's shared room with delegated MCP provenance and triggers Cuso asynchronously. Cuso treats MCP chat as delegated agent conversation (it can advise, brainstorm, and answer questions, while strategy/post approvals require human approval links). Pass the returned mentionId to cuso_wait(target='chat_reply') and then read cuso_chat_history.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         message: z.string().trim().min(1).max(8_000),
@@ -951,7 +1114,7 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         await assertCmoMcpPaidForWork(cuso);
         const sent = await sendCmoMcpChatMessage({
@@ -964,8 +1127,9 @@ export function createCmoMcpServer(
           projectId: cuso.projectId,
           ...sent,
           dispatched: true,
-          nextAction:
-            "Call cuso_wait(target='turn') to wait for Cuso's response, then read cuso_chat_history.",
+          nextAction: sent.mentionId
+            ? `Call cuso_wait(target='chat_reply', mentionId='${sent.mentionId}') to wait for Cuso's reply, then read cuso_chat_history.`
+            : "Call cuso_wait(target='chat_reply') to wait for Cuso's reply, then read cuso_chat_history.",
         });
       }),
   );
@@ -992,7 +1156,7 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
         const history = await listCmoMcpChatHistory({
           cuso,
@@ -1006,30 +1170,29 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
-  // 13. cuso_draft_manage (optimistic revision + ADR 0077 safety boundaries)
+  // 13. cuso_draft_manage (optimistic revision + ADR 0077 server-verifiable gates)
   // ===========================================================================
   server.registerTool(
     "cuso_draft_manage",
     {
-      title: "Edit, approve, decline, or pause a post draft",
+      title: "Edit, request approval for, decline, or pause a post draft",
       description:
-        "Edits a waiting draft with optimistic revision checking, or approves, declines, or pauses a calendar entry. Approving, declining, or pausing requires explicit human confirmation (confirm: true).",
+        "Edits a post draft with optimistic revision checking (agent edits to scheduled posts return them to human review), issues a single-use human approval link for action='approve' (ADR 0077), or declines/pauses a post with expectedRevision.",
       inputSchema: z.object({
         projectId: z.string().uuid(),
         postId: z
           .string()
-          .min(1)
+          .uuid()
           .describe(
-            "Social post ID (or calendar entry ID when action='pause_calendar_entry').",
+            "Social post ID (or planned calendar post ID when action='pause_calendar_entry').",
           ),
         action: z.enum(["edit", "approve", "decline", "pause_calendar_entry"]),
         expectedRevision: z
           .number()
           .int()
           .min(0)
-          .optional()
           .describe(
-            "Current post revision from cuso_get_status(section='drafts'). Required for edit, approve, and decline.",
+            "Current post revision from cuso_get_status(section='drafts' or 'calendar'). Required for every action.",
           ),
         text: z
           .string()
@@ -1038,16 +1201,10 @@ export function createCmoMcpServer(
           .max(10_000)
           .optional()
           .describe("Updated copy for action='edit'."),
-        confirm: z
-          .boolean()
-          .optional()
-          .describe(
-            "Must be true only after explicit human confirmation for approve, decline, or pause_calendar_entry.",
-          ),
         tikTokSettings: tikTokPostSettingsSchema
           .optional()
           .describe(
-            "Required when approving a TikTok video post (creator consent and privacy choices).",
+            "Required when requesting approval for a TikTok video post (creator consent and privacy choices).",
           ),
       }),
       annotations: {
@@ -1059,36 +1216,35 @@ export function createCmoMcpServer(
     },
     (args) =>
       runTool(async () => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const cuso = await requireCmoMcpCuso(caller, args.projectId);
 
         if (args.action === "edit") {
-          if (args.expectedRevision === undefined || !args.text) {
+          if (!args.text) {
             return errorToolResult(
               "invalid_input",
-              "expectedRevision and text are required when action is 'edit'.",
+              "text is required when action is 'edit'.",
             );
           }
+          // Pass `agent: true` so editing an already-scheduled post returns it
+          // to `NEEDS_APPROVAL` for human review (ADR 0077).
           await editCmoDraft({
             userId: caller.userId,
             projectId: cuso.projectId,
             postId: args.postId,
             revision: args.expectedRevision,
             text: args.text,
+            agent: true,
           });
           return jsonToolResult({
             projectId: cuso.projectId,
             postId: args.postId,
             action: "edit",
             updated: true,
+            requiresHumanApproval: true,
+            nextAction:
+              "Copy updated and queued for human approval. Refresh cuso_get_status(section='drafts') to read the new revision, then call cuso_draft_manage(action='approve', expectedRevision=...) to generate a single-use approval link.",
           });
-        }
-
-        if (args.confirm !== true) {
-          return errorToolResult(
-            "confirmation_required",
-            `Action '${args.action}' changes external publishing state. Show the exact post text and channel to the human owner first, then retry with confirm: true.`,
-          );
         }
 
         if (args.action === "pause_calendar_entry") {
@@ -1096,6 +1252,7 @@ export function createCmoMcpServer(
             userId: caller.userId,
             projectId: cuso.projectId,
             entryId: args.postId,
+            expectedRevision: args.expectedRevision,
           });
           return jsonToolResult({
             projectId: cuso.projectId,
@@ -1105,31 +1262,71 @@ export function createCmoMcpServer(
           });
         }
 
-        if (args.expectedRevision === undefined) {
-          return errorToolResult(
-            "invalid_input",
-            `expectedRevision is required when action is '${args.action}'.`,
-          );
-        }
-
         if (args.action === "approve") {
-          await approveCmoDraft({
+          const post = await prisma.socialPost.findFirst({
+            where: { id: args.postId, projectId: cuso.projectId },
+            select: {
+              id: true,
+              provider: true,
+              status: true,
+              revision: true,
+              text: true,
+            },
+          });
+          if (!post) {
+            return errorToolResult(
+              "not_found",
+              "That post was not found on this project.",
+            );
+          }
+          if (post.status !== "NEEDS_APPROVAL") {
+            return errorToolResult(
+              "conflict",
+              `Post ${post.id} is currently '${post.status}', not awaiting approval.`,
+            );
+          }
+          if (post.revision !== args.expectedRevision) {
+            return errorToolResult(
+              "conflict",
+              `Post revision changed (expected ${args.expectedRevision}, current ${post.revision}). Refresh cuso_get_status(section='drafts') and try again.`,
+            );
+          }
+          if (post.provider === "tiktok" && !args.tikTokSettings) {
+            return errorToolResult(
+              "invalid_input",
+              "tikTokSettings is required when requesting approval for a TikTok post.",
+            );
+          }
+
+          const link = await createCmoHumanApprovalLink({
+            action: "approve_draft",
             userId: caller.userId,
             projectId: cuso.projectId,
-            postId: args.postId,
-            revision: args.expectedRevision,
+            workspaceId: cuso.workspaceId,
+            postId: post.id,
+            expectedRevision: post.revision,
+            text: post.text,
             ...(args.tikTokSettings
               ? { tikTokSettings: args.tikTokSettings }
               : {}),
+            requestUrl: context.requestUrl,
+            hostHeader: context.hostHeader,
           });
+
           return jsonToolResult({
+            status: "approval_required",
             projectId: cuso.projectId,
-            postId: args.postId,
-            action: "approve",
-            approved: true,
+            postId: post.id,
+            provider: post.provider,
+            expectedRevision: post.revision,
+            approvalUrl: link.approvalUrl,
+            expiresAt: link.expiresAt,
+            instructions:
+              "Send approvalUrl directly to the human owner to review the exact copy and click Approve. Per ADR 0077, agents cannot publish or schedule posts without a server-verified human confirmation.",
           });
         }
 
+        // action === "decline": agents may stop/cancel drafts (ADR 0077)
         await declineCmoDraft({
           userId: caller.userId,
           projectId: cuso.projectId,
@@ -1186,6 +1383,97 @@ export function createCmoMcpServer(
   );
 
   // ===========================================================================
+  // 15. cuso_agent_tokens (owner & self-service agent token management)
+  // ===========================================================================
+  server.registerTool(
+    "cuso_agent_tokens",
+    {
+      title: "List or revoke CMO.xyz agent tokens",
+      description:
+        "Lists or revokes issued CMO.xyz MCP agent tokens (cmo_agent_...). OAuth-authenticated owners can list and revoke any or all agent tokens on their account; an agent token can inspect or revoke only itself.",
+      inputSchema: z.object({
+        action: z.enum(["list", "revoke"]),
+        keyId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            "Specific agent token keyId to revoke when action='revoke'.",
+          ),
+        revokeAll: z
+          .boolean()
+          .optional()
+          .describe(
+            "Set true (OAuth owner only) to revoke every active CMO.xyz agent token on the account.",
+          ),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const caller = requireAuthenticatedCaller(context);
+
+        if (args.action === "list") {
+          const tokens = await listUserCmoAgentTokens(
+            caller.userId,
+            caller.authKind === "agent_token" ? caller.agentKeyId : null,
+          );
+          return jsonToolResult({
+            authKind: caller.authKind,
+            tokens,
+          });
+        }
+
+        if (caller.authKind === "agent_token") {
+          if (
+            args.revokeAll ||
+            (args.keyId && args.keyId !== caller.agentKeyId)
+          ) {
+            return errorToolResult(
+              "forbidden",
+              "An agent token may only revoke itself. Sign in through OAuth to revoke other agent tokens.",
+            );
+          }
+          const targetId = caller.agentKeyId;
+          if (!targetId) {
+            return errorToolResult("not_found", "No agent token is active.");
+          }
+          const revokedCount = await revokeUserCmoAgentTokens(
+            caller.userId,
+            targetId,
+          );
+          return jsonToolResult({
+            action: "revoke",
+            revokedCount,
+            keyId: targetId,
+          });
+        }
+
+        if (!args.revokeAll && !args.keyId) {
+          return errorToolResult(
+            "invalid_input",
+            "Provide keyId or set revokeAll: true when action is 'revoke'.",
+          );
+        }
+        const revokedCount = await revokeUserCmoAgentTokens(
+          caller.userId,
+          args.revokeAll ? undefined : args.keyId,
+        );
+        return jsonToolResult({
+          action: "revoke",
+          revokedCount,
+          ...(args.keyId && !args.revokeAll ? { keyId: args.keyId } : {}),
+          ...(args.revokeAll ? { revokeAll: true } : {}),
+        });
+      }),
+  );
+
+  // ===========================================================================
   // Live read-only MCP Resources & Templates (`cuso://`)
   // ===========================================================================
   server.registerResource(
@@ -1209,6 +1497,7 @@ export function createCmoMcpServer(
             mimeType: "application/json",
             text: JSON.stringify(
               {
+                accessLevel: caller.accessLevel,
                 cusos: items.map((item) => ({
                   projectId: item.projectId,
                   businessName: item.businessName,
@@ -1242,7 +1531,7 @@ export function createCmoMcpServer(
         mimeType: "application/json",
       },
       async (uri, variables) => {
-        const caller = requireAuthenticatedCaller(context);
+        const caller = requireOperationalCaller(context);
         const projectId = resolveTemplateVariable(variables, "projectId");
         try {
           const overview = await requireCmoMcpOverview(caller, projectId);
@@ -1316,7 +1605,7 @@ export function createCmoMcpServer(
       mimeType: "application/json",
     },
     async (uri, variables) => {
-      const caller = requireAuthenticatedCaller(context);
+      const caller = requireOperationalCaller(context);
       const projectId = resolveTemplateVariable(variables, "projectId");
       try {
         const cuso = await requireCmoMcpCuso(caller, projectId);
@@ -1347,7 +1636,7 @@ export function createCmoMcpServer(
     {
       title: "Onboard Cuso (Zero-Website)",
       description:
-        "Guides an agent through registering a CMO.xyz Cuso Polar-first, confirming the Brand Brain, approving the strategy, and connecting channels.",
+        "Guides an agent through registering a CMO.xyz Cuso Polar-first, confirming the Brand Brain, issuing a human strategy approval link, and connecting channels.",
       argsSchema: z.object({
         websiteUrl: z
           .string()
@@ -1369,7 +1658,7 @@ export function createCmoMcpServer(
               "Follow the CMO.xyz onboarding skill (`skill://cuso/onboarding/SKILL.md` or `cuso_skills_read({ slug: 'onboarding' })`) to onboard Cuso without sending the owner to any web dashboard.",
               args.websiteUrl ? `Website: ${args.websiteUrl}` : "",
               args.ownerEmail ? `Owner email: ${args.ownerEmail}` : "",
-              "Start by checking authentication (`cuso_list` if authenticated, or `cuso_register` if registering a brand-new owner). Always ask for explicit human confirmation before approving the strategy.",
+              "Start by checking authentication (`cuso_list` if authenticated, or `cuso_register` if registering a brand-new owner). When the strategy is ready, call `cuso_strategy_approve` with the exact `strategyId` to generate a single-use approval link for the human owner.",
             ]
               .filter(Boolean)
               .join("\n"),
@@ -1400,7 +1689,7 @@ export function createCmoMcpServer(
               "1. Read `cuso_get_status` with `section: 'overview'` and `section: 'drafts'`.",
               "2. Read `cuso_chat_history` with `limit: 15` to surface any open questions from Cuso.",
               "3. Summarize: current stage, billing/credits status, production progress, active channels, upcoming scheduled posts, waiting drafts needing approval, and recommended next actions.",
-              "Do not approve, decline, or pause any post until the owner confirms.",
+              "Send a single-use approval link via `cuso_draft_manage(action='approve')` whenever the owner wants to approve a waiting draft.",
             ].join("\n"),
           },
         },
@@ -1413,7 +1702,7 @@ export function createCmoMcpServer(
     {
       title: "Review Waiting Drafts",
       description:
-        "Fetches posts waiting for owner approval and walks through edits or explicit per-post confirmation.",
+        "Fetches posts waiting for owner approval and walks through edits, single-use human approval links, or declines.",
       argsSchema: z.object({
         projectId: z.string().uuid().describe("CMO.xyz project ID."),
       }),
@@ -1428,8 +1717,7 @@ export function createCmoMcpServer(
               `Review all posts waiting for owner approval on CMO.xyz project ${args.projectId}.`,
               "1. Call `cuso_get_status` with `section: 'drafts'`.",
               "2. Present each waiting draft with its provider, scheduled time, copy, media count, and revision.",
-              "3. Ask the owner which drafts to edit (`cuso_draft_manage` with `action: 'edit'` and `expectedRevision`), approve (`action: 'approve'`, `confirm: true`), or decline (`action: 'decline'`, `confirm: true`).",
-              "Never approve or decline any post without explicit confirmation from the owner.",
+              "3. Edit copy with `cuso_draft_manage(action='edit', expectedRevision=...)` (returns scheduled posts to human review), generate a single-use human approval link with `action: 'approve'`, or decline with `action: 'decline'` and `expectedRevision`.",
             ].join("\n"),
           },
         },

@@ -9064,9 +9064,12 @@
           "retry": "Try again"
         },
         "title": "Authorize application",
+        "cmoTitle": "Authorize CMO.xyz access",
         "description": "An application wants to access your account",
         "descriptionWithApi": "An application wants to access your account and call the Sokosumi API on your behalf",
+        "descriptionWithCmoMcp": "An application wants to manage your CMO.xyz marketing projects via MCP",
         "wantsAccess": "wants to access your Sokosumi account",
+        "wantsCmoAccess": "wants to access your CMO.xyz account",
         "actions": {
           "authorize": "Authorize",
           "deny": "Deny",
@@ -9078,8 +9081,11 @@
         },
         "apiAccessNotice": "Authorizing grants full API access to your account (openid and sokosumi:api). Only approve apps you trust.",
         "mcpAccessNotice": "Authorizing lets this app use Sokosumi as you through an MCP client (sokosumi:mcp).",
+        "cmoMcpAccessNotice": "Authorizing lets this app manage your CMO.xyz (Cuso) marketing projects through an MCP client (cmo:mcp). External publishing and strategy approvals still require your explicit confirmation.",
         "unverifiedNotice": "Unverified app. It registered itself, so Sokosumi can't confirm who runs it.",
+        "cmoUnverifiedNotice": "Unverified app. It registered itself, so CMO.xyz can't confirm who runs it.",
         "redirectHost": "After you answer, Sokosumi sends you to {host}.",
+        "cmoRedirectHost": "After you answer, CMO.xyz sends you to {host}.",
         "offlineAccessNotice": "This app can stay logged in and get new access tokens later without asking you again (refresh tokens, up to 90 days)."
       },
       "OAuthClients": {

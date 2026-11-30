@@ -66,7 +66,7 @@ describe("CMO MCP SEP-2640 skills catalog", () => {
     ];
     for (const text of corpus) {
       expect(text).not.toMatch(/sokosumi/i);
-      expect(text).not.toMatch(/✨|sparkles/i);
+      expect(text).not.toMatch(/\u2728|sparkles/i);
       expect(text).not.toContain("—");
     }
     expect(companionSkill).toContain("https://mcp.cmo.xyz");

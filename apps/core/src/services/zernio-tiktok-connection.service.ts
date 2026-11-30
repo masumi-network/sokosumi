@@ -41,10 +41,21 @@ export async function createZernioIntent(
   const profileId = z.object({ profile }).parse(result).profile._id;
   const proof = randomBytes(32).toString("base64url");
   const connectionId = `zernio:${profileId}`;
-  const callback = new URL("/zernio/callback", returnTo);
-  for (const name of RETURN_PARAMS) {
-    const value = new URL(returnTo).searchParams.get(name);
-    if (value) callback.searchParams.set(name, value);
+  const parsedReturn = new URL(returnTo);
+  const isCmoMcpCallback =
+    parsedReturn.pathname === "/callbacks/social" ||
+    parsedReturn.pathname === "/mcp/cmo/callbacks/social";
+  const callback = isCmoMcpCallback
+    ? new URL(parsedReturn.pathname, parsedReturn.origin)
+    : new URL("/zernio/callback", returnTo);
+  if (isCmoMcpCallback) {
+    const state = parsedReturn.searchParams.get("state");
+    if (state) callback.searchParams.set("state", state);
+  } else {
+    for (const name of RETURN_PARAMS) {
+      const value = parsedReturn.searchParams.get(name);
+      if (value) callback.searchParams.set(name, value);
+    }
   }
   // Keeps LinkedIn's token and Page list out of the address it returns to.
   if (network === "LinkedIn") {

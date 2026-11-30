@@ -2776,6 +2776,7 @@ export async function applyCmoPlanAnswers(
 export async function pauseCmoCalendarEntry(
   input: CusoTarget & {
     entryId: string;
+    expectedRevision?: number;
   },
 ): Promise<void> {
   const cuso = await requireCuso(input);
@@ -2788,6 +2789,14 @@ export async function pauseCmoCalendarEntry(
   if (!post) {
     throw new CmoConflictError("Only a planned Social post can be paused");
   }
+  if (
+    input.expectedRevision !== undefined &&
+    post.revision !== input.expectedRevision
+  ) {
+    throw new CmoConflictError(
+      "This post changed before it could be paused; refresh and try again",
+    );
+  }
   if (post.status === "CANCELED") return;
   const { cancelSocialPost } = await import("@/services/social-posts.service");
   await cancelSocialPost({
@@ -2795,7 +2804,7 @@ export async function pauseCmoCalendarEntry(
     workspaceId: cuso.workspaceId,
     userId: input.userId,
     postId: input.entryId,
-    revision: post.revision,
+    revision: input.expectedRevision ?? post.revision,
   });
 }
 

@@ -1,4 +1,9 @@
-import { hasCoreApiOAuthScope } from "@sokosumi/utils";
+import {
+  hasCoreApiOAuthScope,
+  hasOAuthScope,
+  OAUTH_SCOPE_CMO_MCP,
+  OAUTH_SCOPE_MCP,
+} from "@sokosumi/utils";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -36,6 +41,10 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     buildSignedOAuthQueryFromSearchParams(oauthSearchParams);
   const scope = oauthSearchParams.get("scope");
   const requestsCoreApi = hasCoreApiOAuthScope(scope);
+  const requestsCmoMcpOnly =
+    hasOAuthScope(scope, OAUTH_SCOPE_CMO_MCP) &&
+    !hasOAuthScope(scope, OAUTH_SCOPE_MCP) &&
+    !requestsCoreApi;
   // Read from the signed query, not the raw one. Core verifies the signature
   // when the person answers; a tampered value fails there.
   const redirectUri = new URLSearchParams(signedOAuthQuery).get("redirect_uri");
@@ -94,9 +103,15 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     <div className="container mx-auto max-w-md py-8">
       <Card>
         <CardHeader>
-          <CardTitle>{t("title")}</CardTitle>
+          <CardTitle>
+            {requestsCmoMcpOnly ? t("cmoTitle") : t("title")}
+          </CardTitle>
           <CardDescription>
-            {requestsCoreApi ? t("descriptionWithApi") : t("description")}
+            {requestsCoreApi
+              ? t("descriptionWithApi")
+              : requestsCmoMcpOnly
+                ? t("descriptionWithCmoMcp")
+                : t("description")}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">

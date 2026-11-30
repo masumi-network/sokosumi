@@ -55,9 +55,15 @@ app.use("/v1/*", appleClientMinimumBuildMiddleware());
 
 app.onError(errorHandler);
 
+const CMO_MCP_WELL_KNOWN_PATHS = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp/cmo",
+  "/.well-known/oauth-authorization-server/auth",
+]);
+
 // Custom host routing for `https://mcp.cmo.xyz` (ADR 0088): serves the CMO.xyz
 // MCP server at `/` and zero-website callbacks at `/callbacks/*` while letting
-// `/.well-known/*` pass through to RFC 9728 / RFC 8414 metadata.
+// only CMO MCP and authorization-server `/.well-known/*` metadata pass through.
 app.use("*", async (c, next) => {
   if (!isCmoMcpHost(resolveCmoMcpHostHeader(c.req.raw.headers))) {
     return next();
@@ -66,7 +72,7 @@ app.use("*", async (c, next) => {
   if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
     return cmoMcpRouter.fetch(c.req.raw, c.env);
   }
-  if (url.pathname.startsWith("/.well-known/")) {
+  if (CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname)) {
     return next();
   }
   throw notFound("Not Found", { kind: "route_not_found" });

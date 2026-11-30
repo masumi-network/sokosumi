@@ -156,13 +156,20 @@ export function applyOAuthClientPolicy(
     typeof body.scope === "string"
       ? body.scope.split(/\s+/).filter(Boolean)
       : [];
-  const wantsOnlyCmoMcp =
+  const wantsSokosumiMcp = requestedScopes.includes(OAUTH_SCOPE_MCP);
+  const wantsCmoMcp =
     extraMcpResources.length > 0 &&
-    requestedScopes.includes(OAUTH_SCOPE_CMO_MCP) &&
-    !requestedScopes.includes(OAUTH_SCOPE_MCP);
-  const resources = wantsOnlyCmoMcp
+    requestedScopes.includes(OAUTH_SCOPE_CMO_MCP);
+  if (wantsSokosumiMcp && wantsCmoMcp) {
+    throw new APIError("BAD_REQUEST", {
+      error: "invalid_scope",
+      error_description:
+        "Cannot combine sokosumi:mcp and cmo:mcp in one client registration",
+    });
+  }
+  const resources = wantsCmoMcp
     ? [...extraMcpResources]
-    : [mcpResourceIdentifier, ...extraMcpResources];
+    : [mcpResourceIdentifier];
 
   return {
     context: {
@@ -173,6 +180,53 @@ export function applyOAuthClientPolicy(
       },
     },
   };
+}
+
+/**
+ * After hook for dynamic client registration (`/oauth2/register`): narrows
+ * Better Auth's persisted `oauthClient.scopes` (which otherwise stores the full
+ * union of `clientRegistrationDefaultScopes`) so an ordinary Sokosumi MCP
+ * client never receives `cmo:mcp` and a CMO.xyz MCP client never receives
+ * `sokosumi:mcp`.
+ */
+export async function narrowRegisteredOAuthClientScopes(
+  ctx: GenericEndpointContext & {
+    body?: unknown;
+    context: { returned?: unknown };
+  },
+  extraMcpResources: readonly string[] = [],
+): Promise<Response | Record<string, unknown> | undefined> {
+  if (ctx.path !== "/oauth2/register" || extraMcpResources.length === 0) {
+    return;
+  }
+  const returned = ctx.context.returned;
+  if (
+    !isRecord(returned) ||
+    typeof returned.client_id !== "string" ||
+    "error" in returned
+  ) {
+    return;
+  }
+  const body = isRecord(ctx.body) ? ctx.body : {};
+  const requestedScopes =
+    typeof body.scope === "string"
+      ? body.scope.split(/\s+/).filter(Boolean)
+      : [];
+  const isCmoClient = requestedScopes.includes(OAUTH_SCOPE_CMO_MCP);
+  const scopedList = isCmoClient
+    ? [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_CMO_MCP, OAUTH_SCOPE_OFFLINE_ACCESS]
+    : [OAUTH_SCOPE_OPENID, OAUTH_SCOPE_MCP, OAUTH_SCOPE_OFFLINE_ACCESS];
+
+  await ctx.context.adapter.update({
+    model: "oauthClient",
+    where: [{ field: "clientId", value: returned.client_id }],
+    update: { scopes: scopedList },
+  });
+
+  return ctx.json({
+    ...returned,
+    scope: scopedList.join(" "),
+  });
 }
 
 /** The provider's endpoints that show a client to the sign-in and consent pages. */

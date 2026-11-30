@@ -52,12 +52,24 @@ export async function sendCmoMcpChatMessage(input: {
   clientMessageId?: string | undefined;
 }): Promise<{
   messageId: string;
+  mentionId: string | null;
   roomId: string;
   createdAt: string;
   deduplicated: boolean;
 }> {
   const roomId = await resolveCusoSharedRoomId(input.cuso.sokoBotId);
   const trimmedClientId = input.clientMessageId?.trim() || null;
+
+  const findExistingMentionId = async (
+    client: Pick<typeof prisma, "chatRoomMention">,
+    messageId: string,
+  ): Promise<string | null> => {
+    const existingMention = await client.chatRoomMention.findFirst({
+      where: { messageId, sokoBotId: input.cuso.sokoBotId },
+      select: { id: true },
+    });
+    return existingMention?.id ?? null;
+  };
 
   const persistMessage = async () =>
     prisma.$transaction(async (tx) => {
@@ -77,9 +89,14 @@ export async function sendCmoMcpChatMessage(input: {
               "clientMessageId was already used by another sender in this room.",
             );
           }
+          const existingMentionId = await findExistingMentionId(
+            tx,
+            existing.id,
+          );
           return {
             message: existing,
             mentionIds: [] as string[],
+            waitMentionId: existingMentionId,
             deduplicated: true,
           };
         }
@@ -114,9 +131,11 @@ export async function sendCmoMcpChatMessage(input: {
         data: { updatedAt: new Date() },
       });
 
+      const mentionIds = message.mentionsAsSource.map((mention) => mention.id);
       return {
         message,
-        mentionIds: message.mentionsAsSource.map((mention) => mention.id),
+        mentionIds,
+        waitMentionId: mentionIds[0] ?? null,
         deduplicated: false,
       };
     });
@@ -140,7 +159,13 @@ export async function sendCmoMcpChatMessage(input: {
     if (!existing || existing.senderUserId !== input.userId) {
       throw error;
     }
-    created = { message: existing, mentionIds: [], deduplicated: true };
+    const existingMentionId = await findExistingMentionId(prisma, existing.id);
+    created = {
+      message: existing,
+      mentionIds: [],
+      waitMentionId: existingMentionId,
+      deduplicated: true,
+    };
   }
 
   if (!created.deduplicated) {
@@ -154,6 +179,7 @@ export async function sendCmoMcpChatMessage(input: {
 
   return {
     messageId: created.message.id,
+    mentionId: created.waitMentionId,
     roomId,
     createdAt: created.message.createdAt.toISOString(),
     deduplicated: created.deduplicated,

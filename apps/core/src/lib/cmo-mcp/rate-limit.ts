@@ -1,3 +1,4 @@
+import { getEnv, isProductionEnvironment } from "@/config/env";
 import { incrementRedisRateLimit } from "@/lib/redis-rate-limit";
 
 interface MemoryWindow {
@@ -12,6 +13,8 @@ export interface CmoMcpRateLimitResult {
   allowed: boolean;
   remaining: number;
   retryAfterSeconds: number;
+  /** True when the shared rate-limit store is unavailable in production (fail closed). */
+  unavailable?: boolean;
 }
 
 function pruneExpired(now: number): void {
@@ -46,15 +49,17 @@ function incrementMemoryRateLimit(
 }
 
 /**
- * Fixed-window rate limiter backed by Redis when available and falling back to
- * an in-process bounded window map so single-instance dev/test runs still
- * enforce strict registration limits.
+ * Fixed-window rate limiter backed by Redis. In production, fails closed when
+ * Redis is unavailable so unauthenticated registration cannot fall back to
+ * per-instance memory counters across serverless workers. In non-production
+ * (dev/test), uses a bounded in-memory window map.
  */
 export async function checkCmoMcpRateLimit(input: {
   key: string;
   max: number;
   windowSeconds: number;
   now?: number;
+  failClosedWhenUnavailable?: boolean;
 }): Promise<CmoMcpRateLimitResult> {
   const now = input.now ?? Date.now();
   const redisCount = await incrementRedisRateLimit(
@@ -66,6 +71,17 @@ export async function checkCmoMcpRateLimit(input: {
       allowed: redisCount <= input.max,
       remaining: Math.max(0, input.max - redisCount),
       retryAfterSeconds: redisCount <= input.max ? 0 : input.windowSeconds,
+    };
+  }
+
+  const failClosed =
+    input.failClosedWhenUnavailable ?? isProductionEnvironment(getEnv());
+  if (failClosed) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSeconds: 60,
+      unavailable: true,
     };
   }
 

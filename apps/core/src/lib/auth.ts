@@ -98,6 +98,7 @@ import {
   applyOAuthClientPolicy,
   clientRegistrationOptions,
   jwtKeyStoreOptions,
+  narrowRegisteredOAuthClientScopes,
   oauthRefreshTokenOptions,
   revokeUserOAuthTokens,
   signsInToCmo,
@@ -511,10 +512,23 @@ export const auth = betterAuth({
         ctx.context.session &&
         !(ctx.context.returned instanceof APIError)
       ) {
-        await revokeUserOAuthTokens(
-          ctx.context.adapter,
-          ctx.context.session.user.id,
-        );
+        const userId = ctx.context.session.user.id;
+        try {
+          await revokeUserOAuthTokens(ctx.context.adapter, userId);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(userId);
+        }
+      }
+
+      const narrowedRegistration = await narrowRegisteredOAuthClientScopes(
+        ctx,
+        cmoMcpResources,
+      );
+      if (narrowedRegistration !== undefined) {
+        return narrowedRegistration;
       }
 
       await captureBetterAuthOAuthErrorURL(ctx.path);
@@ -540,7 +554,14 @@ export const auth = betterAuth({
       try {
         await context.internalAdapter.deleteUserSessions(user.id);
       } finally {
-        await revokeUserOAuthTokens(context.adapter, user.id);
+        try {
+          await revokeUserOAuthTokens(context.adapter, user.id);
+        } finally {
+          const { revokeUserCmoAgentTokens } = await import(
+            "@/lib/cmo-mcp/auth"
+          );
+          await revokeUserCmoAgentTokens(user.id);
+        }
       }
     },
     sendResetPassword: async ({ user, url }, request) => {

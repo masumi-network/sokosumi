@@ -464,10 +464,15 @@ export async function handlePolarOrderPaid(
     (tx) => recordLastPaidOrder(tx, null),
   );
   if (granted === "not_live") reportNotLive(event, extra);
-  if (granted === "granted") {
+  if (
+    granted === "granted" ||
+    (granted === "already_granted" && row.endedAt === null)
+  ) {
     // Polar-first MCP registrations wait in PAUSED state until the first paid
-    // order lands (ADR 0088). Kick off deferred Brand Brain research now that
-    // both subscription and first-month credits are recorded.
+    // order lands (ADR 0088). Kick off deferred Brand Brain research and
+    // activate pending MCP agent tokens now that subscription + credits are
+    // recorded; also runs on duplicate deliveries so transient startup failures
+    // recover cleanly.
     waitUntil(
       runAsBackgroundWork(() =>
         import("@/services/cmo-hiring.service")

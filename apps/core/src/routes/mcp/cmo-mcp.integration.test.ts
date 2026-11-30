@@ -16,11 +16,12 @@ import { jwt } from "better-auth/plugins";
 import { Hono } from "hono";
 import { requestId } from "hono/request-id";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
+import { notFound } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import {
   applyOAuthClientPolicy,
   clientRegistrationOptions,
+  narrowRegisteredOAuthClientScopes,
 } from "@/lib/auth-oauth-provider";
 import {
   OAUTH_ACCESS_TOKEN_PREFIX,
@@ -42,7 +43,7 @@ import authRouter from "@/routes/auth/index";
 import apiV1 from "@/routes/v1/index";
 import wellKnownRouter from "@/routes/well-known/index";
 
-import cmoMcpRouter from "./cmo";
+import cmoMcpRouter, { resolveClientIp } from "./cmo";
 import mcpRouter from "./index";
 
 type Row = Record<string, unknown>;
@@ -80,34 +81,143 @@ const h = vi.hoisted(() => ({
   initiateProjectSocialConnection: vi.fn(),
   sendCmoMcpChatMessage: vi.fn(),
   listCmoMcpChatHistory: vi.fn(),
+  mayApproveMarketingStrategy: vi.fn(),
+  projectSocialConnectionFindFirst: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => {
+  const matchesWhere = (row: Row, where: Row) =>
+    Object.entries(where).every(([key, value]) => {
+      if (value === undefined) return true;
+      if (
+        value &&
+        typeof value === "object" &&
+        "contains" in value &&
+        typeof (value as { contains: unknown }).contains === "string"
+      ) {
+        return (
+          typeof row[key] === "string" &&
+          (row[key] as string).includes(
+            (value as { contains: string }).contains,
+          )
+        );
+      }
+      if (
+        value &&
+        typeof value === "object" &&
+        "gt" in value &&
+        (value as { gt: unknown }).gt instanceof Date
+      ) {
+        return (
+          row[key] instanceof Date &&
+          (row[key] as Date).getTime() >
+            ((value as { gt: Date }).gt as Date).getTime()
+        );
+      }
+      return row[key] === value;
+    });
   const find = (model: string, where: Row) =>
-    h.store[model]?.find((row) =>
-      Object.entries(where).every(([key, value]) => row[key] === value),
-    ) ?? null;
+    h.store[model]?.find((row) => matchesWhere(row, where)) ?? null;
   const model = (name: string) => ({
     findUnique: async ({ where }: { where: Row }) => find(name, where),
     findFirst: async ({ where }: { where: Row }) => find(name, where),
+    findMany: async ({ where }: { where?: Row } = {}) =>
+      (h.store[name] ?? []).filter((row) =>
+        where ? matchesWhere(row, where) : true,
+      ),
     create: async ({ data }: { data: Row }) => {
       const created = {
         id: `row-${(h.store[name]?.length ?? 0) + 1}`,
+        createdAt: new Date(),
+        updatedAt: new Date(),
         ...data,
       };
       h.store[name] = [...(h.store[name] ?? []), created];
       return created;
+    },
+    update: async ({ where, data }: { where: Row; data: Row }) => {
+      const row = find(name, where);
+      if (row) Object.assign(row, data);
+      return row;
+    },
+    updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+      let count = 0;
+      for (const row of h.store[name] ?? []) {
+        if (matchesWhere(row, where)) {
+          Object.assign(row, data);
+          count += 1;
+        }
+      }
+      return { count };
+    },
+    deleteMany: async ({ where }: { where: Row }) => {
+      const rows = h.store[name] ?? [];
+      const remaining = rows.filter((row) => !matchesWhere(row, where));
+      const count = rows.length - remaining.length;
+      h.store[name] = remaining;
+      return { count };
     },
   });
   return {
     default: {
       user: model("user"),
       apikey: model("apikey"),
+      verification: model("verification"),
       oauthClient: model("oauthClient"),
       oauthConsent: model("oauthConsent"),
       oauthRefreshToken: model("oauthRefreshToken"),
+      project: {
+        findFirst: async () => ({
+          id: PROJECT_A,
+          workspaceId: WORKSPACE_A,
+          workspace: {
+            id: WORKSPACE_A,
+            userId,
+            organizationId: null,
+          },
+        }),
+      },
+      marketingStrategy: {
+        findFirst: async ({ where }: { where: Row }) =>
+          where.id === STRATEGY_A
+            ? {
+                id: STRATEGY_A,
+                updatedAt: new Date("2026-11-29T10:10:00.000Z"),
+                approvedAt: null,
+                plan: { goal: "Grow inbound demos", calendar: [] },
+              }
+            : null,
+      },
+      socialPost: {
+        findFirst: async ({ where }: { where: Row }) =>
+          where.id === POST_A
+            ? {
+                id: POST_A,
+                provider: "x",
+                status: "NEEDS_APPROVAL",
+                revision: 2,
+                text: "Launch post draft",
+                scheduledAt: null,
+              }
+            : null,
+      },
+      projectSocialConnection: {
+        findFirst: h.projectSocialConnectionFindFirst,
+      },
+      brandBrain: {
+        findUnique: async () => ({ id: "bb-1" }),
+      },
+      sokoBotTurn: {
+        findFirst: async () => null,
+      },
+      chatRoomMention: {
+        findFirst: async () => null,
+      },
       sokoBot: {
-        findUnique: async () => ({ status: h.sokoBotStatus }),
+        findUnique: async () => ({
+          status: h.sokoBotStatus,
+          sharedRoomId: "room-1",
+        }),
       },
       oauthAccessToken: {
         findUnique: async ({ where }: { where: Row }) => {
@@ -181,6 +291,15 @@ vi.mock("@/services/cmo-billing.service", async (importOriginal) => {
   return {
     ...actual,
     cmoPaidFor: async () => h.paidFor,
+    readCmoBilling: async () => ({
+      tier: h.paidFor.tier,
+      interval: "month" as const,
+      status: h.paidFor.subscribed ? "active" : null,
+      periodEnd: null,
+      cancelAtPeriodEnd: false,
+      pendingTier: null,
+      hasTesterCredits: h.paidFor.testerCreditsLeft,
+    }),
   };
 });
 vi.mock("@/services/marketing-strategy.service", async (importOriginal) => {
@@ -191,6 +310,7 @@ vi.mock("@/services/marketing-strategy.service", async (importOriginal) => {
   return {
     ...actual,
     approveMarketingStrategy: h.approveMarketingStrategy,
+    mayApproveMarketingStrategy: h.mayApproveMarketingStrategy,
     newestMarketingStrategy: h.newestMarketingStrategy,
     answerMarketingStrategyQuestion: vi.fn(),
   };
@@ -255,6 +375,9 @@ function createAuth(store: Store) {
       before: createAuthMiddleware(async (ctx) =>
         applyOAuthClientPolicy(ctx, MCP, CMO_MCP_RESOURCES),
       ),
+      after: createAuthMiddleware(async (ctx) =>
+        narrowRegisteredOAuthClientScopes(ctx, CMO_MCP_RESOURCES),
+      ),
     },
     plugins: [
       jwt({ disableSettingJwtHeader: true }),
@@ -279,6 +402,12 @@ function createAuth(store: Store) {
   });
 }
 
+const CMO_MCP_WELL_KNOWN_PATHS = new Set([
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/oauth-protected-resource/mcp/cmo",
+  "/.well-known/oauth-authorization-server/auth",
+]);
+
 const app = new Hono();
 app.use(requestId());
 app.onError(errorHandler);
@@ -290,7 +419,10 @@ app.use("*", async (c, next) => {
   if (url.pathname === "/" || url.pathname.startsWith("/callbacks/")) {
     return cmoMcpRouter.fetch(c.req.raw, c.env);
   }
-  return next();
+  if (CMO_MCP_WELL_KNOWN_PATHS.has(url.pathname)) {
+    return next();
+  }
+  throw notFound("Not Found", { kind: "route_not_found" });
 });
 app.route("/", wellKnownRouter);
 app.route("/auth", authRouter);
@@ -586,18 +718,21 @@ beforeEach(async () => {
     return makeOverview();
   });
   h.newestMarketingStrategy.mockResolvedValue({ id: STRATEGY_A });
+  h.mayApproveMarketingStrategy.mockResolvedValue(true);
   h.requireCmoStrategyFitted.mockResolvedValue(undefined);
   h.approveMarketingStrategy.mockResolvedValue({
     id: STRATEGY_A,
     approvedAt: new Date("2026-11-29T11:00:00.000Z"),
   });
   h.startCmoProductionForProject.mockResolvedValue(undefined);
+  h.projectSocialConnectionFindFirst.mockResolvedValue(null);
   h.initiateProjectSocialConnection.mockResolvedValue({
     connectionId: "conn-x-1",
     redirectUrl: "https://connect.composio.dev/link_xyz",
   });
   h.sendCmoMcpChatMessage.mockResolvedValue({
     messageId: "msg-1",
+    mentionId: "mention-1",
     roomId: "room-1",
     createdAt: "2026-11-29T11:05:00.000Z",
     deduplicated: false,
@@ -647,9 +782,9 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       result: { tools: Array<{ name: string }> };
     }>(toolsRes);
     expect(toolsText).not.toMatch(/sokosumi/i);
-    expect(toolsText).not.toMatch(/✨|sparkles/i);
+    expect(toolsText).not.toMatch(/\u2728|sparkles/i);
     const toolNames = toolsJson.result.tools.map((tool) => tool.name);
-    expect(toolNames).toHaveLength(14);
+    expect(toolNames).toHaveLength(15);
     expect(toolNames).toEqual(
       expect.arrayContaining([
         "cuso_register",
@@ -666,6 +801,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
         "cuso_chat_history",
         "cuso_draft_manage",
         "cuso_skills_read",
+        "cuso_agent_tokens",
       ]),
     );
 
@@ -702,6 +838,14 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     const readSkillText = await readSkillRes.text();
     expect(readSkillText).toContain("Cuso Onboarding");
     expect(readSkillText).not.toMatch(/sokosumi/i);
+
+    // Aligns unauthenticated bootstrap policy with advertised directoryRead capability
+    const readDirRes = await postCmoMcp({
+      method: "resources/directory/read",
+      params: { uri: "skill://cuso/onboarding" },
+    });
+    expect(readDirRes.status).toBe(200);
+    expect(await readDirRes.text()).toContain("SKILL.md");
 
     const promptsRes = await postCmoMcp({ method: "prompts/list", params: {} });
     expect(promptsRes.status).toBe(200);
@@ -750,15 +894,91 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       `Bearer resource_metadata="https://mcp.cmo.xyz/.well-known/oauth-protected-resource", scope="${OAUTH_SCOPE_CMO_MCP}"`,
     );
 
+    // Sokosumi's /mcp protected-resource metadata must NEVER be served on Host: mcp.cmo.xyz
+    const sokosumiMetaOnCmoHost = await app.request(
+      "https://mcp.cmo.xyz/.well-known/oauth-protected-resource/mcp",
+      { headers: { Host: "mcp.cmo.xyz" } },
+    );
+    expect(sokosumiMetaOnCmoHost.status).toBe(404);
+
     const getRes = await app.request(`${CORE}/mcp/cmo`, { method: "GET" });
     expect(getRes.status).toBe(405);
     expect(getRes.headers.get("Allow")).toBe("POST");
+
+    // Trusted edge header takes precedence over client-spoofable x-forwarded-for
+    expect(
+      resolveClientIp(
+        new Headers({
+          "x-forwarded-for": "1.2.3.4, 5.6.7.8",
+          "x-vercel-forwarded-for": "203.0.113.77",
+        }),
+      ),
+    ).toBe("203.0.113.77");
+  });
+
+  it("strictly separates dynamic OAuth client registration between Sokosumi MCP and CMO.xyz MCP", async () => {
+    // 1. Ordinary Sokosumi client (no scope or sokosumi:mcp) gets ONLY /mcp and ZERO cmo:mcp
+    const sokosumiReg = await app.request(`${CORE}/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Sokosumi Client",
+        redirect_uris: [REDIRECT_URI],
+      }),
+    });
+    expect(sokosumiReg.status).toBe(201);
+    const sokosumiClient = (await sokosumiReg.json()) as {
+      client_id: string;
+      scope: string;
+    };
+    expect(sokosumiClient.scope).not.toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(sokosumiClient.scope).toContain(OAUTH_SCOPE_MCP);
+    const sokosumiLinks = h.store.oauthClientResource.filter(
+      (link) => link.clientId === sokosumiClient.client_id,
+    );
+    expect(sokosumiLinks.map((link) => link.resourceId)).toEqual([MCP]);
+
+    // 2. CMO.xyz client gets ONLY CMO resources and ZERO sokosumi:mcp
+    const cmoReg = await app.request(`${CORE}/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "CMO Agent",
+        redirect_uris: [REDIRECT_URI],
+        scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      }),
+    });
+    expect(cmoReg.status).toBe(201);
+    const cmoClient = (await cmoReg.json()) as {
+      client_id: string;
+      scope: string;
+    };
+    expect(cmoClient.scope).toContain(OAUTH_SCOPE_CMO_MCP);
+    expect(cmoClient.scope).not.toContain(OAUTH_SCOPE_MCP);
+    const cmoLinks = h.store.oauthClientResource.filter(
+      (link) => link.clientId === cmoClient.client_id,
+    );
+    expect(cmoLinks.map((link) => link.resourceId)).toEqual(CMO_MCP_RESOURCES);
+
+    // 3. Mixed product registration is refused 400 invalid_scope
+    const mixedReg = await app.request(`${CORE}/auth/oauth2/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Mixed Agent",
+        redirect_uris: [REDIRECT_URI],
+        scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_MCP} ${OAUTH_SCOPE_CMO_MCP}`,
+      }),
+    });
+    expect(mixedReg.status).toBe(400);
+    expect(await mixedReg.json()).toMatchObject({ error: "invalid_scope" });
   });
 
   it("enforces strict credential isolation across /mcp/cmo, /mcp, and /v1/**", async () => {
     const { token: agentToken } = await mintCmoAgentToken({
       userId,
       projectId: PROJECT_A,
+      status: "active",
     });
 
     // 1. cmo_agent_ token works on /mcp/cmo and is strictly pinned to PROJECT_A
@@ -874,14 +1094,39 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(cmoWithOpaqueApi.status).toBe(401);
   });
 
-  it("enforces ADR 0077 confirmation gates, zero-Sokosumi status stripping, paid gate before chat, and SSE progress on cuso_wait", async () => {
-    const { token: agentToken } = await mintCmoAgentToken({
+  it("enforces pending_payment token restriction, ADR 0077 single-use approval links, provider-checked channel replace, owner token revocation, and SSE progress on cuso_wait", async () => {
+    // 1. A newly registered pending_payment token is blocked from operational tools
+    const { token: pendingToken } = await mintCmoAgentToken({
       userId,
       projectId: PROJECT_A,
+      status: "pending_payment",
+    });
+    const pendingBlocked = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_chat_send",
+          arguments: { projectId: PROJECT_A, message: "Should not send" },
+        },
+      },
+      { Authorization: `Bearer ${pendingToken}` },
+    );
+    const { data: pendingBlockedJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(pendingBlocked);
+    expect(pendingBlockedJson.result.isError).toBe(true);
+    expect(pendingBlockedJson.result.content[0]?.text).toContain(
+      "payment_required",
+    );
+
+    const { token: agentToken, keyId: activeKeyId } = await mintCmoAgentToken({
+      userId,
+      projectId: PROJECT_A,
+      status: "active",
     });
     const authHeaders = { Authorization: `Bearer ${agentToken}` };
 
-    // Status strips Sokosumi connectChannelUrl completely
+    // 2. Status strips Sokosumi connectChannelUrl completely
     const statusRes = await postCmoMcp(
       {
         method: "tools/call",
@@ -897,42 +1142,68 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(statusText).not.toMatch(/sokosumi/i);
     expect(statusText).toContain("strategy_ready");
 
-    // ADR 0077: strategy approval refused without confirm: true
-    const approveDenied = await postCmoMcp(
+    // 3. ADR 0077: cuso_strategy_approve issues a single-use human approval link
+    // (NEVER directly approves from an agent call!)
+    const strategyApprovalRes = await postCmoMcp(
       {
         method: "tools/call",
         params: {
           name: "cuso_strategy_approve",
-          arguments: { projectId: PROJECT_A, confirm: false },
+          arguments: { projectId: PROJECT_A, strategyId: STRATEGY_A },
         },
       },
-      authHeaders,
+      { ...authHeaders, Host: "mcp.cmo.xyz" },
+      "https://mcp.cmo.xyz/",
     );
-    const { data: approveDeniedJson } = await readMcpJson<{
-      result: { isError?: boolean; content: Array<{ text: string }> };
-    }>(approveDenied);
-    expect(approveDeniedJson.result.isError).toBe(true);
-    expect(approveDeniedJson.result.content[0]?.text).toContain(
-      "confirmation_required",
+    const { data: strategyApprovalJson } = await readMcpJson<{
+      result: {
+        structuredContent: {
+          status: string;
+          strategyId: string;
+          approvalUrl: string;
+        };
+      };
+    }>(strategyApprovalRes);
+    expect(strategyApprovalJson.result.structuredContent.status).toBe(
+      "approval_required",
+    );
+    expect(strategyApprovalJson.result.structuredContent.strategyId).toBe(
+      STRATEGY_A,
+    );
+    expect(strategyApprovalJson.result.structuredContent.approvalUrl).toMatch(
+      /^https:\/\/mcp\.cmo\.xyz\/callbacks\/approve\?token=/,
     );
     expect(h.approveMarketingStrategy).not.toHaveBeenCalled();
 
-    const approveOk = await postCmoMcp(
-      {
-        method: "tools/call",
-        params: {
-          name: "cuso_strategy_approve",
-          arguments: { projectId: PROJECT_A, confirm: true },
-        },
-      },
-      authHeaders,
+    // Opening GET /callbacks/approve previews without approving; POST /callbacks/approve executes once
+    const approvalUrl = new URL(
+      strategyApprovalJson.result.structuredContent.approvalUrl,
     );
-    expect(approveOk.status).toBe(200);
+    const previewRes = await app.request(approvalUrl.href, {
+      headers: { Host: "mcp.cmo.xyz" },
+    });
+    expect(previewRes.status).toBe(200);
+    expect(h.approveMarketingStrategy).not.toHaveBeenCalled();
+
+    const confirmRes = await app.request(
+      "https://mcp.cmo.xyz/callbacks/approve",
+      {
+        method: "POST",
+        headers: {
+          Host: "mcp.cmo.xyz",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          token: approvalUrl.searchParams.get("token") ?? "",
+        }).toString(),
+      },
+    );
+    expect(confirmRes.status).toBe(200);
     expect(h.approveMarketingStrategy).toHaveBeenCalledTimes(1);
     expect(h.startCmoProductionForProject).toHaveBeenCalledWith(PROJECT_A);
 
-    // ADR 0077: draft approve refused without confirm: true; edit enforces revision
-    const draftDenied = await postCmoMcp(
+    // 4. ADR 0077: cuso_draft_manage(approve) issues approval link; edit passes agent: true; pause forwards expectedRevision
+    const draftApproveLinkRes = await postCmoMcp(
       {
         method: "tools/call",
         params: {
@@ -945,12 +1216,18 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
           },
         },
       },
-      authHeaders,
+      { ...authHeaders, Host: "mcp.cmo.xyz" },
+      "https://mcp.cmo.xyz/",
     );
-    expect(
-      (await readMcpJson<{ result: { isError?: boolean } }>(draftDenied)).data
-        .result.isError,
-    ).toBe(true);
+    const { data: draftApproveJson } = await readMcpJson<{
+      result: { structuredContent: { status: string; approvalUrl: string } };
+    }>(draftApproveLinkRes);
+    expect(draftApproveJson.result.structuredContent.status).toBe(
+      "approval_required",
+    );
+    expect(draftApproveJson.result.structuredContent.approvalUrl).toMatch(
+      /^https:\/\/mcp\.cmo\.xyz\/callbacks\/approve\?token=/,
+    );
     expect(h.approveCmoDraft).not.toHaveBeenCalled();
 
     const draftEdit = await postCmoMcp(
@@ -976,9 +1253,60 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       postId: POST_A,
       revision: 2,
       text: "Updated launch copy",
+      agent: true,
     });
 
-    // Unpaid PAUSED project cannot burn LLM tokens via cuso_chat_send
+    const draftPause = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_draft_manage",
+          arguments: {
+            projectId: PROJECT_A,
+            postId: POST_A,
+            action: "pause_calendar_entry",
+            expectedRevision: 2,
+          },
+        },
+      },
+      authHeaders,
+    );
+    expect(draftPause.status).toBe(200);
+    expect(h.pauseCmoCalendarEntry).toHaveBeenCalledWith({
+      userId,
+      projectId: PROJECT_A,
+      entryId: POST_A,
+      expectedRevision: 2,
+    });
+
+    // 5. Replacing a social connection refuses mismatched provider BEFORE retiring anything
+    h.projectSocialConnectionFindFirst.mockResolvedValueOnce({
+      id: "88888888-8888-4888-8888-888888888888",
+      provider: "linkedin",
+    });
+    const mismatchReplace = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_connect_channel",
+          arguments: {
+            projectId: PROJECT_A,
+            provider: "x",
+            action: "replace",
+            socialConnectionId: "88888888-8888-4888-8888-888888888888",
+          },
+        },
+      },
+      authHeaders,
+    );
+    const { data: mismatchJson } = await readMcpJson<{
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    }>(mismatchReplace);
+    expect(mismatchJson.result.isError).toBe(true);
+    expect(mismatchJson.result.content[0]?.text).toContain("conflict");
+    expect(h.initiateProjectSocialConnection).not.toHaveBeenCalled();
+
+    // 6. Unpaid PAUSED project cannot burn LLM tokens via cuso_chat_send
     h.sokoBotStatus = "PAUSED";
     h.paidFor = { subscribed: false, tier: null, testerCreditsLeft: false };
     const unpaidChat = await postCmoMcp(
@@ -997,7 +1325,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     ).toBe(true);
     expect(h.sendCmoMcpChatMessage).not.toHaveBeenCalled();
 
-    // Paid project can send chat and connect channels with signed callback
+    // 7. Paid project sends chat returning waitable mentionId and connects channels with signed callback
     h.sokoBotStatus = "IDLE";
     h.paidFor = { subscribed: true, tier: "growth", testerCreditsLeft: false };
     const paidChat = await postCmoMcp(
@@ -1013,12 +1341,13 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       },
       authHeaders,
     );
+    const { data: paidChatJson } = await readMcpJson<{
+      result: { structuredContent: { mentionId: string; nextAction: string } };
+    }>(paidChat);
     expect(paidChat.status).toBe(200);
-    expect(h.sendCmoMcpChatMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId,
-        content: "Focus on product demos",
-      }),
+    expect(paidChatJson.result.structuredContent.mentionId).toBe("mention-1");
+    expect(paidChatJson.result.structuredContent.nextAction).toContain(
+      "chat_reply",
     );
 
     const connectRes = await postCmoMcp(
@@ -1044,7 +1373,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
       }),
     );
 
-    // cuso_wait emits notifications/progress over SSE when progressToken is provided
+    // 8. cuso_wait emits notifications/progress over SSE when progressToken is provided
     const waitRes = await postCmoMcp(
       {
         method: "tools/call",
@@ -1067,7 +1396,7 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(sseText).toContain("prog-1");
     expect(sseText).toContain('"reached":true');
 
-    // Live read-only cuso:// resources
+    // 9. Live read-only cuso:// resources
     const overviewResource = await postCmoMcp(
       {
         method: "resources/read",
@@ -1079,5 +1408,45 @@ describe("CMO.xyz MCP server (/mcp/cmo and https://mcp.cmo.xyz)", () => {
     expect(overviewResource.status).toBe(200);
     expect(overviewResourceText).toContain("acme.io");
     expect(overviewResourceText).not.toMatch(/sokosumi/i);
+
+    // 10. OAuth owner can list & revoke issued agent tokens via cuso_agent_tokens
+    const cmoJwt = await issueOAuthAccessToken({
+      scope: `${OAUTH_SCOPE_OPENID} ${OAUTH_SCOPE_CMO_MCP} ${OAUTH_SCOPE_OFFLINE_ACCESS}`,
+      resource: CMO_MCP,
+    });
+    const listTokensRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: { name: "cuso_agent_tokens", arguments: { action: "list" } },
+      },
+      { Authorization: `Bearer ${cmoJwt}` },
+    );
+    const { data: listTokensJson } = await readMcpJson<{
+      result: {
+        structuredContent: { tokens: Array<{ keyId: string }> };
+      };
+    }>(listTokensRes);
+    expect(
+      listTokensJson.result.structuredContent.tokens.map((t) => t.keyId),
+    ).toContain(activeKeyId);
+
+    const revokeRes = await postCmoMcp(
+      {
+        method: "tools/call",
+        params: {
+          name: "cuso_agent_tokens",
+          arguments: { action: "revoke", keyId: activeKeyId },
+        },
+      },
+      { Authorization: `Bearer ${cmoJwt}` },
+    );
+    expect(revokeRes.status).toBe(200);
+
+    // Revoked agent token is immediately rejected with 401
+    const afterRevoke = await postCmoMcp(
+      { method: "tools/call", params: { name: "cuso_list", arguments: {} } },
+      authHeaders,
+    );
+    expect(afterRevoke.status).toBe(401);
   });
 });

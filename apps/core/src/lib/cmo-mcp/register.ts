@@ -1,19 +1,30 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-import { isPrismaUniqueViolation } from "@/helpers/prisma";
+import {
+  isPrismaRecordNotFoundError,
+  isPrismaUniqueViolation,
+} from "@/helpers/prisma";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
+import { recordCoreWarning } from "@/lib/evlog";
+import { messageSafeErrorFields } from "@/lib/safe-error-fields";
+import { cmoPaidFor } from "@/services/cmo-billing.service";
 import { getCmoCatalog } from "@/services/cmo-catalog.service";
 import { startCmoPlanCheckout } from "@/services/cmo-checkout.service";
 import { provisionPendingCmoProject } from "@/services/cmo-hiring.service";
 
-import { mintCmoAgentToken } from "./auth";
+import { mintCmoAgentToken, parseCmoAgentTokenMetadata } from "./auth";
 import { checkCmoMcpRateLimit } from "./rate-limit";
 import { cmoMcpCallbackUrl } from "./resource";
+import { CMO_MCP_API_KEY_CONFIG_ID } from "./token-prefix";
 
 const IP_REGISTER_MAX_PER_HOUR = 5;
 const EMAIL_REGISTER_MAX_PER_HOUR = 3;
 const REGISTER_WINDOW_SECONDS = 3_600;
+
+const NEUTRAL_REGISTRATION_UNAVAILABLE_MESSAGE =
+  "Unable to start a new registration for this email right now. If this email already has a CMO.xyz account, connect through OAuth at this MCP server so the owner can sign in and authorize your agent. Otherwise wait for any pending checkout to finish and try again.";
 
 const PRIVATE_HOST_PATTERNS = [
   /^localhost$/i,
@@ -45,6 +56,8 @@ export type CusoRegisterInput = z.infer<typeof cusoRegisterInputSchema>;
 export interface CusoRegisterResult {
   agentToken: string;
   tokenType: "Bearer";
+  tokenStatus: "pending_payment";
+  tokenExpiresAt: string;
   projectId: string;
   businessName: string;
   websiteUrl: string;
@@ -60,9 +73,11 @@ export class CmoMcpRegisterError extends Error {
     message: string,
     readonly code:
       | "rate_limited"
-      | "account_exists"
+      | "rate_limit_unavailable"
+      | "registration_unavailable"
       | "invalid_input"
-      | "checkout_unavailable",
+      | "checkout_unavailable"
+      | "cleanup_failed",
     readonly retryAfterSeconds?: number,
   ) {
     super(message);
@@ -131,49 +146,196 @@ function hashRateLimitKey(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 32);
 }
 
-async function cleanupFailedRegistration(input: {
+interface CreatedRegistrationIds {
   userId: string;
+  organizationId?: string;
   projectId?: string;
-}): Promise<void> {
-  if (input.projectId) {
-    const bot = await prisma.sokoBot
-      .findFirst({
-        where: { projectId: input.projectId },
-        select: { sharedRoomId: true },
-      })
-      .catch(() => null);
-    if (bot?.sharedRoomId) {
-      await prisma.chatRoom
-        .delete({ where: { id: bot.sharedRoomId } })
-        .catch(() => undefined);
+  sharedRoomId?: string;
+  apiKeyId?: string;
+}
+
+/**
+ * Compensates ONLY the exact IDs created by this registration attempt.
+ * Never queries `member.findMany` for the user (avoiding deletion of concurrent
+ * unrelated organizations), and surfaces any non-P2025 deletion failure instead
+ * of silently swallowing partial rollback errors.
+ */
+async function cleanupFailedRegistration(
+  ids: CreatedRegistrationIds,
+): Promise<{ failedSteps: string[]; firstError: unknown }> {
+  const failedSteps: string[] = [];
+  let firstError: unknown = null;
+
+  const runDelete = async (step: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (error) {
+      if (isPrismaRecordNotFoundError(error)) {
+        return;
+      }
+      failedSteps.push(step);
+      if (firstError === null) {
+        firstError = error;
+      }
     }
-    await prisma.project
-      .delete({ where: { id: input.projectId } })
-      .catch(() => undefined);
+  };
+
+  if (ids.apiKeyId) {
+    await runDelete("apikey", () =>
+      prisma.apikey.delete({ where: { id: ids.apiKeyId } }),
+    );
   }
-  const memberships = await prisma.member
-    .findMany({
-      where: { userId: input.userId },
-      select: { organizationId: true },
-    })
-    .catch(() => []);
-  for (const membership of memberships) {
-    await prisma.organization
-      .delete({ where: { id: membership.organizationId } })
-      .catch(() => undefined);
+  if (ids.sharedRoomId) {
+    await runDelete("chatRoom", () =>
+      prisma.chatRoom.delete({ where: { id: ids.sharedRoomId } }),
+    );
   }
-  await prisma.user
-    .delete({ where: { id: input.userId } })
-    .catch(() => undefined);
+  if (ids.projectId) {
+    await runDelete("project", () =>
+      prisma.project.delete({ where: { id: ids.projectId } }),
+    );
+  }
+  if (ids.organizationId) {
+    await runDelete("organization", () =>
+      prisma.organization.delete({ where: { id: ids.organizationId } }),
+    );
+  }
+  await runDelete("user", () =>
+    prisma.user.delete({ where: { id: ids.userId } }),
+  );
+
+  if (failedSteps.length > 0) {
+    recordCoreWarning(
+      { operation: "cmo_mcp_register_rollback", user: { id: ids.userId } },
+      {
+        message:
+          "Failed to roll back all records from a failed CMO MCP registration",
+        why: `Cleanup failed on step(s): ${failedSteps.join(", ")}`,
+        fix: "Inspect warnings[].failure and remove any remaining pending records for this registration.",
+      },
+      { failure: messageSafeErrorFields(firstError) },
+    );
+  }
+
+  return { failedSteps, firstError };
+}
+
+/**
+ * Attempts to reclaim an expired, abandoned, unpaid pending CMO MCP
+ * registration so an unauthenticated caller cannot permanently squat on a
+ * victim's email address before email verification or Polar payment.
+ *
+ * Returns `true` ONLY when the existing user was verified to be an expired,
+ * unverified, unpaid pending MCP registration and was cleanly deleted.
+ */
+async function tryReclaimExpiredPendingRegistration(
+  userId: string,
+  now: Date,
+): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      emailVerified: true,
+      termsAccepted: true,
+      accounts: { select: { id: true }, take: 1 },
+      sessions: { select: { id: true }, take: 1 },
+      members: { select: { organizationId: true }, take: 2 },
+    },
+  });
+  if (!user) return true;
+  if (
+    user.emailVerified ||
+    user.termsAccepted ||
+    user.accounts.length > 0 ||
+    user.sessions.length > 0 ||
+    user.members.length > 1
+  ) {
+    return false;
+  }
+
+  const keys = await prisma.apikey.findMany({
+    where: { referenceId: user.id },
+    select: { id: true, configId: true, expiresAt: true, metadata: true },
+  });
+  if (keys.length === 0) {
+    return false;
+  }
+
+  const pendingProjectIds = new Set<string>();
+  for (const key of keys) {
+    if (key.configId !== CMO_MCP_API_KEY_CONFIG_ID) {
+      return false;
+    }
+    const meta = parseCmoAgentTokenMetadata(key.metadata);
+    if (!meta || meta.status !== "pending_payment") {
+      return false;
+    }
+    if (!key.expiresAt || key.expiresAt.getTime() > now.getTime()) {
+      return false;
+    }
+    pendingProjectIds.add(meta.projectId);
+  }
+  if (pendingProjectIds.size !== 1) {
+    return false;
+  }
+  const [pendingProjectId] = [...pendingProjectIds];
+  if (!pendingProjectId) return false;
+
+  const project = await prisma.project.findUnique({
+    where: { id: pendingProjectId },
+    select: {
+      id: true,
+      workspace: { select: { organizationId: true } },
+    },
+  });
+  const pendingOrgId = project?.workspace.organizationId ?? undefined;
+  if (
+    user.members.length === 1 &&
+    user.members[0]?.organizationId !== pendingOrgId
+  ) {
+    return false;
+  }
+
+  const [subscription, paid, bot] = await Promise.all([
+    prisma.polarSubscription.findFirst({
+      where: { projectId: pendingProjectId },
+      select: { id: true },
+    }),
+    cmoPaidFor(pendingProjectId, now, createNetworkScope("mainnet")).catch(
+      () => ({ subscribed: true, tier: null, testerCreditsLeft: true }),
+    ),
+    prisma.sokoBot.findFirst({
+      where: { projectId: pendingProjectId },
+      select: { id: true, sharedRoomId: true },
+    }),
+  ]);
+  if (subscription || paid.subscribed || paid.testerCreditsLeft) {
+    return false;
+  }
+
+  for (const key of keys) {
+    await prisma.apikey.delete({ where: { id: key.id } }).catch((error) => {
+      if (!isPrismaRecordNotFoundError(error)) throw error;
+    });
+  }
+  const cleanup = await cleanupFailedRegistration({
+    userId: user.id,
+    organizationId: pendingOrgId,
+    projectId: project?.id,
+    sharedRoomId: bot?.sharedRoomId ?? undefined,
+  });
+  return cleanup.failedSteps.length === 0;
 }
 
 /**
  * Polar-first agent self-registration (`cuso_register`, ADR 0088).
  *
- * Provisions a pending owner account, organization workspace, Project, and
- * PAUSED Cuso without running any LLM research turn, generates a direct Polar
- * checkout link pointing back to CMO MCP's confirmation page, and mints a
- * scoped `cmo_agent_...` bearer token pinned to that Project.
+ * Provisions a pending owner account (`emailVerified: false`, `termsAccepted: false`),
+ * organization workspace, Project, and PAUSED Cuso without running any LLM
+ * research turn, generates a direct Polar checkout link pointing back to CMO MCP's
+ * confirmation page, and mints a short-lived `pending_payment` `cmo_agent_...`
+ * token limited to checkout/status/wait until Polar confirms payment.
  */
 export async function registerCusoForAgent(input: {
   args: CusoRegisterInput;
@@ -206,6 +368,13 @@ export async function registerCusoForAgent(input: {
       windowSeconds: REGISTER_WINDOW_SECONDS,
     }),
   ]);
+  if (ipLimit.unavailable || emailLimit.unavailable) {
+    throw new CmoMcpRegisterError(
+      "Registration is temporarily unavailable while rate limiting is offline. Please try again shortly.",
+      "rate_limit_unavailable",
+      Math.max(ipLimit.retryAfterSeconds, emailLimit.retryAfterSeconds),
+    );
+  }
   if (!ipLimit.allowed || !emailLimit.allowed) {
     const retryAfterSeconds = Math.max(
       ipLimit.retryAfterSeconds,
@@ -218,17 +387,26 @@ export async function registerCusoForAgent(input: {
     );
   }
 
-  // Anti-takeover guard: never mint an agent token for an existing account
-  // from an unauthenticated call. Existing owners connect through OAuth 2.1.
+  const now = new Date();
+
+  // Anti-takeover & anti-enumeration guard: reclaim expired unpaid pending
+  // registrations, otherwise return a neutral response without leaking
+  // whether the email already belongs to an active account.
   const existingUser = await prisma.user.findUnique({
     where: { email: normalizedEmail },
     select: { id: true },
   });
   if (existingUser) {
-    throw new CmoMcpRegisterError(
-      "An account with this email already exists. Connect through OAuth at this CMO.xyz MCP server so the account owner can sign in and authorize your agent.",
-      "account_exists",
-    );
+    const reclaimed = await tryReclaimExpiredPendingRegistration(
+      existingUser.id,
+      now,
+    ).catch(() => false);
+    if (!reclaimed) {
+      throw new CmoMcpRegisterError(
+        NEUTRAL_REGISTRATION_UNAVAILABLE_MESSAGE,
+        "registration_unavailable",
+      );
+    }
   }
 
   const catalog = await getCmoCatalog().catch(() => null);
@@ -251,30 +429,31 @@ export async function registerCusoForAgent(input: {
     selectedTier = matchingPlans[0]?.tier;
   }
 
-  const now = new Date();
-  let createdUserId: string | undefined;
-  let createdProjectId: string | undefined;
+  const createdIds: Partial<CreatedRegistrationIds> = {};
   try {
     const user = await prisma.user.create({
       data: {
         email: normalizedEmail,
         name: deriveOwnerName(normalizedEmail),
         emailVerified: false,
-        termsAccepted: true,
+        termsAccepted: false,
         createdAt: now,
         updatedAt: now,
       },
       select: { id: true },
     });
-    createdUserId = user.id;
+    createdIds.userId = user.id;
 
-    const cuso = await provisionPendingCmoProject({
+    const provisioned = await provisionPendingCmoProject({
       userId: user.id,
       websiteUrl: normalizedWebsiteUrl,
       timeZone,
     });
-    createdProjectId = cuso.projectId;
+    createdIds.organizationId = provisioned.organizationId;
+    createdIds.projectId = provisioned.projectId;
+    createdIds.sharedRoomId = provisioned.sharedRoomId ?? undefined;
 
+    const { cuso } = provisioned;
     const doneBase = cmoMcpCallbackUrl(
       "/callbacks/polar-done",
       input.requestUrl,
@@ -295,15 +474,19 @@ export async function registerCusoForAgent(input: {
       backUrl: backUrl.href,
     });
 
-    const { token } = await mintCmoAgentToken({
+    const { token, keyId, expiresAt } = await mintCmoAgentToken({
       userId: user.id,
       projectId: cuso.projectId,
       source: "cmo_mcp_register",
+      status: "pending_payment",
     });
+    createdIds.apiKeyId = keyId;
 
     return {
       agentToken: token,
       tokenType: "Bearer",
+      tokenStatus: "pending_payment",
+      tokenExpiresAt: expiresAt.toISOString(),
       projectId: cuso.projectId,
       businessName: cuso.businessName,
       websiteUrl: cuso.websiteUrl,
@@ -312,25 +495,34 @@ export async function registerCusoForAgent(input: {
       checkoutUrl: checkout.url,
       status: "awaiting_subscription",
       instructions: [
-        "1. Save agentToken securely and send it as Authorization: Bearer <agentToken> on all subsequent requests to this CMO.xyz MCP server.",
+        "1. Save agentToken securely and send it as Authorization: Bearer <agentToken>. Until Polar confirms payment, this token expires in 30 minutes and can only check subscription status or generate a fresh checkout link.",
         "2. Share checkoutUrl directly with the owner so they can subscribe via Polar. No website login is required.",
-        "3. Call cuso_wait with projectId and target='subscription' to wait for payment confirmation. Once Polar confirms payment, Cuso starts Brand Brain research automatically.",
+        "3. Call cuso_wait with projectId and target='subscription' to wait for payment confirmation. Once Polar confirms payment, this token upgrades to active access and Cuso starts Brand Brain research automatically.",
       ].join("\n"),
     };
   } catch (error) {
-    if (createdUserId) {
-      await cleanupFailedRegistration({
-        userId: createdUserId,
-        projectId: createdProjectId,
+    if (createdIds.userId) {
+      const cleanup = await cleanupFailedRegistration({
+        userId: createdIds.userId,
+        organizationId: createdIds.organizationId,
+        projectId: createdIds.projectId,
+        sharedRoomId: createdIds.sharedRoomId,
+        apiKeyId: createdIds.apiKeyId,
       });
+      if (cleanup.failedSteps.length > 0) {
+        throw new CmoMcpRegisterError(
+          "Registration failed and could not finish rolling back all pending records. Please retry later.",
+          "cleanup_failed",
+        );
+      }
     }
     if (error instanceof CmoMcpRegisterError) {
       throw error;
     }
     if (isPrismaUniqueViolation(error)) {
       throw new CmoMcpRegisterError(
-        "An account with this email already exists. Connect through OAuth at this CMO.xyz MCP server so the account owner can sign in and authorize your agent.",
-        "account_exists",
+        NEUTRAL_REGISTRATION_UNAVAILABLE_MESSAGE,
+        "registration_unavailable",
       );
     }
     throw new CmoMcpRegisterError(

@@ -16,7 +16,7 @@ Connect your MCP client directly to:
 https://mcp.cmo.xyz
 ```
 
-No web dashboard is required. Registration, Polar subscription checkout, Brand Brain review, 4-week strategy approval, social channel OAuth, chat, and draft approvals all run through this MCP server.
+No web dashboard is required. Registration, Polar subscription checkout, Brand Brain review, 4-week strategy approval links, social channel OAuth, chat, draft approval links, and agent token revocation all run through this MCP server.
 
 ## 1. Connect and discover bundled skills
 
@@ -37,23 +37,23 @@ Once connected to `https://mcp.cmo.xyz`:
   - `ownerEmail`
   - `websiteUrl`
   - Optional: `planTier`, `billingInterval` (`"month"` or `"year"`), `timeZone`
-- Save the returned `agentToken` (`cmo_agent_...`) and pass it as `Authorization: Bearer <agentToken>` on all subsequent requests.
-- Share `checkoutUrl` (direct Polar link) with the human owner. After paying, they see a simple "Subscribed" confirmation tab they can close immediately.
+- Save the returned `agentToken` (`cmo_agent_...`) and pass it as `Authorization: Bearer <agentToken>` on all subsequent requests. Until Polar confirms payment, the token expires in 30 minutes and only permits checking subscription status or requesting a fresh checkout link.
+- Share `checkoutUrl` (direct Polar link) with the human owner. After paying, they see a simple confirmation tab they can close immediately.
 
 ## 3. Onboard and operate Cuso asynchronously
 
 Cuso performs research, strategy writing, chat turns, and monthly production asynchronously. Always use `cuso_wait` (`timeoutSeconds` up to `25`) instead of tight polling loops:
 
-1. `cuso_wait({ projectId, target: "subscription" })` until Polar confirms payment (Brand Brain research starts automatically).
+1. `cuso_wait({ projectId, target: "subscription" })` until Polar confirms payment (the token upgrades to active operational access and Brand Brain research starts automatically; call `cuso_brand_update({ projectId, action: "retry_research" })` if startup stalled).
 2. `cuso_wait({ projectId, target: "research" })` until the Brand Brain is ready.
 3. Review `cuso_get_status({ projectId, section: "brand_brain" })` with the owner, submit answers via `cuso_brand_update`, and confirm with `action: "confirm"`.
 4. Call `cuso_strategy_request({ projectId })`, then `cuso_wait({ projectId, target: "strategy" })`.
-5. Review `cuso_get_status({ projectId, section: "strategy" })`, answer open assumptions via `cuso_strategy_answer_question`, and call `cuso_strategy_approve({ projectId, confirm: true })` only after explicit owner confirmation.
+5. Review `cuso_get_status({ projectId, section: "strategy" })`, answer open assumptions via `cuso_strategy_answer_question`, and call `cuso_strategy_approve({ projectId, strategyId })` to generate a single-use human `approvalUrl` for the owner to confirm in one click.
 6. Connect channels with `cuso_connect_channel({ projectId, provider })` and send `connectUrl` to the owner.
-7. Talk to Cuso with `cuso_chat_send`, wait with `cuso_wait({ projectId, target: "turn" })`, and read replies with `cuso_chat_history`.
+7. Talk to Cuso with `cuso_chat_send`, wait with `cuso_wait({ projectId, target: "chat_reply", mentionId })`, and read replies with `cuso_chat_history`.
 
 ## 4. Safety rules
 
-- Never call `cuso_strategy_approve` without explicit human owner confirmation on the exact plan.
-- Never call `cuso_draft_manage` with `action: "approve"`, `"decline"`, or `"pause_calendar_entry"` without explicit human owner confirmation on the exact post and channel.
-- Always pass the latest `expectedRevision` from `cuso_get_status({ projectId, section: "drafts" })` before editing, approving, or declining a draft.
+- Agents cannot approve strategy publication or post publishing directly: send the single-use `approvalUrl` returned by `cuso_strategy_approve` or `cuso_draft_manage({ action: "approve" })` to the human owner.
+- Always pass the latest `expectedRevision` from `cuso_get_status({ projectId, section: "drafts" })` (or `section: "calendar"`) on every `cuso_draft_manage` call (`edit`, `approve`, `decline`, or `pause_calendar_entry`). Agent edits to an already-scheduled post return it to `NEEDS_APPROVAL` for human review.
+- Owners can list or revoke issued agent tokens at any time using `cuso_agent_tokens`.

@@ -63,23 +63,37 @@ function isUnauthenticatedBootstrapMessage(body: unknown): boolean {
   if (method === "tools/call" && typeof params?.name === "string") {
     return PUBLIC_BOOTSTRAP_TOOLS.has(params.name);
   }
-  if (method === "resources/read" && typeof params?.uri === "string") {
-    return params.uri.startsWith("skill://cuso/");
+  if (
+    (method === "resources/read" || method === "resources/directory/read") &&
+    typeof params?.uri === "string"
+  ) {
+    return (
+      params.uri === "skill://cuso" ||
+      params.uri === "skill://cuso/" ||
+      params.uri.startsWith("skill://cuso/")
+    );
   }
   return false;
 }
 
-function resolveClientIp(headers: Headers): string {
+export function resolveClientIp(headers: Headers): string {
+  // Match Core's Better Auth trusted proxy header order (`x-vercel-forwarded-for`
+  // is overwritten at Vercel's edge and cannot be spoofed by clients).
+  const vercelForwarded = headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const cfConnecting = headers.get("cf-connecting-ip")?.trim();
+  if (cfConnecting) return cfConnecting;
+  const realIp = headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
   const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first;
   }
-  return (
-    headers.get("x-real-ip")?.trim() ||
-    headers.get("cf-connecting-ip")?.trim() ||
-    "unknown"
-  );
+  return "unknown";
 }
 
 // Mount zero-website browser callback endpoints before MCP CORS/POST handlers.

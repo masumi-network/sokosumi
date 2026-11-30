@@ -28,10 +28,16 @@ type IssuingAuth = NonNullable<
   Parameters<typeof oauthProviderResourceClient>[0]
 >;
 
+export const CMO_PENDING_AGENT_TOKEN_TTL_MS = 30 * 60 * 1_000;
+export const CMO_ACTIVE_AGENT_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1_000;
+
+export type CmoAgentTokenStatus = "pending_payment" | "active";
+
 const cmoAgentTokenMetadataSchema = z.object({
   projectId: z.string().min(1),
   scope: z.literal(OAUTH_SCOPE_CMO_MCP),
   source: z.string().min(1).optional(),
+  status: z.enum(["pending_payment", "active"]).optional(),
 });
 
 export interface CmoMcpCaller {
@@ -43,7 +49,25 @@ export interface CmoMcpCaller {
    * access any Cuso in organizations they belong to (`null`).
    */
   boundProjectId: string | null;
+  /**
+   * `"pending_payment"` for a newly registered `cmo_agent_...` token before
+   * Polar checkout confirms payment; restricted to checkout/status/wait
+   * bootstrap tools until activated.
+   */
+  accessLevel: CmoAgentTokenStatus;
+  /** `apikey.id` when authenticated with a `cmo_agent_...` bearer token. */
+  agentKeyId: string | null;
   authContext: UserAuthenticationContext;
+}
+
+export interface CmoAgentTokenRecord {
+  keyId: string;
+  start: string | null;
+  projectId: string;
+  status: CmoAgentTokenStatus;
+  source: string | null;
+  createdAt: string;
+  expiresAt: string | null;
 }
 
 export type CmoMcpTokenVerification =
@@ -60,14 +84,29 @@ export function hashCmoAgentToken(rawToken: string): string {
  * Mints a CMO.xyz MCP-only scoped bearer token (`cmo_agent_...`) bound to one
  * user and one Project, persisted hashed at rest in `apikey` under
  * `configId = "cmo_mcp"` (zero schema migration; rejected by `/v1/**` and `/mcp`).
+ *
+ * Registration tokens start in `"pending_payment"` state with a short 30-minute
+ * checkout TTL and are restricted to checkout/status/wait until Polar confirms
+ * payment (or a tester grant lands), which promotes them to `"active"`.
  */
 export async function mintCmoAgentToken(input: {
   userId: string;
   projectId: string;
   source?: string;
-}): Promise<{ token: string; keyId: string }> {
+  status?: CmoAgentTokenStatus;
+  expiresAt?: Date;
+}): Promise<{ token: string; keyId: string; expiresAt: Date }> {
   const token = `${CMO_AGENT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const now = new Date();
+  const status: CmoAgentTokenStatus = input.status ?? "pending_payment";
+  const expiresAt =
+    input.expiresAt ??
+    new Date(
+      now.getTime() +
+        (status === "pending_payment"
+          ? CMO_PENDING_AGENT_TOKEN_TTL_MS
+          : CMO_ACTIVE_AGENT_TOKEN_TTL_MS),
+    );
   const created = await prisma.apikey.create({
     data: {
       configId: CMO_MCP_API_KEY_CONFIG_ID,
@@ -77,21 +116,23 @@ export async function mintCmoAgentToken(input: {
       key: hashCmoAgentToken(token),
       referenceId: input.userId,
       enabled: true,
+      expiresAt,
       permissions: OAUTH_SCOPE_CMO_MCP,
       metadata: JSON.stringify({
         projectId: input.projectId,
         scope: OAUTH_SCOPE_CMO_MCP,
         source: input.source ?? "cmo_mcp_register",
+        status,
       }),
       createdAt: now,
       updatedAt: now,
     },
     select: { id: true },
   });
-  return { token, keyId: created.id };
+  return { token, keyId: created.id, expiresAt };
 }
 
-function parseAgentTokenMetadata(raw: string | null) {
+export function parseCmoAgentTokenMetadata(raw: string | null) {
   if (!raw) return null;
   try {
     const parsed = cmoAgentTokenMetadataSchema.safeParse(JSON.parse(raw));
@@ -99,6 +140,141 @@ function parseAgentTokenMetadata(raw: string | null) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Checks whether a Project has an active or pending CMO MCP registration key.
+ * Used as an explicit marker so deferred research activation never unpauses a
+ * manually paused non-MCP Cuso.
+ */
+export async function hasCmoMcpRegistrationKey(
+  projectId: string,
+): Promise<boolean> {
+  const rows = await prisma.apikey.findMany({
+    where: {
+      configId: CMO_MCP_API_KEY_CONFIG_ID,
+      enabled: true,
+      metadata: { contains: projectId },
+    },
+    select: { metadata: true },
+  });
+  return rows.some((row) => {
+    const meta = parseCmoAgentTokenMetadata(row.metadata);
+    return meta?.projectId === projectId;
+  });
+}
+
+/**
+ * Promotes pending registration `cmo_agent_...` tokens for a Project to
+ * `"active"` operational access once Polar payment or Tester credits are
+ * confirmed. Also marks `termsAccepted = true` on the owning user upon payment.
+ */
+export async function activatePendingCmoAgentTokens(
+  projectId: string,
+  now = new Date(),
+): Promise<number> {
+  const rows = await prisma.apikey.findMany({
+    where: {
+      configId: CMO_MCP_API_KEY_CONFIG_ID,
+      enabled: true,
+      metadata: { contains: projectId },
+    },
+    select: { id: true, referenceId: true, metadata: true },
+  });
+  let activated = 0;
+  const userIds = new Set<string>();
+  const activeExpiry = new Date(now.getTime() + CMO_ACTIVE_AGENT_TOKEN_TTL_MS);
+
+  for (const row of rows) {
+    const meta = parseCmoAgentTokenMetadata(row.metadata);
+    if (!meta || meta.projectId !== projectId) continue;
+    if (meta.status !== "pending_payment") continue;
+    await prisma.apikey.update({
+      where: { id: row.id },
+      data: {
+        expiresAt: activeExpiry,
+        metadata: JSON.stringify({
+          ...meta,
+          status: "active",
+        }),
+        updatedAt: now,
+      },
+    });
+    activated += 1;
+    userIds.add(row.referenceId);
+  }
+
+  if (userIds.size > 0) {
+    await prisma.user
+      .updateMany({
+        where: { id: { in: [...userIds] }, termsAccepted: false },
+        data: { termsAccepted: true, updatedAt: now },
+      })
+      .catch(() => undefined);
+  }
+
+  return activated;
+}
+
+/** Lists enabled CMO MCP agent tokens belonging to a user (never returns hashes). */
+export async function listUserCmoAgentTokens(
+  userId: string,
+  onlyKeyId?: string | null,
+): Promise<CmoAgentTokenRecord[]> {
+  const rows = await prisma.apikey.findMany({
+    where: {
+      referenceId: userId,
+      configId: CMO_MCP_API_KEY_CONFIG_ID,
+      enabled: true,
+      ...(onlyKeyId ? { id: onlyKeyId } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      start: true,
+      metadata: true,
+      createdAt: true,
+      expiresAt: true,
+    },
+  });
+  const records: CmoAgentTokenRecord[] = [];
+  for (const row of rows) {
+    const meta = parseCmoAgentTokenMetadata(row.metadata);
+    if (!meta) continue;
+    records.push({
+      keyId: row.id,
+      start: row.start,
+      projectId: meta.projectId,
+      status: meta.status ?? "active",
+      source: meta.source ?? null,
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+    });
+  }
+  return records;
+}
+
+/**
+ * Revokes one or all enabled CMO MCP `cmo_agent_...` tokens for a user.
+ * Called on password reset, sign-out-everywhere, and owner revocation requests.
+ */
+export async function revokeUserCmoAgentTokens(
+  userId: string,
+  keyId?: string,
+): Promise<number> {
+  const result = await prisma.apikey.updateMany({
+    where: {
+      referenceId: userId,
+      configId: CMO_MCP_API_KEY_CONFIG_ID,
+      enabled: true,
+      ...(keyId ? { id: keyId } : {}),
+    },
+    data: {
+      enabled: false,
+      updatedAt: new Date(),
+    },
+  });
+  return result.count;
 }
 
 async function verifyCmoAgentToken(
@@ -123,7 +299,7 @@ async function verifyCmoAgentToken(
   if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
     return { status: "invalid_token" };
   }
-  const metadata = parseAgentTokenMetadata(row.metadata);
+  const metadata = parseCmoAgentTokenMetadata(row.metadata);
   if (!metadata) {
     return { status: "invalid_token" };
   }
@@ -140,6 +316,9 @@ async function verifyCmoAgentToken(
       userId: row.referenceId,
       authKind: "agent_token",
       boundProjectId: metadata.projectId,
+      accessLevel:
+        metadata.status === "pending_payment" ? "pending_payment" : "active",
+      agentKeyId: row.id,
       authContext: {
         actor: "user",
         userId: row.referenceId,
@@ -225,6 +404,8 @@ export async function verifyCmoMcpToken(
       userId,
       authKind: "oauth",
       boundProjectId: null,
+      accessLevel: "active",
+      agentKeyId: null,
       authContext: {
         actor: "user",
         userId,

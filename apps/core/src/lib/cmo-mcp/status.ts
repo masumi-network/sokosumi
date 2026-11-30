@@ -2,12 +2,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
-import { cmoPaidFor } from "@/services/cmo-billing.service";
+import { cmoPaidFor, readCmoBilling } from "@/services/cmo-billing.service";
 import {
   CmoConflictError,
   CmoForbiddenError,
   CmoNotFoundError,
   type Cuso,
+  ONBOARDING_TURN_PREFIX,
   requireCuso,
 } from "@/services/cmo-cuso.service";
 import {
@@ -19,7 +20,7 @@ import {
   TURN_ROW_SELECT,
 } from "@/services/soko-bot-turn-progress.service";
 
-import type { CmoMcpCaller } from "./auth";
+import { activatePendingCmoAgentTokens, type CmoMcpCaller } from "./auth";
 
 export const CMO_MCP_STATUS_SECTIONS = [
   "overview",
@@ -39,6 +40,7 @@ export const CMO_MCP_WAIT_TARGETS = [
   "research",
   "strategy",
   "turn",
+  "chat_reply",
   "production",
 ] as const;
 
@@ -137,7 +139,7 @@ function nextActionForStage(stage: CmoMcpStage, overview: CmoOverview): string {
       return "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').";
     case "researching":
       return overview.learning === "failed"
-        ? "Brand Brain research did not finish. Check recent chat history or retry onboarding."
+        ? "Brand Brain research did not finish. Check recent chat history or call cuso_brand_update(action='retry_research')."
         : "Cuso is researching the website. Call cuso_wait(target='research') to wait for the Brand Brain.";
     case "brand_brain_ready":
       return overview.cuso.brandBrainConfirmedAt
@@ -146,7 +148,7 @@ function nextActionForStage(stage: CmoMcpStage, overview: CmoOverview): string {
     case "planning":
       return "Cuso is writing the 4-week marketing strategy. Call cuso_wait(target='strategy').";
     case "strategy_ready":
-      return "Review the strategy and open assumptions with the owner, then call cuso_strategy_approve(confirm=true) once they approve.";
+      return "Review the strategy and open assumptions with the owner, then call cuso_strategy_approve(strategyId=...) to issue a single-use human approval link.";
     case "producing":
       return "Cuso is writing posts and generating visuals for the month. Call cuso_wait(target='production') or connect channels via cuso_connect_channel.";
     case "active":
@@ -168,6 +170,71 @@ export async function requireCmoMcpOverview(
     throw new CmoNotFoundError("Cuso project was not found.");
   }
   return overview;
+}
+
+/**
+ * Side-effect-free billing and pending-registration status read.
+ * Avoids `getCmoOverview`, which schedules homepage platform detection fetches
+ * on every poll while waiting for Polar payment confirmation.
+ */
+export async function readCmoMcpBillingSnapshot(
+  caller: CmoMcpCaller,
+  projectId: string,
+): Promise<{
+  cuso: Cuso;
+  paid: boolean;
+  subscribed: boolean;
+  hasTesterCredits: boolean;
+  tier: string | null;
+  billing: Awaited<ReturnType<typeof readCmoBilling>>;
+  botStatus: string | null;
+  hasBrandBrain: boolean;
+  researchStarted: boolean;
+}> {
+  const cuso = await requireCmoMcpCuso(caller, projectId);
+  const now = new Date();
+  const [paidState, billing, bot, brain, researchTurn] = await Promise.all([
+    cmoPaidFor(cuso.projectId, now, createNetworkScope("mainnet")),
+    readCmoBilling(cuso.projectId),
+    prisma.sokoBot.findUnique({
+      where: { id: cuso.sokoBotId },
+      select: { status: true },
+    }),
+    prisma.brandBrain.findUnique({
+      where: { projectId: cuso.projectId },
+      select: { id: true },
+    }),
+    prisma.sokoBotTurn.findFirst({
+      where: {
+        sokoBotId: cuso.sokoBotId,
+        clientTurnId: { startsWith: ONBOARDING_TURN_PREFIX },
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  const paid =
+    paidState.subscribed ||
+    paidState.testerCreditsLeft ||
+    billing.status === "active";
+
+  if (paid && caller.accessLevel === "pending_payment") {
+    await activatePendingCmoAgentTokens(cuso.projectId, now).catch(
+      () => undefined,
+    );
+  }
+
+  return {
+    cuso,
+    paid,
+    subscribed: paidState.subscribed,
+    hasTesterCredits: paidState.testerCreditsLeft || billing.hasTesterCredits,
+    tier: paidState.tier ?? billing.tier,
+    billing,
+    botStatus: bot?.status ?? null,
+    hasBrandBrain: brain !== null,
+    researchStarted: brain !== null || researchTurn !== null,
+  };
 }
 
 /**
@@ -333,36 +400,159 @@ export interface CmoWaitEvaluation {
   nextAction: string;
 }
 
+async function evaluateChatReplyWait(input: {
+  caller: CmoMcpCaller;
+  projectId: string;
+  mentionId?: string;
+  messageId?: string;
+}): Promise<CmoWaitEvaluation> {
+  const cuso = await requireCmoMcpCuso(input.caller, input.projectId);
+  const bot = await prisma.sokoBot.findUnique({
+    where: { id: cuso.sokoBotId },
+    select: { sharedRoomId: true, status: true },
+  });
+  if (!bot?.sharedRoomId) {
+    throw new CmoNotFoundError("Cuso chat room is not available yet.");
+  }
+
+  const mention = await prisma.chatRoomMention.findFirst({
+    where: {
+      sokoBotId: cuso.sokoBotId,
+      message: { roomId: bot.sharedRoomId },
+      ...(input.mentionId ? { id: input.mentionId } : {}),
+      ...(input.messageId ? { messageId: input.messageId } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      messageId: true,
+      status: true,
+      errorMessage: true,
+      responseMessageId: true,
+      responseMessage: {
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+        },
+      },
+    },
+  });
+
+  if (!mention) {
+    if (input.mentionId || input.messageId) {
+      throw new CmoNotFoundError(
+        "That Cuso chat message or mention was not found.",
+      );
+    }
+    return {
+      reached: true,
+      stage: "active",
+      progressMessage: "No pending Cuso chat reply was found.",
+      detail: { mentionStatus: null },
+      nextAction: "Call cuso_chat_history to inspect recent messages.",
+    };
+  }
+
+  const terminal =
+    mention.status === "responded" || mention.status === "failed";
+  const replyPreview =
+    mention.status === "responded" && mention.responseMessage?.content
+      ? mention.responseMessage.content.slice(0, 500)
+      : null;
+
+  return {
+    reached: terminal,
+    stage: "active",
+    progressMessage:
+      mention.status === "responded"
+        ? "Cuso replied in chat."
+        : mention.status === "failed"
+          ? "Cuso could not answer that chat message."
+          : mention.status === "sent"
+            ? "Cuso is working on a reply..."
+            : "Waiting for Cuso to pick up your chat message...",
+    detail: {
+      mentionId: mention.id,
+      messageId: mention.messageId,
+      mentionStatus: mention.status,
+      responseMessageId: mention.responseMessageId,
+      replyPreview,
+      errorMessage: mention.errorMessage ?? null,
+    },
+    nextAction:
+      mention.status === "responded"
+        ? "Read cuso_chat_history for Cuso's full response."
+        : mention.status === "failed"
+          ? "Inspect errorMessage and resend with cuso_chat_send if needed."
+          : "Call cuso_wait(target='chat_reply', mentionId=...) again to continue waiting.",
+  };
+}
+
 async function evaluateWaitTarget(input: {
   caller: CmoMcpCaller;
   projectId: string;
   target: CmoMcpWaitTarget;
   turnId?: string;
+  mentionId?: string;
+  messageId?: string;
 }): Promise<CmoWaitEvaluation> {
+  // Side-effect-free billing check: never calls `getCmoOverview` (which
+  // triggers homepage platform detection) and never infers payment from
+  // `brandBrain !== null` on a lapsed subscription.
+  if (input.target === "subscription") {
+    const snapshot = await readCmoMcpBillingSnapshot(
+      input.caller,
+      input.projectId,
+    );
+    const stage: CmoMcpStage = !snapshot.paid
+      ? "awaiting_subscription"
+      : snapshot.hasBrandBrain
+        ? "active"
+        : "researching";
+    return {
+      reached: snapshot.paid,
+      stage,
+      progressMessage: snapshot.paid
+        ? snapshot.researchStarted
+          ? "Subscription confirmed; Cuso has started Brand Brain research."
+          : "Subscription confirmed; waiting for Brand Brain research to start."
+        : "Waiting for Polar subscription confirmation...",
+      detail: {
+        paid: snapshot.paid,
+        subscribed: snapshot.subscribed,
+        billingStatus: snapshot.billing.status,
+        tier: snapshot.tier,
+        hasTesterCredits: snapshot.hasTesterCredits,
+        botStatus: snapshot.botStatus,
+        hasBrandBrain: snapshot.hasBrandBrain,
+        researchStarted: snapshot.researchStarted,
+      },
+      nextAction: snapshot.paid
+        ? snapshot.hasBrandBrain
+          ? "Subscription is active. Call cuso_get_status(section='overview') to continue."
+          : snapshot.researchStarted
+            ? "Call cuso_wait(target='research') to wait for Brand Brain research."
+            : "Subscription confirmed. If research does not start shortly, call cuso_brand_update(action='retry_research')."
+        : "Share the Polar checkout URL with the owner (or call cuso_get_checkout_link) and wait with cuso_wait(target='subscription').",
+    };
+  }
+
+  if (
+    input.target === "chat_reply" ||
+    (input.target === "turn" && (input.mentionId || input.messageId))
+  ) {
+    return evaluateChatReplyWait({
+      caller: input.caller,
+      projectId: input.projectId,
+      mentionId: input.mentionId,
+      messageId: input.messageId,
+    });
+  }
+
   const overview = await requireCmoMcpOverview(input.caller, input.projectId);
   const stage = deriveCmoMcpStage(overview);
   const nextAction = nextActionForStage(stage, overview);
-
-  if (input.target === "subscription") {
-    const paid =
-      overview.billing.status === "active" ||
-      overview.billing.hasTesterCredits ||
-      !isAwaitingInitialSubscription(overview);
-    return {
-      reached: paid,
-      stage,
-      progressMessage: paid
-        ? "Subscription confirmed; Cuso is ready."
-        : "Waiting for Polar subscription confirmation...",
-      detail: {
-        billingStatus: overview.billing.status,
-        tier: overview.billing.tier,
-        hasTesterCredits: overview.billing.hasTesterCredits,
-        botStatus: overview.botStatus,
-      },
-      nextAction,
-    };
-  }
 
   if (input.target === "research") {
     const done =
@@ -463,19 +653,75 @@ async function evaluateWaitTarget(input: {
     };
   }
 
-  const idle = overview.activity === null;
+  // Even without a mentionId, check whether a queued/in-flight chat mention is
+  // waiting to dispatch so `cuso_wait(target='turn')` never completes before
+  // async mention dispatch starts.
+  const pendingMention = await prisma.chatRoomMention.findFirst({
+    where: {
+      sokoBotId: overview.cuso.sokoBotId,
+      status: { in: ["pending", "sent"] },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true },
+  });
+  const idle = overview.activity === null && pendingMention === null;
   return {
     reached: idle,
     stage,
     progressMessage: idle
       ? "Cuso finished the current turn."
-      : (overview.activity?.step ?? "Cuso is working..."),
+      : pendingMention
+        ? "Cuso is processing a queued chat message..."
+        : (overview.activity?.step ?? "Cuso is working..."),
     detail: {
       activity: overview.activity,
       botStatus: overview.botStatus,
+      pendingMentionId: pendingMention?.id ?? null,
+      pendingMentionStatus: pendingMention?.status ?? null,
     },
     nextAction,
   };
+}
+
+const DEADLINE_SENTINEL = Symbol("cmo_wait_deadline");
+
+async function raceWithDeadline<T>(
+  work: Promise<T>,
+  deadlineMs: number,
+  signal?: AbortSignal,
+): Promise<{ timedOut: true } | { timedOut: false; value: T }> {
+  if (signal?.aborted) {
+    return { timedOut: true };
+  }
+  const remaining = deadlineMs - Date.now();
+  if (remaining <= 0) {
+    return { timedOut: true };
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const deadlinePromise = new Promise<typeof DEADLINE_SENTINEL>((resolve) => {
+    timer = setTimeout(() => resolve(DEADLINE_SENTINEL), remaining);
+    if (signal) {
+      onAbort = () => resolve(DEADLINE_SENTINEL);
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+
+  try {
+    const result = await Promise.race([work, deadlinePromise]);
+    if (result === DEADLINE_SENTINEL) {
+      // Suppress unhandled rejection if the underlying promise rejects after timeout.
+      void work.catch(() => undefined);
+      return { timedOut: true };
+    }
+    return { timedOut: false, value: result };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
 }
 
 export interface WaitForCmoTargetOptions {
@@ -483,6 +729,8 @@ export interface WaitForCmoTargetOptions {
   projectId: string;
   target: CmoMcpWaitTarget;
   turnId?: string;
+  mentionId?: string;
+  messageId?: string;
   timeoutSeconds?: number;
   pollIntervalMs?: number;
   signal?: AbortSignal;
@@ -514,22 +762,73 @@ export async function waitForCmoMcpTarget(
     Math.ceil((timeoutSeconds * 1_000) / pollIntervalMs),
   );
   let step = 0;
+  let lastCheck: CmoWaitEvaluation | null = null;
+
+  const timedOutResult = (): {
+    reached: false;
+    timedOut: true;
+    target: CmoMcpWaitTarget;
+    stage: CmoMcpStage;
+    detail: Record<string, unknown>;
+    nextAction: string;
+  } => ({
+    reached: false,
+    timedOut: true,
+    target: options.target,
+    stage:
+      lastCheck?.stage ??
+      (options.target === "subscription" ? "awaiting_subscription" : "active"),
+    detail: lastCheck?.detail ?? {},
+    nextAction:
+      lastCheck?.nextAction ??
+      `Still waiting for ${options.target}. Call cuso_wait again to continue polling.`,
+  });
 
   while (true) {
-    const check = await evaluateWaitTarget({
-      caller: options.caller,
-      projectId: options.projectId,
-      target: options.target,
-      turnId: options.turnId,
-    });
+    const evalOutcome = await raceWithDeadline(
+      evaluateWaitTarget({
+        caller: options.caller,
+        projectId: options.projectId,
+        target: options.target,
+        turnId: options.turnId,
+        mentionId: options.mentionId,
+        messageId: options.messageId,
+      }),
+      deadline,
+      options.signal,
+    );
+    if (evalOutcome.timedOut) {
+      return timedOutResult();
+    }
+
+    const check = evalOutcome.value;
+    lastCheck = check;
     step += 1;
 
     if (options.onProgress) {
-      await options.onProgress({
-        progress: check.reached ? totalSteps : Math.min(step, totalSteps),
-        total: totalSteps,
-        message: check.progressMessage,
-      });
+      const progressOutcome = await raceWithDeadline(
+        Promise.resolve(
+          options.onProgress({
+            progress: check.reached ? totalSteps : Math.min(step, totalSteps),
+            total: totalSteps,
+            message: check.progressMessage,
+          }),
+        ),
+        deadline,
+        options.signal,
+      );
+      if (progressOutcome.timedOut) {
+        return check.reached
+          ? {
+              reached: true,
+              timedOut: false,
+              target: options.target,
+              stage: check.stage,
+              detail: check.detail,
+              nextAction: check.nextAction,
+            }
+          : timedOutResult();
+      }
     }
 
     if (check.reached) {
@@ -545,30 +844,17 @@ export async function waitForCmoMcpTarget(
 
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0 || options.signal?.aborted) {
-      return {
-        reached: false,
-        timedOut: true,
-        target: options.target,
-        stage: check.stage,
-        detail: check.detail,
-        nextAction: `Still waiting on ${options.target}. Call cuso_wait again to continue waiting. ${check.nextAction}`,
-      };
+      return timedOutResult();
     }
 
-    const sleepMs = Math.min(pollIntervalMs, remainingMs);
     try {
-      await delay(sleepMs, undefined, {
-        ...(options.signal ? { signal: options.signal } : {}),
-      });
+      await delay(
+        Math.min(pollIntervalMs, remainingMs),
+        undefined,
+        options.signal ? { signal: options.signal } : undefined,
+      );
     } catch {
-      return {
-        reached: false,
-        timedOut: true,
-        target: options.target,
-        stage: check.stage,
-        detail: check.detail,
-        nextAction: check.nextAction,
-      };
+      return timedOutResult();
     }
   }
 }
