@@ -13884,7 +13884,8 @@
           "filter": {
             "label": "Keyword-Ideen filtern",
             "all": "Alle",
-            "needsAssessment": "Bewertung fehlt"
+            "needsAssessment": "Bewertung fehlt",
+            "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
           }
         },
         "addButton": "Keyword hinzufügen",
@@ -13996,6 +13997,7 @@
           "none": "Keine Idee in dieser Ansicht erfüllt alle drei Kriterien: hohe Conversion-Chance, wenig Konkurrenz und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",
           "difficult": "{cause, select, needsAssessment {Keine Idee wird empfohlen, weil für die meisten Ideen noch keine Conversion-Chance geschätzt ist.} fit {Keine bewertete Idee hat eine hohe Conversion-Chance. Such nach Suchanfragen, die direkt nach dem Produkt fragen.} competition {Für keine Idee mit hoher Conversion-Chance ist wenig Konkurrenz bekannt. Such nach engeren, längeren Suchanfragen.} other {Für keine Idee mit hoher Conversion-Chance und wenig Konkurrenz sind auf Platz 3 mindestens {min, number} zusätzliche Klicks pro Monat geschätzt. Such nach verwandten Suchanfragen mit Luft nach oben.}}",
           "badge": "Schwieriges Thema",
+          "articleIdeas": "Artikelideen anzeigen",
           "gain": "Geschätztes Plus auf Platz 10",
           "clicks": "{count, plural, =0 {0 Klicks/Monat} one {+# Klick/Monat} other {+# Klicks/Monat}}",
           "priority": "Hohe Conversion-Chance, geringe Schwierigkeit und mindestens {min, number} zusätzliche Klicks pro Monat auf Platz 3.",

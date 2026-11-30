@@ -853,8 +853,27 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
   expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
     11,
   );
+  // The filtered list says what the reader can do, and its file says which ideas it holds.
+  const hint =
+    /^No check has estimated the chance to convert for these ideas yet\./;
+  expect(screen.getByText(hint)).toBeVisible();
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:ideas");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  await user.click(
+    screen.getByRole("button", { name: "Export: Keyword ideas" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Download CSV" }),
+  );
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(
+    /^keyword-ideas-needs-assessment-\d{4}-\d{2}-\d{2}\.csv$/,
+  );
   // Back to every idea: the list folds again.
   await user.click(all);
+  expect(screen.queryByText(hint)).toBeNull();
   expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Show 3 more ideas" }),

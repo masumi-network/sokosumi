@@ -13884,7 +13884,8 @@
           "filter": {
             "label": "Filtrar ideas de palabras clave",
             "all": "Todas",
-            "needsAssessment": "Falta evaluar"
+            "needsAssessment": "Falta evaluar",
+            "hint": "Ninguna comprobación ha estimado aún la probabilidad de conversión de estas ideas. Valora cada una tú mismo: ¿quieren tu producto quienes la buscan?"
           }
         },
         "addButton": "Añadir una palabra clave",
@@ -13996,6 +13997,7 @@
           "none": "Ninguna idea de esta vista cumple los tres criterios: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
           "difficult": "{cause, select, needsAssessment {No hay ideas recomendadas porque la mayoría aún no tiene una estimación de su probabilidad de conversión.} fit {Ninguna idea evaluada tiene una alta probabilidad de conversión. Busca búsquedas que pidan el producto en sí.} competition {Ninguna idea con alta probabilidad de conversión tiene una competencia baja conocida. Busca búsquedas más concretas y largas.} other {Para ninguna idea con alta probabilidad de conversión y baja competencia se estiman al menos {min, number} clics adicionales al mes en la posición 3. Busca búsquedas relacionadas con margen para crecer.}}",
           "badge": "Tema difícil",
+          "articleIdeas": "Ver las ideas de artículos",
           "gain": "Aumento estimado en puesto 10",
           "clicks": "{count, plural, =0 {0 clics/mes} one {+# clic/mes} other {+# clics/mes}}",
           "priority": "Alta probabilidad de conversión, baja dificultad y al menos {min, number} clics adicionales al mes en la posición 3.",

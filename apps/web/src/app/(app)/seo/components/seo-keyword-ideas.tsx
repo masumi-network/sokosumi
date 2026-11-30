@@ -59,10 +59,13 @@ export function SeoKeywordIdeas({
   model,
   ideas,
   comparisonIdeas = ideas,
+  onArticleIdeas,
 }: {
   model: SeoWorkspaceModel;
   ideas: SeoKeywordGroup[];
   comparisonIdeas?: SeoKeywordGroup[];
+  /** Shows the audit's article ideas, the topics it found for a difficult keyword topic. */
+  onArticleIdeas?: () => void;
 }) {
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
@@ -134,7 +137,12 @@ export function SeoKeywordIdeas({
       actions={
         // Every idea the search and the filter match, not only the rows in view, with the difficulty of each.
         <SeoExportMenu
-          name="keyword-ideas"
+          // The file of a filtered list says which ideas it holds.
+          name={
+            listed === ordered
+              ? "keyword-ideas"
+              : "keyword-ideas-needs-assessment"
+          }
           titleKey="keywords.ideas.name"
           workspace={model.data}
           table={(report) => seoKeywordIdeasExport(listed, assessments, report)}
@@ -153,6 +161,24 @@ export function SeoKeywordIdeas({
             </>
           ) : null}
           {seoShortlistSentence(result, priorityCount, cause)}
+          {/* A difficult topic sent the audit to look for article topics: the way to them. */}
+          {cause &&
+          cause !== "needsAssessment" &&
+          onArticleIdeas &&
+          model.data.strategy?.articleIdeas?.length ? (
+            <>
+              {" "}
+              <Button
+                type="button"
+                size="sm"
+                variant="link"
+                className="h-auto p-0 align-baseline"
+                onClick={onArticleIdeas}
+              >
+                {result("keywords.shortlist.articleIdeas")}
+              </Button>
+            </>
+          ) : null}
         </>
       }
     >
@@ -192,6 +218,11 @@ export function SeoKeywordIdeas({
           </fieldset>
         </div>
       ) : null}
+      {listed === ordered ? null : (
+        <p className="text-muted-foreground px-2 text-sm">
+          {t("keywords.ideas.filter.hint")}
+        </p>
+      )}
       <div className={HOLDER_ITEM_CLASS}>
         <Table className={SEO_COMPACT_ROWS_CLASS}>
           <TableHeader>

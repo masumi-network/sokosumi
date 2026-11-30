@@ -51,19 +51,37 @@ function useReachLine() {
   };
 }
 
+/** The fold of the article ideas: the keyword ideas list leads to it. */
+const ARTICLE_IDEAS_ID = "seo-article-ideas";
+
+/** Opens the article ideas and each fold around them, and moves the focus to their title. */
+export function seoOpenArticleIdeas() {
+  const fold = document.getElementById(ARTICLE_IDEAS_ID);
+  if (!fold) return;
+  for (
+    let details = fold.closest("details");
+    details;
+    details = details.parentElement?.closest("details") ?? null
+  )
+    details.open = true;
+  fold.querySelector("summary")?.focus();
+}
+
 function Fold({
   title,
   help,
   testId,
+  id,
   children,
 }: {
   title: string;
   help: string;
   testId: string;
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <details lang="en" className="px-2 text-sm" data-testid={testId}>
+    <details lang="en" className="px-2 text-sm" data-testid={testId} id={id}>
       <SeoFoldSummary className="py-2.5">
         <span className="min-w-0 break-words">{title}</span>
       </SeoFoldSummary>
@@ -220,6 +238,7 @@ function ArticleIdeas({
       title={t("ideas.title")}
       help={t("ideas.help")}
       testId="seo-article-ideas"
+      id={ARTICLE_IDEAS_ID}
     >
       {cause ? (
         <p className="text-muted-foreground">{t("ideas.cause", { cause })}</p>
