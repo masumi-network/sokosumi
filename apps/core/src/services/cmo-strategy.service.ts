@@ -2032,6 +2032,7 @@ export async function saveCmoStrategy(
         }
       : plan;
   let stored: MarketingStrategyPlan;
+  let checkedCalendar = strategy.calendar ?? [];
   if (options.part === "patch") {
     if (!before)
       throw new CmoConflictError("There is no strategy to patch yet");
@@ -2047,6 +2048,7 @@ export async function saveCmoStrategy(
       before.calendar,
       strategy.calendar ?? [],
     );
+    checkedCalendar = canonicalCalendar;
     const sent = options.turnId
       ? withoutDashes({ ...strategy, calendar: canonicalCalendar })
       : { ...strategy, calendar: canonicalCalendar };
@@ -2134,7 +2136,7 @@ export async function saveCmoStrategy(
   // A talking video shows a generated presenter, and a short a generated
   // voice: its script speaks for the brand, never as a customer of it.
   const testimonial = options.turnId
-    ? (strategy.calendar ?? []).find(
+    ? checkedCalendar.find(
         (entry) =>
           (isCmoTalkingFormat(entry.channel, entry.format) ||
             entry.shortFormat) &&
@@ -2152,9 +2154,11 @@ export async function saveCmoStrategy(
   // in chat makes the piece now, so it needs its words.
   const unscripted =
     options.turnId && options.part === "patch"
-      ? (strategy.calendar ?? []).find(
+      ? checkedCalendar.find(
           (entry) =>
-            isCmoTalkingFormat(entry.channel, entry.format) && !entry.script,
+            entry.status !== "skipped" &&
+            isCmoTalkingFormat(entry.channel, entry.format) &&
+            !entry.script,
         )
       : undefined;
   if (unscripted)
@@ -2317,7 +2321,8 @@ async function canonicalizePatchCalendarIds<
     ...new Set(
       entries
         .map((entry) => entry.id)
-        .filter((id) => !beforeIds.has(id) && SOCIAL_POST_UUID_RE.test(id)),
+        .filter((id) => !beforeIds.has(id) && SOCIAL_POST_UUID_RE.test(id))
+        .map((id) => id.toLowerCase()),
     ),
   ];
   if (uuidIds.length === 0 || typeof db.socialPost?.findMany !== "function") {
@@ -2330,17 +2335,18 @@ async function canonicalizePatchCalendarIds<
   const uuidToEntryId = new Map<string, string>();
   for (const post of posts) {
     const planning = parseSocialPostPlanning(post.planning);
-    if (planning && beforeIds.has(planning.id)) {
-      uuidToEntryId.set(post.id, planning.id);
+    if (planning && !planning.videoOf && beforeIds.has(planning.id)) {
+      uuidToEntryId.set(post.id.toLowerCase(), planning.id);
     }
   }
   if (uuidToEntryId.size === 0) return [...entries];
   const explicitIds = new Set(
     entries.map((entry) => entry.id).filter((id) => beforeIds.has(id)),
   );
+  const seenCanonicalIndex = new Map<string, number>();
   const resolved: T[] = [];
   for (const entry of entries) {
-    const canonicalId = uuidToEntryId.get(entry.id);
+    const canonicalId = uuidToEntryId.get(entry.id.toLowerCase());
     if (!canonicalId) {
       resolved.push(entry);
       continue;
@@ -2348,6 +2354,19 @@ async function canonicalizePatchCalendarIds<
     // If the same patch already includes the canonical entry explicitly,
     // avoid overwriting it with a duplicate UUID alias (e.g. a skipped copy).
     if (explicitIds.has(canonicalId)) continue;
+    const existingIndex = seenCanonicalIndex.get(canonicalId);
+    if (existingIndex !== undefined) {
+      // Prefer a non-skipped entry over a skipped duplicate when two distinct
+      // post UUIDs map to the same canonical entry in one patch.
+      if (
+        resolved[existingIndex]?.status === "skipped" &&
+        entry.status !== "skipped"
+      ) {
+        resolved[existingIndex] = { ...entry, id: canonicalId };
+      }
+      continue;
+    }
+    seenCanonicalIndex.set(canonicalId, resolved.length);
     resolved.push({ ...entry, id: canonicalId });
   }
   return resolved;

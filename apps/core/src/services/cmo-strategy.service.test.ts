@@ -3833,6 +3833,228 @@ describe("mid-month patch UUID canonicalization and same-turn repair skips", () 
     expect(postFindMany).not.toHaveBeenCalled();
   });
 
+  it("canonicalizes uppercase UUIDs, ignores linked videoOf copies, and prefers non-skipped when duplicate UUIDs map to one entry", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    seedStrategy(strategy);
+    const targetEntry = strategy.calendar[0]!;
+    const lowerUuid = "019a1111-2222-7333-8444-555566667777";
+    const upperUuid = lowerUuid.toUpperCase();
+    const secondUuid = "019a9999-2222-7333-8444-555566667777";
+    const videoCopyUuid = "019a8888-2222-7333-8444-555566667777";
+
+    // 1) Uppercase UUID resolves case-insensitively and queries lowercase UUID.
+    postFindMany.mockResolvedValueOnce([
+      {
+        id: lowerUuid,
+        planning: { ...targetEntry, id: targetEntry.id },
+      },
+    ]);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          {
+            ...targetEntry,
+            id: upperUuid,
+            title: "Updated via uppercase UUID",
+          },
+        ],
+      },
+      { turnId: "turn-uuid-upper", part: "patch" },
+    );
+    const savedUpper = plan(strategyRows.at(-1)!);
+    expect(savedUpper.calendar).toHaveLength(strategy.calendar.length);
+    expect(
+      savedUpper.calendar.find((item) => item.id === targetEntry.id)?.title,
+    ).toBe("Updated via uppercase UUID");
+    expect(postFindMany).toHaveBeenLastCalledWith({
+      where: { projectId: HIRE.projectId, id: { in: [lowerUuid] } },
+      select: { id: true, planning: true },
+    });
+
+    // 2) Linked videoOf copy post never hijacks a primary calendar entry ID.
+    postFindMany.mockResolvedValueOnce([
+      {
+        id: videoCopyUuid,
+        planning: {
+          ...targetEntry,
+          id: targetEntry.id,
+          videoOf: targetEntry.id,
+        },
+      },
+    ]);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          {
+            ...targetEntry,
+            id: videoCopyUuid,
+            title: "Linked copy edit",
+          },
+        ],
+      },
+      { turnId: "turn-uuid-video-copy", part: "patch" },
+    );
+    const savedCopy = plan(strategyRows.at(-1)!);
+    expect(
+      savedCopy.calendar.find((item) => item.id === targetEntry.id)?.title,
+    ).toBe("Updated via uppercase UUID");
+
+    // 3) Duplicate distinct UUIDs mapping to the same canonical entry prefer
+    // the non-skipped entry regardless of ordering (skipped first or second).
+    seedStrategy(strategy);
+    postFindMany.mockResolvedValueOnce([
+      { id: lowerUuid, planning: { ...targetEntry, id: targetEntry.id } },
+      { id: secondUuid, planning: { ...targetEntry, id: targetEntry.id } },
+    ]);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          { ...targetEntry, id: lowerUuid, status: "skipped" },
+          {
+            ...targetEntry,
+            id: secondUuid,
+            title: "Active wins over skipped first",
+          },
+        ],
+      },
+      { turnId: "turn-uuid-dup-skip-first", part: "patch" },
+    );
+    const savedSkipFirst = plan(strategyRows.at(-1)!);
+    expect(
+      savedSkipFirst.calendar.find((item) => item.id === targetEntry.id),
+    ).toMatchObject({
+      title: "Active wins over skipped first",
+      status: targetEntry.status,
+    });
+
+    seedStrategy(strategy);
+    postFindMany.mockResolvedValueOnce([
+      { id: lowerUuid, planning: { ...targetEntry, id: targetEntry.id } },
+      { id: secondUuid, planning: { ...targetEntry, id: targetEntry.id } },
+    ]);
+    await saveCmoStrategy(
+      { sokoBotId: "bot-1" },
+      {
+        calendar: [
+          {
+            ...targetEntry,
+            id: lowerUuid,
+            title: "Active wins over skipped second",
+          },
+          { ...targetEntry, id: secondUuid, status: "skipped" },
+        ],
+      },
+      { turnId: "turn-uuid-dup-skip-second", part: "patch" },
+    );
+    const savedSkipSecond = plan(strategyRows.at(-1)!);
+    expect(
+      savedSkipSecond.calendar.find((item) => item.id === targetEntry.id),
+    ).toMatchObject({
+      title: "Active wins over skipped second",
+      status: targetEntry.status,
+    });
+  });
+
+  it("scans canonicalCalendar and ignores skipped entries in talking-video patch checks", async () => {
+    cusoFind.mockResolvedValue(HIRE);
+    const talkingEntry = {
+      ...strategy.calendar[0]!,
+      id: "cal-talk-1",
+      channel: "instagram",
+      format: "talking_video",
+      title: "Founder walk-through",
+      script:
+        "Here is how we cut weekly reporting from four hours to ten minutes using one shared workflow. Try it on your next sprint.",
+      presenter: "owner",
+      voice: "alloy",
+    };
+    const baseWithTalk = {
+      ...strategy,
+      calendar: [talkingEntry, ...strategy.calendar.slice(1)],
+    };
+    seedStrategy(baseWithTalk);
+    const talkUuid = "019a7777-2222-7333-8444-555566667777";
+    postFindMany.mockResolvedValue([
+      {
+        id: talkUuid,
+        planning: { ...talkingEntry, id: talkingEntry.id },
+      },
+    ]);
+
+    // Dual-entry talking-video patch (explicit canonical with script + skipped
+    // UUID alias without script) saves cleanly without throwing 422.
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        {
+          calendar: [
+            { ...talkingEntry, title: "Updated founder walk-through" },
+            {
+              ...talkingEntry,
+              id: talkUuid,
+              status: "skipped",
+              script: undefined,
+            },
+          ],
+        },
+        { turnId: "turn-talk-dual", part: "patch" },
+      ),
+    ).resolves.toBeDefined();
+
+    // Skipping a talking video directly without resending script does not throw 422.
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        {
+          calendar: [{ ...talkingEntry, status: "skipped", script: undefined }],
+        },
+        { turnId: "turn-talk-skip", part: "patch" },
+      ),
+    ).resolves.toBeDefined();
+
+    // Active unscripted talking video referenced by UUID still fails 422 and
+    // reports the canonical entry ID (not the raw post UUID).
+    seedStrategy(baseWithTalk);
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        {
+          calendar: [
+            {
+              ...talkingEntry,
+              id: talkUuid,
+              script: undefined,
+            },
+          ],
+        },
+        { turnId: "turn-talk-unscripted", part: "patch" },
+      ),
+    ).rejects.toThrow(`The talking video ${talkingEntry.id} has no script.`);
+
+    // Customer testimonial script referenced by UUID also reports the canonical entry ID.
+    await expect(
+      saveCmoStrategy(
+        { sokoBotId: "bot-1" },
+        {
+          calendar: [
+            {
+              ...talkingEntry,
+              id: talkUuid,
+              script:
+                "As a customer, I switched to this tool last month and it cut our reporting time in half.",
+            },
+          ],
+        },
+        { turnId: "turn-talk-testimonial", part: "patch" },
+      ),
+    ).rejects.toThrow(
+      `The talking video ${talkingEntry.id} speaks as a customer.`,
+    );
+  });
+
   it("deletes a same-turn newly-added entry skipped during repair while keeping pre-existing base skips", () => {
     const base = marketingStrategyPlanSchema.parse(strategy);
     const existing = base.calendar[0]!;

@@ -609,7 +609,7 @@ describe("cmoPlanProblemsSince", () => {
     });
     const opts = { everyNetwork: true, channelFit: true };
 
-    // Adding LinkedIn shrinks the missing-network list from 5 to 4 — must NOT
+    // Adding LinkedIn shrinks the missing-network list from 5 to 4, so it must NOT
     // fire a false "facebook, instagram, youtube, tiktok are in neither..." error.
     const addedLinkedin = plan({
       ...before,
@@ -726,6 +726,110 @@ describe("cmoPlanProblemsSince", () => {
       ),
     ).toEqual([
       'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+  });
+
+  it("enforces top volume per channel and pace on an all_in base with one owner-lowered channel", () => {
+    const opts = { everyNetwork: true, channelFit: true, weekly: true };
+    const leftOut = [
+      { channel: "facebook", why: "Owner: skip for now" },
+      { channel: "instagram", why: "Owner: skip for now" },
+      { channel: "youtube", why: "Owner: skip for now" },
+      { channel: "tiktok", why: "Owner: skip for now" },
+    ];
+    const ownerLoweredBase = plan({
+      pace: { level: "all_in", why: "Top volume", perWeek: 44 },
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        {
+          channel: "linkedin",
+          cadence: "2 a week",
+          role: "main",
+          setByOwner: true,
+        },
+      ],
+      leftOut,
+      calendar: [
+        { ...entry("x1", "x", "post"), date: "2026-12-02" },
+        { ...entry("li1", "linkedin", "post"), date: "2026-12-04" },
+      ],
+    });
+
+    // Keeping the owner-lowered channel intact while patching unrelated content passes.
+    expect(
+      cmoPlanProblemsSince(ownerLoweredBase, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Unrequested drop on an untouched full-volume channel still flags.
+    const droppedX = plan({
+      ...ownerLoweredBase,
+      channels: [
+        { channel: "x", cadence: "2 a week", role: "main" },
+        {
+          channel: "linkedin",
+          cadence: "2 a week",
+          role: "main",
+          setByOwner: true,
+        },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(droppedX, ownerLoweredBase, opts).filter((problem) =>
+        /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      'x has the cadence "2 a week"; at the top volume a main x takes 6 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    // Lowering the owner-lowered channel further (so cmoWithOwnerPace cleared
+    // setByOwner) still flags.
+    const loweredOwnerChannelFurther = plan({
+      ...ownerLoweredBase,
+      channels: [
+        { channel: "x", cadence: "6 a day", role: "main" },
+        { channel: "linkedin", cadence: "1 a week", role: "main" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(
+        loweredOwnerChannelFurther,
+        ownerLoweredBase,
+        opts,
+      ).filter((problem) => /at the top volume|pace is /.test(problem)),
+    ).toEqual([
+      'linkedin has the cadence "1 a week"; at the top volume a main linkedin takes 1 a day. Set it and plan its pieces, unless the owner asked for less.',
+    ]);
+
+    // Unrequested pace drop on an all_in base with an owner-lowered channel still flags.
+    const droppedPace = plan({
+      ...ownerLoweredBase,
+      pace: { level: "steady", why: "Lower pace", perWeek: 12 },
+    });
+    expect(
+      cmoPlanProblemsSince(droppedPace, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      "pace is steady; write every strategy all_in: the plan the owner buys decides how much of it is made. Only the owner lowers the pace or a cadence; never lower one on your own, also not to clear another problem.",
+    ]);
+
+    // Adding a new channel below top volume on this all_in base still flags.
+    const addedSubTopChannel = plan({
+      ...ownerLoweredBase,
+      channels: [
+        ...ownerLoweredBase.channels,
+        { channel: "instagram", cadence: "2 a week", role: "side" },
+      ],
+      leftOut: leftOut.filter((item) => item.channel !== "instagram"),
+    });
+    expect(
+      cmoPlanProblemsSince(addedSubTopChannel, ownerLoweredBase, opts).filter(
+        (problem) => /at the top volume|pace is /.test(problem),
+      ),
+    ).toEqual([
+      'instagram has the cadence "2 a week"; at the top volume a side instagram takes 2 picture posts or carousels and 7 Reels a day. Set it and plan its pieces, unless the owner asked for less.',
     ]);
   });
 

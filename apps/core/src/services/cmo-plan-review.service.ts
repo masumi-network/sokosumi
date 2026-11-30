@@ -169,7 +169,10 @@ interface PatchBaseline {
   unpillaredExamplePillars: ReadonlyMap<string, string | undefined>;
   thinExampleMissingFields: ReadonlyMap<string, ReadonlySet<string>>;
   missingNetworks: ReadonlySet<string>;
+  basePaceBelowAllIn: boolean;
   baseBelowTopVolume: boolean;
+  beforeChannelKeys: ReadonlySet<string>;
+  baseUnownedBelowTopChannels: ReadonlySet<string>;
 }
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
@@ -306,10 +309,18 @@ function buildPatchBaseline(
     ),
   );
   const channelFit = options.channelFit === true;
-  const baseBelowTopVolume = Boolean(
-    (before.pace && before.pace.level !== "all_in") ||
-      before.channels.some((channel) => belowTopVolume(channel, channelFit)),
+  const basePaceBelowAllIn = Boolean(
+    before.pace && before.pace.level !== "all_in",
   );
+  const baseUnownedBelowTopChannels = new Set(
+    before.channels
+      .filter(
+        (channel) => !channel.setByOwner && belowTopVolume(channel, channelFit),
+      )
+      .map((channel) => channel.channel.toLowerCase()),
+  );
+  const baseBelowTopVolume =
+    basePaceBelowAllIn || baseUnownedBelowTopChannels.size > 0;
   return {
     touchedIds,
     missingClaimIds,
@@ -321,7 +332,10 @@ function buildPatchBaseline(
     unpillaredExamplePillars,
     thinExampleMissingFields,
     missingNetworks,
+    basePaceBelowAllIn,
     baseBelowTopVolume,
+    beforeChannelKeys: beforePlanned,
+    baseUnownedBelowTopChannels,
   };
 }
 
@@ -486,9 +500,7 @@ function cmoPlanProblemsInternal(
     problems.push(
       ...networkProblems(strategy, baseline),
       ...cmoLeftOutProblems(strategy, options),
-      ...(baseline?.baseBelowTopVolume
-        ? []
-        : cmoTopVolumeProblems(strategy, options)),
+      ...cmoTopVolumeProblems(strategy, options, baseline),
       ...cmoFunnelPlanProblems(strategy, options),
       ...unaskedAdProblems(strategy),
       ...askedForNothingProblems(strategy),
@@ -1011,13 +1023,15 @@ const TOP_VOLUME: Record<"x" | "main" | "side", Volume> = {
 export function cmoTopVolumeProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
+  baseline?: PatchBaseline,
 ): string[] {
   const channelFit = options.channelFit === true;
   const problems: string[] = [];
   if (
     strategy.pace &&
     strategy.pace.level !== "all_in" &&
-    !strategy.pace.setByOwner
+    !strategy.pace.setByOwner &&
+    !baseline?.basePaceBelowAllIn
   )
     problems.push(
       `pace is ${strategy.pace.level}; write every strategy all_in: the plan the owner buys decides how much of it is made. Only the owner lowers the pace or a cadence; never lower one on your own, also not to clear another problem.`,
@@ -1025,6 +1039,16 @@ export function cmoTopVolumeProblems(
   for (const channel of strategy.channels) {
     if (channel.setByOwner || !belowTopVolume(channel, channelFit)) continue;
     const key = channel.channel.toLowerCase();
+    if (baseline) {
+      const existedInBase = baseline.beforeChannelKeys.has(key);
+      if (
+        existedInBase
+          ? baseline.baseUnownedBelowTopChannels.has(key)
+          : baseline.baseBelowTopVolume
+      ) {
+        continue;
+      }
+    }
     problems.push(
       `${key} has the cadence "${channel.cadence}"; at the top volume a ${channel.role === "side" ? "side" : "main"} ${key} takes ${topVolume(channel, channelFit).cadence}. Set it and plan its pieces, unless the owner asked for less.`,
     );

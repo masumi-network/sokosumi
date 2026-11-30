@@ -891,7 +891,7 @@ describe("ownerChatRequestsChange (G2)", () => {
     const exploratoryAttach = await ownerChatRequestsChange(
       {
         ownerMessage:
-          "I recorded a product walkthrough video — any ideas how we could use it?",
+          "I recorded a product walkthrough video, any ideas how we could use it?",
         proposedChange:
           "Attach the product walkthrough video link to this week's announcement post.",
       },

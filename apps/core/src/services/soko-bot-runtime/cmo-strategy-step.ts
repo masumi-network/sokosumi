@@ -527,6 +527,31 @@ export function cmoStrategyRepairPrompt(
 }
 
 /**
+ * Canonical entry IDs and linked primary Social post UUIDs (lowercased)
+ * already present on the base strategy before this turn.
+ */
+export function cmoBaseEntryIds(
+  plan: Pick<MarketingStrategyPlan, "calendar">,
+  calendar: readonly CmoChangeEntry[] = [],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const entry of plan.calendar) {
+    ids.add(entry.id);
+    if (entry.socialPostId) {
+      ids.add(entry.socialPostId.toLowerCase());
+    }
+  }
+  for (const item of calendar) {
+    if (item.outside || item.videoCopyOf) continue;
+    ids.add(item.entry.id);
+    if (item.entry.socialPostId) {
+      ids.add(item.entry.socialPostId.toLowerCase());
+    }
+  }
+  return ids;
+}
+
+/**
  * A try with its repair: each field the fix sends replaces the try's, each
  * entry replaces its own by id or is added. An entry the fix skips leaves a
  * new strategy's calendar; a patch keeps it skipped for entries that already
@@ -551,11 +576,18 @@ export function withStrategyFix(
   const entries = new Map(
     (candidate.calendar ?? []).map((entry) => [entry.id, entry]),
   );
+  const baseEntryIdsLower =
+    baseEntryIds === undefined
+      ? undefined
+      : new Set([...baseEntryIds].map((id) => id.toLowerCase()));
+  const isBaseEntry = (id: string) =>
+    baseEntryIds !== undefined &&
+    (baseEntryIds.has(id) ||
+      (baseEntryIdsLower?.has(id.toLowerCase()) ?? false));
   for (const entry of calendar ?? []) {
     if (
       entry.status === "skipped" &&
-      (!keepSkipped ||
-        (baseEntryIds !== undefined && !baseEntryIds.has(entry.id)))
+      (!keepSkipped || (baseEntryIds !== undefined && !isBaseEntry(entry.id)))
     ) {
       entries.delete(entry.id);
     } else {
@@ -993,7 +1025,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const result = await cmoRepairLoop({
     part: change ? "patch" : "all",
     ...(change && plan
-      ? { baseEntryIds: new Set(plan.calendar.map((entry) => entry.id)) }
+      ? { baseEntryIds: cmoBaseEntryIds(plan, calendar) }
       : {}),
     first,
     save: (round, strategy, issues, candidateId) =>

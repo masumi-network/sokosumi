@@ -24,6 +24,7 @@ import {
   buildCmoStrategyChangeBrief,
   type CmoStepAnswer,
   answer as callStrategyAnswer,
+  cmoBaseEntryIds,
   cmoCalendarLine,
   cmoChangeCalendar,
   cmoFitStrategy,
@@ -180,6 +181,85 @@ describe("Core's strategy step", () => {
     expect(
       persistedPayloads[1]?.calendar?.map((item) => [item.id, item.status]),
     ).toEqual([["new-dup", "skipped"]]);
+  });
+
+  it("keeps live primary post UUID skips across refused round-1 repairs while still dropping outside, video-copy, and same-turn skips", async () => {
+    const primaryPostUuid = "019a1111-2222-7333-8444-555566667777";
+    const outsidePostUuid = "019a2222-2222-7333-8444-555566667777";
+    const videoCopyPostUuid = "019a3333-2222-7333-8444-555566667777";
+    const baseEntryIds = cmoBaseEntryIds(
+      { calendar: [entry("base-1", "Existing")] },
+      [
+        {
+          entry: {
+            ...entry("base-1", "Existing"),
+            socialPostId: primaryPostUuid,
+          },
+        },
+        {
+          entry: {
+            ...entry(outsidePostUuid, "Outside"),
+            socialPostId: outsidePostUuid,
+          },
+          outside: true,
+        },
+        {
+          entry: {
+            ...entry(videoCopyPostUuid, "Video copy"),
+            socialPostId: videoCopyPostUuid,
+          },
+          videoCopyOf: "base-1",
+        },
+      ],
+    );
+
+    expect(baseEntryIds.has("base-1")).toBe(true);
+    expect(baseEntryIds.has(primaryPostUuid)).toBe(true);
+    expect(baseEntryIds.has(outsidePostUuid)).toBe(false);
+    expect(baseEntryIds.has(videoCopyPostUuid)).toBe(false);
+
+    const payloads: StrategyAnswer[] = [];
+    const end = await cmoRepairLoop({
+      part: "patch",
+      baseEntryIds,
+      first: {
+        strategy: { calendar: [entry("new-dup", "Duplicate")] },
+        toOwner: "Added post.",
+        issues: [],
+      },
+      save: async (round, strategy) => {
+        payloads.push(strategy);
+        return round === 1
+          ? { versionId: null, problems: ["Duplicate entry new-dup"] }
+          : { versionId: "v2", problems: [] };
+      },
+      repair: async () => ({
+        strategy: {
+          calendar: [
+            { ...entry("new-dup", "Duplicate"), status: "skipped" },
+            {
+              ...entry(primaryPostUuid.toUpperCase(), "Cancel live post"),
+              status: "skipped",
+            },
+            {
+              ...entry(outsidePostUuid, "Outside"),
+              status: "skipped",
+            },
+            {
+              ...entry(videoCopyPostUuid, "Copy"),
+              status: "skipped",
+            },
+          ],
+        },
+        toOwner: "Cancelled the live post.",
+        issues: [],
+      }),
+      mayRepair: () => true,
+    });
+    expect(end.state).toBe("saved");
+    expect(
+      payloads[1]?.calendar?.map((item) => [item.id, item.status]),
+    ).toEqual([[primaryPostUuid.toUpperCase(), "skipped"]]);
   });
 
   it("retries answer() once when the model omits answer_strategy, and caps retries cleanly", async () => {
