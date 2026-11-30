@@ -22,10 +22,27 @@ export function nextIdeaSort(
   return { key, ascending: FIRST_CLICK_ASCENDING[key] };
 }
 
-const collator = new Intl.Collator(SEO_RESULT_LOCALE, {
-  numeric: true,
-  sensitivity: "base",
-});
+/**
+ * Keywords sort by the rules of their language when every idea shares one ("ñ" follows "n" in Spanish). Mixed
+ * languages, or a code the runtime does not know, sort by one fixed language, so the order stays consistent.
+ */
+function keywordCollator(ideas: SeoKeywordGroup[]) {
+  const languages = new Set(ideas.map(({ lead }) => lead.languageCode));
+  const [only] = languages;
+  return new Intl.Collator(
+    languages.size === 1 && only && supported(only) ? only : SEO_RESULT_LOCALE,
+    { numeric: true, sensitivity: "base" },
+  );
+}
+
+/** A malformed tag throws a RangeError; it is not a language to sort by. */
+function supported(language: string) {
+  try {
+    return Intl.Collator.supportedLocalesOf(language).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 /** A missing value is `null`, never zero: a genuine 0 is a value and sorts as one. */
 function sortValues(
@@ -60,6 +77,7 @@ export function orderKeywordIdeas(
     priorityFirst(assessmentOf(a), assessmentOf(b)),
   );
   if (!sort) return recommended;
+  const collator = keywordCollator(ideas);
   const direction = sort.ascending ? 1 : -1;
   return recommended.toSorted((a, b) => {
     const left = sortValues(sort.key, a, assessmentOf(a));
