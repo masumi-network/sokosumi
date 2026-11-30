@@ -1276,6 +1276,168 @@ describe("summarizeCandidateChanges & ownerChatAuthorizesCandidate (F4)", () => 
     expect(directOwnerResult).toEqual({ approved: true, costUsd: 0.00001 });
     expect(positiveStub).toHaveBeenCalledTimes(2);
 
+    // Codex #3a: Arithmetic cue ("10% discount") MUST NOT exempt arbitrary ungrounded
+    // prices like $999 from a $19 sheet under 0.99 stub scores; exact derived $17.10 DOES pass!
+    const wholesale999Summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: marketingStrategyPlanSchema.parse({
+        ...basePlan,
+        summary: "Wholesale price: $999/month",
+      }),
+      ops: [],
+      timeZone: "UTC",
+    });
+    const fakeDiscountResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Use the wholesale price from price-list.pdf with a 10% discount.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Wholesale price: $19/month.",
+          },
+        ],
+        candidateSummary: wholesale999Summary,
+      },
+      positiveStub as never,
+    );
+    expect(fakeDiscountResult).toMatchObject({ approved: false, costUsd: 0 });
+    expect(positiveStub).toHaveBeenCalledTimes(2);
+
+    const exactDiscountSummary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: marketingStrategyPlanSchema.parse({
+        ...basePlan,
+        summary: "Wholesale price: $17.10/month",
+      }),
+      ops: [],
+      timeZone: "UTC",
+    });
+    const exactDiscountResult = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage:
+          "Use the wholesale price from price-list.pdf with a 10% discount.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Wholesale price: $19/month.",
+          },
+        ],
+        candidateSummary: exactDiscountSummary,
+      },
+      positiveStub as never,
+    );
+    expect(exactDiscountResult).toEqual({ approved: true, costUsd: 0.00001 });
+    expect(positiveStub).toHaveBeenCalledTimes(3);
+
+    // Codex #3b: Bare "Page 49" MUST NOT ground currency "$49" under 0.99 stub scores.
+    const price49Summary = summarizeCandidateChanges({
+      basePlan,
+      candidatePlan: marketingStrategyPlanSchema.parse({
+        ...basePlan,
+        summary: "Wholesale price: $49/month",
+      }),
+      ops: [],
+      timeZone: "UTC",
+    });
+    const page49Result = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Update our wholesale price from price-list.pdf.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Page 49. Wholesale price is pending.",
+          },
+        ],
+        candidateSummary: price49Summary,
+      },
+      positiveStub as never,
+    );
+    expect(page49Result).toMatchObject({ approved: false, costUsd: 0 });
+    expect(positiveStub).toHaveBeenCalledTimes(3);
+
+    // Codex #4a: Complete named price-list.pdf ($19) + unrelated clipped archive-notes.pdf
+    // MUST allow the matching $19 change through to the verifier.
+    const namedCompletePlusClippedOther = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Use price-list.pdf to update our wholesale price.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Wholesale price: $19/month.",
+          },
+          {
+            tool: "read_file",
+            target: "archive-notes.pdf",
+            content: "Old meeting notes...",
+            truncated: true,
+          },
+        ],
+        candidateSummary: wholesale19Summary,
+      },
+      positiveStub as never,
+    );
+    expect(namedCompletePlusClippedOther).toEqual({
+      approved: true,
+      costUsd: 0.00001,
+    });
+    expect(positiveStub).toHaveBeenCalledTimes(4);
+
+    // Codex #4b: Direct owner-supplied price ("Set the newsletter price to $19")
+    // alongside an unrelated clipped read_email MUST pass through to the verifier.
+    const newsletterDirectWithClippedEmail = await ownerChatAuthorizesCandidate(
+      {
+        ownerMessage: "Set the newsletter price to $19.",
+        sourceExcerpts: [
+          {
+            tool: "read_email",
+            target: "email-inbox-42",
+            content: "Previous thread...",
+            truncated: true,
+          },
+        ],
+        candidateSummary: wholesale19Summary,
+      },
+      positiveStub as never,
+    );
+    expect(newsletterDirectWithClippedEmail).toEqual({
+      approved: true,
+      costUsd: 0.00001,
+    });
+    expect(positiveStub).toHaveBeenCalledTimes(5);
+
+    // Explicitly naming a clipped file STILL blocks even if another unrelated file was complete.
+    const namedClippedAlongsideOtherComplete =
+      await ownerChatAuthorizesCandidate(
+        {
+          ownerMessage: "Update our return guarantee from handbook.md.",
+          sourceExcerpts: [
+            {
+              tool: "read_file",
+              target: "other.md",
+              content: "Unrelated complete doc.",
+            },
+            {
+              tool: "read_file",
+              target: "handbook.md",
+              content: "Standard shipping is 5 days...",
+              truncated: true,
+            },
+          ],
+          candidateSummary: nonNumericSummary,
+        },
+        positiveStub as never,
+      );
+    expect(namedClippedAlongsideOtherComplete).toMatchObject({
+      approved: false,
+      costUsd: 0,
+    });
+    expect(positiveStub).toHaveBeenCalledTimes(5);
+
     // Ungrounded fact check (< 0.80) rejects even when scope match passes (>= 0.80).
     const ungroundedEval = vi.fn(async () => ({
       answers: new Map([

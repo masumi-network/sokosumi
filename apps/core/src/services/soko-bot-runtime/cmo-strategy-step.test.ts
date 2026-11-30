@@ -1372,7 +1372,18 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
           id: "v3-live-newer",
           projectId: "proj-1",
           approvedAt: new Date("2026-11-29T05:00:00.000Z"),
-          plan: {},
+          plan: marketingStrategyPlanSchema.parse({
+            month: "2026-12",
+            summary: "Newer approved plan",
+            goals: ["Grow"],
+            channels: [{ channel: "x", cadence: "weekly" }],
+            pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+            mix: [{ approach: "educational", share: 100, why: "Teach buyers" }],
+            contentLanguage: "English",
+            calendar: [
+              { ...entry("e-live-21", "Day 21 post"), date: "2026-12-21" },
+            ],
+          }),
         })),
         listOutsidePlanPosts: vi.fn(),
       },
@@ -1381,6 +1392,7 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       ownerRequestedChange: true,
       outsidePlanPostsIncomplete: true,
       liveCalendarVersionId: "v3-live-newer",
+      liveCalendarRange: { from: "2026-12-01", to: "2026-12-31" },
     });
     const demotedAnswer = cmoStrategyStepAnswer(demotedBaseEnd, false, true);
     expect(demotedAnswer).toMatchObject({
@@ -1389,10 +1401,72 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     });
     expect(String(demotedAnswer.next)).toContain("list_social_posts");
     expect(String(demotedAnswer.next)).toContain(
-      'read_calendar({ versionId: "v3-live-newer" })',
+      'read_calendar({ versionId: "v3-live-newer", from: "2026-12-01", to: "2026-12-31" })',
     );
+    expect(String(demotedAnswer.next)).toContain("nextCursor");
     expect(String(demotedAnswer.next)).not.toContain(
       'read_calendar({ versionId: "v2-candidate"',
+    );
+
+    // 2b. When outside-post lookup fails/returns incomplete BUT Core reconfirms the SAME
+    // approved base version ("v1-base"), MUST retain clippedEntryIds (never drop to 7-day read!).
+    const sameBaseOutsideFailed = await withOwnerApply(
+      {
+        ...baseEnd,
+        calendarDetailsTruncated: true,
+        clippedEntryIds: ["plan-day-21"],
+      },
+      commonInput,
+      {
+        applyChange: vi.fn(async () => ({
+          applied: false as const,
+          reason: "waits for approval",
+        })),
+        loadSourceExcerpts,
+        loadVersion,
+        loadApprovedVersion: vi.fn(async () => ({
+          id: "v1-base",
+          projectId: "proj-1",
+          approvedAt: new Date("2026-11-28T00:00:00.000Z"),
+          plan: marketingStrategyPlanSchema.parse({
+            month: "2026-12",
+            summary: "Same approved base",
+            goals: ["Grow"],
+            channels: [{ channel: "x", cadence: "weekly" }],
+            pillars: [{ name: "Product", share: 100, why: "Show the product" }],
+            mix: [{ approach: "educational", share: 100, why: "Teach buyers" }],
+            contentLanguage: "English",
+            calendar: [
+              {
+                ...entry("plan-day-21", "Day 21 plan-only"),
+                date: "2026-12-21",
+              },
+            ],
+          }),
+        })),
+        listOutsidePlanPosts: vi.fn(async () => ({
+          items: [],
+          more: 0,
+          incomplete: true as const,
+        })),
+      },
+    );
+    expect(sameBaseOutsideFailed).toMatchObject({
+      outsidePlanPostsIncomplete: true,
+      liveCalendarVersionId: "v1-base",
+    });
+    const sameBaseAnswer = cmoStrategyStepAnswer(
+      sameBaseOutsideFailed,
+      false,
+      true,
+    );
+    expect(sameBaseAnswer).toMatchObject({
+      liveCalendarVersionId: "v1-base",
+      outsidePlanPostsIncomplete: true,
+      clippedEntryIds: ["plan-day-21"],
+    });
+    expect(String(sameBaseAnswer.next)).toContain(
+      'read_calendar({ versionId: "v1-base", ids: clippedEntryIds })',
     );
 
     // 3a. Authorized owner change with no approved month yet (!end.base) and still no live approved strategy:
@@ -1908,13 +1982,15 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
     );
 
     // 2. Refused apply after a subsequent approval replaced "live" with "live-v2":
-    // MUST direct read_calendar to "live-v2" without restricting to stale clippedEntryIds.
+    // MUST direct read_calendar to "live-v2" with an explicit full-month range + cursor guidance
+    // (NEVER bare 7-day default and NEVER stale clippedEntryIds or "proposed").
     const approvalChanged = cmoStrategyStepAnswer(
       {
         state: "saved",
         versionId: "proposed",
         base: { versionId: "live", updatedAt: "2026-11-28T00:00:00.000Z" },
         liveCalendarVersionId: "live-v2",
+        liveCalendarRange: { from: "2026-12-01", to: "2026-12-31" },
         outsidePlanPostsIncomplete: true,
         toOwner: "Updated pricing.",
         fixed: 0,
@@ -1933,12 +2009,40 @@ describe("owner apply gate (G1/G2) and pinned-base saves (O2)", () => {
       calendarDetailsTruncated: true,
     });
     expect(String(approvalChanged.next)).toContain(
-      'read_calendar({ versionId: "live-v2" })',
+      'read_calendar({ versionId: "live-v2", from: "2026-12-01", to: "2026-12-31" })',
     );
+    expect(String(approvalChanged.next)).toContain("nextCursor");
     expect(String(approvalChanged.next)).not.toContain(
       'read_calendar({ versionId: "live-v2", ids: clippedEntryIds })',
     );
     expect(String(approvalChanged.next)).not.toContain(
+      'read_calendar({ versionId: "proposed"',
+    );
+
+    // 2b. Outside lookup incomplete while Core reconfirmed the SAME approved version "live":
+    // MUST retain ids: clippedEntryIds instead of dropping them to a 7-day range read!
+    const sameVersionOutsideIncomplete = cmoStrategyStepAnswer(
+      {
+        state: "saved",
+        versionId: "proposed",
+        base: { versionId: "live", updatedAt: "2026-11-28T00:00:00.000Z" },
+        liveCalendarVersionId: "live",
+        outsidePlanPostsIncomplete: true,
+        toOwner: "Updated pricing.",
+        fixed: 0,
+        left: [],
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "waits for owner approval" },
+        calendarDetailsTruncated: true,
+        clippedEntryIds: ["plan-day-21"],
+      },
+      false,
+      true,
+    );
+    expect(String(sameVersionOutsideIncomplete.next)).toContain(
+      'read_calendar({ versionId: "live", ids: clippedEntryIds })',
+    );
+    expect(String(sameVersionOutsideIncomplete.next)).not.toContain(
       'read_calendar({ versionId: "proposed"',
     );
 

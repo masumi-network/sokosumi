@@ -146,6 +146,8 @@ export type StepEnd =
       base?: { versionId: string; updatedAt: string } | null;
       /** Live approved strategy ID confirmed after apply when known (null if none or unconfirmed). */
       liveCalendarVersionId?: string | null;
+      /** Full-month / period date range covering the live approved strategy's calendar (<= 31 days). */
+      liveCalendarRange?: { from: string; to: string } | null;
       /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
       apply?: CmoApplyOutcome;
       /** True when G1+G2 confirmed a direct owner chat change request on an apply-enabled version. */
@@ -770,6 +772,59 @@ async function calendarChecks(
   return [...language.problems, ...fit.problems];
 }
 
+const ISO_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Full-month / period range (at most 31 days) for `read_calendar` rereads so
+ * follow-up reads never fall back to `read_calendar`'s 7-day default window
+ * and miss plan-only entries later in the month.
+ */
+function calendarMonthRange(
+  plan: unknown,
+): { from: string; to: string } | null {
+  const parsed = parseMarketingPlan(plan);
+  if (!parsed) return null;
+  const dates = parsed.calendar
+    .map((entry) => entry.date)
+    .filter((date): date is string => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort();
+  let monthRange: { from: string; to: string } | null = null;
+  if (parsed.month && /^\d{4}-\d{2}$/.test(parsed.month)) {
+    const [yearStr, monthStr] = parsed.month.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    if (Number.isFinite(year) && Number.isFinite(month)) {
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      monthRange = {
+        from: `${parsed.month}-01`,
+        to: `${parsed.month}-${String(lastDay).padStart(2, "0")}`,
+      };
+    }
+  }
+  if (dates.length > 0) {
+    const first = dates[0]!;
+    const last = dates.at(-1)!;
+    if (monthRange && first >= monthRange.from && last <= monthRange.to) {
+      return monthRange;
+    }
+    const spanDays = Math.round(
+      (Date.parse(last) - Date.parse(first)) / ISO_DAY_MS,
+    );
+    if (spanDays >= 0 && spanDays <= 31) {
+      return { from: first, to: last };
+    }
+  }
+  if (monthRange) return monthRange;
+  if (dates.length > 0) {
+    const first = dates[0]!;
+    const cappedEnd = new Date(Date.parse(first) + 30 * ISO_DAY_MS)
+      .toISOString()
+      .slice(0, 10);
+    return { from: first, to: cappedEnd };
+  }
+  return null;
+}
+
 /** Generate, save and check, then repairs told every problem left: the whole step. */
 async function runStep(context: StepContext): Promise<StepEnd> {
   const { authorized, change } = context;
@@ -874,10 +929,12 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       return repaired;
     },
   });
+  const baseCalendarRange = calendarMonthRange(plan);
   return result.state === "saved"
     ? {
         ...result,
         ...(pinnedBase ? { base: pinnedBase } : {}),
+        ...(baseCalendarRange ? { liveCalendarRange: baseCalendarRange } : {}),
         ...(briefResult?.calendarDetailsTruncated
           ? {
               calendarDetailsTruncated: true as const,
@@ -1292,14 +1349,19 @@ export function cmoStrategyStepAnswer(
         ? null
         : baseVersionId
     : end.apply?.applied && outsideIncomplete
-      ? (end.liveCalendarVersionId ?? null)
+      ? end.liveCalendarVersionId !== undefined
+        ? end.liveCalendarVersionId
+        : null
       : end.versionId;
+  // Only mark approval as changed when the confirmed live approved strategy
+  // actually differs from the version that supplied `clippedEntryIds` (or
+  // could not be confirmed). When outside-post lookup failed but Core
+  // reconfirmed the same approved version, keep `clippedEntryIds` usable!
   const liveApprovalChanged =
-    (isRefusedApply &&
-      (outsideIncomplete ||
-        (liveCalendarVersionId !== null &&
-          liveCalendarVersionId !== baseVersionId))) ||
-    (end.apply?.applied === true && outsideIncomplete);
+    (isRefusedApply && liveCalendarVersionId !== baseVersionId) ||
+    (end.apply?.applied === true &&
+      outsideIncomplete &&
+      liveCalendarVersionId !== end.versionId);
   const canUseClippedEntryIds =
     clippedEntryIds.length > 0 &&
     liveCalendarVersionId !== null &&
@@ -1308,19 +1370,26 @@ export function cmoStrategyStepAnswer(
     ? JSON.stringify(liveCalendarVersionId)
     : null;
   const proposalArg = JSON.stringify(end.versionId);
+  const rangeRereadDirective = (targetVersionArg: string): string => {
+    const range = end.liveCalendarRange;
+    if (range) {
+      return `read_calendar({ versionId: ${targetVersionArg}, from: ${JSON.stringify(range.from)}, to: ${JSON.stringify(range.to)} }) (and follow any returned nextCursor until complete)`;
+    }
+    return `read_calendar({ versionId: ${targetVersionArg}, from: "<period-start>", to: "<period-end>" }) covering the full requested month (up to 31 days per window, because omitting from/to defaults to only 7 days) and following any returned nextCursor until complete`;
+  };
   const readCalendarDirective = versionArg
     ? canUseClippedEntryIds
       ? `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds })`
-      : `read_calendar({ versionId: ${versionArg} })`
+      : rangeRereadDirective(versionArg)
     : null;
   const approvalChangedSuffix =
     liveApprovalChanged && isRefusedApply
       ? versionArg
-        ? ` Another strategy version (${versionArg}) is now the live approved calendar, so inspect that live version with read_calendar({ versionId: ${versionArg} }) rather than treating the unapproved proposal (${proposalArg}) or prior clippedEntryIds as live.`
+        ? ` Another strategy version (${versionArg}) is now the live approved calendar, so inspect that live version across the full requested period with ${rangeRereadDirective(versionArg)} rather than treating the unapproved proposal (${proposalArg}) or prior clippedEntryIds as live.`
         : ` The live approved strategy may have changed since this proposal was drafted, so do not treat the unapproved proposal (${proposalArg}) as the live calendar; check upcoming posts with list_social_posts and inspect the currently approved strategy.`
       : liveApprovalChanged && end.apply?.applied
         ? versionArg
-          ? ` A newer strategy version (${versionArg}) was approved after this change; inspect that live version with read_calendar({ versionId: ${versionArg} }) rather than relying only on ${proposalArg}.`
+          ? ` A newer strategy version (${versionArg}) was approved after this change; inspect that live version with ${rangeRereadDirective(versionArg)} rather than relying only on ${proposalArg}.`
           : " Another strategy approval may have replaced this version; inspect upcoming posts with list_social_posts and verify the currently approved strategy."
         : isRefusedApply && !versionArg
           ? ` No live approved calendar version could be pinned (do not treat the unapproved proposal ${proposalArg} as the live calendar); inspect upcoming posts with get_social_post or list_social_posts.`
@@ -1542,14 +1611,23 @@ export async function withOwnerApply(
         where: { projectId, approvedAt: { not: null } },
         select: { id: true, projectId: true, plan: true, approvedAt: true },
       }));
-  const resolveCurrentApprovedId = async (
+  const resolveCurrentApproved = async (
     projectId: string | undefined,
-  ): Promise<string | null> => {
-    if (!projectId) return null;
+  ): Promise<{
+    liveCalendarVersionId: string | null;
+    liveCalendarRange: { from: string; to: string } | null;
+  }> => {
+    if (!projectId) {
+      return { liveCalendarVersionId: null, liveCalendarRange: null };
+    }
     try {
-      return (await loadApprovedVersion(projectId))?.id ?? null;
+      const live = await loadApprovedVersion(projectId);
+      return {
+        liveCalendarVersionId: live?.id ?? null,
+        liveCalendarRange: live ? calendarMonthRange(live.plan) : null,
+      };
     } catch {
-      return null;
+      return { liveCalendarVersionId: null, liveCalendarRange: null };
     }
   };
   const loadOutside = async (
@@ -1569,10 +1647,12 @@ export async function withOwnerApply(
     outsidePlanPostsMore?: number;
     outsidePlanPostsIncomplete?: true;
     liveCalendarVersionId?: string | null;
+    liveCalendarRange?: { from: string; to: string } | null;
   }> => {
     const excludePlanIds = options.excludePlanIds ?? true;
     const requireApproved = options.requireApproved ?? false;
     let projectId = options.projectId;
+    let targetRange: { from: string; to: string } | null = null;
     const planIds = new Set<string>();
     if (targetStrategyId !== null) {
       let version = knownVersion;
@@ -1583,24 +1663,28 @@ export async function withOwnerApply(
           return {
             outsidePlanPostsIncomplete: true,
             liveCalendarVersionId: null,
+            liveCalendarRange: null,
           };
         }
       }
       projectId = version?.projectId ?? projectId;
       if (!version || (requireApproved && version.approvedAt === null)) {
+        const current = requireApproved
+          ? await resolveCurrentApproved(projectId)
+          : { liveCalendarVersionId: null, liveCalendarRange: null };
         return {
           outsidePlanPostsIncomplete: true,
-          liveCalendarVersionId: requireApproved
-            ? await resolveCurrentApprovedId(projectId)
-            : null,
+          ...current,
         };
       }
+      targetRange = calendarMonthRange(version.plan);
       if (excludePlanIds) {
         const activePlan = parseMarketingPlan(version.plan);
         if (!activePlan) {
           return {
             outsidePlanPostsIncomplete: true,
             liveCalendarVersionId: targetStrategyId,
+            liveCalendarRange: targetRange,
           };
         }
         for (const entry of activePlan.calendar) {
@@ -1612,6 +1696,7 @@ export async function withOwnerApply(
       return {
         outsidePlanPostsIncomplete: true,
         liveCalendarVersionId: null,
+        liveCalendarRange: null,
       };
     }
     try {
@@ -1625,22 +1710,24 @@ export async function withOwnerApply(
       if (outside.incomplete) {
         return {
           outsidePlanPostsIncomplete: true,
-          liveCalendarVersionId: await resolveCurrentApprovedId(projectId),
+          ...(await resolveCurrentApproved(projectId)),
         };
       }
       return {
         liveCalendarVersionId: targetStrategyId,
+        ...(targetRange ? { liveCalendarRange: targetRange } : {}),
         ...(outside.items.length > 0
           ? { outsidePlanPosts: outside.items }
           : {}),
         ...(outside.more > 0 ? { outsidePlanPostsMore: outside.more } : {}),
       };
     } catch {
+      const current = requireApproved
+        ? await resolveCurrentApproved(projectId)
+        : { liveCalendarVersionId: null, liveCalendarRange: null };
       return {
         outsidePlanPostsIncomplete: true,
-        liveCalendarVersionId: requireApproved
-          ? await resolveCurrentApprovedId(projectId)
-          : null,
+        ...current,
       };
     }
   };

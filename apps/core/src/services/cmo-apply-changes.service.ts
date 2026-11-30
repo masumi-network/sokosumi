@@ -31,6 +31,7 @@ import {
   cmoPostDestinationKey,
   commitCmoChangeApply,
   loadBlockedCandidateMonthPosts,
+  loadSameMonthHistoryStrategyIds,
   recordCmoApplyOp,
   runCmoApplyUndoStep,
   setCmoApplyState,
@@ -88,6 +89,7 @@ const WORDED_FIELDS = [
 /** An upcoming post of the approved month, as the change reads it. */
 export interface CmoApplyPost {
   id: string;
+  marketingStrategyId?: string | null;
   status: string;
   provider: string;
   publishedExternalId?: string | null;
@@ -107,6 +109,7 @@ export interface CmoApplyPost {
 
 const APPLY_POST_SELECT = {
   id: true,
+  marketingStrategyId: true,
   status: true,
   provider: true,
   publishedExternalId: true,
@@ -1462,55 +1465,235 @@ export type CmoCandidateChangesSummary = {
   truncated: boolean;
 };
 
-const CONCRETE_FIGURE_RE =
-  /(?:[$€£¥]\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB](?=\b|[^A-Za-z]))?|\b(?:USD|EUR|GBP|CHF|CAD|AUD)\s*\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB])?\b|\b\d[\d,]*(?:\.\d+)?(?:\s*[kKmMbB])?\s*(?:USD|EUR|GBP|CHF|CAD|AUD|dollars?|euros?|pounds?|cents?)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:%|percent\b))/gi;
+const CURRENCY_SYMBOL_TO_CODE: Readonly<Record<string, string>> = {
+  $: "USD",
+  "€": "EUR",
+  "£": "GBP",
+  "¥": "JPY",
+};
 
-const NUMERIC_CORE_RE =
-  /\b(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?/g;
+const CURRENCY_UNIT_TO_CODE: Readonly<Record<string, string>> = {
+  usd: "USD",
+  eur: "EUR",
+  gbp: "GBP",
+  chf: "CHF",
+  cad: "CAD",
+  aud: "AUD",
+  jpy: "JPY",
+  dollar: "USD",
+  dollars: "USD",
+  euro: "EUR",
+  euros: "EUR",
+  pound: "GBP",
+  pounds: "GBP",
+  cent: "CENT",
+  cents: "CENT",
+};
 
-function normalizeFigureCore(text: string): string | null {
-  const match = text.match(
-    /(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?/,
-  );
-  if (!match?.[1]) return null;
-  const numeric = Number(match[1].replaceAll(",", ""));
-  if (!Number.isFinite(numeric)) return null;
-  const canonical = String(numeric);
-  const scale = match[2]?.toLowerCase() ?? "";
-  return scale ? `${canonical}${scale}` : canonical;
-}
+const SYMBOL_CURRENCY_RE =
+  /([$€£¥])\s*(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?/g;
+const CODE_CURRENCY_RE =
+  /\b(USD|EUR|GBP|CHF|CAD|AUD|JPY)\s*(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB])(?=\b|[^A-Za-z]))?\b/gi;
+const SUFFIX_CURRENCY_RE =
+  /\b(\d[\d,]*(?:\.\d+)?)(?:\s*([kKmMbB]))?\s*(USD|EUR|GBP|CHF|CAD|AUD|JPY|dollars?|euros?|pounds?|cents?)\b/gi;
+const PERCENT_FIGURE_RE = /\b(\d[\d,]*(?:\.\d+)?)\s*(?:%|percent\b)/gi;
 
-function extractConcreteFigureCores(text: string): Set<string> {
-  const cores = new Set<string>();
-  for (const match of text.matchAll(CONCRETE_FIGURE_RE)) {
-    const core = normalizeFigureCore(match[0]);
-    if (core) cores.add(core);
+function scaleMultiplier(scale: string | undefined): number {
+  switch (scale?.toLowerCase()) {
+    case "k":
+      return 1_000;
+    case "m":
+      return 1_000_000;
+    case "b":
+      return 1_000_000_000;
+    default:
+      return 1;
   }
-  return cores;
 }
 
-function extractAllNumericCores(text: string): Set<string> {
-  const cores = new Set<string>();
-  for (const match of text.matchAll(NUMERIC_CORE_RE)) {
-    const raw = match[1]?.replaceAll(",", "");
-    if (!raw) continue;
-    const numeric = Number(raw);
-    if (!Number.isFinite(numeric)) continue;
-    const canonical = String(numeric);
-    const scale = match[2]?.toLowerCase() ?? "";
-    cores.add(canonical);
-    if (scale) cores.add(`${canonical}${scale}`);
+function canonicalAmount(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+/**
+ * Extracts unit-tagged concrete factual figures (`currency:<CODE>:<amount>`
+ * and `percent:<amount>`) so currency amounts match ONLY currency-marked
+ * evidence (never bare page/list numbers like `"Page 49"`) and percentages
+ * match ONLY percentage-marked evidence.
+ */
+function extractTypedFactualFigures(text: string): Set<string> {
+  const figures = new Set<string>();
+  const addCurrency = (
+    code: string,
+    rawNum: string,
+    scale: string | undefined,
+  ) => {
+    const base = Number(rawNum.replaceAll(",", ""));
+    if (!Number.isFinite(base)) return;
+    const value = base * scaleMultiplier(scale);
+    if (!Number.isFinite(value)) return;
+    if (code === "CENT") {
+      figures.add(`currency:USD:${canonicalAmount(value / 100)}`);
+      figures.add(`currency:CENT:${canonicalAmount(value)}`);
+      return;
+    }
+    figures.add(`currency:${code}:${canonicalAmount(value)}`);
+  };
+  for (const match of text.matchAll(SYMBOL_CURRENCY_RE)) {
+    const code = CURRENCY_SYMBOL_TO_CODE[match[1] ?? ""];
+    if (code && match[2]) addCurrency(code, match[2], match[3]);
   }
-  return cores;
+  for (const match of text.matchAll(CODE_CURRENCY_RE)) {
+    const code = CURRENCY_UNIT_TO_CODE[(match[1] ?? "").toLowerCase()];
+    if (code && match[2]) addCurrency(code, match[2], match[3]);
+  }
+  for (const match of text.matchAll(SUFFIX_CURRENCY_RE)) {
+    const code = CURRENCY_UNIT_TO_CODE[(match[3] ?? "").toLowerCase()];
+    if (code && match[1]) addCurrency(code, match[1], match[2]);
+  }
+  for (const match of text.matchAll(PERCENT_FIGURE_RE)) {
+    const value = Number((match[1] ?? "").replaceAll(",", ""));
+    if (!Number.isFinite(value)) continue;
+    figures.add(`percent:${canonicalAmount(value)}`);
+  }
+  return figures;
 }
 
-function diffFigureCores(fromText: string, toText: string): string[] {
-  const fromCores = extractConcreteFigureCores(fromText);
+function diffTypedFigures(fromText: string, toText: string): string[] {
+  const fromFigures = extractTypedFactualFigures(fromText);
   const added: string[] = [];
-  for (const core of extractConcreteFigureCores(toText)) {
-    if (!fromCores.has(core)) added.push(core);
+  for (const token of extractTypedFactualFigures(toText)) {
+    if (!fromFigures.has(token)) added.push(token);
   }
   return added;
+}
+
+function extractBaseFiguresFromSummary(
+  summary: CmoCandidateChangesSummary,
+): Set<string> {
+  const found = new Set<string>();
+  for (const diff of Object.values(summary.strategyFieldUpdates)) {
+    for (const token of extractTypedFactualFigures(diff.from)) {
+      found.add(token);
+    }
+  }
+  for (const item of [
+    ...summary.calendarChanges.modified,
+    ...summary.postOps,
+  ]) {
+    const bracketStart = item.indexOf("[");
+    const body =
+      bracketStart >= 0
+        ? item.slice(bracketStart + 1, item.lastIndexOf("]"))
+        : item;
+    if (!body.includes(" -> ")) continue;
+    for (const clause of body.split("; ")) {
+      const arrow = clause.indexOf(" -> ");
+      if (arrow < 0) continue;
+      for (const token of extractTypedFactualFigures(clause.slice(0, arrow))) {
+        found.add(token);
+      }
+    }
+  }
+  return found;
+}
+
+function parseCurrencyToken(
+  token: string,
+): { code: string; amount: number } | null {
+  if (!token.startsWith("currency:")) return null;
+  const [, code, raw] = token.split(":");
+  if (!code || !raw) return null;
+  const amount = Number(raw);
+  return Number.isFinite(amount) ? { code, amount } : null;
+}
+
+function parsePercentToken(token: string): number | null {
+  if (!token.startsWith("percent:")) return null;
+  const value = Number(token.slice("percent:".length));
+  return Number.isFinite(value) ? value : null;
+}
+
+function matchesRoundedAmount(candidate: number, derived: number): boolean {
+  if (!Number.isFinite(derived) || derived < 0) return false;
+  const cents = Math.round(derived * 100) / 100;
+  return (
+    Math.abs(candidate - derived) <= 0.005 ||
+    Math.abs(candidate - cents) <= 0.005 ||
+    candidate === Math.round(derived) ||
+    candidate === Math.floor(derived) ||
+    candidate === Math.ceil(derived)
+  );
+}
+
+/**
+ * Verifies a derived currency figure ONLY when it equals an exact arithmetic
+ * result (percentage discount/markup, currency delta, or double/half/triple)
+ * computed from actual typed operands present in the trusted evidence and
+ * replaced base values — never granting a blanket arithmetic exemption.
+ */
+function isDerivedCurrencyFigure(input: {
+  token: string;
+  ownerMessage: string;
+  trustedFigures: ReadonlySet<string>;
+  baseFigures: ReadonlySet<string>;
+}): boolean {
+  if (!RELATIVE_MATH_CUE_RE.test(input.ownerMessage)) return false;
+  const target = parseCurrencyToken(input.token);
+  if (!target) return false;
+  const baseAmounts: number[] = [];
+  const deltaAmounts: number[] = [];
+  const percents: number[] = [];
+  for (const fig of new Set([...input.trustedFigures, ...input.baseFigures])) {
+    const cur = parseCurrencyToken(fig);
+    if (cur && cur.code === target.code) baseAmounts.push(cur.amount);
+  }
+  for (const fig of input.trustedFigures) {
+    const cur = parseCurrencyToken(fig);
+    if (cur && cur.code === target.code) deltaAmounts.push(cur.amount);
+    const pct = parsePercentToken(fig);
+    if (pct !== null && pct > 0) percents.push(pct);
+  }
+  for (const base of baseAmounts) {
+    for (const pct of percents) {
+      if (
+        pct <= 100 &&
+        matchesRoundedAmount(target.amount, base * (1 - pct / 100))
+      ) {
+        return true;
+      }
+      if (matchesRoundedAmount(target.amount, base * (1 + pct / 100))) {
+        return true;
+      }
+    }
+    for (const delta of deltaAmounts) {
+      if (base > delta && matchesRoundedAmount(target.amount, base - delta)) {
+        return true;
+      }
+      if (matchesRoundedAmount(target.amount, base + delta)) {
+        return true;
+      }
+    }
+    if (
+      /\bdouble\b/i.test(input.ownerMessage) &&
+      matchesRoundedAmount(target.amount, base * 2)
+    ) {
+      return true;
+    }
+    if (
+      /\b(?:half|halve)\b/i.test(input.ownerMessage) &&
+      matchesRoundedAmount(target.amount, base / 2)
+    ) {
+      return true;
+    }
+    if (
+      /\btriple\b/i.test(input.ownerMessage) &&
+      matchesRoundedAmount(target.amount, base * 3)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function fallbackNewFactualFigures(
@@ -1518,13 +1701,13 @@ function fallbackNewFactualFigures(
 ): string[] {
   const found = new Set<string>();
   for (const diff of Object.values(summary.strategyFieldUpdates)) {
-    for (const core of diffFigureCores(diff.from, diff.to)) {
-      found.add(core);
+    for (const token of diffTypedFigures(diff.from, diff.to)) {
+      found.add(token);
     }
   }
   for (const item of summary.calendarChanges.added) {
-    for (const core of extractConcreteFigureCores(item)) {
-      found.add(core);
+    for (const token of extractTypedFactualFigures(item)) {
+      found.add(token);
     }
   }
   const collectDiffStrings = (items: readonly string[]) => {
@@ -1540,13 +1723,13 @@ function fallbackNewFactualFigures(
           if (arrow < 0) continue;
           const lhs = clause.slice(0, arrow);
           const rhs = clause.slice(arrow + 4);
-          for (const core of diffFigureCores(lhs, rhs)) {
-            found.add(core);
+          for (const token of diffTypedFigures(lhs, rhs)) {
+            found.add(token);
           }
         }
       } else {
-        for (const core of extractConcreteFigureCores(body)) {
-          found.add(core);
+        for (const token of extractTypedFactualFigures(body)) {
+          found.add(token);
         }
       }
     }
@@ -1554,8 +1737,8 @@ function fallbackNewFactualFigures(
   collectDiffStrings(summary.calendarChanges.modified);
   collectDiffStrings(summary.postOps);
   for (const line of summary.declaredChanges) {
-    for (const core of extractConcreteFigureCores(line)) {
-      found.add(core);
+    for (const token of extractTypedFactualFigures(line)) {
+      found.add(token);
     }
   }
   return [...found].sort();
@@ -1644,7 +1827,7 @@ export function summarizeCandidateChanges(input: {
   const modified: string[] = [];
   const label = (entry: CmoCalendarEntry) =>
     `${entry.id} (${entry.channel}/${entry.format} ${entry.date}${entry.time ? ` ${entry.time}` : ""}): "${entry.title}"`;
-  const baseAllFigures = extractConcreteFigureCores(
+  const baseAllFigures = extractTypedFactualFigures(
     JSON.stringify(input.basePlan),
   );
   const newFactualFiguresSet = new Set<string>();
@@ -1658,20 +1841,20 @@ export function summarizeCandidateChanges(input: {
     }
     if (JSON.stringify(old) !== JSON.stringify(next)) {
       modified.push(`${label(next)} [${formatEntryDiffs(old, next, state)}]`);
-      for (const core of diffFigureCores(
+      for (const token of diffTypedFigures(
         JSON.stringify(old),
         JSON.stringify(next),
       )) {
-        newFactualFiguresSet.add(core);
+        newFactualFiguresSet.add(token);
       }
     }
   }
   for (const [id, next] of nextById) {
     if (!baseById.has(id) && next.status !== "skipped") {
       added.push(`${label(next)} [${formatEntrySnapshot(next, state)}]`);
-      for (const core of extractConcreteFigureCores(JSON.stringify(next))) {
-        if (!baseAllFigures.has(core)) {
-          newFactualFiguresSet.add(core);
+      for (const token of extractTypedFactualFigures(JSON.stringify(next))) {
+        if (!baseAllFigures.has(token)) {
+          newFactualFiguresSet.add(token);
         }
       }
     }
@@ -1698,8 +1881,8 @@ export function summarizeCandidateChanges(input: {
           (input.candidatePlan as Record<string, unknown>)[key],
           state,
         );
-        for (const core of diffFigureCores(from, to)) {
-          newFactualFiguresSet.add(core);
+        for (const token of diffTypedFigures(from, to)) {
+          newFactualFiguresSet.add(token);
         }
         return [key, { from, to }];
       }),
@@ -1738,9 +1921,9 @@ export function summarizeCandidateChanges(input: {
   });
   const declared = input.candidatePlan.changes ?? [];
   for (const line of declared) {
-    for (const core of extractConcreteFigureCores(line)) {
-      if (!baseAllFigures.has(core)) {
-        newFactualFiguresSet.add(core);
+    for (const token of extractTypedFactualFigures(line)) {
+      if (!baseAllFigures.has(token)) {
+        newFactualFiguresSet.add(token);
       }
     }
   }
@@ -1798,6 +1981,68 @@ async function loadEditableVideoCopies(
     orderBy: [{ id: "asc" }],
     select: APPLY_POST_SELECT,
   });
+}
+
+async function loadActionableBasePosts(input: {
+  projectId: string;
+  baseVersionId: string;
+  candidateId: string;
+  targetMonth?: string;
+  sameMonth: boolean;
+  now: Date;
+}): Promise<CmoApplyPost[]> {
+  if (!input.sameMonth) return [];
+  const basePosts = await prisma.socialPost.findMany({
+    where: {
+      marketingStrategyId: input.baseVersionId,
+      status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      leaseToken: null,
+      OR: [{ scheduledAt: null }, { scheduledAt: { gte: input.now } }],
+    },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+    select: APPLY_POST_SELECT,
+  });
+  const { actionablePriorIds } = await loadSameMonthHistoryStrategyIds(prisma, {
+    projectId: input.projectId,
+    baseVersionId: input.baseVersionId,
+    candidateId: input.candidateId,
+    targetMonth: input.targetMonth,
+    sameMonth: true,
+  });
+  if (actionablePriorIds.size === 0) return basePosts;
+  // Recover active retries left on a superseded same-month strategy (for
+  // example a post that was PUBLISHING during A -> B and returned to SCHEDULED
+  // on A) so C can cancel, rewrite, move, or swap it cleanly by real ID/revision.
+  const priorRetries = await prisma.socialPost.findMany({
+    where: {
+      projectId: input.projectId,
+      marketingStrategyId: { in: [...actionablePriorIds] },
+      status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      leaseToken: null,
+    },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+    select: APPLY_POST_SELECT,
+  });
+  const seen = new Set(basePosts.map((post) => post.id));
+  const combined = [...basePosts];
+  for (const row of priorRetries) {
+    if (seen.has(row.id)) continue;
+    const planning = planningOf(row);
+    // Ignore orphaned apply-create drafts from unapplied candidate versions.
+    if (row.status === "DRAFT" && planning?.applyCreateOpId) continue;
+    // Scheduled retries remain actionable even if their original scheduledAt
+    // passed moments ago while retrying; non-scheduled rows must still be upcoming.
+    if (
+      row.status !== "SCHEDULED" &&
+      row.scheduledAt &&
+      row.scheduledAt < input.now
+    ) {
+      continue;
+    }
+    seen.add(row.id);
+    combined.push(row);
+  }
+  return combined;
 }
 
 async function loadBlockedBasePosts(input: {
@@ -1895,18 +2140,14 @@ export async function applyCmoChange(input: {
   let verifiedFlaggedQuoteRevisions: Map<string, Map<string, number>> | null =
     null;
   if (input.ownerAuthorization) {
-    const previewPosts = sameMonth
-      ? await prisma.socialPost.findMany({
-          where: {
-            marketingStrategyId: base.id,
-            status: { in: [...UNPUBLISHED_POST_STATUSES] },
-            leaseToken: null,
-            OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
-          },
-          orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-          select: APPLY_POST_SELECT,
-        })
-      : [];
+    const previewPosts = await loadActionableBasePosts({
+      projectId: candidate.projectId,
+      baseVersionId: base.id,
+      candidateId: input.candidateId,
+      targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
+      sameMonth,
+      now,
+    });
     const previewBlocked = await loadBlockedBasePosts({
       projectId: candidate.projectId,
       baseVersionId: base.id,
@@ -1936,7 +2177,7 @@ export async function applyCmoChange(input: {
     for (const previewOp of previewOps) {
       if (previewOp.kind === "update") {
         const copies = await loadEditableVideoCopies(
-          base.id,
+          previewOp.post.marketingStrategyId ?? base.id,
           previewOp.entryId,
         );
         const copyMap = new Map(
@@ -2044,18 +2285,14 @@ export async function applyCmoChange(input: {
     organizationId: workspace.organizationId,
     userId: input.userId,
   };
-  const posts = sameMonth
-    ? await prisma.socialPost.findMany({
-        where: {
-          marketingStrategyId: base.id,
-          status: { in: [...UNPUBLISHED_POST_STATUSES] },
-          leaseToken: null,
-          OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
-        },
-        orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-        select: APPLY_POST_SELECT,
-      })
-    : [];
+  const posts = await loadActionableBasePosts({
+    projectId: candidate.projectId,
+    baseVersionId: base.id,
+    candidateId: input.candidateId,
+    targetMonth: nextPlan.month ?? (sameMonth ? basePlan.month : undefined),
+    sameMonth,
+    now,
+  });
   const blocked = await loadBlockedBasePosts({
     projectId: candidate.projectId,
     baseVersionId: base.id,
@@ -2116,7 +2353,10 @@ export async function applyCmoChange(input: {
     }
     for (const planned of ops) {
       if (planned.kind === "update") {
-        const copies = await loadEditableVideoCopies(base.id, planned.entryId);
+        const copies = await loadEditableVideoCopies(
+          planned.post.marketingStrategyId ?? base.id,
+          planned.entryId,
+        );
         const actualCopies = new Map(
           copies.map((copy) => [copy.id, copy.revision] as const),
         );
@@ -2246,9 +2486,12 @@ export async function applyCmoChange(input: {
           : undefined;
       const copyRows =
         op.kind === "update"
-          ? (await loadEditableVideoCopies(base.id, op.entryId)).filter(
-              (copy) => pinnedCopies?.has(copy.id) ?? false,
-            )
+          ? (
+              await loadEditableVideoCopies(
+                op.post.marketingStrategyId ?? base.id,
+                op.entryId,
+              )
+            ).filter((copy) => pinnedCopies?.has(copy.id) ?? false)
           : [];
       const copyPriors = copyRows.map(copyPriorOf);
       const expectedCopyRevisions =
@@ -2747,13 +2990,18 @@ const INCOMPLETE_SOURCE_CUES: Readonly<Record<string, RegExp>> = {
   workspace_read:
     /\b(?:file|sheet|doc|document|pdf|guide|handbook|deck|spec|attachment|attached|workspace|catalog|catalogue|price\s+list|price\s+sheet)\b/i,
   web_fetch:
-    /https?:\/\/|\b(?:url|link|page|site|website|article|blog|landing\s+page|video|youtube|web)\b/i,
-  read_email: /\b(?:email|e-mail|inbox|mail|newsletter)\b/i,
-  search_inbox: /\b(?:email|e-mail|inbox|mail|newsletter)\b/i,
-  read_table: /\b(?:table|spreadsheet|csv|sheet|rows?|columns?)\b/i,
-  read_social_profile: /\b(?:profile|bio|handle|social\s+account)\b/i,
-  get_task_status: /\b(?:task|job|result|output|deliverable|report)\b/i,
-  preview_result: /\b(?:task|job|result|output|deliverable|report)\b/i,
+    /https?:\/\/|\b(?:url|link|webpage|website|landing\s+page)\b|\b(?:from|on|in|check|read|use)\s+(?:the\s+|our\s+)?(?:site|page)\b/i,
+  read_email:
+    /\b(?:inbox|e-mail)\b|\b(?:from|in|check|read|use)\s+(?:the\s+|my\s+|that\s+)?(?:email|mail)\b/i,
+  search_inbox:
+    /\b(?:inbox|e-mail)\b|\b(?:from|in|check|read|use)\s+(?:the\s+|my\s+|that\s+)?(?:email|mail)\b/i,
+  read_table: /\b(?:table|spreadsheet|csv|sheet)\b/i,
+  read_social_profile:
+    /\b(?:from|on|in|check|read|use)\s+(?:the\s+|my\s+|our\s+)?(?:profile|bio)\b/i,
+  get_task_status:
+    /\b(?:from|in|check|read|use)\s+(?:the\s+|that\s+)?(?:task|job|deliverable)\b/i,
+  preview_result:
+    /\b(?:from|in|check|read|use)\s+(?:the\s+|that\s+)?(?:task|job|result|deliverable)\b/i,
 };
 
 function targetTokensForOwnerMatch(target: string | undefined): string[] {
@@ -2773,22 +3021,56 @@ function targetTokensForOwnerMatch(target: string | undefined): string[] {
   return [...tokens].filter((token) => token.length >= 4);
 }
 
+function ownerMatchesSourceTarget(
+  target: string | undefined,
+  ownerMessage: string,
+): boolean {
+  const lowerOwner = ownerMessage.toLowerCase();
+  for (const token of targetTokensForOwnerMatch(target)) {
+    if (lowerOwner.includes(token)) return true;
+  }
+  return false;
+}
+
 function ownerReferencesExternalSource(ownerMessage: string): boolean {
   return Object.values(INCOMPLETE_SOURCE_CUES).some((cue) =>
     cue.test(ownerMessage),
   );
 }
 
-function isReferencedIncompleteSource(
-  source: { tool: string; target?: string },
-  ownerMessage: string,
-): boolean {
-  const lowerOwner = ownerMessage.toLowerCase();
-  for (const token of targetTokensForOwnerMatch(source.target)) {
-    if (lowerOwner.includes(token)) return true;
+function hasBlockingIncompleteSource(input: {
+  incompleteSources: readonly { tool: string; target?: string }[];
+  completeSources: readonly CmoSourceReadExcerpt[];
+  ownerMessage: string;
+  allNewFiguresDirectlyStated: boolean;
+}): boolean {
+  if (input.incompleteSources.length === 0) return false;
+  const hasNamedCompleteSource = input.completeSources.some((source) =>
+    ownerMatchesSourceTarget(source.target, input.ownerMessage),
+  );
+  const completeTools = new Set(
+    input.completeSources.map((source) => source.tool),
+  );
+  for (const incomplete of input.incompleteSources) {
+    // 1. Owner explicitly named this exact truncated source (e.g. `handbook.md`):
+    //    fail closed unless every changed figure was stated directly by the owner.
+    if (ownerMatchesSourceTarget(incomplete.target, input.ownerMessage)) {
+      if (!input.allNewFiguresDirectlyStated) return true;
+      continue;
+    }
+    // 2. Generic tool-category cue (e.g. "from the attached price sheet"):
+    //    only block when the owner neither stated the changed figures directly
+    //    nor relied on a complete source matching that tool or named target.
+    if (
+      !input.allNewFiguresDirectlyStated &&
+      !hasNamedCompleteSource &&
+      !completeTools.has(incomplete.tool) &&
+      INCOMPLETE_SOURCE_CUES[incomplete.tool]?.test(input.ownerMessage)
+    ) {
+      return true;
+    }
   }
-  const cue = INCOMPLETE_SOURCE_CUES[source.tool];
-  return cue ? cue.test(ownerMessage) : false;
+  return false;
 }
 
 const CANDIDATE_AUTH_QUESTIONS = {
@@ -2929,43 +3211,52 @@ export async function ownerChatAuthorizesCandidate(
     });
   }
   // Deterministic fail-closed grounding guard:
-  // 1) Never approve a candidate when a source referenced by the owner's
-  //    request was clipped/incomplete without a subsequent complete read.
-  // 2) Never approve newly introduced concrete prices/percentages that are
-  //    absent from the owner's message, previous assistant reply, and all
-  //    complete (non-truncated) source receipts — regardless of clipped text.
-  if (
-    incompleteSources.some((source) =>
-      isReferencedIncompleteSource(source, ownerMessage),
-    )
-  ) {
-    return {
-      approved: false,
-      costUsd: 0,
-      reason:
-        "could not verify that the candidate's facts or prices match a complete referenced source because the source read was incomplete; it waits for their approval",
-    };
-  }
+  // 1) Never approve newly introduced concrete currency/percentage figures
+  //    that are absent (with matching unit) from the owner's message, previous
+  //    assistant reply, complete (non-truncated) source receipts, or verified
+  //    arithmetic derived from actual typed operands therein.
+  // 2) Never approve a candidate when a specific source the owner actually
+  //    relied on was clipped/incomplete without a complete replacement read.
   const newFigures =
     input.candidateSummary.newFactualFigures ??
     fallbackNewFactualFigures(input.candidateSummary);
-  const requiresCompleteReceipt =
-    incompleteSources.length > 0 || ownerReferencesExternalSource(ownerMessage);
-  if (requiresCompleteReceipt && newFigures.length > 0) {
-    const trustedCorpus = [
+  const directOwnerFigures = extractTypedFactualFigures(
+    [ownerMessage, previousAssistantReply ?? ""].join("\n"),
+  );
+  const trustedFigures = extractTypedFactualFigures(
+    [
       ownerMessage,
       previousAssistantReply ?? "",
       ...completeSources.map((source) => source.content),
-    ].join("\n");
-    const trustedCores = extractAllNumericCores(trustedCorpus);
-    const allowRelativeArithmetic =
-      incompleteSources.length === 0 &&
-      extractConcreteFigureCores(ownerMessage).size > 0 &&
-      RELATIVE_MATH_CUE_RE.test(ownerMessage);
-    if (
-      !allowRelativeArithmetic &&
-      newFigures.some((core) => !trustedCores.has(core))
-    ) {
+    ].join("\n"),
+  );
+  const baseFigures = extractBaseFiguresFromSummary(input.candidateSummary);
+  const allNewFiguresDirectlyStated =
+    newFigures.length > 0 &&
+    newFigures.every(
+      (fig) =>
+        directOwnerFigures.has(fig) ||
+        isDerivedCurrencyFigure({
+          token: fig,
+          ownerMessage,
+          trustedFigures: directOwnerFigures,
+          baseFigures,
+        }),
+    );
+  const requiresCompleteReceipt =
+    incompleteSources.length > 0 || ownerReferencesExternalSource(ownerMessage);
+  if (requiresCompleteReceipt && newFigures.length > 0) {
+    const hasUngroundedFigure = newFigures.some(
+      (fig) =>
+        !trustedFigures.has(fig) &&
+        !isDerivedCurrencyFigure({
+          token: fig,
+          ownerMessage,
+          trustedFigures,
+          baseFigures,
+        }),
+    );
+    if (hasUngroundedFigure) {
       return {
         approved: false,
         costUsd: 0,
@@ -2973,6 +3264,21 @@ export async function ownerChatAuthorizesCandidate(
           "could not verify that the candidate's facts or prices match the owner's request or a complete referenced source; it waits for their approval",
       };
     }
+  }
+  if (
+    hasBlockingIncompleteSource({
+      incompleteSources,
+      completeSources,
+      ownerMessage,
+      allNewFiguresDirectlyStated,
+    })
+  ) {
+    return {
+      approved: false,
+      costUsd: 0,
+      reason:
+        "could not verify that the candidate's facts or prices match a complete referenced source because the source read was incomplete; it waits for their approval",
+    };
   }
   const sanitizedExcerpts = [...completeSources, ...incompleteSources];
   try {

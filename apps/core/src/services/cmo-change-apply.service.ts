@@ -77,18 +77,11 @@ export function cmoPostDestinationKey(
 }
 
 /**
- * Single unified conflict/delivery lookup shared across planning, draft
- * insertion, and apply commit:
- * - On `sameMonth`, base strategy unpublished mains block by `entryId`, and
- *   base settled/failed/copy rows plus same-month history `PUBLISHED` /
- *   `PUBLISHING` / `SCHEDULED` rows block by destination key.
- * - Across months (`!sameMonth`), any earlier strategy matching `targetMonth`
- *   (e.g. returning to a previous month) OR any other strategy holding a
- *   `PUBLISHED` / `PUBLISHING` / `SCHEDULED` row whose local delivery/schedule
- *   date falls in `targetMonth` (e.g. rolling 31-day calendar) still blocks
- *   duplicates by destination key, while previous-month drafts stay behind.
+ * Resolves the same-month / target-month strategy history IDs for a project
+ * (walking `applyLog.baseVersionId` ancestors within the same month and
+ * matching strategies sharing `targetMonth`, excluding `candidateId`).
  */
-export async function loadBlockedCandidateMonthPosts(
+export async function loadSameMonthHistoryStrategyIds(
   tx: Prisma.TransactionClient,
   input: {
     projectId: string;
@@ -96,14 +89,12 @@ export async function loadBlockedCandidateMonthPosts(
     candidateId: string;
     targetMonth?: string;
     sameMonth: boolean;
-    timeZone: string;
   },
 ): Promise<{
-  unpublishedEntryIds: Set<string>;
-  destinationKeys: Set<string>;
+  historyIds: Set<string>;
+  actionablePriorIds: Set<string>;
+  targetMonth: string | undefined;
 }> {
-  const unpublishedEntryIds = new Set<string>();
-  const destinationKeys = new Set<string>();
   const strategies = await tx.marketingStrategy.findMany({
     where: { projectId: input.projectId },
     select: { id: true, plan: true },
@@ -118,6 +109,7 @@ export async function loadBlockedCandidateMonthPosts(
     (input.sameMonth ? planById.get(input.baseVersionId)?.month : undefined);
 
   const historyIds = new Set<string>();
+  const ancestorIds = new Set<string>();
   if (input.sameMonth) {
     historyIds.add(input.baseVersionId);
     let currentId: string | undefined = input.baseVersionId;
@@ -140,6 +132,7 @@ export async function loadBlockedCandidateMonthPosts(
         break;
       }
       historyIds.add(parentId);
+      ancestorIds.add(parentId);
       currentId = parentId;
     }
   }
@@ -151,6 +144,61 @@ export async function loadBlockedCandidateMonthPosts(
       }
     }
   }
+  // Actionable prior-strategy rows exclude unapplied/abandoned candidate logs
+  // while preserving every same-month ancestor and previously approved version.
+  const actionablePriorIds = new Set<string>();
+  if (input.sameMonth) {
+    for (const id of historyIds) {
+      if (id === input.baseVersionId || id === input.candidateId) continue;
+      const applyState = planById.get(id)?.applyLog?.state;
+      if (
+        !ancestorIds.has(id) &&
+        (applyState === "applying" ||
+          applyState === "undoing" ||
+          applyState === "undone")
+      ) {
+        continue;
+      }
+      actionablePriorIds.add(id);
+    }
+  }
+  return { historyIds, actionablePriorIds, targetMonth };
+}
+
+/**
+ * Single unified conflict/delivery lookup shared across planning, draft
+ * insertion, and apply commit:
+ * - On `sameMonth`, base strategy unpublished mains block by `entryId`, and
+ *   base settled/failed/copy rows plus same-month history `PUBLISHED` /
+ *   `PUBLISHING` / `SCHEDULED` rows block by destination key.
+ * - Across months (`!sameMonth`), any earlier strategy matching `targetMonth`
+ *   (e.g. returning to a previous month) OR any other strategy holding a
+ *   `PUBLISHED` / `PUBLISHING` / `SCHEDULED` row whose intended occurrence
+ *   (`planning.date` or `scheduledAt` in project timezone) falls in
+ *   `targetMonth` (e.g. rolling 31-day calendar) still blocks duplicates by
+ *   destination key, while a late-published previous-month post (scheduled
+ *   April 30 23:59, published May 1 00:00:15) stays in its intended month.
+ */
+export async function loadBlockedCandidateMonthPosts(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    baseVersionId: string;
+    candidateId: string;
+    targetMonth?: string;
+    sameMonth: boolean;
+    timeZone: string;
+  },
+): Promise<{
+  unpublishedEntryIds: Set<string>;
+  destinationKeys: Set<string>;
+}> {
+  const unpublishedEntryIds = new Set<string>();
+  const destinationKeys = new Set<string>();
+  const { historyIds, targetMonth } = await loadSameMonthHistoryStrategyIds(
+    tx,
+    input,
+  );
 
   const unpublishedStatuses = UNPUBLISHED_POST_STATUSES as readonly string[];
   const protectedStatuses =
@@ -211,13 +259,27 @@ export async function loadBlockedCandidateMonthPosts(
     for (const row of crossMonthRows) {
       const planning = socialPostPlanningSchema.safeParse(row.planning).data;
       if (!planning) continue;
-      const effectiveAt = row.publishedAt ?? row.scheduledAt;
-      if (!effectiveAt) continue;
-      const localMonth = toLocalDateKey(effectiveAt, input.timeZone).slice(
-        0,
-        7,
-      );
-      if (localMonth !== targetMonth) continue;
+      // Establish month membership from the intended occurrence (planning.date
+      // when stored on JSON, or scheduledAt in project timezone), NOT
+      // publishedAt first, so a late delivery crossing midnight into the next
+      // month (e.g. April 30 23:59 -> May 1 00:00:15) stays in its intended
+      // month instead of erasing next month's recurrence.
+      const rawPlanningDate =
+        row.planning && typeof row.planning === "object"
+          ? (row.planning as { date?: unknown }).date
+          : undefined;
+      const intendedDate =
+        typeof rawPlanningDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(rawPlanningDate)
+          ? rawPlanningDate
+          : null;
+      const fallbackAt = row.scheduledAt ?? row.publishedAt;
+      const localMonth = intendedDate
+        ? intendedDate.slice(0, 7)
+        : fallbackAt
+          ? toLocalDateKey(fallbackAt, input.timeZone).slice(0, 7)
+          : null;
+      if (!localMonth || localMonth !== targetMonth) continue;
       destinationKeys.add(
         cmoPostDestinationKey(
           planning.id,
@@ -626,7 +688,8 @@ export async function commitCmoChangeApply(input: {
       { approvedAt: now, approvedByUserId: input.approverUserId },
     );
     // A previous month's drafts and files belong to that previous month; only
-    // same-month edits carry the base strategy's unpublished posts and files.
+    // same-month edits carry the base strategy's unpublished posts and files
+    // (plus any recovered same-month retry rows edited or kept active).
     if (sameMonth) {
       await tx.socialPost.updateMany({
         where: {
@@ -635,6 +698,61 @@ export async function commitCmoChangeApply(input: {
         },
         data: { marketingStrategyId: input.candidateId },
       });
+      const { actionablePriorIds } = await loadSameMonthHistoryStrategyIds(tx, {
+        projectId: candidate.projectId,
+        baseVersionId: log.baseVersionId,
+        candidateId: input.candidateId,
+        targetMonth: candidate.plan.month ?? fresh.plan?.month,
+        sameMonth: true,
+      });
+      if (actionablePriorIds.size > 0) {
+        const priorIds = [...actionablePriorIds];
+        const touchedIds = log.ops
+          .filter((op) => op.state === "done" && op.postId)
+          .map((op) => op.postId as string);
+        if (touchedIds.length > 0) {
+          await tx.socialPost.updateMany({
+            where: {
+              id: { in: touchedIds },
+              marketingStrategyId: { in: priorIds },
+              status: { in: [...UNPUBLISHED_POST_STATUSES] },
+            },
+            data: { marketingStrategyId: input.candidateId },
+          });
+        }
+        const activeEntryIds = new Set(
+          candidate.plan.calendar
+            .filter((entry) => entry.status !== "skipped")
+            .map((entry) => entry.id),
+        );
+        if (activeEntryIds.size > 0) {
+          const retryRows = await tx.socialPost.findMany({
+            where: {
+              projectId: candidate.projectId,
+              marketingStrategyId: { in: priorIds },
+              status: "SCHEDULED",
+              leaseToken: null,
+            },
+            select: { id: true, planning: true },
+          });
+          const retryIdsToTransfer = retryRows
+            .filter((row) => {
+              const p = socialPostPlanningSchema.safeParse(row.planning).data;
+              return Boolean(p && activeEntryIds.has(p.videoOf ?? p.id));
+            })
+            .map((row) => row.id);
+          if (retryIdsToTransfer.length > 0) {
+            await tx.socialPost.updateMany({
+              where: {
+                id: { in: retryIdsToTransfer },
+                marketingStrategyId: { in: priorIds },
+                status: "SCHEDULED",
+              },
+              data: { marketingStrategyId: input.candidateId },
+            });
+          }
+        }
+      }
       const entries = candidate.plan.calendar.map((entry) => entry.id);
       const files = await tx.marketingStrategyFile.findMany({
         where: {

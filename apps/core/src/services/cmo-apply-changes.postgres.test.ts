@@ -11223,14 +11223,24 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
         provider: "x",
         planning: { path: ["id"], equals: "price" },
       },
-      select: { id: true, status: true, marketingStrategyId: true },
+      select: {
+        id: true,
+        status: true,
+        marketingStrategyId: true,
+        planning: true,
+      },
     });
+    // C rewrote the archived SCHEDULED retry in place (zero duplicates, updated to DRAFT
+    // with C's new $39 brief, and re-attached to C!).
     expect(retryPricePosts).toHaveLength(1);
     expect(retryPricePosts[0]).toMatchObject({
       id: worldRetry.posts.price.id,
-      status: "SCHEDULED",
-      marketingStrategyId: worldRetry.baseId,
+      status: "DRAFT",
+      marketingStrategyId: planC.id,
     });
+    expect(planningMetaOf(retryPricePosts[0]!.planning)?.brief).toContain(
+      "$39/month",
+    );
 
     // 2. Returning to an earlier month (month M V1 with PUBLISHED X post -> month M+1 V2 -> month M V3)
     //    MUST NOT create a duplicate X draft beside V1's PUBLISHED X post.
@@ -11649,5 +11659,521 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     expect(outcome.applied).toBe(true);
     expect(seenCurrentDate).toBe("2026-11-29 (Sunday)");
     expect(seenTimeZone).toBe("America/Los_Angeles");
+  });
+
+  it("cancels or reports refusal on an archived SCHEDULED retry when removed on C, and uses intended occurrence for late cross-month deliveries (Codex #1/#2)", async () => {
+    // 1a. Archived SCHEDULED retry on A removed on C -> C MUST cancel that row on its X account!
+    const worldCancel = await seed();
+    await prisma.socialPost.update({
+      where: { id: worldCancel.posts.price.id },
+      data: {
+        socialConnectionId: worldCancel.xConnectionId,
+        status: "PUBLISHING",
+        leaseToken: "lease-cancel-1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const planB = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldCancel.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("price", 3, "x", "Plans from $29 a month."),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Updated angle on B."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: planB.id,
+          userId: worldCancel.ownerId,
+          expectedBase: {
+            versionId: worldCancel.baseId,
+            updatedAt: worldCancel.baseUpdatedAt,
+          },
+        })
+      ).applied,
+    ).toBe(true);
+    // Publisher returns the row to SCHEDULED on A.
+    await prisma.socialPost.update({
+      where: { id: worldCancel.posts.price.id },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        scheduledAt: new Date(`${day(3)}T09:15:00Z`),
+        nextAttemptAt: new Date(`${day(3)}T09:15:00Z`),
+      },
+    });
+    const bRow = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: planB.id },
+      select: { updatedAt: true },
+    });
+    // C removes `price` from the calendar.
+    const planC = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldCancel.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Updated angle on B."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const outCancel = await applyCmoChange({
+      candidateId: planC.id,
+      userId: worldCancel.ownerId,
+      expectedBase: {
+        versionId: planB.id,
+        updatedAt: bRow.updatedAt.toISOString(),
+      },
+    });
+    expect(outCancel.applied).toBe(true);
+    if (outCancel.applied) {
+      expect(outCancel.refused).toEqual([]);
+    }
+    expect((await read(worldCancel.posts.price.id)).status).toBe("CANCELED");
+
+    // 1b. If the archived SCHEDULED retry transitions back to PUBLISHING right before
+    //     C cancels it, C MUST report a refusal instead of silently ignoring it.
+    const worldRefuse = await seed();
+    await prisma.socialPost.update({
+      where: { id: worldRefuse.posts.price.id },
+      data: {
+        socialConnectionId: worldRefuse.xConnectionId,
+        status: "PUBLISHING",
+        leaseToken: "lease-refuse-1",
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const planB2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldRefuse.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("price", 3, "x", "Plans from $29 a month."),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Updated angle on B2."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    expect(
+      (
+        await applyCmoChange({
+          candidateId: planB2.id,
+          userId: worldRefuse.ownerId,
+          expectedBase: {
+            versionId: worldRefuse.baseId,
+            updatedAt: worldRefuse.baseUpdatedAt,
+          },
+        })
+      ).applied,
+    ).toBe(true);
+    await prisma.socialPost.update({
+      where: { id: worldRefuse.posts.price.id },
+      data: {
+        status: "SCHEDULED",
+        leaseToken: null,
+        leaseExpiresAt: null,
+        scheduledAt: new Date(`${day(3)}T09:15:00Z`),
+      },
+    });
+    const b2Row = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: planB2.id },
+      select: { updatedAt: true },
+    });
+    const planC2 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldRefuse.projectId,
+        plan: jsonInput(
+          plan([
+            entry("move", 2, "x"),
+            entry("drop", 4, "linkedin"),
+            entry("keep", 7, "x", "Updated angle on B2."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const outRefuse = await applyCmoChange({
+      candidateId: planC2.id,
+      userId: worldRefuse.ownerId,
+      expectedBase: {
+        versionId: planB2.id,
+        updatedAt: b2Row.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage: "Remove the price post from the calendar.",
+        verify: async () => {
+          // Row starts publishing again right before cancel runs!
+          await prisma.socialPost.update({
+            where: { id: worldRefuse.posts.price.id },
+            data: {
+              status: "PUBLISHING",
+              leaseToken: "lease-refuse-2",
+              leaseExpiresAt: new Date(Date.now() + 60_000),
+            },
+          });
+          return { approved: true, costUsd: 0 };
+        },
+      },
+    });
+    // Because the post left SCHEDULED during verification, op-set drift stops apply cleanly.
+    expect(outRefuse.applied).toBe(false);
+
+    // 2. Codex #2: Late delivery crossing midnight (scheduled last day of month M at 23:59 UTC,
+    //    published M+1-01 at 00:00:15 UTC) belongs to month M, NOT M+1, so month M+1's recurring
+    //    entry on day 28 MUST still be created!
+    const worldLate = await seed();
+    const curMonth = day(0).slice(0, 7);
+    const [yearStr, monthStr] = curMonth.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const lastDayNum = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const lastDayIso = `${curMonth}-${String(lastDayNum).padStart(2, "0")}`;
+    const nextMonth =
+      month === 12
+        ? `${year + 1}-01`
+        : `${year}-${String(month + 1).padStart(2, "0")}`;
+    await prisma.socialPost.update({
+      where: { id: worldLate.posts.price.id },
+      data: {
+        status: "PUBLISHED",
+        scheduledAt: new Date(`${lastDayIso}T23:59:00Z`),
+        publishedAt: new Date(`${nextMonth}-01T00:00:15Z`),
+      },
+    });
+    const nextMonthRecurrence = await prisma.marketingStrategy.create({
+      data: {
+        projectId: worldLate.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan([
+              {
+                ...entry("price", 3, "x", "Next month recurring price post."),
+                date: `${nextMonth}-28`,
+              },
+            ]),
+            month: nextMonth,
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    const outLate = await applyCmoChange({
+      candidateId: nextMonthRecurrence.id,
+      userId: worldLate.ownerId,
+      expectedBase: {
+        versionId: worldLate.baseId,
+        updatedAt: worldLate.baseUpdatedAt,
+      },
+    });
+    expect(outLate.applied).toBe(true);
+    const latePricePosts = await prisma.socialPost.findMany({
+      where: {
+        projectId: worldLate.projectId,
+        provider: "x",
+        planning: { path: ["id"], equals: "price" },
+      },
+      orderBy: [{ createdAt: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        marketingStrategyId: true,
+        scheduledAt: true,
+      },
+    });
+    expect(latePricePosts).toHaveLength(2);
+    expect(latePricePosts[0]?.status).toBe("PUBLISHED");
+    expect(latePricePosts[1]).toMatchObject({
+      status: "DRAFT",
+      marketingStrategyId: nextMonthRecurrence.id,
+    });
+    expect(latePricePosts[1]?.scheduledAt?.toISOString().slice(0, 10)).toBe(
+      `${nextMonth}-28`,
+    );
+  });
+
+  it("enforces strict unit/arithmetic grounding, matched incomplete receipts, and day-21 read_calendar reread ranges on PG17 (Codex #3/#4/#5)", async () => {
+    const world = await seed();
+    const bot = await prisma.sokoBot.create({
+      data: {
+        workspaceId: world.workspaceId,
+        projectId: world.projectId,
+        versionId: "cmo-v28-apply",
+        name: "Cuso",
+      },
+      select: { id: true },
+    });
+    const turn = await prisma.sokoBotTurn.create({
+      data: {
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        clientTurnId: `chat:codex345:${randomUUID()}`,
+        source: "CHAT",
+        status: "RUNNING",
+        versionId: "cmo-v28-apply",
+        userMessage: "Check prices and calendar.",
+        capabilityNames: [],
+        deadlineAt: new Date(Date.now() + 60_000),
+      },
+      select: { id: true },
+    });
+
+    // Codex #3: $19 sheet + "10% discount" MUST reject $999 under 0.99 stub scores,
+    // and "Page 49" MUST reject $49 under 0.99 stub scores.
+    const positiveStub = (async () => ({
+      answers: new Map([
+        [
+          "candidateMatchesOwnerRequest",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+        [
+          "candidateFactsGrounded",
+          { type: "boolean" as const, probability: 0.99 },
+        ],
+      ]),
+      costUsd: 0.00001,
+    })) as never;
+
+    const cand999 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            ...BASE.filter((item) => item.id !== "price"),
+            entry("price", 3, "x", "Wholesale price: $999/month."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const out999 = await applyCmoChange({
+      candidateId: cand999.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage:
+          "Use the wholesale price from price-list.pdf with a 10% discount.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Wholesale price: $19/month.",
+          },
+        ],
+        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+      },
+    });
+    expect(out999.applied).toBe(false);
+
+    const cand49 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            ...BASE.filter((item) => item.id !== "price"),
+            entry("price", 3, "x", "Wholesale price: $49/month."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const out49 = await applyCmoChange({
+      candidateId: cand49.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Update our wholesale price from price-list.pdf.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Page 49. Wholesale price is pending.",
+          },
+        ],
+        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+      },
+    });
+    expect(out49.applied).toBe(false);
+
+    // Codex #4: Complete named price-list.pdf ($19) + clipped archive-notes.pdf approves!
+    const cand19 = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            ...BASE.filter((item) => item.id !== "price"),
+            entry("price", 3, "x", "Wholesale price: $19/month."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const out19 = await applyCmoChange({
+      candidateId: cand19.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: world.baseId,
+        updatedAt: world.baseUpdatedAt,
+      },
+      ownerAuthorization: {
+        ownerMessage: "Use price-list.pdf to update our wholesale price.",
+        sourceExcerpts: [
+          {
+            tool: "read_file",
+            target: "price-list.pdf",
+            content: "Wholesale price: $19/month.",
+          },
+          {
+            tool: "read_file",
+            target: "archive-notes.pdf",
+            content: "Old notes...",
+            truncated: true,
+          },
+        ],
+        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+      },
+    });
+    expect(out19.applied).toBe(true);
+
+    // Codex #4b: Direct owner-supplied "$19" ("Set the newsletter price to $19.")
+    // alongside an unrelated clipped read_email approves cleanly on PG17 too!
+    const cand19Row = await prisma.marketingStrategy.findUniqueOrThrow({
+      where: { id: cand19.id },
+      select: { updatedAt: true },
+    });
+    const candNewsletter = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          plan([
+            ...BASE.filter((item) => item.id !== "price"),
+            entry("price", 3, "x", "Newsletter price: $19/month."),
+          ]),
+        ),
+      },
+      select: { id: true },
+    });
+    const outNewsletter = await applyCmoChange({
+      candidateId: candNewsletter.id,
+      userId: world.ownerId,
+      expectedBase: {
+        versionId: cand19.id,
+        updatedAt: cand19Row.updatedAt.toISOString(),
+      },
+      ownerAuthorization: {
+        ownerMessage: "Set the newsletter price to $19.",
+        sourceExcerpts: [
+          {
+            tool: "read_email",
+            target: "inbox-email-42",
+            content: "Unrelated email...",
+            truncated: true,
+          },
+        ],
+        verify: (v) => ownerChatAuthorizesCandidate(v, positiveStub),
+      },
+    });
+    expect(outNewsletter.applied).toBe(true);
+
+    // Codex #5: Real read_calendar on an approved version with a plan-only entry 21 days out.
+    const day21 = day(21);
+    const liveMonth = day21.slice(0, 7);
+    const [ly, lm] = liveMonth.split("-").map(Number);
+    const liveLastDay = new Date(Date.UTC(ly!, lm!, 0)).getUTCDate();
+    const liveRange = {
+      from: `${liveMonth}-01`,
+      to: `${liveMonth}-${String(liveLastDay).padStart(2, "0")}`,
+    };
+    const day21Strategy = await prisma.marketingStrategy.create({
+      data: {
+        projectId: world.projectId,
+        plan: jsonInput(
+          marketingStrategyPlanSchema.parse({
+            ...plan([
+              {
+                ...entry("plan-day-21", 21, "x", "Old $15/mo plan-only entry."),
+                date: day21,
+              },
+            ]),
+            month: liveMonth,
+          }),
+        ),
+      },
+      select: { id: true },
+    });
+    await prisma.sokoBotContextSnapshot.create({
+      data: {
+        turnId: turn.id,
+        generatedAt: new Date(),
+        schemaVersion: 1,
+        hash: `hash-day21-${randomUUID()}`,
+        packet: jsonInput({ workspace: { marketing: { core: {} } } }),
+        byteSize: 64,
+        tokenEstimate: 16,
+        counts: jsonInput({}),
+        omissions: jsonInput({}),
+      },
+    });
+    const readAuth = {
+      turn: {
+        id: turn.id,
+        workspaceId: world.workspaceId,
+        sokoBotId: bot.id,
+        actingUserId: world.ownerId,
+        versionId: "cmo-v28-apply",
+      },
+    } as never;
+
+    // Following ids: clippedEntryIds (retained when liveCalendarVersionId === base) finds day 21.
+    const byIds = (await executeCmoRead(
+      {
+        turnId: turn.id,
+        sessionId: randomUUID(),
+        toolCallId: "tc-day21-ids",
+        capability: "read_calendar",
+        input: { versionId: day21Strategy.id, ids: ["plan-day-21"] },
+      },
+      readAuth,
+      new Date(`${day(0)}T12:00:00Z`),
+    )) as { pieces: Array<{ id: string }> };
+    expect(byIds.pieces.map((piece) => piece.id)).toContain("plan-day-21");
+
+    // Following full-month from..to (emitted when approval changed) ALSO finds day 21
+    // (unlike bare version-only read_calendar which defaults to 7 days and misses day 21!).
+    const byRange = (await executeCmoRead(
+      {
+        turnId: turn.id,
+        sessionId: randomUUID(),
+        toolCallId: "tc-day21-range",
+        capability: "read_calendar",
+        input: {
+          versionId: day21Strategy.id,
+          from: liveRange.from,
+          to: liveRange.to,
+        },
+      },
+      readAuth,
+      new Date(`${day(0)}T12:00:00Z`),
+    )) as { pieces: Array<{ id: string }> };
+    expect(byRange.pieces.map((piece) => piece.id)).toContain("plan-day-21");
   });
 });
