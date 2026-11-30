@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -22,11 +21,11 @@ const BOT = "Juno";
 const QUESTION = "What should I set up first?";
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 /** The step's heading sits in the page's one main landmark. */
 async function expectStep(page: Page, path: RegExp, heading: string) {
@@ -176,6 +175,11 @@ for (const { name, ...viewport } of PROJECTS) {
       await page
         .getByRole("heading", { name: `Choose a look for ${BOT}` })
         .waitFor();
+      // The credits line names the bot, so it does not read as a price for the
+      // picture.
+      await page
+        .getByText(`${BOT} uses your credits while it works.`, { exact: false })
+        .waitFor();
       // Create is pinned to the foot at every size, so it is on screen before
       // any scroll, with the options still to pick above it.
       const create = page.getByRole("button", { name: `Create ${BOT}` });
@@ -192,14 +196,14 @@ for (const { name, ...viewport } of PROJECTS) {
       // drew them 8px wide in setup's narrow frame. DESIGN.md touch targets:
       // 40px below md (768), 32px from md up.
       const minTarget = viewport.width < 768 ? 40 : 32;
-      const owl = page.getByRole("button", { name: "Owl", exact: true });
+      const owl = page.getByRole("radio", { name: "Owl", exact: true });
       const owlBox = await owl.boundingBox();
       assert.ok(
         owlBox && owlBox.width >= minTarget && owlBox.height >= minTarget,
         `the Owl tile is at least ${minTarget}px square`,
       );
       await owl.click();
-      assert.equal(await owl.getAttribute("aria-pressed"), "true");
+      assert.equal(await owl.getAttribute("aria-checked"), "true");
       await shot("3-picture");
 
       // The rest of the look folds under More details. Open, every control
@@ -304,6 +308,26 @@ for (const { name, ...viewport } of PROJECTS) {
         .getByRole("button", { name: `${BOT} (Soko Bot)`, exact: true })
         .first()
         .waitFor();
+      // The room header shows who the Direct is with at every width, as the
+      // sidebar row does, not a generic chat icon.
+      const face = page
+        .locator("[data-testid=room-title-face]:visible")
+        .first();
+      await face.waitFor();
+      // The face fills its mark box and never spills toward the title.
+      const fits = await face.evaluate((mark) => {
+        const box = mark.getBoundingClientRect();
+        const img = mark.querySelector("[data-slot=avatar]");
+        const r = img?.getBoundingClientRect();
+        return (
+          !!r &&
+          r.left >= box.left - 0.5 &&
+          r.right <= box.right + 0.5 &&
+          r.top >= box.top - 0.5 &&
+          r.bottom <= box.bottom + 0.5
+        );
+      });
+      assert.ok(fits, "the header face fits inside its mark box");
       const banner = page.getByRole("banner");
       const globalSearch = banner.getByRole("button", {
         name: "Search",
@@ -355,15 +379,138 @@ for (const { name, ...viewport } of PROJECTS) {
       await saved.screenshot({
         path: `${RESULTS_DIR}onboarding-${name}-5-home.png`,
       });
-      // They picked Personal, so the switcher says Personal, not their name.
+      // Every composer tool shows: on a phone Home's padding once pushed
+      // "Add a skill" out of the toolbar's visible width. On a phone the
+      // tools sit behind "More composer options" now (#8539), in its dialog.
+      const moreOptions =
+        viewport.width < 768
+          ? saved
+              .getByRole("main")
+              .getByRole("button", { name: "More composer options" })
+          : null;
+      await moreOptions?.click();
+      const skill = (
+        moreOptions
+          ? saved.getByRole("dialog", { name: "More composer options" })
+          : saved.getByRole("main")
+      ).getByRole("button", { name: "Add a skill" });
+      // Visible, with a real box: a zero-size button would sit "inside" a
+      // zero-size bar too.
+      await skill.waitFor({ state: "visible" });
+      const skillShown = await skill.evaluate((button) => {
+        const bar = button.parentElement?.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return (
+          !!bar &&
+          box.width > 0 &&
+          box.height > 0 &&
+          bar.width > 0 &&
+          box.left >= bar.left &&
+          box.right <= bar.right + 1
+        );
+      });
+      assert.ok(skillShown, "Add a skill shows inside the composer's tools");
+      if (moreOptions) await saved.keyboard.press("Escape");
       const showSidebar = saved.getByRole("button", { name: "Show sidebar" });
+      if (viewport.width >= 768 && (await showSidebar.isVisible())) {
+        // With the sidebar folded, the rail's workspace button is a face
+        // alone; its name says what it does and which workspace is on.
+        await saved
+          .getByRole("button", {
+            name: "Switch workspace (current: Personal)",
+            exact: true,
+          })
+          .waitFor();
+      }
+      // They picked Personal, so the switcher says Personal, not their name.
       if (await showSidebar.isVisible()) await showSidebar.click();
+      // The bot is one row under Direct messages: its Direct, with the
+      // team's Soko Bots at its end. It and the phone's All chats sit on the
+      // same column as the rows around them, not 8px further in.
+      const rows: Record<string, string> = {
+        home: '[data-sidebar="menu-button"][href$="/chat"]',
+        sokoBot:
+          '[data-slot="room-row-main"]:has(a[href$="/agents"]) [data-sidebar="menu-button"]',
+        ...(viewport.width < 768 && {
+          allChats: '[data-sidebar="menu-button"][href$="/chat/rooms"]',
+        }),
+      };
+      for (const selector of Object.values(rows)) {
+        await saved
+          .locator(selector)
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+      }
+      // The sheet and the sidebar slide in, so every row is read in one
+      // frame, once two frames in a row agree.
+      const lefts = await saved.evaluate(async (selectors) => {
+        const read = () =>
+          JSON.stringify(
+            Object.fromEntries(
+              Object.entries(selectors).map(([key, selector]) => {
+                const row = [...document.querySelectorAll(selector)].find(
+                  (el) => el.getBoundingClientRect().width > 0,
+                );
+                return [
+                  key,
+                  Math.round(row?.getBoundingClientRect().left ?? -1),
+                ];
+              }),
+            ),
+          );
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        let last = read();
+        for (let i = 0; i < 120; i++) {
+          await frame();
+          const next = read();
+          if (next === last) break;
+          last = next;
+        }
+        return JSON.parse(last) as Record<string, number>;
+      }, rows);
+      for (const [key, left] of Object.entries(lefts)) {
+        assert.equal(left, lefts.home, `${key} starts where Home does`);
+      }
+      const botRows = await saved
+        .locator('[data-sidebar="menu-button"][href$="/personal-assistant"]')
+        .filter({ visible: true })
+        .count();
+      assert.equal(botRows, 0, `${BOT} is listed once`);
       await saved
         .getByRole("button", { name: "Personal", exact: true })
         .click();
       await saved
         .getByRole("menuitem", { name: /^Personal\b.*Just you$/ })
         .waitFor();
+      await saved.keyboard.press("Escape");
+      // The people icon at the end of the bot's row is its own target: it
+      // opens All Soko Bots, not the row's chat or its menu, and on a
+      // phone it closes the sheet like any sidebar link.
+      const team = saved
+        .locator('[data-slot="room-row-main"]')
+        .filter({ visible: true })
+        .getByRole("link", { name: "All Soko Bots", exact: true });
+      const sidebarUrl = saved.url();
+      // Pressed 2px inside its right edge, next to the menu: still the team.
+      const teamBox = await team.boundingBox();
+      assert.ok(teamBox, "the team link has a box");
+      assert.ok(
+        teamBox.width >= (viewport.width < 768 ? 40 : 32),
+        "the team link is a full target",
+      );
+      await team.click({
+        position: { x: teamBox.width - 2, y: teamBox.height / 2 },
+      });
+      await saved.waitForURL(/\/agents$/);
+      await saved
+        .locator('[data-slot="sidebar"][data-mobile="true"]')
+        .waitFor({ state: "detached" });
+      // Back where it was, with the sidebar open again.
+      await saved.goBack();
+      await saved.waitForURL(sidebarUrl);
+      if (await showSidebar.isVisible()) await showSidebar.click();
+      await team.waitFor();
       if (viewport.width < 768) {
         // Back to chats is one tap to the phone's global Search and New task.
         await page.getByRole("link", { name: "Back to chats" }).click();

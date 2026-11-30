@@ -107,7 +107,13 @@ export function resolveCalendarPageQuery(
   const initialDate =
     view === "agenda"
       ? today.toString()
-      : resolveCalendarDate(date, now, latestScheduledCalendarDate);
+      : // Today in the calendar's zone: the server's own day (UTC) is
+        // already tomorrow on a US evening.
+        resolveCalendarDate(
+          date ?? today.toString(),
+          now,
+          latestScheduledCalendarDate,
+        );
   const from = new Date(
     today.toZonedDateTime(calendarTimezone).epochMilliseconds,
   );

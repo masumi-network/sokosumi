@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Locator, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -15,7 +14,6 @@ import { signUpWithOrganization } from "./sign-up.ts";
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const PROJECT = "Harbor Relaunch";
-const CHANNEL_HANDLE = "harbor-crew";
 const CHANNEL = "Harbor Crew";
 
 const PROJECTS = [
@@ -59,12 +57,12 @@ async function press(locator: Locator, size: string) {
 }
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser.close());
+afterAll(() => browser.close());
 
 for (const { name: size, isMobile, ...viewport } of PROJECTS) {
   describe(size, () => {
@@ -108,8 +106,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
         .waitFor();
       await page.getByRole("button", { name: "Create channel" }).click();
       await page
-        .getByRole("textbox", { name: "Handle" })
-        .pressSequentially(CHANNEL_HANDLE, { delay: 30 });
+        .getByRole("textbox", { name: "Name" })
+        .pressSequentially(CHANNEL, { delay: 30 });
       await page.getByRole("button", { name: "Next" }).click();
       await page.getByRole("button", { name: "Create" }).click();
       await page.waitForURL(/\/chat\/rooms\//);

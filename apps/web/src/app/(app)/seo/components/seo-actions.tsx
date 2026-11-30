@@ -18,13 +18,25 @@ import { SeoIndexStatus } from "./seo-index-status";
 import { seoOverviewModel } from "./seo-overview-model";
 import { SeoPageDetails } from "./seo-page-details";
 import { SeoEmpty, SeoFoldSummary, SeoSection } from "./seo-shared";
+import { SeoSiteCrawl } from "./seo-site-crawl";
+import { SeoCrawlNextButton } from "./seo-site-crawl-next";
 import { SeoStrategicPlanning } from "./seo-strategic-planning";
 import { SeoSummaryTiles } from "./seo-summary-tiles";
-import { seoWorklistEvidence } from "./seo-worklist-evidence";
+import {
+  seoDismissedEvidence,
+  seoWorklistEvidence,
+} from "./seo-worklist-evidence";
 
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-export function SeoActions({ model }: { model: SeoWorkspaceModel }) {
+export function SeoActions({
+  model,
+  openPage,
+}: {
+  model: SeoWorkspaceModel;
+  /** Shows the Audit's checks of one of its pages, from a page the site crawl names. */
+  openPage: (pageId: string) => void;
+}) {
   const t = useTranslations("App.Seo");
   const overview = seoOverviewModel(model.data);
   const result = useSeoResultTranslations("App.Seo");
@@ -41,6 +53,14 @@ export function SeoActions({ model }: { model: SeoWorkspaceModel }) {
     searchResult,
     overview.actions,
     result,
+    model.reviewDismissals,
+  );
+  const dismissedEvidence = seoDismissedEvidence(
+    model.data,
+    searchResult,
+    overview.actions,
+    result,
+    model.reviewDismissals,
   );
   const hasCheckDetails = Boolean(
     model.data.observations.length > 0 ||
@@ -48,6 +68,9 @@ export function SeoActions({ model }: { model: SeoWorkspaceModel }) {
       model.data.indexTriage?.assessments.length,
   );
   const hasActions = overview.actions.length > 0 || evidence.length > 0;
+  // Dismissed actions and recommendations keep their fold under an empty list: nothing shows as lost.
+  const hasDismissed =
+    overview.dismissedActions.length > 0 || dismissedEvidence.length > 0;
   const csv = (
     <SeoExportMenu
       name="actions"
@@ -73,12 +96,17 @@ export function SeoActions({ model }: { model: SeoWorkspaceModel }) {
         // An empty list says its state in its own title, so the section title would say it twice.
         // An empty list with strategy actions under it returns early above, with the strategy title.
         titleHidden={
-          !hasActions && !hasCheckDetails && !overview.diagnostics.length
+          !hasActions &&
+          !hasDismissed &&
+          !hasCheckDetails &&
+          !overview.diagnostics.length
         }
       >
-        {hasActions ? (
+        {hasActions || hasDismissed ? (
           <SeoActionWorklist
             actions={overview.actions}
+            dismissed={overview.dismissedActions}
+            dismissedEvidence={dismissedEvidence}
             evidence={evidence}
             isExperiment={overview.isExperiment}
             severity={overview.actionSeverity}
@@ -152,6 +180,11 @@ export function SeoActions({ model }: { model: SeoWorkspaceModel }) {
         ) : null}
         <SeoPageDetails model={model} overview={overview} />
       </SeoSection>
+      <SeoSiteCrawl
+        workspace={model.data}
+        openPage={openPage}
+        action={<SeoCrawlNextButton model={model} />}
+      />
       {research}
       <SeoStrategicPlanning model={model} />
       <SeoCurrentDiscoveryActions

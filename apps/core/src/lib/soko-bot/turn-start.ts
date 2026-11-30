@@ -1,9 +1,12 @@
 import type { SokoBotCapability } from "@sokosumi/soko-bot";
 import type { Network } from "@/lib/network";
 import type { PresetRoute } from "@/lib/soko-bot/classifier";
+import type { OwnerSchedulePolicy } from "@/lib/soko-bot/owner-schedule-taint";
 
 export interface StartSokoBotTurnInput {
   network: Network;
+  /** Detached work can reserve a Preprod turn only in the generation it read. */
+  expectedPreprodGeneration?: number | null;
   /**
    * The person the turn acts for: the member who asked, or a personal bot's
    * owner. Null when a shared bot acts on its own (ADR 0057).
@@ -49,6 +52,13 @@ export interface StartSokoBotTurnInput {
    */
   personStarted?: boolean;
   /**
+   * Verified personal owner-authored custom schedule policy pinned from the
+   * occurrence's frozen prompt. Grants `OWNER_SCHEDULE_DEADLINE_MS` (30 min /
+   * 80 steps / 3M input tokens) and pins the concrete destination channel IDs
+   * allowed after web/shell taint.
+   */
+  ownerSchedule?: OwnerSchedulePolicy;
+  /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
    * answer lands in `destinationRoomId`.
@@ -89,6 +99,15 @@ export interface StartSokoBotTurnInput {
     chainDepth?: number;
   };
   /**
+   * Runtime events persisted atomically in the turn-creation transaction
+   * BEFORE runtime dispatch (e.g. `cmo.production.snapshot` for production
+   * turns), so runtime tools can never run without them.
+   */
+  initialRuntimeEvents?: readonly {
+    type: string;
+    data: Record<string, unknown>;
+  }[];
+  /**
    * The bot's own schedule this run belongs to. The turn may update or delete
    * that schedule even when its route has no schedule tools.
    */
@@ -97,6 +116,12 @@ export interface StartSokoBotTurnInput {
     runId: string;
     attempt: number;
     leaseToken: string;
+    /**
+     * Exact stored `SokoBotScheduleRun.prompt` expected at reservation time.
+     * Omitted means `message`; explicit `null` matches a legacy pre-snapshot
+     * row whose stored prompt remained null during pending-run recovery.
+     */
+    expectedPrompt?: string | null;
   };
   adminScheduleReservation?:
     | {

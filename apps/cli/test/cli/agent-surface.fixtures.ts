@@ -1165,6 +1165,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"copy":{"summary":"Lamps","tone":"Calm","audience":[],"approvedLines":[]},"version":null}',
     ],
   },
+  "PATCH /projects/{id}/image-studio/brand-kit/assets": {
+    argv: [
+      ...API,
+      "projects",
+      "image-studio-brand-assets-update",
+      "p-1",
+      "--input-json",
+      '{"remove":"11111111-1111-4111-8111-111111111111"}',
+    ],
+  },
   "PUT /projects/{id}/image-studio/brand-kit/look": {
     argv: [
       ...API,
@@ -1440,6 +1450,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--input-json",
       '{"content":"# Design\\n"}',
     ],
+  },
+  "POST /projects/{id}/design-md/from-organization": {
+    argv: [...API, "projects", "copy-organization-design", "p-1"],
   },
   "DELETE /projects/{id}/design-md": {
     argv: [...API, "projects", "clear-design", "p-1"],
@@ -1885,6 +1898,26 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
     ],
   },
+  "PUT /seo/audits/{id}/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":true}',
+    ],
+  },
+  "PUT /seo/audits/{id}/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":true}',
+    ],
+  },
   "POST /seo/audits/{id}/actions/reviews": {
     argv: [
       ...API,
@@ -1931,6 +1964,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000a1",
       "--input-json",
       '{"terms": ["acme"]}',
+    ],
+  },
+  "POST /seo/audits/{id}/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-continue-crawl",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
     ],
   },
   "GET /seo/audits/{id}/brief": {
@@ -2078,6 +2121,26 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
     ],
   },
+  "PUT /projects/{id}/seo/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":false}',
+    ],
+  },
+  "PUT /projects/{id}/seo/review-dismissals": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-review-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","kind":"finding","targetId":"finding-1","dismissed":false}',
+    ],
+  },
   "POST /projects/{id}/seo/actions/reviews": {
     argv: [
       ...API,
@@ -2124,6 +2187,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"terms": ["acme"]}',
+    ],
+  },
+  "POST /projects/{id}/seo/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "project-continue-crawl",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
     ],
   },
   "GET /projects/{id}/seo/brief": {
@@ -2216,6 +2289,24 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "delete-folder",
       "--input-json",
       '{"scope":"me","folderPath":"drafts"}',
+    ],
+  },
+  "GET /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcript",
+      "--query",
+      "pathname=drive/users/u/call.m4a",
+    ],
+  },
+  "POST /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcribe",
+      "--input-json",
+      '{"pathname":"drive/users/u/call.m4a"}',
     ],
   },
   "PATCH /drive/files/move": {
@@ -3034,6 +3125,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "room-1",
       "--input-json",
       '{"filename":"brief.pdf","contentType":"application/pdf","size":1024}',
+    ],
+  },
+  "POST /chats/rooms/{id}/files/upload-url": {
+    argv: [
+      ...API,
+      "chats",
+      "upload-url",
+      "room-1",
+      "--input-json",
+      '{"filename":"launch.png","contentType":"image/png","size":2048}',
     ],
   },
   "GET /chats/saved-messages": {

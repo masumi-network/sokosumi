@@ -144,6 +144,9 @@ export interface CliOptions {
   "include-subtasks"?: boolean;
   first?: boolean;
   detach?: boolean;
+  check?: boolean;
+  /** `update --version X`: the release to install. */
+  "pin-version"?: string;
 }
 
 export const GLOBAL_VALUE_OPTIONS = [
@@ -214,6 +217,14 @@ Account checks:
   Sign in as the intended account in the browser, run auth login, then auth whoami.
   auth logout clears local credentials; it does not switch the browser account.
 
+Updates:
+  Once a day the CLI checks npm for a newer release in the background and, on a terminal, prints one line on stderr.
+  sokosumi version --json and auth whoami --json add cliUpdate { current, latest, command } when one is out.
+  sokosumi update installs it with the package manager that installed the CLI (npm, pnpm, bun or Volta), never sudo,
+  and refreshes the bundled Skills and copies from npx skills add. --check only reports; --version X pins a release.
+  sokosumi config set auto-update on installs minor and patch releases in the background (or SOKOSUMI_AUTO_UPDATE=1).
+  A major release asks first. No check runs with CI=1 or SOKOSUMI_NO_UPDATE_CHECK=1.
+
 Skills for agents:
   sokosumi skills lists the SKILL.md guides bundled with this package. sokosumi skills path prints their directory.
   Point your agent at the "sokosumi" skill first; it walks through login, Coworker setup, and running Tasks.
@@ -264,7 +275,8 @@ Commands that call one Core operation, such as jobs events, tasks files and task
   Positionals fill the path. --query KEY=VALUE (repeatable) adds a query parameter.
   sokosumi GROUP COMMAND --help prints its query parameters and body fields, from Core's OpenAPI document.
   A write needs --input-json JSON or --input-file FILE as its body, unless it takes none (pause-, resume-, end-schedule, join,
-  follow, restore, notifications read, unread and read-all, drive reindex and refresh-google-sheet).
+  follow, restore, notifications read, unread and read-all, drive reindex and refresh-google-sheet,
+  projects copy-organization-design).
   --organization-slug WORKSPACE_SLUG selects the Workspace.
   Other options are an error. They print Core's JSON body as is. Every jobs command takes --organization-slug.
   transactions and history read the selected Workspace; notifications are the signed-in person's own.

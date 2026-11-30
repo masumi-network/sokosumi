@@ -4,9 +4,7 @@ import {
   CORE_API_ERROR_KINDS,
   userTaskStatusTransitionRequiresComment,
 } from "@sokosumi/utils";
-
 import { waitUntil } from "@vercel/functions";
-
 import { getEnv } from "@/config/env";
 import {
   readWorkspaceOrganizationId,
@@ -20,9 +18,11 @@ import {
   internalServerError,
   unprocessableEntity,
 } from "@/helpers/error";
+import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isBlockchainIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import { created, unprocessableWithData } from "@/helpers/response";
 import {
@@ -47,6 +47,7 @@ import {
   requireTaskWorkerContext,
 } from "@/helpers/task-worker-context";
 import { publishTaskEventData } from "@/lib/ably/publish";
+import type { NetworkScope } from "@/lib/db/network-scope";
 import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
@@ -57,10 +58,12 @@ import {
   tryUseLiveLogger,
 } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
+import { isNetworkRoutingEnabled, NETWORK_BY_NAME } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { prepareAuditSettlement } from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
 import { isAgentAuthContext, requireUserContext } from "@/middleware/auth";
+import { paymentScope } from "@/middleware/network-scope";
 import { taskEventSchema } from "@/schemas/task.schema";
 import { taskWorkerContextSchema } from "@/schemas/task-worker-context.schema";
 import { projectMemoryService } from "@/services/project-memory.service";
@@ -72,6 +75,7 @@ import {
 import { sourceImportService } from "@/services/source-import.service";
 import {
   createTaskPaymentClaim,
+  preprodClaimFence,
   processTaskPaymentClaim,
 } from "@/services/task-payment-claim.service";
 import { createTaskEventRoute, type TaskEventRouteMode } from "./event-route";
@@ -153,6 +157,8 @@ function mountTaskEventRoute(
         task =
           (await requireNativeSeoWorkerAccess(authContext, taskId, tx)) ?? task;
       const isAgent = isAgentAuthContext(authContext);
+      const requestsCharge =
+        isAgent && (masumiPayment != null || (credits != null && credits > 0));
 
       if (!isCancelOnlyWrite) {
         if (isAgent) {
@@ -244,6 +250,7 @@ function mountTaskEventRoute(
       let cents: bigint | undefined;
       let transactionId: string | null = null;
       let approvedAuditCompletion = false;
+      let seoAnalysisTask = false;
       const recordAuditCost = await prepareAuditSettlement(
         tx,
         task,
@@ -252,24 +259,51 @@ function mountTaskEventRoute(
         () => {
           approvedAuditCompletion = true;
         },
+        () => {
+          seoAnalysisTask = true;
+        },
       );
       let eventStatus: TaskStatus | null = status ?? null;
       let chargedMasumiPayment = false;
       let pausedForInsufficientBalance = false;
+      let chargedScope: NetworkScope | undefined;
+      /** Preprod's generation at admission: the claim's fence. */
+      let preprodGeneration: number | undefined;
 
-      if (
-        isAgent &&
-        (masumiPayment != null || (credits != null && credits > 0))
-      ) {
+      if (requestsCharge) {
+        const namedNetwork = masumiPayment?.PaymentSource?.network;
+        const scope = await paymentScope(c, {
+          payloadNetwork: namedNetwork && NETWORK_BY_NAME[namedNetwork],
+          billed: { userId: task.ownerId, organizationId: task.organizationId },
+          db: tx,
+        });
+        // SEO audits are Mainnet's: their billing reads Mainnet's ledger
+        // only. `prepareAuditSettlement`'s read above tells (a settlement
+        // without an analysis never gets here), so this reads nothing; never
+        // throws while routing is off.
+        if (seoAnalysisTask) requireMainnetMasumiPayment(scope);
+        // Preprod's admission, before the charge's first write: the pause row
+        // is locked FOR SHARE until this transaction commits, so an operator's
+        // pause or raise waits for it or makes it retry; paused or unreadable
+        // is the retryable 503. Mainnet reads nothing. While routing is off
+        // the scope is Mainnet's or the request's refused one, which the
+        // charge answers below as on `origin/main`.
+        const admitted = isNetworkRoutingEnabled()
+          ? await networkStamp(scope.network, tx)
+          : undefined;
         const settled = await settleTaskEventCharge({
           task,
           credits,
           masumiPayment,
-          scope: c.var.networkScope,
+          scope,
           tx,
         });
         cents = settled.cents;
         transactionId = settled.transactionId;
+        if (transactionId) {
+          chargedScope = scope;
+          preprodGeneration = admitted?.preprodGeneration;
+        }
         chargedMasumiPayment = settled.chargedMasumiPayment;
         if (settled.eventStatus != null) {
           eventStatus = settled.eventStatus;
@@ -292,20 +326,21 @@ function mountTaskEventRoute(
           channel,
           ...(cents !== undefined && { cents }),
           transactionId,
-          ...(transactionId && { network: c.var.networkScope.network }),
+          ...(chargedScope && { network: chargedScope.network }),
           ...actorData,
         },
       });
 
       let taskPaymentClaimId: string | null = null;
       if (chargedMasumiPayment && masumiPayment !== undefined) {
-        if (!transactionId) {
+        if (!transactionId || !chargedScope) {
           throw internalServerError(
             "Charged Masumi task payment has no transaction",
           );
         }
         taskPaymentClaimId = await createTaskPaymentClaim({
-          network: getEnv().NETWORK,
+          scope: chargedScope,
+          deploymentNetwork: getEnv().NETWORK,
           // Dedupe key only. Lowercased so the (network, blockchainIdentifier)
           // unique index catches a resubmission that differs solely in casing
           // — without it that payment would claim a second row, and the outbox
@@ -395,7 +430,13 @@ function mountTaskEventRoute(
       }
 
       return {
-        event: await mapCreatedTaskEventForResponse(tx, createdEvent.id),
+        event: await mapCreatedTaskEventForResponse(
+          tx,
+          createdEvent.id,
+          // The SEO settlement receipt takes its credits and transactionId from
+          // the shared event. Its debit lives in the billing network's ledger.
+          requestsCharge && mode !== "seo-settlement",
+        ),
         addedParticipantUserIds,
         userId: task.ownerId,
         organizationId: task.organizationId,
@@ -404,7 +445,8 @@ function mountTaskEventRoute(
         masumiPayment: payment,
         taskPaymentClaimId,
         pausedForInsufficientBalance,
-        charged: transactionId !== null,
+        chargedScope,
+        preprodGeneration,
         approvedAuditCompletion,
       };
     };
@@ -439,7 +481,8 @@ function mountTaskEventRoute(
       masumiPayment,
       taskPaymentClaimId,
       pausedForInsufficientBalance,
-      charged,
+      chargedScope,
+      preprodGeneration,
     } = transactionResult;
 
     // Retry the original page and date selection at settlement if Google was unavailable at start.
@@ -515,10 +558,10 @@ function mountTaskEventRoute(
       );
     }
 
-    if (charged) {
+    if (chargedScope) {
       waitUntil(
         runAsBackgroundWork(() =>
-          notifyLowBalanceAfterCharge({ userId, organizationId }),
+          notifyLowBalanceAfterCharge({ userId, organizationId }, chargedScope),
         ),
       );
     }
@@ -551,7 +594,7 @@ function mountTaskEventRoute(
       });
     }
 
-    if (masumiPayment != null && taskPaymentClaimId) {
+    if (masumiPayment != null && taskPaymentClaimId && chargedScope) {
       const taskEventId = event.id;
 
       Sentry.addBreadcrumb({
@@ -580,7 +623,13 @@ function mountTaskEventRoute(
       // lands on this request's event.
       const masumiPurchasePromise = runAsBackgroundWork(async () => {
         try {
-          const result = await processTaskPaymentClaim(taskPaymentClaimId);
+          // A Preprod claim's writes take the fence of the generation it was
+          // admitted at; Mainnet's run as before.
+          const result = await (preprodGeneration === undefined
+            ? processTaskPaymentClaim(chargedScope, taskPaymentClaimId)
+            : processTaskPaymentClaim(chargedScope, taskPaymentClaimId, {
+                fence: preprodClaimFence(preprodGeneration),
+              }));
           if (result.status === "purchased") {
             createCoreLogger({
               ...purchaseContext,

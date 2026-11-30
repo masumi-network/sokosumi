@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { errorHandler } from "@/helpers/error-handler";
+import * as networkScopes from "@/lib/db/network-scope";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { requireAdminAuthContext } from "@/middleware/auth";
@@ -167,6 +168,59 @@ describe("admin task payment claim routes", () => {
     );
   });
 
+  it.each([
+    ["retry", retryReviewedClaimMock, true],
+    [
+      "resolve",
+      resolveReviewedClaimMock,
+      { status: "purchased", purchaseId: "stored" },
+    ],
+    [
+      "refund",
+      refundReviewedClaimMock,
+      { status: "refunded", reason: "review", compensated: true },
+    ],
+  ] as const)(
+    "passes the request's exact Mainnet scope to %s on split",
+    async (action, recover, result) => {
+      const layout = vi
+        .spyOn(networkScopes, "networkUsesSharedSchema")
+        .mockReturnValue(false);
+      try {
+        authContextState.current = {
+          actor: "user",
+          userId: "user_admin",
+          organizationId: null,
+          role: "admin",
+        };
+        let seen: networkScopes.NetworkScope | undefined;
+        const app = new OpenAPIHonoWithAuth();
+        app.use("*", async (c, next) => {
+          seen = c.var.networkScope;
+          await next();
+        });
+        app.onError(errorHandler);
+        ({ retry: mountRetry, resolve: mountResolve, refund: mountRefund })[
+          action
+        ](app);
+        recover.mockResolvedValue(result);
+        const res = await app.request("/claim-1/" + action, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "X-Sokosumi-Network": "mainnet",
+          },
+          body: JSON.stringify({ reason: "review" }),
+        });
+        expect(res.status).toBe(200);
+        expect(seen?.network).toBe("mainnet");
+        expect(recover.mock.calls[0][0]).toBe(seen);
+      } finally {
+        layout.mockRestore();
+      }
+    },
+  );
+
   it("schedules a reviewed claim for a fresh retry", async () => {
     retryReviewedClaimMock.mockResolvedValue(true);
 
@@ -177,11 +231,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(retryReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "Payment node recovered",
-    });
+    expect(retryReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "Payment node recovered",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "retry_scheduled" },
     });
@@ -237,11 +294,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(resolveReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "Confirmed on chain",
-    });
+    expect(resolveReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "Confirmed on chain",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "purchased", purchaseId: "purchase-1" },
     });
@@ -261,11 +321,14 @@ describe("admin task payment claim routes", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(refundReviewedClaimMock).toHaveBeenCalledWith({
-      claimId: "claim-1",
-      operatorId: "user_admin",
-      reason: "invalid payload",
-    });
+    expect(refundReviewedClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      {
+        claimId: "claim-1",
+        operatorId: "user_admin",
+        reason: "invalid payload",
+      },
+    );
     await expect(response.json()).resolves.toMatchObject({
       data: { status: "refunded", compensated: true },
     });
@@ -293,6 +356,19 @@ describe("admin task payment claim routes", () => {
 
     expect(response.status).toBe(409);
   });
+
+  it.each(["retry", "resolve", "refund"])(
+    "rejects %s without a JSON body before it reaches recovery",
+    async (action) => {
+      const response = await createApp().request("/claim-1/" + action, {
+        method: "POST",
+      });
+      expect(response.status).toBe(422);
+      expect(retryReviewedClaimMock).not.toHaveBeenCalled();
+      expect(resolveReviewedClaimMock).not.toHaveBeenCalled();
+      expect(refundReviewedClaimMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects non-admin users", async () => {
     const response = await createApp("member").request("/");

@@ -324,8 +324,8 @@ export function seedDatabase(passedUrl, env, provisioned) {
 /**
  * @param {{
  *   databaseUrl?: string, // a provisioned agent branch
- *   branchName?: string | null,
  *   force?: boolean,
+ *   localOnly?: boolean, // disposable local-stack DB, independent of this checkout's Neon branch
  * }} [options]
  */
 export async function seedAuthFixtures(options = {}) {
@@ -334,19 +334,19 @@ export async function seedAuthFixtures(options = {}) {
     return { seeded: 0, skipped: true };
   }
 
-  const state = await readState(REPO_ROOT);
+  const state = options.localOnly ? null : await readState(REPO_ROOT);
   const { databaseUrl, layoutEnv } = seedDatabase(
     options.databaseUrl,
     process.env,
-    await readUrlsFile(REPO_ROOT),
+    options.localOnly ? null : await readUrlsFile(REPO_ROOT),
   );
-  const branchName = options.branchName ?? state?.branchName ?? null;
   const force =
     options.force === true || process.env.CLOUD_AGENT_DB_FORCE === "1";
 
   assertAgentFixtureSafety({
-    branchName,
+    branchName: state?.branchName,
     databaseUrl,
+    databaseUrlUnpooledHost: state?.databaseUrlUnpooledHost,
     force,
   });
 
@@ -409,7 +409,9 @@ export async function seedAuthFixtures(options = {}) {
 
 async function main() {
   try {
-    const result = await seedAuthFixtures();
+    const result = await seedAuthFixtures({
+      localOnly: process.argv.includes("--local-only"),
+    });
     if (!result.skipped) {
       log(
         `Seeded ${result.seeded} auth fixture(s); password: ${FIXTURE_PASSWORD}`,

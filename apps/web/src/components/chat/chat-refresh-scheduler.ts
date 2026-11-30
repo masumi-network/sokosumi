@@ -1,12 +1,8 @@
 import { chatReadThrottleResumeInMs } from "@/lib/chat/chat-read-throttle";
+import { isChatForeground } from "@/lib/chat/reader-activity";
 
 /** Recovery read cadence while Ably is healthy (SOK-986 starting policy). */
 export const CHAT_HEALTHY_REFRESH_MS = 60_000;
-
-/** Foreground means the document is visible and its window has focus. */
-function isChatForeground(): boolean {
-  return document.visibilityState === "visible" && document.hasFocus();
-}
 
 export interface ChatRefreshSchedulerStartOptions {
   /**

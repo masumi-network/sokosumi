@@ -2,7 +2,7 @@
 
 **Steps (any of these, any time)**
 
-- Adds or removes a channel in Channels.
+- Adds, switches, or disconnects a social account in Channels; disconnecting asks for inline confirmation first so accidental clicks never drop a connected account.
 - Connects Google Analytics, Search Console or, for a shop, Shopify under "Your numbers" in Channels (also on Results); back from Google, they are on the page they started from and the row says Connected. Search Console is the one place for Google search on Channels; once connected it links to SEO.
 - Opens Settings from their avatar at the top of the sidebar (More on a phone).
 - Reads the CMO Terms, Privacy Policy, DPA and Imprint beside the subscription in Settings.
@@ -16,6 +16,7 @@
 **They expect**
 
 - Each change takes effect without breaking the month.
+- Disconnecting a social account stops scheduled posts on that network until an account is connected again, updates the row to Not connected with Connect, and keeps the confirmation open with an error if the disconnect fails.
 - One sign-in per Connect press; a second press while it starts does nothing, and an earlier unfinished try never blocks the next.
 - Money changes are confirmed before they happen.
 - Start over says exactly what ends and what stays.

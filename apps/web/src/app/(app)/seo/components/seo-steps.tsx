@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Collapsible } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 
-/** active carries the view's one Iris mark; busy is work in flight; todo is not started. */
+/** active is the current step, a ringed numeral in the text colour: the Iris fill stays with the view's one button; busy is work in flight; todo is not started. */
 export type SeoStepMark = "active" | "done" | "busy" | "todo";
 
 /** A staggered step enters a little after the one before it. */
@@ -80,7 +80,7 @@ export function SeoStep({
         className={cn(
           "flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium",
           mark === "active"
-            ? "bg-primary text-primary-foreground"
+            ? "border-foreground bg-background text-foreground border font-semibold"
             : mark === "done"
               ? "bg-foreground text-background"
               : "border-border bg-background text-muted-foreground border",

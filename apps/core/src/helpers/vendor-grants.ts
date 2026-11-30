@@ -337,6 +337,7 @@ export async function grantWorkspaceAccess(
       status: VendorGrantStatus.GRANTED,
       resolvedAt: now,
       resolvedById: params.resolvedById,
+      grantedOnWorkspaceCreate: false,
     },
     include: vendorGrantWithVendorInclude,
   });
@@ -389,6 +390,8 @@ export async function approveVendorGrantInWorkspace(
       status: VendorGrantStatus.GRANTED,
       resolvedAt: now,
       resolvedById: params.resolvedById,
+      // A person approved it: no longer Sokosumi's automatic grant.
+      grantedOnWorkspaceCreate: false,
     },
     include: vendorGrantWithVendorInclude,
   });
@@ -494,6 +497,7 @@ export function toVendorGrantApiShape(grant: VendorGrantWithVendor) {
     requestedByUserId: grant.requestedByUserId,
     resolvedAt: grant.resolvedAt,
     resolvedById: grant.resolvedById,
+    grantedOnWorkspaceCreate: grant.grantedOnWorkspaceCreate,
     createdAt: grant.createdAt,
     updatedAt: grant.updatedAt,
   };

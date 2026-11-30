@@ -1,10 +1,15 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Prisma } from "@sokosumi/database";
 import {
+  CMO_VIDEO_SHAPES_SKILL,
   type CmoCalendarEntry,
+  cmoAppliesChanges,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
+  socialPostPlanningSchema,
 } from "@sokosumi/soko-bot";
 import { waitUntil } from "@vercel/functions";
 import { generateText, type ModelMessage, tool } from "ai";
@@ -22,11 +27,23 @@ import { gatewayCallUsage } from "@/lib/soko-bot/gateway-cost";
 import { SOKO_BOT_JEV_MODEL } from "@/lib/soko-bot/jev";
 import { modelCallTelemetryFor } from "@/lib/soko-bot/model-call-roles";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
+import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import {
   RuntimeEventLog,
   runtimeEvent,
   sokoBotToolCallTimeoutMs,
 } from "@/lib/soko-bot/turn-loop";
+import {
+  applyCmoChange,
+  type CmoApplyOutcome,
+  type CmoTurnSourceExcerpts,
+  formatProjectLocalDate,
+  loadPreviousAssistantReply,
+  loadTurnSourceExcerpts,
+  ownerChatApproves,
+  ownerChatRequestsChange,
+} from "@/services/cmo-apply-changes.service";
+import { cmoApplyLogOf } from "@/services/cmo-change-apply.service";
 import { loadCmoMarketingContext } from "@/services/cmo-context.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import { CMO_MONTH_CALENDAR_MODEL } from "@/services/cmo-month-calendar.service";
@@ -37,12 +54,15 @@ import {
 } from "@/services/cmo-plan-review.service";
 import { cmoWorkingStrategy } from "@/services/cmo-strategy.service";
 import {
+  approvedMarketingStrategy,
   cmoStrategyBrief,
   cmoStrategyStepTurn,
   listMarketingStrategyFiles,
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
+  UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
 } from "@/services/marketing-strategy.service";
 import {
@@ -100,6 +120,24 @@ type Answer = z.infer<typeof answerSchema>;
 export type StrategyAnswer = Answer["strategy"];
 const ANSWER_TOOL = "answer_strategy";
 
+/** An upcoming unsent Social post on the Project whose caption or first comment Core's strategy apply did not clear or rewrite. */
+export interface OutsidePlanUpcomingPost {
+  id: string;
+  provider: string;
+  status: string;
+  scheduledAt: string | null;
+  copy: string;
+  /** True when `copy` was clipped to fit the excerpt budget. */
+  copyClipped?: true;
+  firstComment?: string;
+  /** True when `firstComment` was clipped to fit the excerpt budget. */
+  commentClipped?: true;
+  /** Plan entry id of the parent video when this post is a linked video copy. */
+  videoCopyOf?: string;
+  /** Plan entry id when this is a planned post whose existing firstComment Core did not clear. */
+  plannedEntryId?: string;
+}
+
 export type StepEnd =
   | {
       state: "saved";
@@ -107,13 +145,46 @@ export type StepEnd =
       toOwner: string;
       fixed: number;
       left: string[];
+      /** Approved base pinned before generation (O1/O2), verified by applyCmoChange. */
+      base?: { versionId: string; updatedAt: string } | null;
+      /** Live approved strategy ID confirmed after apply when known (null if none or unconfirmed). */
+      liveCalendarVersionId?: string | null;
+      /** Full-month / period date range covering the live approved strategy's calendar (<= 31 days). */
+      liveCalendarRange?: { from: string; to: string } | null;
+      /** Bounded <= 31-day windows covering all uncovered/rollover dates on the live calendar. */
+      liveCalendarRanges?: Array<{ from: string; to: string }> | null;
+      /** cmo-v28-apply: the owner's chat change applied to the month, or why not. */
+      apply?: CmoApplyOutcome;
+      /** True when G1+G2 confirmed a direct owner chat change request on an apply-enabled version. */
+      ownerRequestedChange?: true;
+      /** Upcoming unsent posts outside the active plan, linked video copies, and planned posts with existing first comments. */
+      outsidePlanPosts?: OutsidePlanUpcomingPost[];
+      /** Count of additional surfaced upcoming posts beyond the cap. */
+      outsidePlanPostsMore?: number;
+      /** True when Core could not inspect other upcoming posts or linked video copies. */
+      outsidePlanPostsIncomplete?: true;
+      /** True when calendar brief excerpts or outside-post excerpts were clipped or omitted by a char budget. */
+      calendarDetailsTruncated?: true;
+      /** Bounded list of Social post IDs whose copy/comment/brief was clipped or omitted. */
+      clippedPostIds?: string[];
+      /** Count of additional clipped Social post IDs beyond the cap. */
+      clippedPostIdsMore?: number;
+      /** Bounded list of plan-only calendar entry IDs (no Social post yet) whose brief/details were clipped or omitted. */
+      clippedEntryIds?: string[];
+      /** Count of additional clipped plan-only entry IDs beyond the cap. */
+      clippedEntryIdsMore?: number;
     }
   | { state: "failed"; reason: string };
 
 /** The strategy skills a version writes by, without the step's own. */
 function strategySkills(version: SokoBotVersion): string[] {
   return version.skills
-    .filter((id) => id.startsWith("cmo-strategy") || id === "cmo-industry")
+    .filter(
+      (id) =>
+        id.startsWith("cmo-strategy") ||
+        id === "cmo-industry" ||
+        id === CMO_VIDEO_SHAPES_SKILL,
+    )
     .flatMap((id) => {
       const skill = SOKO_BOT_SKILLS.find((candidate) => candidate.id === id);
       return skill ? [skill.content.trim()] : [];
@@ -146,72 +217,294 @@ export function cmoStrategyStepPrompt(
   ].join("\n");
 }
 
-/** The brief for an owner's change asked in chat, without a strategy turn's. */
-export function cmoStrategyChangeBrief(
+/** Global char budget for per-entry copy/comment/brief excerpts in a change brief. */
+export const MAX_CALENDAR_DETAIL_CHARS = 24_000;
+const COPY_EXCERPT_CHARS = 280;
+const COMMENT_EXCERPT_CHARS = 140;
+const BRIEF_EXCERPT_CHARS = 220;
+const OUTSIDE_PLAN_POST_CAP = 20;
+const OUTSIDE_PLAN_COPY_CHARS = 240;
+const CLIPPED_POST_ID_CAP = 20;
+const EXCERPT_GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+function compactExcerptWithFlag(
+  value: string | null | undefined,
+  max: number,
+): { text: string; clipped: boolean } {
+  const normalized = (value ?? "")
+    .replaceAll("\u0000", "")
+    .toWellFormed()
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized || normalized.length <= max) {
+    return { text: normalized, clipped: false };
+  }
+  const budget = Math.max(0, max - 1);
+  let prefix = "";
+  for (const { segment } of EXCERPT_GRAPHEMES.segment(normalized)) {
+    if (prefix.length + segment.length > budget) break;
+    prefix += segment;
+  }
+  return {
+    text: `${prefix.trimEnd()}…`,
+    clipped: true,
+  };
+}
+
+function plannedWordingExcerptWithFlag(
+  entry: CmoCalendarEntry,
+  normalizedTitle: string,
+  normalizedCopy: string,
+): { text: string; clipped: boolean } {
+  const seen = new Set<string>();
+  if (normalizedTitle) seen.add(normalizedTitle.toLowerCase());
+  if (normalizedCopy) seen.add(normalizedCopy.toLowerCase());
+  const rawParts: string[] = [
+    entry.brief ?? "",
+    entry.claim ?? "",
+    entry.hook ?? "",
+    entry.headline ?? "",
+    entry.script ?? "",
+    ...(entry.slides ?? []),
+    ...(entry.slideHeadlines ?? []),
+  ];
+  const unique: string[] = [];
+  for (const part of rawParts) {
+    const clean = part.replace(/\s+/g, " ").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(clean);
+  }
+  return compactExcerptWithFlag(unique.join("; "), BRIEF_EXCERPT_CHARS);
+}
+
+export interface CmoStrategyChangeBriefResult {
+  brief: string;
+  /** True when any unsent entry's copy, comment, or brief was clipped or omitted by the char budget. */
+  calendarDetailsTruncated: boolean;
+  /** Bounded list of Social post IDs whose excerpts were clipped or omitted. */
+  clippedPostIds: string[];
+  clippedPostIdsMore: number;
+  /** Bounded list of plan-only calendar entry IDs (no Social post yet) whose excerpts were clipped or omitted. */
+  clippedEntryIds: string[];
+  clippedEntryIdsMore: number;
+}
+
+/** Builds the owner change brief and records whether any unsent entry's details were clipped or omitted. */
+export function buildCmoStrategyChangeBrief(
   businessName: string,
   change: string,
   calendar: readonly CmoChangeEntry[] = [],
-) {
-  const lines = calendar.map(cmoCalendarLine);
-  return [
+): CmoStrategyChangeBriefResult {
+  let detailCharsLeft = MAX_CALENDAR_DETAIL_CHARS;
+  let calendarDetailsTruncated = false;
+  const allClippedPostIds: string[] = [];
+  const seenClippedPosts = new Set<string>();
+  const allClippedEntryIds: string[] = [];
+  const seenClippedEntries = new Set<string>();
+  const markClipped = (item: CmoChangeEntry) => {
+    calendarDetailsTruncated = true;
+    const postId = item.entry.socialPostId;
+    if (postId) {
+      if (!seenClippedPosts.has(postId)) {
+        seenClippedPosts.add(postId);
+        allClippedPostIds.push(postId);
+      }
+      return;
+    }
+    if (!seenClippedEntries.has(item.entry.id)) {
+      seenClippedEntries.add(item.entry.id);
+      allClippedEntryIds.push(item.entry.id);
+    }
+  };
+  const lines = calendar.map((item) => {
+    const base = cmoCalendarLine(item, { includeDetails: false });
+    const full = cmoCalendarLineWithMeta(item, { includeDetails: true });
+    const added = full.line.length - base.length;
+    if (added <= 0) return base;
+    if (detailCharsLeft <= 0 || added > detailCharsLeft) {
+      detailCharsLeft = 0;
+      markClipped(item);
+      return base;
+    }
+    detailCharsLeft -= added;
+    if (full.clipped) {
+      markClipped(item);
+    }
+    return full.line;
+  });
+  const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
-    "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
+    "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
+    "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
+    "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
     ...(lines.length > 0
       ? [
           "",
           `Every calendar entry as the owner sees it, ${lines.length} in all (id · date time · network/format · status · pillar · title):`,
           ...lines,
-          "To change an entry, send it under its id with its date, time, channel, format, status and title as listed and every field you change; Core keeps the fields you leave out (its brief, words, picture, script). A new entry takes a new id. An entry marked (outside the plan) is a post the owner added: leave it as it is. Never ask the owner for an entry or the calendar: they are all here.",
+          "To change an entry, send it under its id with its date, time, channel, format, status and title as listed and every field you change; Core keeps the fields you leave out (its brief, words, picture, script). A new entry takes a new id. An entry marked (outside the plan) is a post the owner added: leave it out of the strategy patch. An entry marked (video copy of <id>; post <postId>) follows <id>'s script, presenter, and voice automatically when you change <id>, while its own caption and first comment live on Social post <postId> (do not add the copy as a calendar entry; edit Social post <postId> directly for caption or first-comment changes). Never ask the owner for an entry or the calendar: they are all here.",
+          "Unsent entries also show their current written copy (when written), first comment, and planned brief or script. When the owner changes a fact, inspect both the plan fields and the shown copy or comments, and update every upcoming planned entry that states the old fact (updating its brief, script, slides, or claim with the new fact so Core rewrites that post; existing first comments stay on the Social post for direct editing after the strategy saves).",
         ]
       : []),
   ].join("\n");
+  return {
+    brief,
+    calendarDetailsTruncated,
+    clippedPostIds: allClippedPostIds.slice(0, CLIPPED_POST_ID_CAP),
+    clippedPostIdsMore: Math.max(
+      0,
+      allClippedPostIds.length - CLIPPED_POST_ID_CAP,
+    ),
+    clippedEntryIds: allClippedEntryIds.slice(0, CLIPPED_POST_ID_CAP),
+    clippedEntryIdsMore: Math.max(
+      0,
+      allClippedEntryIds.length - CLIPPED_POST_ID_CAP,
+    ),
+  };
+}
+
+/** The brief for an owner's change asked in chat, without a strategy turn's. */
+export function cmoStrategyChangeBrief(
+  businessName: string,
+  change: string,
+  calendar: readonly CmoChangeEntry[] = [],
+) {
+  return buildCmoStrategyChangeBrief(businessName, change, calendar).brief;
 }
 
 /** A calendar entry as the owner sees it, under the id a patch changes it by. */
 export interface CmoChangeEntry {
   entry: CmoCalendarEntry;
+  /** Non-empty first comment on the underlying Social post, if any. */
+  firstComment?: string;
+  /** Plan entry id of the parent video when this post is a linked video copy. */
+  videoCopyOf?: string;
   /** Not in the plan: a post added since, which a patch cannot address. */
   outside?: boolean;
+}
+
+function mergeDefinedFields(
+  base: CmoCalendarEntry,
+  live: CmoCalendarEntry,
+): CmoCalendarEntry {
+  const definedLive = Object.fromEntries(
+    Object.entries(live).filter(([, value]) => value !== undefined),
+  ) as Partial<CmoCalendarEntry>;
+  return { ...base, ...definedLive, id: base.id };
 }
 
 /**
  * The calendar a change works on, as the owner sees it: once approved, a
  * plan entry made into a Social post reads from the post (its renamed
- * title, its date, its status) under the plan's id, which is what a patch
- * names; posts added since are listed and marked, never dropped. Every
- * entry, however long the month.
+ * title, its date, its status, its written copy and first comment) under
+ * the plan's id, which is what a patch names, while preserving plan-only
+ * fields the post did not store; linked video copies carry their parent
+ * plan id and Social post id, and posts added since are listed and marked,
+ * never dropped. Every entry, however long the month.
  */
 export function cmoChangeCalendar(
   plan: readonly CmoCalendarEntry[],
-  posts: readonly Pick<MarketingStrategyPost, "entry" | "entryId">[],
+  posts: readonly Pick<
+    MarketingStrategyPost,
+    "entry" | "entryId" | "firstComment"
+  >[],
 ): CmoChangeEntry[] {
   const planIds = new Set(plan.map((entry) => entry.id));
-  const made = new Map(
-    posts.flatMap((post) =>
-      post.entryId && planIds.has(post.entryId)
-        ? [[post.entryId, post.entry] as const]
-        : [],
-    ),
-  );
+  const made = new Map<
+    string,
+    Pick<MarketingStrategyPost, "entry" | "entryId" | "firstComment">
+  >();
+  const postIdToPlanId = new Map<string, string>();
+  for (const post of posts) {
+    if (!post.entry.videoOf && post.entryId && planIds.has(post.entryId)) {
+      made.set(post.entryId, post);
+      postIdToPlanId.set(post.entry.id, post.entryId);
+      if (post.entry.socialPostId) {
+        postIdToPlanId.set(post.entry.socialPostId, post.entryId);
+      }
+    }
+  }
   return [
     ...plan.map((entry) => {
       const post = made.get(entry.id);
-      return { entry: post ? { ...post, id: entry.id } : entry };
+      return {
+        entry: post ? mergeDefinedFields(entry, post.entry) : entry,
+        ...(post?.firstComment ? { firstComment: post.firstComment } : {}),
+      };
     }),
     ...posts
-      .filter((post) => !post.entryId || !planIds.has(post.entryId))
-      .map((post) => ({ entry: post.entry, outside: true })),
+      .filter(
+        (post) =>
+          Boolean(post.entry.videoOf) ||
+          !post.entryId ||
+          !planIds.has(post.entryId),
+      )
+      .map((post) => {
+        const videoCopyOf = post.entry.videoOf
+          ? (postIdToPlanId.get(post.entry.videoOf) ??
+            (planIds.has(post.entry.videoOf) ? post.entry.videoOf : undefined))
+          : undefined;
+        return {
+          entry: post.entry,
+          ...(post.firstComment ? { firstComment: post.firstComment } : {}),
+          ...(videoCopyOf ? { videoCopyOf } : { outside: true }),
+        };
+      }),
   ];
+}
+
+function cmoCalendarLineWithMeta(
+  { entry, firstComment, videoCopyOf, outside }: CmoChangeEntry,
+  options: { includeDetails?: boolean } = {},
+): { line: string; clipped: boolean } {
+  const label = videoCopyOf
+    ? ` (video copy of ${videoCopyOf}; post ${entry.socialPostId ?? entry.id})`
+    : outside
+      ? " (outside the plan)"
+      : "";
+  const base = `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${entry.title}${label}`;
+  if (
+    options.includeDetails === false ||
+    entry.status === "published" ||
+    entry.status === "skipped"
+  ) {
+    return { line: base, clipped: false };
+  }
+  const normalizedTitle = entry.title.replace(/\s+/g, " ").trim();
+  const copy = compactExcerptWithFlag(entry.draft, COPY_EXCERPT_CHARS);
+  const comment = compactExcerptWithFlag(firstComment, COMMENT_EXCERPT_CHARS);
+  const brief = plannedWordingExcerptWithFlag(
+    entry,
+    normalizedTitle,
+    copy.text,
+  );
+  const details = [
+    ...(copy.text ? [`copy: ${JSON.stringify(copy.text)}`] : []),
+    ...(comment.text ? [`comment: ${JSON.stringify(comment.text)}`] : []),
+    ...(brief.text ? [`brief: ${JSON.stringify(brief.text)}`] : []),
+  ];
+  return {
+    line: details.length > 0 ? `${base} · ${details.join(" · ")}` : base,
+    clipped: copy.clipped || comment.clipped || brief.clipped,
+  };
 }
 
 /**
  * One short line per calendar entry, for a change: the step has no read
  * tools, and a talking-video change once asked the owner to paste the entry.
+ * Unsent entries also append bounded written copy, first comment, and planned
+ * brief excerpts so fact changes see what live posts actually say.
  */
-export function cmoCalendarLine({ entry, outside }: CmoChangeEntry): string {
-  return `- ${entry.id} · ${entry.date}${entry.time ? ` ${entry.time}` : ""} · ${entry.channel}/${entry.format} · ${entry.status} · ${entry.pillar ?? ""} · ${entry.title}${outside ? " (outside the plan)" : ""}`;
+export function cmoCalendarLine(
+  item: CmoChangeEntry,
+  options: { includeDetails?: boolean } = {},
+): string {
+  return cmoCalendarLineWithMeta(item, options).line;
 }
 
 /** The repair's message: every problem at once, as Core's checks name them. */
@@ -263,6 +556,10 @@ export interface StepContext {
   authorized: AuthorizedSokoBotRuntime;
   change: string | null;
   startedAt: number;
+  /** True only when G1 (direct owner chat) and G2 (explicit owner change request) both passed. */
+  ownerApply?: boolean;
+  /** Approved base pinned before generation so save_strategy never bleeds an unrelated pending proposal. */
+  pinnedBaseVersionId?: string | null;
 }
 
 /** One answer of the strong model, charged to the turn like its steps. */
@@ -394,6 +691,7 @@ async function save(
   context: StepContext,
   round: number,
   body: { part: "all" | "patch"; strategy: StrategyAnswer },
+  candidateId?: string | null,
 ): Promise<SaveOutcome> {
   try {
     const result = (await context.runtime.executeTool({
@@ -401,6 +699,12 @@ async function save(
       capability: "save_strategy",
       toolCallId: `${context.input.toolCallId}:save:${round}`,
       input: body,
+      ...(context.pinnedBaseVersionId
+        ? {
+            cmoBaseVersionId: context.pinnedBaseVersionId,
+            ...(candidateId ? { cmoCandidateId: candidateId } : {}),
+          }
+        : {}),
     })) as { versionId?: string; problems?: unknown };
     return {
       versionId: result.versionId ? String(result.versionId) : null,
@@ -418,16 +722,22 @@ async function save(
 /** Saves an answer the schema takes; an answer it refuses saves nothing. */
 export async function cmoSaveAnswer(
   context: Pick<StepContext, "runtime" | "input"> &
-    Partial<Pick<StepContext, "authorized">>,
+    Partial<Pick<StepContext, "authorized" | "pinnedBaseVersionId">>,
   round: number,
   part: "all" | "patch",
   strategy: StrategyAnswer,
   issues: readonly string[],
   checkCalendar: (versionId: string) => Promise<string[]> = (versionId) =>
     calendarChecks(context as StepContext, versionId),
+  candidateId?: string | null,
 ): Promise<SaveOutcome> {
   if (issues.length > 0) return { versionId: null, problems: [...issues] };
-  const saved = await save(context as StepContext, round, { part, strategy });
+  const saved = await save(
+    context as StepContext,
+    round,
+    { part, strategy },
+    candidateId,
+  );
   // The saved version is checked whole, whatever this save sent: a patch of
   // the goals alone must not read an open calendar problem as fixed.
   return saved.versionId
@@ -448,6 +758,7 @@ export async function cmoSaveAnswer(
 async function calendarChecks(
   context: StepContext,
   versionId: string,
+  earlier: MarketingStrategyPlan | null = null,
 ): Promise<string[]> {
   const version = await prisma.marketingStrategy.findUnique({
     where: { id: versionId },
@@ -459,9 +770,9 @@ async function calendarChecks(
     getSokoBotVersion(context.authorized.turn.versionId).skills,
   );
   const [language, fit] = await Promise.all([
-    cmoCalendarLanguage(strategy, null),
+    cmoCalendarLanguage(strategy, earlier),
     rules.weekly
-      ? cmoSideChannelFit(strategy)
+      ? cmoSideChannelFit(strategy, earlier)
       : Promise.resolve({ problems: [], costUsd: 0 }),
   ]);
   await chargeCheck(
@@ -470,6 +781,89 @@ async function calendarChecks(
     language.costUsd + fit.costUsd,
   );
   return [...language.problems, ...fit.problems];
+}
+
+const ISO_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Computes bounded `<= 31`-day `read_calendar` windows covering every date on
+ * `plan` not already listed in `coveredIds` (falling back to all calendar dates
+ * if none remain). Keeps strategies with prior-month rollover/carry-over entries
+ * completely reachable without exceeding `read_calendar`'s 31-day window limit.
+ */
+function calendarRereadRanges(
+  plan: unknown,
+  coveredIds?: ReadonlySet<string>,
+): Array<{ from: string; to: string }> {
+  const parsed = parseMarketingPlan(plan);
+  if (!parsed) return [];
+  let monthRange: { from: string; to: string } | null = null;
+  if (parsed.month && /^\d{4}-\d{2}$/.test(parsed.month)) {
+    const [yearStr, monthStr] = parsed.month.split("-");
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    if (Number.isFinite(year) && Number.isFinite(month)) {
+      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      monthRange = {
+        from: `${parsed.month}-01`,
+        to: `${parsed.month}-${String(lastDay).padStart(2, "0")}`,
+      };
+    }
+  }
+  const allDates = [
+    ...new Set(
+      parsed.calendar
+        .map((entry) => entry.date)
+        .filter((date): date is string => /^\d{4}-\d{2}-\d{2}$/.test(date)),
+    ),
+  ].sort();
+  const uncoveredDates =
+    coveredIds && coveredIds.size > 0
+      ? [
+          ...new Set(
+            parsed.calendar
+              .filter((entry) => !coveredIds.has(entry.id))
+              .map((entry) => entry.date)
+              .filter((date): date is string =>
+                /^\d{4}-\d{2}-\d{2}$/.test(date),
+              ),
+          ),
+        ].sort()
+      : allDates;
+  const targetDates = uncoveredDates.length > 0 ? uncoveredDates : allDates;
+  if (targetDates.length === 0) {
+    return monthRange ? [monthRange] : [];
+  }
+  const windows: Array<{ from: string; to: string }> = [];
+  let winStart = targetDates[0]!;
+  let winEnd = winStart;
+  for (let i = 1; i < targetDates.length; i += 1) {
+    const date = targetDates[i]!;
+    const spanDays = Math.round(
+      (Date.parse(date) - Date.parse(winStart)) / ISO_DAY_MS,
+    );
+    if (spanDays >= 0 && spanDays <= 31) {
+      winEnd = date;
+    } else {
+      windows.push({ from: winStart, to: winEnd });
+      winStart = date;
+      winEnd = date;
+    }
+  }
+  windows.push({ from: winStart, to: winEnd });
+  if (windows.length === 1 && monthRange) {
+    const only = windows[0]!;
+    const combinedFrom =
+      only.from < monthRange.from ? only.from : monthRange.from;
+    const combinedTo = only.to > monthRange.to ? only.to : monthRange.to;
+    const combinedSpan = Math.round(
+      (Date.parse(combinedTo) - Date.parse(combinedFrom)) / ISO_DAY_MS,
+    );
+    if (combinedSpan >= 0 && combinedSpan <= 31) {
+      return [{ from: combinedFrom, to: combinedTo }];
+    }
+  }
+  return windows;
 }
 
 /** Generate, save and check, then repairs told every problem left: the whole step. */
@@ -481,10 +875,22 @@ async function runStep(context: StepContext): Promise<StepEnd> {
     select: { userMessage: true },
   });
   const cuso = await findCusoForBot(authorized.turn.sokoBotId);
-  // A change lands on the version a save builds on: its whole calendar, as
-  // the owner sees it once its posts are made.
+  // When an owner's chat change will apply live, pin the approved version
+  // BEFORE generation so an unrelated pending proposal never rides along (O2)
+  // and any concurrent approval during generation is caught as stale (O1).
+  const approved =
+    change && cuso && context.ownerApply
+      ? await approvedMarketingStrategy(cuso.projectId)
+      : null;
+  const pinnedBase = approved
+    ? { versionId: approved.id, updatedAt: approved.updatedAt.toISOString() }
+    : null;
+  if (pinnedBase) context.pinnedBaseVersionId = pinnedBase.versionId;
+  // A change lands on the pinned approved version when applying live, or on
+  // the newest working version otherwise.
   const working =
-    change && cuso ? await cmoWorkingStrategy(cuso.projectId, false) : null;
+    approved ??
+    (change && cuso ? await cmoWorkingStrategy(cuso.projectId, false) : null);
   const plan = parseMarketingPlan(working?.plan);
   // Hydrated as readMarketingPlan does for the owner: written pieces from
   // their Files (an approved article reads "draft", not "idea"), social
@@ -499,13 +905,14 @@ async function runStep(context: StepContext): Promise<StepEnd> {
           )
         : cmoChangeCalendar(plan.calendar, [])
       : [];
-  const brief = change
-    ? cmoStrategyChangeBrief(
+  const briefResult = change
+    ? buildCmoStrategyChangeBrief(
         cuso?.businessName ?? "the business",
         change,
         calendar,
       )
-    : cmoStrategyBrief(turn.userMessage);
+    : null;
+  const brief = briefResult?.brief ?? cmoStrategyBrief(turn.userMessage);
   if (!brief)
     throw new SokoBotRuntimeValidationError(
       "write_strategy without change writes a strategy turn's strategy only; for the owner's change, call it with change.",
@@ -513,6 +920,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   const context_ = await loadCmoMarketingContext(
     authorized.turn.sokoBotId,
     new Date(),
+    pinnedBase ? { executing: true } : {},
   );
   const system = cmoStrategyStepSystem(version);
   const messages: ModelMessage[] = [
@@ -520,11 +928,19 @@ async function runStep(context: StepContext): Promise<StepEnd> {
   ];
   const first = await answer(context, system, messages);
   let last = first.message;
-  return cmoRepairLoop({
+  const result = await cmoRepairLoop({
     part: change ? "patch" : "all",
     first,
-    save: (round, strategy, issues) =>
-      cmoSaveAnswer(context, round, change ? "patch" : "all", strategy, issues),
+    save: (round, strategy, issues, candidateId) =>
+      cmoSaveAnswer(
+        context,
+        round,
+        change ? "patch" : "all",
+        strategy,
+        issues,
+        (versionId) => calendarChecks(context, versionId, change ? plan : null),
+        candidateId,
+      ),
     mayRepair: () =>
       STEP_BUDGET_MS - (Date.now() - context.startedAt) >= REPAIR_MIN_MS,
     repair: async (round, problems) => {
@@ -554,6 +970,39 @@ async function runStep(context: StepContext): Promise<StepEnd> {
       return repaired;
     },
   });
+  const baseCoveredIds =
+    briefResult && briefResult.clippedEntryIds.length > 0
+      ? new Set(briefResult.clippedEntryIds)
+      : undefined;
+  const baseCalendarRanges = calendarRereadRanges(plan, baseCoveredIds);
+  const baseCalendarRange = baseCalendarRanges[0] ?? null;
+  return result.state === "saved"
+    ? {
+        ...result,
+        ...(pinnedBase ? { base: pinnedBase } : {}),
+        ...(baseCalendarRange ? { liveCalendarRange: baseCalendarRange } : {}),
+        ...(baseCalendarRanges.length > 0
+          ? { liveCalendarRanges: baseCalendarRanges }
+          : {}),
+        ...(briefResult?.calendarDetailsTruncated
+          ? {
+              calendarDetailsTruncated: true as const,
+              ...(briefResult.clippedPostIds.length > 0
+                ? { clippedPostIds: briefResult.clippedPostIds }
+                : {}),
+              ...(briefResult.clippedPostIdsMore > 0
+                ? { clippedPostIdsMore: briefResult.clippedPostIdsMore }
+                : {}),
+              ...(briefResult.clippedEntryIds.length > 0
+                ? { clippedEntryIds: briefResult.clippedEntryIds }
+                : {}),
+              ...(briefResult.clippedEntryIdsMore > 0
+                ? { clippedEntryIdsMore: briefResult.clippedEntryIdsMore }
+                : {}),
+            }
+          : {}),
+      }
+    : result;
 }
 
 /** One answer of the model, fitted to the save's schema. */
@@ -578,6 +1027,7 @@ export async function cmoRepairLoop(input: {
     round: number,
     strategy: StrategyAnswer,
     issues: readonly string[],
+    candidateId?: string | null,
   ) => Promise<SaveOutcome>;
   repair: (
     round: number,
@@ -589,7 +1039,7 @@ export async function cmoRepairLoop(input: {
   // A new strategy's try is always whole. A change's try is the patch not
   // saved yet: a refused patch's corrections stay in it for the next try.
   let attempt = first.strategy;
-  let outcome = await input.save(1, attempt, first.issues);
+  let outcome = await input.save(1, attempt, first.issues, null);
   let saved: { versionId: string; problems: string[]; toOwner: string } | null =
     outcome.versionId
       ? {
@@ -610,7 +1060,12 @@ export async function cmoRepairLoop(input: {
       withStrategyFix(attempt, fix.strategy, part === "patch"),
     );
     attempt = fitted.strategy;
-    outcome = await input.save(round + 1, attempt, fitted.issues);
+    outcome = await input.save(
+      round + 1,
+      attempt,
+      fitted.issues,
+      saved?.versionId ?? null,
+    );
     if (!outcome.versionId) continue;
     saved = {
       versionId: outcome.versionId,
@@ -712,6 +1167,168 @@ async function awaitStep(
 }
 
 /**
+ * Upcoming unsent Social posts on the Project whose caption or first comment
+ * Core's strategy apply does not rewrite (standalone drafts/scheduled posts,
+ * posts on older versions, strategy-linked posts outside the plan, and linked
+ * video copies whose spoken script follows their parent while their own
+ * caption and first comment stay independent). Surfaced on approved apply
+ * answers so Cuso can inspect their copy and first comment before telling the
+ * owner nothing else matched.
+ */
+export async function listOutsidePlanUpcomingPosts(input: {
+  projectId: string;
+  /** Currently approved strategy ID on the Project, or null if none is approved. */
+  strategyId: string | null;
+  planIds: ReadonlySet<string>;
+  now?: Date;
+  limit?: number;
+}): Promise<{
+  items: OutsidePlanUpcomingPost[];
+  more: number;
+  incomplete?: true;
+}> {
+  const now = input.now ?? new Date();
+  const limit = input.limit ?? OUTSIDE_PLAN_POST_CAP;
+  const rows = await prisma.socialPost.findMany({
+    where: {
+      projectId: input.projectId,
+      status: { in: [...UNPUBLISHED_POST_STATUSES] },
+      leaseToken: null,
+      OR: [{ scheduledAt: null }, { scheduledAt: { gte: now } }],
+    },
+    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      provider: true,
+      status: true,
+      scheduledAt: true,
+      text: true,
+      firstComment: true,
+      marketingStrategyId: true,
+      planning: true,
+      marketingStrategy: {
+        select: {
+          approvedAt: true,
+          plan: true,
+        },
+      },
+    },
+  });
+  const outside: Array<{
+    post: (typeof rows)[number];
+    videoCopyOf: string | undefined;
+    plannedEntryId: string | undefined;
+  }> = [];
+  for (const post of rows) {
+    if (
+      post.marketingStrategyId !== null &&
+      post.marketingStrategyId !== input.strategyId
+    ) {
+      if (post.marketingStrategy?.approvedAt != null) {
+        // Another strategy is currently approved on the Project: our active
+        // plan snapshot is stale, so fail closed instead of directing direct
+        // edits at another approved plan's primary posts.
+        return { items: [], more: 0, incomplete: true };
+      }
+      const applyState = cmoApplyLogOf(post.marketingStrategy?.plan)?.state;
+      if (
+        applyState === "applying" ||
+        applyState === "undoing" ||
+        applyState === "undone"
+      ) {
+        continue;
+      }
+      const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+      if (
+        post.marketingStrategy?.approvedAt === null &&
+        planning?.applyCreateOpId &&
+        applyState !== "applied"
+      ) {
+        continue;
+      }
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (input.strategyId === null || post.marketingStrategyId === null) {
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (post.marketingStrategy?.approvedAt === null) {
+      // The strategy we expected to be approved was already demoted: fail
+      // closed so callers never misclassify primary vs outside posts.
+      return { items: [], more: 0, incomplete: true };
+    }
+    const planning = socialPostPlanningSchema.safeParse(post.planning).data;
+    if (!planning) {
+      outside.push({
+        post,
+        videoCopyOf: undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (planning.videoOf) {
+      outside.push({
+        post,
+        videoCopyOf: input.planIds.has(planning.videoOf)
+          ? planning.videoOf
+          : undefined,
+        plannedEntryId: undefined,
+      });
+      continue;
+    }
+    if (input.planIds.has(planning.id)) {
+      // Strategy rewrites reset body copy but never clear an existing
+      // firstComment (and production keeps it when none is supplied); surface
+      // planned posts with a firstComment so Cuso can edit or clear it directly.
+      if (post.firstComment?.trim()) {
+        outside.push({
+          post,
+          videoCopyOf: undefined,
+          plannedEntryId: planning.id,
+        });
+      }
+      continue;
+    }
+    outside.push({
+      post,
+      videoCopyOf: undefined,
+      plannedEntryId: undefined,
+    });
+  }
+  const items: OutsidePlanUpcomingPost[] = outside
+    .slice(0, limit)
+    .map(({ post, videoCopyOf, plannedEntryId }) => {
+      const copy = compactExcerptWithFlag(post.text, OUTSIDE_PLAN_COPY_CHARS);
+      const firstComment = compactExcerptWithFlag(
+        post.firstComment,
+        COMMENT_EXCERPT_CHARS,
+      );
+      return {
+        id: post.id,
+        provider: post.provider,
+        status: post.status,
+        scheduledAt: post.scheduledAt?.toISOString() ?? null,
+        copy: copy.text,
+        ...(copy.clipped ? { copyClipped: true as const } : {}),
+        ...(firstComment.text ? { firstComment: firstComment.text } : {}),
+        ...(firstComment.clipped ? { commentClipped: true as const } : {}),
+        ...(videoCopyOf ? { videoCopyOf } : {}),
+        ...(plannedEntryId ? { plannedEntryId } : {}),
+      };
+    });
+  return { items, more: Math.max(0, outside.length - items.length) };
+}
+
+/**
  * What `write_strategy` answers once the step ended. Only a strategy turn
  * (`cmoStrategyStepTurn`) is the step and nothing else, so only it ends on
  * the owner's sentence. In a chat the owner may have asked for more ("make
@@ -737,21 +1354,741 @@ export function cmoStrategyStepAnswer(
     problemsFixed: end.fixed,
     ...(end.left.length > 0 ? { problemsLeft: end.left } : {}),
   };
-  return strategyTurn
-    ? { ...saved, endTurn: end.toOwner }
-    : pending
+  const outsidePosts = end.outsidePlanPosts ?? [];
+  const outsideIncomplete = end.outsidePlanPostsIncomplete === true;
+  const moreCount =
+    end.outsidePlanPostsMore && end.outsidePlanPostsMore > 0
+      ? end.outsidePlanPostsMore
+      : 0;
+  const clippedIds = [
+    ...new Set([
+      ...(end.clippedPostIds ?? []),
+      ...outsidePosts
+        .filter((item) => item.copyClipped || item.commentClipped)
+        .map((item) => item.id),
+    ]),
+  ];
+  const clippedPostIds = clippedIds.slice(0, CLIPPED_POST_ID_CAP);
+  const clippedPostIdsMore =
+    (end.clippedPostIdsMore ?? 0) +
+    Math.max(0, clippedIds.length - clippedPostIds.length);
+  const uniqueEntryIds = [...new Set(end.clippedEntryIds ?? [])];
+  const clippedEntryIds = uniqueEntryIds.slice(0, CLIPPED_POST_ID_CAP);
+  const clippedEntryIdsMore =
+    (end.clippedEntryIdsMore ?? 0) +
+    Math.max(0, uniqueEntryIds.length - clippedEntryIds.length);
+  const detailsTruncated =
+    end.calendarDetailsTruncated === true ||
+    clippedPostIds.length > 0 ||
+    clippedEntryIds.length > 0;
+  const moreNote =
+    moreCount > 0
+      ? ` (${moreCount} more upcoming posts were omitted by the cap; call list_social_posts to inspect the rest.)`
+      : "";
+  const outsideNote =
+    outsidePosts.length > 0
+      ? ` outsidePlanPosts lists upcoming unsent posts Core did not rewrite or whose existing first comment Core kept (standalone posts, older-version posts, linked video copies, and planned posts carrying a plannedEntryId + firstComment). Check their copy, firstComment, scheduled dates/days, and channels, and update, reschedule, or replace any affected posts directly (for example via update_social_post using their id) before saying nothing else matched.${moreNote}`
+      : moreNote;
+  const isRefusedApply = pending && end.ownerRequestedChange === true;
+  const baseVersionId = end.base?.versionId ?? null;
+  const liveCalendarVersionId = isRefusedApply
+    ? end.liveCalendarVersionId !== undefined
+      ? end.liveCalendarVersionId
+      : outsideIncomplete
+        ? null
+        : baseVersionId
+    : end.apply?.applied && outsideIncomplete
+      ? end.liveCalendarVersionId !== undefined
+        ? end.liveCalendarVersionId
+        : null
+      : end.versionId;
+  // Only mark approval as changed when the confirmed live approved strategy
+  // actually differs from the version that supplied `clippedEntryIds` (or
+  // could not be confirmed). When outside-post lookup failed but Core
+  // reconfirmed the same approved version, keep `clippedEntryIds` usable!
+  const liveApprovalChanged =
+    (isRefusedApply && liveCalendarVersionId !== baseVersionId) ||
+    (end.apply?.applied === true &&
+      outsideIncomplete &&
+      liveCalendarVersionId !== end.versionId);
+  const canUseClippedEntryIds =
+    clippedEntryIds.length > 0 &&
+    liveCalendarVersionId !== null &&
+    !liveApprovalChanged;
+  const versionArg = liveCalendarVersionId
+    ? JSON.stringify(liveCalendarVersionId)
+    : null;
+  const proposalArg = JSON.stringify(end.versionId);
+  const rangeRereadDirective = (targetVersionArg: string): string => {
+    const ranges =
+      end.liveCalendarRanges && end.liveCalendarRanges.length > 0
+        ? end.liveCalendarRanges
+        : end.liveCalendarRange
+          ? [end.liveCalendarRange]
+          : [];
+    if (ranges.length === 1) {
+      const range = ranges[0]!;
+      return `read_calendar({ versionId: ${targetVersionArg}, from: ${JSON.stringify(range.from)}, to: ${JSON.stringify(range.to)} }) (and follow any returned nextCursor until complete)`;
+    }
+    if (ranges.length > 1) {
+      const calls = ranges
+        .map(
+          (range) =>
+            `read_calendar({ versionId: ${targetVersionArg}, from: ${JSON.stringify(range.from)}, to: ${JSON.stringify(range.to)} })`,
+        )
+        .join(" and ");
+      return `${calls} (covering all ${ranges.length} windows, following any returned nextCursor until complete)`;
+    }
+    return `read_calendar({ versionId: ${targetVersionArg}, from: "<period-start>", to: "<period-end>" }) covering the full requested month (up to 31 days per window, because omitting from/to defaults to only 7 days) and following any returned nextCursor until complete`;
+  };
+  const readCalendarDirective = versionArg
+    ? canUseClippedEntryIds
+      ? clippedEntryIdsMore > 0
+        ? `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds }) and ${rangeRereadDirective(versionArg)} (because ${clippedEntryIdsMore} more clipped plan-only ${clippedEntryIdsMore === 1 ? "entry was" : "entries were"} omitted by the ${CLIPPED_POST_ID_CAP}-ID cap)`
+        : `read_calendar({ versionId: ${versionArg}, ids: clippedEntryIds })`
+      : rangeRereadDirective(versionArg)
+    : null;
+  const approvalChangedSuffix =
+    liveApprovalChanged && isRefusedApply
+      ? versionArg
+        ? ` Another strategy version (${versionArg}) is now the live approved calendar, so inspect that live version across the full requested period with ${rangeRereadDirective(versionArg)} rather than treating the unapproved proposal (${proposalArg}) or prior clippedEntryIds as live.`
+        : ` The live approved strategy may have changed since this proposal was drafted, so do not treat the unapproved proposal (${proposalArg}) as the live calendar; check upcoming posts with list_social_posts and inspect the currently approved strategy.`
+      : liveApprovalChanged && end.apply?.applied
+        ? versionArg
+          ? ` A newer strategy version (${versionArg}) was approved after this change; inspect that live version with ${rangeRereadDirective(versionArg)} rather than relying only on ${proposalArg}.`
+          : " Another strategy approval may have replaced this version; inspect upcoming posts with list_social_posts and verify the currently approved strategy."
+        : isRefusedApply && !versionArg
+          ? ` No live approved calendar version could be pinned (do not treat the unapproved proposal ${proposalArg} as the live calendar); inspect upcoming posts with get_social_post or list_social_posts.`
+          : "";
+  const clippedNote = detailsTruncated
+    ? clippedPostIds.length > 0 && clippedEntryIds.length > 0
+      ? readCalendarDirective
+        ? ` Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds), and read full plan-only calendar entries on the live calendar with ${readCalendarDirective} before telling the owner nothing else matched.${approvalChangedSuffix}`
+        : ` Some upcoming Social posts and plan-only calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full Social post text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds) before telling the owner nothing else matched.${approvalChangedSuffix}`
+      : clippedPostIds.length > 0
+        ? ` Some upcoming posts had clipped copy, clipped first comments, or omitted calendar details (calendarDetailsTruncated: true). Read their full text and firstComment with get_social_post or list_social_posts (starting with clippedPostIds) before telling the owner nothing else matched.${approvalChangedSuffix}`
+        : clippedEntryIds.length > 0
+          ? readCalendarDirective
+            ? ` Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Read their full details on the live calendar with ${readCalendarDirective} before telling the owner nothing else matched.${approvalChangedSuffix}`
+            : ` Some upcoming plan-only calendar entries had clipped briefs or omitted details (calendarDetailsTruncated: true). Inspect upcoming posts with list_social_posts before telling the owner nothing else matched.${approvalChangedSuffix}`
+          : readCalendarDirective
+            ? ` Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Read full entries with ${readCalendarDirective} or inspect upcoming posts with list_social_posts before telling the owner nothing else matched.${approvalChangedSuffix}`
+            : ` Some upcoming calendar entries had clipped or omitted details (calendarDetailsTruncated: true). Inspect upcoming posts with list_social_posts before telling the owner nothing else matched.${approvalChangedSuffix}`
+    : "";
+  const incompleteCalendarHint =
+    !detailsTruncated && liveApprovalChanged && approvalChangedSuffix
+      ? approvalChangedSuffix
+      : "";
+  const incompleteNote = outsideIncomplete
+    ? ` Core could not inspect other upcoming posts, planned first comments, or linked video copies (outsidePlanPostsIncomplete: true). Call list_social_posts to check standalone posts, older-version posts, linked video copies, and planned posts' firstComment (including their copy, firstComment, scheduled dates/days, and channels) before telling the owner nothing else matched.${incompleteCalendarHint}`
+    : "";
+  const outsideFields = {
+    ...(isRefusedApply && liveCalendarVersionId !== null
+      ? { liveCalendarVersionId }
+      : {}),
+    ...(outsidePosts.length > 0 ? { outsidePlanPosts: outsidePosts } : {}),
+    ...(moreCount > 0 ? { outsidePlanPostsMore: moreCount } : {}),
+    ...(outsideIncomplete ? { outsidePlanPostsIncomplete: true } : {}),
+    ...(detailsTruncated ? { calendarDetailsTruncated: true } : {}),
+    ...(clippedPostIds.length > 0 ? { clippedPostIds } : {}),
+    ...(clippedPostIdsMore > 0 ? { clippedPostIdsMore } : {}),
+    ...(clippedEntryIds.length > 0 ? { clippedEntryIds } : {}),
+    ...(clippedEntryIdsMore > 0 ? { clippedEntryIdsMore } : {}),
+  };
+  if (!strategyTurn && end.apply?.applied) {
+    const hasReceipts = end.apply.receipts.length > 0;
+    const hasRefused = end.apply.refused.length > 0;
+    const refusedNote = hasRefused
+      ? " Some planned post edits could not be applied (see postsNotChanged); tell the owner each refused edit and why."
+      : "";
+    const chatSummaryNote =
+      " In your final chat message itself (not only in a report card), state concisely the exact changes applied (including old vs new values, dates, or channels), which posts or drafts changed versus remained untouched, and anything still in draft, unlaunched, or waiting for the owner's action.";
+    const next = hasReceipts
+      ? `The owner's message approved the change, and Core applied it to the month's upcoming posts as postsChanged lists. Nothing was published.${refusedNote} Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it) and which posts changed: only what postsChanged says (plus any standalone post edits confirmed by direct social post tools).${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+      : hasRefused
+        ? `The owner's message approved the change, but Core could not apply the planned post edits, see postsNotChanged for each refused edit and why. Do not tell the owner no post needed to change; report every failed edit and its reason from postsNotChanged, and do the rest of what the owner asked.${chatSummaryNote}${outsideNote}${clippedNote}${incompleteNote}`
+        : outsideIncomplete ||
+            detailsTruncated ||
+            outsidePosts.length > 0 ||
+            moreCount > 0
+          ? `The owner's message approved the change, and no planned calendar body rewrite was needed.${outsideNote}${clippedNote}${incompleteNote} Do the rest of what the owner asked, then tell them what the change does (toOwner says it).${chatSummaryNote}`
+          : `The owner's message approved the change. No upcoming post needed to change. Do the rest of what the owner asked, then tell them what the change does (toOwner says it) and that no planned post had to change.${chatSummaryNote}`;
+    return {
+      ...saved,
+      toOwner: end.toOwner,
+      approved: true,
+      postsChanged: end.apply.receipts,
+      ...(hasRefused ? { postsNotChanged: end.apply.refused } : {}),
+      ...outsideFields,
+      next,
+    };
+  }
+  if (strategyTurn) {
+    return { ...saved, endTurn: end.toOwner };
+  }
+  if (pending) {
+    const surfaceOutside = end.ownerRequestedChange === true;
+    return {
+      ...saved,
+      toOwner: end.toOwner,
+      ...(end.apply && !end.apply.applied
+        ? { notApplied: end.apply.reason }
+        : {}),
+      upcomingPosts:
+        "unchanged: they follow this version once the owner approves it",
+      ...(surfaceOutside ? outsideFields : {}),
+      next: surfaceOutside
+        ? `The change is saved as a new strategy version that waits for the owner's approval; no planned post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.${outsideNote}${clippedNote}${incompleteNote}`
+        : "The change is saved as a new strategy version that waits for the owner's approval; this strategy version has not changed any planned posts yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that the strategy change takes effect once they approve it, and what else you did.",
+    };
+  }
+  return {
+    ...saved,
+    toOwner: end.toOwner,
+    ...outsideFields,
+    next: `The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.${outsideNote}${clippedNote}${incompleteNote}`,
+  };
+}
+
+export interface OwnerApplyGateResult {
+  apply: boolean;
+  /** Set when this was an owner direct chat on an apply-enabled version, but intent did not approve auto-apply. */
+  declinedReason?: string;
+  /** Cached previous assistant reply for post-generation candidate verification. */
+  previousAssistantReply?: string;
+  costUsd: number;
+}
+
+async function resolveCusoTimeZone(sokoBotId: string): Promise<string> {
+  const cuso = await findCusoForBot(sokoBotId);
+  return cuso ? planTimeZone(cuso.projectId) : "UTC";
+}
+
+/**
+ * Decides before generation whether this chat change carries the owner's
+ * direct approval (G1: top-level direct human owner/admin chat, never a
+ * background child, chained turn, teammate, or strategy turn; G2: fail-closed
+ * confirmation that the owner's message asked to apply this change now, not
+ * just options/advice/proposal).
+ */
+export async function resolveOwnerApplyGate(
+  input: {
+    turn: {
+      id: string;
+      versionId: string | null;
+      actingUserId: string | null;
+      sokoBotId?: string;
+    };
+    strategyTurn: boolean;
+    change: string | null;
+    ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in intent check. */
+    ownerMessageAt?: Date;
+  },
+  deps: {
+    approves?: typeof ownerChatApproves;
+    previousReply?: typeof loadPreviousAssistantReply;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    loadTimeZone?: (sokoBotId: string) => Promise<string>;
+    requestsChange?: typeof ownerChatRequestsChange;
+  } = {},
+): Promise<OwnerApplyGateResult> {
+  if (
+    input.strategyTurn ||
+    !input.change ||
+    !input.turn.actingUserId ||
+    !cmoAppliesChanges(getSokoBotVersion(input.turn.versionId).skills)
+  ) {
+    return { apply: false, costUsd: 0 };
+  }
+  const approves = deps.approves ?? ownerChatApproves;
+  if (!(await approves(input.turn))) {
+    return { apply: false, costUsd: 0 };
+  }
+  const loadSources = deps.loadSourceExcerpts ?? loadTurnSourceExcerpts;
+  const loadTimeZone = deps.loadTimeZone ?? resolveCusoTimeZone;
+  const [previousAssistantReply, sourceReads, timeZone] = await Promise.all([
+    (deps.previousReply ?? loadPreviousAssistantReply)(input.turn.id),
+    loadSources(input.turn.id).catch(
+      (): CmoTurnSourceExcerpts | undefined => undefined,
+    ),
+    input.ownerMessageAt
+      ? input.turn.sokoBotId
+        ? loadTimeZone(input.turn.sokoBotId).catch(() => "UTC")
+        : Promise.resolve("UTC")
+      : Promise.resolve(undefined),
+  ]);
+  const currentDate =
+    input.ownerMessageAt && timeZone
+      ? formatProjectLocalDate(input.ownerMessageAt, timeZone)
+      : undefined;
+  const intent = await (deps.requestsChange ?? ownerChatRequestsChange)({
+    ownerMessage: input.ownerMessage,
+    proposedChange: input.change,
+    previousAssistantReply,
+    ...(sourceReads ? { sourceExcerpts: sourceReads.excerpts } : {}),
+    ...(currentDate ? { currentDate } : {}),
+    ...(timeZone ? { timeZone } : {}),
+  });
+  if (!intent.approved) {
+    return {
+      apply: false,
+      declinedReason: intent.reason,
+      costUsd: intent.costUsd,
+    };
+  }
+  return {
+    apply: true,
+    ...(previousAssistantReply ? { previousAssistantReply } : {}),
+    costUsd: intent.costUsd,
+  };
+}
+
+export interface SyncChildSaveStrategyInput {
+  turnId: string;
+  parentToolCallId: string;
+  versionId: string;
+  receipts: string[];
+  refused: string[];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Updates a child `save_strategy` tool-call result after `withOwnerApply`
+ * approves the same version, so the chronological tool-call log never keeps a
+ * stale `approved: false` / `"unchanged: ..."` receipt for an approved version.
+ */
+export function synchronizedSaveStrategyResult(
+  stored: unknown,
+  input: Pick<SyncChildSaveStrategyInput, "versionId" | "receipts" | "refused">,
+): Record<string, unknown> {
+  const base: Record<string, unknown> = isPlainRecord(stored)
+    ? { ...stored }
+    : {};
+  if (base.truncated === true) {
+    // Drop stale truncated preview text that may still quote approved:false or
+    // "unchanged: they follow this version once the owner approves it".
+    delete base.preview;
+  }
+  const upcomingPosts =
+    input.receipts.length > 0
+      ? "applied: upcoming posts updated to match this approved version"
+      : input.refused.length > 0
+        ? "applied: strategy approved, but planned post edits were refused (see postsNotChanged)"
+        : "checked: no upcoming plan post needed changes";
+  return {
+    ...base,
+    saved: typeof base.saved === "string" ? base.saved : "strategy",
+    versionId: input.versionId,
+    approved: true,
+    upcomingPosts,
+    ...(input.receipts.length > 0 ? { postsChanged: input.receipts } : {}),
+    ...(input.refused.length > 0 ? { postsNotChanged: input.refused } : {}),
+  };
+}
+
+interface ChildSaveStrategyStore {
+  findMany: (args: {
+    where: {
+      turnId: string;
+      capability: "save_strategy";
+      status: "COMPLETED";
+      toolCallId: { startsWith: string };
+    };
+    select: { id: true; targetId: true; result: true };
+  }) => Promise<
+    Array<{ id: string; targetId: string | null; result: unknown }>
+  >;
+  update: (args: {
+    where: { id: string };
+    data: { result: Prisma.InputJsonValue };
+  }) => Promise<unknown>;
+}
+
+/**
+ * Synchronizes completed child `save_strategy` rows recorded under this
+ * `write_strategy` call once `withOwnerApply` promotes `versionId` to approved.
+ */
+export async function syncChildSaveStrategyToolCalls(
+  input: SyncChildSaveStrategyInput,
+  store: ChildSaveStrategyStore = prisma.sokoBotToolCall,
+): Promise<number> {
+  const rows = await store.findMany({
+    where: {
+      turnId: input.turnId,
+      capability: "save_strategy",
+      status: "COMPLETED",
+      toolCallId: { startsWith: `${input.parentToolCallId}:save:` },
+    },
+    select: { id: true, targetId: true, result: true },
+  });
+  let updated = 0;
+  for (const row of rows) {
+    const matchesVersion =
+      row.targetId === input.versionId ||
+      (isPlainRecord(row.result) && row.result.versionId === input.versionId);
+    if (!matchesVersion) continue;
+    const nextResult = synchronizedSaveStrategyResult(row.result, input);
+    await store.update({
+      where: { id: row.id },
+      data: {
+        result: persistedToolResult(nextResult, "save_strategy"),
+      },
+    });
+    updated += 1;
+  }
+  return updated;
+}
+
+/**
+ * cmo-v28-apply: a chat change the owner's own message asked for is the
+ * approval, so Core applies it to the month's upcoming posts at once. A
+ * strategy turn, a teammate's or a background turn's change, a chat asking
+ * only for options/advice, a candidate wider than the owner's request, or a
+ * version without the skill, keeps waiting for the owner's approval.
+ */
+export async function withOwnerApply(
+  end: StepEnd,
+  input: {
+    authorized: Pick<AuthorizedSokoBotRuntime, "turn">;
+    toolInput: ExecuteSokoBotToolInput;
+    strategyTurn: boolean;
+    ownerMessage: string;
+    /** Originating owner turn timestamp for resolving relative dates in verification. */
+    ownerMessageAt?: Date;
+    gate: OwnerApplyGateResult;
+  },
+  deps: {
+    applyChange?: typeof applyCmoChange;
+    charge?: typeof chargeCheck;
+    loadVersion?: (versionId: string) => Promise<{
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null>;
+    loadApprovedVersion?: (projectId: string) => Promise<{
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null>;
+    loadSourceExcerpts?: typeof loadTurnSourceExcerpts;
+    syncChildSaveStrategyCalls?: typeof syncChildSaveStrategyToolCalls;
+    listOutsidePlanPosts?: typeof listOutsidePlanUpcomingPosts;
+  } = {},
+): Promise<StepEnd> {
+  const { turn } = input.authorized;
+  if (end.state !== "saved" || input.strategyTurn || !turn.actingUserId)
+    return end;
+  if (!input.gate.apply) {
+    return input.gate.declinedReason
       ? {
-          ...saved,
-          toOwner: end.toOwner,
-          upcomingPosts:
-            "unchanged: they follow this version once the owner approves it",
-          next: "The change is saved as a new strategy version that waits for the owner's approval; no upcoming post has changed yet. Do the rest of what the owner asked in this turn, then tell them what the change does (toOwner says it), that it takes effect once they approve it, and what else you did.",
+          ...end,
+          apply: { applied: false, reason: input.gate.declinedReason },
         }
-      : {
-          ...saved,
-          toOwner: end.toOwner,
-          next: "The strategy is saved. Do the rest of what the owner asked in this turn, then tell them what changed (toOwner says it) and what else you did.",
+      : end;
+  }
+  const loadVersion =
+    deps.loadVersion ??
+    ((versionId: string) =>
+      prisma.marketingStrategy.findUnique({
+        where: { id: versionId },
+        select: { projectId: true, plan: true, approvedAt: true },
+      }));
+  const loadApprovedVersion =
+    deps.loadApprovedVersion ??
+    ((projectId: string) =>
+      prisma.marketingStrategy.findFirst({
+        where: { projectId, approvedAt: { not: null } },
+        select: { id: true, projectId: true, plan: true, approvedAt: true },
+      }));
+  const baseCoveredIds =
+    end.clippedEntryIds && end.clippedEntryIds.length > 0
+      ? new Set(end.clippedEntryIds)
+      : undefined;
+  const resolveCurrentApproved = async (
+    projectId: string | undefined,
+  ): Promise<{
+    liveCalendarVersionId: string | null;
+    liveCalendarRange: { from: string; to: string } | null;
+    liveCalendarRanges: Array<{ from: string; to: string }> | null;
+  }> => {
+    if (!projectId) {
+      return {
+        liveCalendarVersionId: null,
+        liveCalendarRange: null,
+        liveCalendarRanges: null,
+      };
+    }
+    try {
+      const live = await loadApprovedVersion(projectId);
+      const ranges = live
+        ? calendarRereadRanges(
+            live.plan,
+            live.id === end.base?.versionId ? baseCoveredIds : undefined,
+          )
+        : [];
+      return {
+        liveCalendarVersionId: live?.id ?? null,
+        liveCalendarRange: ranges[0] ?? null,
+        liveCalendarRanges: ranges.length > 0 ? ranges : null,
+      };
+    } catch {
+      return {
+        liveCalendarVersionId: null,
+        liveCalendarRange: null,
+        liveCalendarRanges: null,
+      };
+    }
+  };
+  const loadOutside = async (
+    targetStrategyId: string | null,
+    knownVersion?: {
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null,
+    options: {
+      projectId?: string;
+      excludePlanIds?: boolean;
+      requireApproved?: boolean;
+      isAppliedCandidate?: boolean;
+    } = {},
+  ): Promise<{
+    outsidePlanPosts?: OutsidePlanUpcomingPost[];
+    outsidePlanPostsMore?: number;
+    outsidePlanPostsIncomplete?: true;
+    liveCalendarVersionId?: string | null;
+    liveCalendarRange?: { from: string; to: string } | null;
+    liveCalendarRanges?: Array<{ from: string; to: string }> | null;
+  }> => {
+    const excludePlanIds = options.excludePlanIds ?? true;
+    const requireApproved = options.requireApproved ?? false;
+    let projectId = options.projectId;
+    let targetRanges: Array<{ from: string; to: string }> = [];
+    let targetRange: { from: string; to: string } | null = null;
+    const planIds = new Set<string>();
+    if (targetStrategyId !== null) {
+      let version = knownVersion;
+      if (version === undefined) {
+        try {
+          version = await loadVersion(targetStrategyId);
+        } catch {
+          return {
+            outsidePlanPostsIncomplete: true,
+            liveCalendarVersionId: null,
+            liveCalendarRange: null,
+            liveCalendarRanges: null,
+          };
+        }
+      }
+      projectId = version?.projectId ?? projectId;
+      if (!version || (requireApproved && version.approvedAt === null)) {
+        const current = requireApproved
+          ? await resolveCurrentApproved(projectId)
+          : {
+              liveCalendarVersionId: null,
+              liveCalendarRange: null,
+              liveCalendarRanges: null,
+            };
+        return {
+          outsidePlanPostsIncomplete: true,
+          ...current,
         };
+      }
+      const coveredIds =
+        targetStrategyId === end.base?.versionId ||
+        (options.isAppliedCandidate && targetStrategyId === end.versionId)
+          ? baseCoveredIds
+          : undefined;
+      targetRanges = calendarRereadRanges(version.plan, coveredIds);
+      targetRange = targetRanges[0] ?? null;
+      if (excludePlanIds) {
+        const activePlan = parseMarketingPlan(version.plan);
+        if (!activePlan) {
+          return {
+            outsidePlanPostsIncomplete: true,
+            liveCalendarVersionId: targetStrategyId,
+            liveCalendarRange: targetRange,
+            liveCalendarRanges: targetRanges.length > 0 ? targetRanges : null,
+          };
+        }
+        for (const entry of activePlan.calendar) {
+          planIds.add(entry.id);
+        }
+      }
+    }
+    if (!projectId) {
+      return {
+        outsidePlanPostsIncomplete: true,
+        liveCalendarVersionId: null,
+        liveCalendarRange: null,
+        liveCalendarRanges: null,
+      };
+    }
+    try {
+      const outside = await (
+        deps.listOutsidePlanPosts ?? listOutsidePlanUpcomingPosts
+      )({
+        projectId,
+        strategyId: targetStrategyId,
+        planIds,
+      });
+      if (outside.incomplete) {
+        return {
+          outsidePlanPostsIncomplete: true,
+          ...(await resolveCurrentApproved(projectId)),
+        };
+      }
+      return {
+        liveCalendarVersionId: targetStrategyId,
+        ...(targetRange ? { liveCalendarRange: targetRange } : {}),
+        ...(targetRanges.length > 0
+          ? { liveCalendarRanges: targetRanges }
+          : {}),
+        ...(outside.items.length > 0
+          ? { outsidePlanPosts: outside.items }
+          : {}),
+        ...(outside.more > 0 ? { outsidePlanPostsMore: outside.more } : {}),
+      };
+    } catch {
+      const current = requireApproved
+        ? await resolveCurrentApproved(projectId)
+        : {
+            liveCalendarVersionId: null,
+            liveCalendarRange: null,
+            liveCalendarRanges: null,
+          };
+      return {
+        outsidePlanPostsIncomplete: true,
+        ...current,
+      };
+    }
+  };
+  if (!end.base) {
+    let candidateProjectId: string | null = null;
+    try {
+      candidateProjectId =
+        (await loadVersion(end.versionId))?.projectId ?? null;
+    } catch {
+      candidateProjectId = null;
+    }
+    if (!candidateProjectId) {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    let liveApproved: {
+      id: string;
+      projectId: string;
+      plan: unknown;
+      approvedAt?: Date | null;
+    } | null;
+    try {
+      liveApproved = await loadApprovedVersion(candidateProjectId);
+    } catch {
+      return {
+        ...end,
+        ownerRequestedChange: true,
+        apply: { applied: false, reason: "no approved month to change" },
+        outsidePlanPostsIncomplete: true,
+      };
+    }
+    const outside = liveApproved
+      ? await loadOutside(liveApproved.id, liveApproved, {
+          excludePlanIds: true,
+          requireApproved: true,
+        })
+      : await loadOutside(null, undefined, {
+          projectId: candidateProjectId,
+          excludePlanIds: false,
+        });
+    return {
+      ...end,
+      ownerRequestedChange: true,
+      apply: { applied: false, reason: "no approved month to change" },
+      ...outside,
+    };
+  }
+  let sourceReads: CmoTurnSourceExcerpts;
+  try {
+    sourceReads = await (deps.loadSourceExcerpts ?? loadTurnSourceExcerpts)(
+      turn.id,
+    );
+  } catch {
+    sourceReads = { excerpts: [], truncated: true };
+  }
+  const apply = await (deps.applyChange ?? applyCmoChange)({
+    candidateId: end.versionId,
+    userId: turn.actingUserId,
+    expectedBase: end.base,
+    ownerAuthorization: {
+      ownerMessage: input.ownerMessage,
+      ...(input.ownerMessageAt ? { ownerMessageAt: input.ownerMessageAt } : {}),
+      previousAssistantReply: input.gate.previousAssistantReply ?? null,
+      sourceExcerpts: sourceReads.excerpts,
+      sourceExcerptsTruncated: sourceReads.truncated,
+    },
+  }).catch(
+    (error: unknown): CmoApplyOutcome => ({
+      applied: false,
+      reason: error instanceof Error ? error.message.slice(0, 300) : "failed",
+    }),
+  );
+  if (apply.costUsd && apply.costUsd > 0) {
+    await (deps.charge ?? chargeCheck)(
+      input.toolInput,
+      SOKO_BOT_JEV_MODEL,
+      apply.costUsd,
+    ).catch(() => undefined);
+  }
+  let knownVersion:
+    | { projectId: string; plan: unknown; approvedAt?: Date | null }
+    | null
+    | undefined;
+  if (apply.applied) {
+    // Synchronize nested save_strategy tool-call rows recorded during this step
+    // so the turn log never retains a later approved:false receipt for the
+    // version that withOwnerApply just promoted to approved:true.
+    await (deps.syncChildSaveStrategyCalls ?? syncChildSaveStrategyToolCalls)({
+      turnId: turn.id,
+      parentToolCallId: input.toolInput.toolCallId,
+      versionId: end.versionId,
+      receipts: apply.receipts,
+      refused: apply.refused,
+    }).catch(() => undefined);
+    try {
+      knownVersion = await loadVersion(end.versionId);
+    } catch {
+      knownVersion = null;
+    }
+    // Production is deferred until after this foreground CHAT turn settles
+    // (afterCmoTurn -> startCmoProduction(..., { onlyIfPending: true })) so no
+    // concurrent EVENT run races CHAT's update_social_post/report_update calls
+    // or spawns when zero undrafted pieces remain.
+  }
+  const outside = apply.applied
+    ? await loadOutside(end.versionId, knownVersion, {
+        excludePlanIds: true,
+        requireApproved: true,
+        isAppliedCandidate: true,
+      })
+    : await loadOutside(end.base.versionId, undefined, {
+        excludePlanIds: true,
+        requireApproved: true,
+      });
+  return {
+    ...end,
+    ownerRequestedChange: true,
+    apply,
+    ...outside,
+  };
 }
 
 /**
@@ -801,7 +2138,7 @@ export async function writeCmoStrategy(
   const parsed = SOKO_BOT_TOOL_INPUT_SCHEMAS.write_strategy.parse(input.input);
   const turn = await prisma.sokoBotTurn.findUniqueOrThrow({
     where: { id: authorized.turn.id },
-    select: { userMessage: true, clientTurnId: true },
+    select: { userMessage: true, clientTurnId: true, createdAt: true },
   });
   const change = cmoStepChange(parsed.change, turn);
   const log = new RuntimeEventLog(input.turnId, input.sessionId);
@@ -844,6 +2181,7 @@ export async function writeCmoStrategy(
     );
   if (decision.kind === "start") {
     const step = decision.step;
+    const strategyTurn = cmoStrategyStepTurn(turn.clientTurnId);
     const context: StepContext = {
       runtime,
       input,
@@ -853,27 +2191,57 @@ export async function writeCmoStrategy(
     };
     waitUntil(
       runAsBackgroundWork(async () => {
-        const end = await runStep(context).catch((error: unknown): StepEnd => {
-          emitCoreError(
-            {
-              operation: "cmo_strategy_step",
-              turn: { id: input.turnId },
-              failure: messageSafeErrorFields(error),
-            },
-            {
-              message: "Core's strategy step failed",
-              why: "Its model call, a save or a check threw",
-              fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
-            },
-            { alert: "cmo_strategy_step_failed" },
+        const gate = await resolveOwnerApplyGate({
+          turn: authorized.turn,
+          strategyTurn,
+          change,
+          ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
+        }).catch(
+          (): OwnerApplyGateResult => ({
+            apply: false,
+            declinedReason:
+              "could not confirm the owner's change request automatically; it waits for their approval",
+            costUsd: 0,
+          }),
+        );
+        if (gate.costUsd > 0) {
+          await chargeCheck(input, SOKO_BOT_JEV_MODEL, gate.costUsd).catch(
+            () => undefined,
           );
-          return {
-            state: "failed",
-            reason:
-              error instanceof Error
-                ? error.message.slice(0, 300)
-                : "the step failed",
-          };
+        }
+        context.ownerApply = gate.apply;
+        const written = await runStep(context).catch(
+          (error: unknown): StepEnd => {
+            emitCoreError(
+              {
+                operation: "cmo_strategy_step",
+                turn: { id: input.turnId },
+                failure: messageSafeErrorFields(error),
+              },
+              {
+                message: "Core's strategy step failed",
+                why: "Its model call, a save or a check threw",
+                fix: "Cuso writes the strategy himself in the same turn. Look up the error under failure.",
+              },
+              { alert: "cmo_strategy_step_failed" },
+            );
+            return {
+              state: "failed",
+              reason:
+                error instanceof Error
+                  ? error.message.slice(0, 300)
+                  : "the step failed",
+            };
+          },
+        );
+        const end = await withOwnerApply(written, {
+          authorized,
+          toolInput: input,
+          strategyTurn,
+          ownerMessage: turn.userMessage,
+          ownerMessageAt: turn.createdAt,
+          gate,
         });
         if (end.state === "saved" && end.left.length > 0)
           emitCoreWarning(
@@ -892,7 +2260,21 @@ export async function writeCmoStrategy(
             state: end.state,
             ms: Date.now() - context.startedAt,
             ...(end.state === "saved"
-              ? { fixed: end.fixed, left: end.left.length }
+              ? {
+                  fixed: end.fixed,
+                  left: end.left.length,
+                  ...(end.apply
+                    ? {
+                        applied: end.apply.applied,
+                        ...(end.apply.applied
+                          ? {
+                              posts: end.apply.receipts.length,
+                              refused: end.apply.refused.length,
+                            }
+                          : { notApplied: end.apply.reason }),
+                      }
+                    : {}),
+                }
               : {}),
           },
         });
@@ -918,4 +2300,61 @@ export async function writeCmoStrategy(
     cmoStrategyStepTurn(turn.clientTurnId),
     pending,
   );
+}
+
+/**
+ * Reloads the full un-truncated `write_strategy` answer from the turn's
+ * durable `cmo.strategy_step.ended` runtime event when a completed-call retry
+ * reads a 16 KB truncated audit row, falling back to `stored` if unavailable.
+ */
+export async function replayWriteStrategyResult(
+  turnId: string,
+  stored: unknown,
+): Promise<unknown> {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    return stored;
+  }
+  const record = stored as {
+    truncated?: unknown;
+    written?: unknown;
+    versionId?: unknown;
+  };
+  if (
+    record.truncated !== true ||
+    record.written !== true ||
+    typeof record.versionId !== "string"
+  ) {
+    return stored;
+  }
+  try {
+    const [ended, turn] = await Promise.all([
+      prisma.sokoBotRuntimeEvent.findMany({
+        where: { turnId, type: ENDED },
+        orderBy: { startIndex: "desc" },
+        select: { data: true },
+      }),
+      prisma.sokoBotTurn.findUnique({
+        where: { id: turnId },
+        select: { clientTurnId: true },
+      }),
+    ]);
+    const matched = ended.find((event) => {
+      const data = event.data as StepEnd | null;
+      return data?.state === "saved" && data.versionId === record.versionId;
+    });
+    if (!matched) return stored;
+    const end = matched.data as unknown as StepEnd;
+    if (end.state !== "saved") return stored;
+    const pending =
+      (await prisma.marketingStrategy.count({
+        where: { id: end.versionId, approvedAt: null },
+      })) > 0;
+    return cmoStrategyStepAnswer(
+      end,
+      cmoStrategyStepTurn(turn?.clientTurnId ?? null),
+      pending,
+    );
+  } catch {
+    return stored;
+  }
 }

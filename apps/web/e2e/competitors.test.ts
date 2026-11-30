@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl } from "./base-url.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
@@ -43,10 +42,10 @@ async function openCompetitors(page: Page, name: string) {
 for (const { name, isMobile, ...viewport } of PROJECTS) {
   describe(name, () => {
     let browser: Browser;
-    before(async () => {
+    beforeAll(async () => {
       browser = await chromium.launch();
     });
-    after(() => browser.close());
+    afterAll(() => browser.close());
 
     test("new organization watches a competitor it added by hand", async () => {
       const context = await browser.newContext({

@@ -12,6 +12,7 @@ import {
   deleteDriveFilesDelete,
   deleteDriveSharesById,
   getDriveCollections,
+  getDriveFilesTranscript,
   getDriveFolders,
   getDriveLabels,
   getDriveResourcesById,
@@ -22,6 +23,8 @@ import {
   patchDriveLabelsById,
   patchDriveResourcesByIdMetadata,
   postDriveCollections,
+  postDriveFilesCombinePdf,
+  postDriveFilesTranscript,
   postDriveLabels,
   postDriveResourcesByIdSuggestionsBySuggestionIdDecision,
   putDriveShares,
@@ -136,6 +139,46 @@ export async function fetchFileSearchPage(input: {
   });
 
   return response.data.data;
+}
+
+/**
+ * The file named `name` (any case) filed directly in `folder` (the root when
+ * empty), or null: a folder's `README.md`. Its own
+ * read, so a file sorted past the first page of a long folder is still found.
+ * Cost: Core runs its filename, full-text and metadata retrieval over this
+ * one folder's direct files (Postgres only); an explicit name sort is never
+ * reranked, so no model is called. `limit` bounds only the response, not that
+ * work. Exact filename matches come first. No narrower authorized seam
+ * exists: `/v1/drive/files?q=` is a case-sensitive prefix match over the Blob
+ * listing and returns no resource id.
+ */
+export async function fetchFolderFile(input: {
+  store: FileStore;
+  folder: string;
+  name: string;
+  signal?: AbortSignal;
+}): Promise<FileResource | null> {
+  const response = await getDriveSearch({
+    client: getBrowserCoreClient(),
+    query: {
+      ...storeQuery(input.store),
+      q: input.name,
+      folder: input.folder || undefined,
+      directOnly: "true",
+      sortBy: "name",
+      sortOrder: "asc",
+      limit: 5,
+    },
+    signal: input.signal,
+    throwOnError: true,
+  });
+
+  const name = input.name.toLowerCase();
+  return (
+    response.data.data.items.find(
+      (item) => item.displayName.toLowerCase() === name,
+    ) ?? null
+  );
 }
 
 export async function fetchWorkspaceLabels(input: {
@@ -337,6 +380,39 @@ export async function deleteDriveUploads(
   return pathnames.filter((_, index) => results[index].status === "rejected");
 }
 
+/** Core refused a combine: `kind` says why, `fileName` names the file. */
+export class DriveCombinePdfError extends Error {
+  constructor(
+    readonly status: number,
+    readonly kind: string | null,
+    readonly fileName: string | null,
+  ) {
+    super(`Combine failed: ${status} ${kind ?? ""}`);
+    this.name = "DriveCombinePdfError";
+  }
+}
+
+/** The PDFs, pages in this order, as one PDF to download. Nothing is saved. */
+export async function combineDrivePdfs(body: {
+  pathnames: string[];
+  filename: string;
+}): Promise<Blob> {
+  const { data, error, response } = await postDriveFilesCombinePdf({
+    client: getBrowserCoreClient(),
+    body,
+    parseAs: "blob",
+  });
+  // The generated `Blob | File` names a Core schema called File; with
+  // `parseAs: "blob"` the body is always a Blob.
+  if (data) return data as Blob;
+  const fields: { kind?: string; fileName?: string } = error ?? {};
+  throw new DriveCombinePdfError(
+    response?.status ?? 0,
+    fields.kind ?? null,
+    fields.fileName ?? null,
+  );
+}
+
 /** One Drive file (catalog id) or folder (path in the store). */
 export type DriveShareTarget =
   | { kind: "file"; resourceId: string }
@@ -485,4 +561,48 @@ export async function decideSuggestion(input: {
       throwOnError: true,
     });
   return response.data.data;
+}
+
+/** Core refused a transcript: `status` and `kind` say why; `file` is the one already there. */
+export class DriveTranscriptError extends Error {
+  constructor(
+    readonly status: number,
+    readonly kind: string | null,
+    readonly file: { id: string; name: string } | null = null,
+  ) {
+    super(`Transcript failed: ${status} ${kind ?? ""}`);
+    this.name = "DriveTranscriptError";
+  }
+}
+
+/** What was said in a Drive recording, saved as Markdown beside it. */
+export async function transcribeDriveRecording(
+  pathname: string,
+): Promise<{ id: string; name: string }> {
+  const { data, error, response } = await postDriveFilesTranscript({
+    client: getBrowserCoreClient(),
+    body: { pathname },
+  });
+  if (data) return data.data;
+  const fields: { kind?: string; id?: string; name?: string } = error ?? {};
+  throw new DriveTranscriptError(
+    response?.status ?? 0,
+    fields.kind ?? null,
+    fields.id && fields.name ? { id: fields.id, name: fields.name } : null,
+  );
+}
+
+/** The transcript saved beside a Drive recording, by its exact path, or null. */
+export async function fetchDriveTranscript(
+  pathname: string,
+  signal?: AbortSignal,
+) {
+  const { data, response } = await getDriveFilesTranscript({
+    client: getBrowserCoreClient(),
+    query: { pathname },
+    signal,
+  });
+  if (data) return data.data;
+  if (response?.status === 404) return null;
+  throw new DriveTranscriptError(response?.status ?? 0, null);
 }

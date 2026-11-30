@@ -57,14 +57,26 @@ const cases = [
     line: "Learning",
   },
   {
-    name: "making the month thinks and counts",
+    name: "planning the month works actively without the confused pose",
+    patch: {
+      ...approved,
+      channels: [channel],
+      botStatus: "RUNNING" as const,
+      production: production({ state: "planning", ready: 0, total: 6 }),
+    },
+    pose: "reading",
+    art: "researching",
+    line: "Planning your month",
+  },
+  {
+    name: "making the month works actively and counts",
     patch: {
       ...approved,
       channels: [channel],
       production: production({ state: "running", ready: 8 }),
     },
-    pose: "thinking",
-    art: "thinking",
+    pose: "reading",
+    art: "researching",
     // The month's posts, as Today and the Calendar count them, not the
     // pieces Core's run still makes (8 of 11).
     line: "1 of 1 made",
@@ -161,7 +173,7 @@ it("keeps saying what he makes while he works, whatever the page", () => {
     production: production({ state: "running", ready: 8 }),
   });
   expect(cusoBubble(making, "chat", NOW)).toMatchObject({
-    art: "thinking",
+    art: "researching",
     line: "1 of 1 made",
   });
 });
@@ -186,7 +198,7 @@ it("stands in his spotlight, the still of his pose until the rig is live", () =>
     <CusoStatus overview={calm} view="chat" now={NOW} onOpen={() => {}} />,
   );
   expect(html).toMatch(
-    /<span class="cuso-figure" aria-hidden="true"><span class="cuso-ground"><\/span><span class="cuso-poses" data-art="[a-z]+"><span class="cuso-shadow"><\/span><img class="cuso-still"/,
+    /<span class="cuso-figure" aria-hidden="true"><svg class="cuso-scenery".*?<\/svg><span class="cuso-ground"><\/span><span class="cuso-poses" data-art="[a-z]+"><span class="cuso-shadow"><\/span><img class="cuso-still"/,
   );
   // The brand guide's 2D drawing, never a PNG.
   expect(html).toContain(
@@ -221,5 +233,9 @@ it("counts the month while the next run is about to start, not on schedule", () 
     channels: [channel],
     production: production({ state: "starting", ready: 4 }),
   });
-  expect(cusoBubble(starting, "today", NOW).line).toMatch(/^\d+ of \d+ made$/);
+  expect(cusoBubble(starting, "today", NOW)).toMatchObject({
+    art: "researching",
+    busy: true,
+    line: expect.stringMatching(/^\d+ of \d+ made$/),
+  });
 });

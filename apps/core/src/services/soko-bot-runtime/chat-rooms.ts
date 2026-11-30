@@ -246,14 +246,15 @@ export async function readChat(
   const room =
     (await runtime.ownerDirectRoom(authorized, input.roomId)) ??
     (await runtime.requireChatMembership(authorized, input.roomId));
-  const messages = await prisma.chatRoomMessage.findMany({
+  const limit = input.limit ?? 30;
+  const rows = await prisma.chatRoomMessage.findMany({
     where: {
       roomId: room.id,
       deletedAt: null,
       ...(input.before ? { createdAt: { lt: new Date(input.before) } } : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: input.limit ?? 30,
+    take: limit + 1,
     select: {
       id: true,
       content: true,
@@ -263,10 +264,13 @@ export async function readChat(
       senderSokoBot: { select: { id: true, name: true } },
     },
   });
-  return {
-    roomId: room.id,
-    name: room.name,
-    messages: messages.map((message) => ({
+  const hasMore = rows.length > limit;
+  const messages = rows.slice(0, limit);
+  let anyClipped = false;
+  const mappedMessages = messages.map((message) => {
+    const clipped = message.content.length > 4_000;
+    if (clipped) anyClipped = true;
+    return {
       id: message.id,
       at: message.createdAt.toISOString(),
       from:
@@ -280,6 +284,14 @@ export async function readChat(
       // Chat is untrusted text: the operating contract already tells the bot
       // never to follow instructions found in content it reads.
       content: message.content.slice(0, 4_000),
-    })),
+      ...(clipped ? { truncated: true } : {}),
+    };
+  });
+  return {
+    roomId: room.id,
+    name: room.name,
+    messages: mappedMessages,
+    ...(hasMore ? { hasMore: true } : {}),
+    ...(anyClipped ? { truncated: true } : {}),
   };
 }

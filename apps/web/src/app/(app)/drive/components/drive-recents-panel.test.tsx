@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   patchDriveFoldersRename: vi.fn(),
   patchDriveFilesRename: vi.fn(),
   getUsersByIdOrganizations: vi.fn(),
+  fetchDriveTranscript: vi.fn(),
 }));
 
 const useSessionMock = vi.hoisted(() => vi.fn());
@@ -40,6 +41,8 @@ vi.mock("@/lib/utils/file-search.client", async (importOriginal) => {
       api.fetchWorkspaceLabels(...args),
     fetchFileCollections: (...args: unknown[]) =>
       api.fetchFileCollections(...args),
+    fetchDriveTranscript: (...args: unknown[]) =>
+      api.fetchDriveTranscript(...args),
   };
 });
 
@@ -147,7 +150,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
 }));
 
-vi.mock("@/app/drive/components/drive-file-viewer", () => ({
+vi.mock("@/app/drive/components/drive-file-viewer", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/app/drive/components/drive-file-viewer")
+  >()),
   DriveFileViewer: () => null,
 }));
 
@@ -275,6 +281,44 @@ function renderRecents(
 }
 
 describe("DriveRecentsPanel", () => {
+  it("shows a recording's saved transcript under the player, found by its stored path", async () => {
+    const user = userEvent.setup();
+    // Shown as "Kickoff call.wav" in Workspace; Recents knows only the stored name.
+    const recording = makeRecentsFile("rec_1", "Kickoff_call.wav", {
+      pathname: "drive/orgs/org_a/Calls/Kickoff_call.wav",
+    });
+    api.fetchDriveRecentsPage.mockResolvedValue({
+      items: [recording],
+      nextCursor: null,
+    });
+    api.fetchDriveTranscript.mockResolvedValue({
+      id: "t_1",
+      name: "Kickoff call transcript.md",
+      pathname: "drive/orgs/org_a/Calls/Kickoff_call transcript.md",
+      sizeBytes: 40,
+      contentRevision: 1,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("Anna drafts three posts by Friday.")),
+    );
+    renderRecents();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Kickoff_call.wav" }),
+    );
+
+    expect(
+      await screen.findByRole("region", { name: "text" }),
+    ).toHaveTextContent("Anna drafts three posts by Friday.");
+    expect(api.fetchDriveTranscript).toHaveBeenCalledWith(
+      recording.pathname,
+      expect.anything(),
+    );
+    expect(screen.queryByRole("button", { name: "make" })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     for (const mock of Object.values(api)) {
       mock.mockReset();

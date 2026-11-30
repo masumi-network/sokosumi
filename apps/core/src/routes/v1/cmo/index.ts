@@ -50,6 +50,7 @@ import mountRequestCmoArticleDraftForProject from "./projects/[projectId]/seo/su
 import mountMarkCmoLandingPageLiveForProject from "./projects/[projectId]/seo/suggestions/[id]/live/post.js";
 import mountSetCmoSeoSuggestionStatusForProject from "./projects/[projectId]/seo/suggestions/[id]/status/post.js";
 import mountSkipCmoSubscriptionForProject from "./projects/[projectId]/skip-subscription/post.js";
+import mountDisconnectCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/[connectionId]/delete.js";
 import mountFinalizeCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/finalize/post.js";
 import mountInitiateCmoSocialConnectionForProject from "./projects/[projectId]/social-connections/initiate/post.js";
 import mountStartCmoOverForProject from "./projects/[projectId]/start-over/post.js";
@@ -69,7 +70,7 @@ import mountMarkCmoUpgradeSeenForProject from "./projects/[projectId]/upgrade-se
  * (`/projects/{projectId}/…`); only hiring and the list of the caller's
  * Cusos go by the caller alone. No organization header is needed.
  */
-const app = new OpenAPIHonoWithAuth();
+const app = new OpenAPIHonoWithAuth({ mainnetOnly: true });
 
 app.use("*", cmoClientCheck);
 
@@ -136,5 +137,6 @@ mountApproveCmoMarketingStrategyForProject(app);
 mountAnswerCmoMarketingStrategyQuestionForProject(app);
 mountInitiateCmoSocialConnectionForProject(app);
 mountFinalizeCmoSocialConnectionForProject(app);
+mountDisconnectCmoSocialConnectionForProject(app);
 
 export default app;

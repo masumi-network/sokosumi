@@ -26,6 +26,7 @@ describe("share routes OpenAPI contract", () => {
       propertyName: "kind",
       mapping: {
         job: "#/components/schemas/PublicSharedJobResource",
+        project: "#/components/schemas/PublicSharedProjectResource",
         task: "#/components/schemas/PublicSharedTaskResource",
       },
     });

@@ -6,6 +6,10 @@ import { ok } from "@/helpers/response";
 import prisma from "@/lib/db/prisma";
 import { readDesignMdContent } from "@/lib/design-md-blob";
 import type { AgentGrantContext } from "@/routes/image-studio-agent/authorize";
+import {
+  studioBrandAssetsSchema,
+  studioBrandLookSchema,
+} from "@/schemas/studio-brand-kit.schema";
 import { parseBrandBrain } from "@/services/brand-brain.service";
 import {
   newestMarketingStrategy,
@@ -43,7 +47,8 @@ const route = createRoute({
               themes: list,
             })
             .optional(),
-          colors: list.optional(),
+          assets: studioBrandAssetsSchema.optional(),
+          colors: studioBrandLookSchema.shape.colors.optional(),
           fonts: list.optional(),
         })
         .openapi("StudioAgentBrandContext"),
@@ -71,17 +76,31 @@ export default function mount(
     const [project, version] = await Promise.all([
       prisma.project.findUniqueOrThrow({
         where: { id: projectId, workspaceId },
-        select: { brandBrain: { select: { body: true } }, designMdUrl: true },
+        select: {
+          studioBrandAssets: true,
+          brandBrain: { select: { body: true } },
+          designMdUrl: true,
+          studioBrandLook: true,
+        },
       }),
       newestMarketingStrategy(projectId),
     ]);
     const brain = parseBrandBrain(project.brandBrain?.body);
     const plan = parseMarketingPlan(version?.plan);
-    if (!brain && !plan) return ok(c, {});
+    const assets = studioBrandAssetsSchema.parse(
+      project.studioBrandAssets ?? [],
+    );
+    const kit = studioBrandLookSchema.safeParse(project.studioBrandLook).data;
 
-    const design = await readDesignMdContent(project.designMdUrl);
-    const look = designMdBrandLook(design ?? "");
+    const look =
+      kit ??
+      designMdBrandLook(
+        (project.designMdUrl &&
+          (await readDesignMdContent(project.designMdUrl))) ??
+          "",
+      );
     return ok(c, {
+      assets: assets.length ? assets : undefined,
       brand: brain
         ? {
             positioning: clip(brain.reveal?.positioning ?? brain.summary),
@@ -100,7 +119,7 @@ export default function mount(
             themes: firstFew(plan.pillars.map((pillar) => pillar.name)),
           }
         : undefined,
-      colors: look.colors.length ? firstFew(look.colors) : undefined,
+      colors: look.colors.length ? look.colors : undefined,
       fonts: look.fonts.length ? firstFew(look.fonts) : undefined,
     });
   });

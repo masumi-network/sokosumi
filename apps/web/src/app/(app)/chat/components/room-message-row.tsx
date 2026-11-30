@@ -9,6 +9,7 @@ import type {
   ChatRoomMessageUnfurl,
   ChatRoomSokoBotParticipant,
 } from "@sokosumi/core-client";
+import { replyBesideCards } from "@sokosumi/soko-bot";
 import {
   type ChannelLinkTarget,
   getExtensionFromUrl,
@@ -23,6 +24,7 @@ import {
   Ellipsis,
   Link2,
   MessageCircle,
+  MessageSquareLock,
   Pencil,
   Pin,
   PinOff,
@@ -53,6 +55,7 @@ import {
   CoworkerLiveThought,
   CoworkerThoughtTrace,
 } from "@/app/chat/components/coworker-thought-ui";
+import { RoomMessageTaskLinkCards } from "@/app/chat/components/room-message-task-link-cards";
 import { useClampedOverflow } from "@/app/chat/hooks/use-clamped-overflow";
 import { useClientLocalCalendarReady } from "@/app/chat/hooks/use-client-local-calendar-ready";
 import { CHAT_SAVED_PATH } from "@/app/chat/utils/chat-route-base";
@@ -330,7 +333,6 @@ function MessageQuoteAttachmentThumb({
     case "image":
       return (
         <div className={thumbClassName} aria-hidden>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={attachment.url}
             alt=""
@@ -505,7 +507,6 @@ function MessageUnfurlImage({
   const [loaded, setLoaded] = useState(size.width != null);
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={imageUrl}
       alt={t("imageAlt", { title })}
@@ -1032,6 +1033,7 @@ function MessageActionControls({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1058,6 +1060,8 @@ function MessageActionControls({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1084,6 +1088,7 @@ function MessageActionControls({
     (showPin ||
       showCopyLink ||
       Boolean(onSendToSelf) ||
+      Boolean(onReplyPrivately) ||
       Boolean(onSaveForLater) ||
       showCopy ||
       showDelete);
@@ -1284,6 +1289,17 @@ function MessageActionControls({
                 {t("Copy.link")}
               </DropdownMenuItem>
             ) : null}
+            {onReplyPrivately ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  onReplyPrivately();
+                  onAfterAction?.();
+                }}
+              >
+                <MessageSquareLock className="size-4" aria-hidden />
+                {t("ReplyPrivately.action")}
+              </DropdownMenuItem>
+            ) : null}
             {onSendToSelf ? (
               <DropdownMenuItem
                 onSelect={() => {
@@ -1351,12 +1367,19 @@ function MessageActionControls({
 // and covers the tail of the line above instead — one you have finished
 // reading, rather than the first line of the message you are pointing at. The
 // quarter left behind is what keeps it attached to its own row.
+//
+// A header carrying Jev's tags has no empty lane either. It lifts all the
+// way, its bottom on the row's top edge: three quarters would still cover
+// the top of the tags and their actions.
 const MESSAGE_ACTIONS_PILL_CLASS =
   "border-border bg-background absolute top-0 right-2 items-center gap-0.5 rounded-full border p-0.5 shadow-sm";
 
 /** Where the pill rides, by what the row leads with. See the class above. */
-function messageActionsPillLiftClass(isContinuation: boolean): string {
-  return isContinuation ? "-translate-y-3/4" : "-translate-y-1/4";
+function messageActionsPillLiftClass(
+  lead: "header" | "continuation" | "tags",
+): string {
+  if (lead === "tags") return "-translate-y-full";
+  return lead === "continuation" ? "-translate-y-3/4" : "-translate-y-1/4";
 }
 
 // Debounce the reveal: scrolling drags a stationary pointer across row after
@@ -1377,6 +1400,7 @@ function MessageActions({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1388,7 +1412,7 @@ function MessageActions({
   showCopyLinkButton,
   showEditButton,
   showDeleteButton,
-  isContinuation,
+  lead,
 }: {
   message: ChatRoomMessage;
   onToggleReaction?: (message: ChatRoomMessage, emoji: string) => void;
@@ -1399,6 +1423,8 @@ function MessageActions({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1411,8 +1437,12 @@ function MessageActions({
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  /** No header on the row, so the pill has no empty lane to park in. */
-  isContinuation: boolean;
+  /**
+   * What the row's first line holds, which sets how far the pill lifts.
+   * "continuation": no header on the row, so the pill has no empty lane to
+   * park in.
+   */
+  lead: "header" | "continuation" | "tags";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const frequentlyUsedEmojis = useFrequentlyUsedEmojis();
@@ -1435,9 +1465,12 @@ function MessageActions({
       data-message-actions="hover"
       className={cn(
         MESSAGE_ACTIONS_PILL_CLASS,
-        messageActionsPillLiftClass(isContinuation),
+        messageActionsPillLiftClass(lead),
         "hidden transition-[opacity,pointer-events] transition-discrete focus-within:opacity-100 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100",
         MESSAGE_ACTIONS_PILL_REVEAL_DELAY_CLASS,
+        // One floating layer at a time: the tag editor's popover opens
+        // beside the pill, so the pill steps away while it is open.
+        "group-has-[[data-testid=message-signal-edit][data-state=open]]:invisible",
         // The upper half covers the row above, and an opacity-0 pill still
         // takes clicks, so it takes the pointer only on row hover or focus.
         // Not while More is open: Radix makes the page inert, and an explicit
@@ -1466,6 +1499,7 @@ function MessageActions({
         onCopy={onCopy}
         onCopyLink={onCopyLink}
         onSendToSelf={onSendToSelf}
+        onReplyPrivately={onReplyPrivately}
         onSaveForLater={onSaveForLater}
         onEdit={onEdit}
         onDelete={onDelete}
@@ -1639,6 +1673,7 @@ function TouchMessageActionsSheet({
   onCopy,
   onCopyLink,
   onSendToSelf,
+  onReplyPrivately,
   onSaveForLater,
   onEdit,
   onDelete,
@@ -1662,6 +1697,8 @@ function TouchMessageActionsSheet({
   onCopyLink?: () => void;
   /** Absent when the message cannot be sent to the Self Direct. */
   onSendToSelf?: () => void;
+  /** Absent unless another member wrote the message in a Channel. */
+  onReplyPrivately?: () => void;
   /** Absent for a message that is not stored yet. */
   onSaveForLater?: () => void;
   onEdit?: (message: ChatRoomMessage) => void;
@@ -1859,6 +1896,19 @@ function TouchMessageActionsSheet({
             >
               <Link2 className="size-4 shrink-0" aria-hidden />
               {t("Copy.link")}
+            </Button>
+          ) : null}
+          {onReplyPrivately ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 justify-start gap-3 px-3"
+              onClick={() => {
+                runAndClose(onReplyPrivately);
+              }}
+            >
+              <MessageSquareLock className="size-4 shrink-0" aria-hidden />
+              {t("ReplyPrivately.action")}
             </Button>
           ) : null}
           {onSendToSelf ? (
@@ -2441,6 +2491,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onRemoveOutbound,
   onJumpToQuotedMessage,
   onSendToSelf,
+  onReplyPrivately,
   isSelfDirect = false,
   showOutboundSentTick = false,
   isEditing = false,
@@ -2492,6 +2543,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   onJumpToQuotedMessage?: (messageId: string) => void;
   /** Send to yourself. The room omits it inside the Self Direct. */
   onSendToSelf?: (message: ChatRoomMessage) => void;
+  /** Reply privately. The room passes it only in a Channel. */
+  onReplyPrivately?: (message: ChatRoomMessage) => void;
   /** Self Direct: delete copy speaks of a private note, not a shared message. */
   isSelfDirect?: boolean;
   /** Brief check in the timestamp slot after confirm (fades, then wall-clock). */
@@ -2642,12 +2695,15 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       (message.resultPreviews ?? []).length > 0);
   const hasSokoBotFooter =
     !isDeleted && hasSokoBotMessageFooter(message.metadata);
-  // Jev's chips draw a row of their own under the text when there is one.
-  const hasSignalRow =
+  // Jev's chips land seconds after the message. They sit on the name line,
+  // so the message keeps its height; a continuation has no name line and
+  // draws them as a row of their own under the text.
+  const hasSignals =
     !isDeleted &&
     message.signal != null &&
     (signalChips(message.signal, currentUserId).length > 0 ||
       message.signal.loopClosedAt != null);
+  const hasSignalRow = hasSignals && isContinuation;
   const contentEndsTheRow =
     !isEditing &&
     !hasReactionRow &&
@@ -2704,6 +2760,12 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   const canCopy = isDurableRoomMessage && message.content.trim().length > 0;
   const canCopyLink = isDurableRoomMessage;
   const canSendToSelf = isDurableRoomMessage && onSendToSelf != null;
+  const canReplyPrivately =
+    isDurableRoomMessage &&
+    onReplyPrivately != null &&
+    message.sender.type === "user" &&
+    Boolean(currentUserId) &&
+    message.sender.user.id !== currentUserId;
 
   function handleCopy() {
     void copyTextWithToast(message.content, {
@@ -2724,6 +2786,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   function handleSendToSelf() {
     onSendToSelf?.(message);
+  }
+
+  function handleReplyPrivately() {
+    onReplyPrivately?.(message);
   }
 
   async function handleSaveForLater() {
@@ -2868,7 +2934,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       )}
       <div
         className={cn(
-          "min-w-0 max-w-full flex-1 overflow-x-clip",
+          // A container, so the name line folds Jev's tags by its own width.
+          "@container min-w-0 max-w-full flex-1 overflow-x-clip",
           isContinuation ? "space-y-1" : "space-y-1.5",
           // No reserve here: padding on the column shortens every line to
           // protect the one that can collide. The reserve is inline, on the
@@ -2881,7 +2948,17 @@ export const ChatMessageRow = memo(function ChatMessageRow({
             <MessagePinnedLabel className="block" />
           ) : null
         ) : (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <div
+            className={cn(
+              // One line, with or without tags: the name truncates instead
+              // of the line wrapping, so the message keeps its height when
+              // Jev's tags land. A floor keeps some of the name beside a long
+              // first tag. The name gives way first (shrink 1000), so a short
+              // tag is never cut while the name has room to give; expanded
+              // tags may wrap.
+              "flex min-w-0 flex-nowrap items-baseline gap-x-2.5 gap-y-1 has-[[data-expanded]]:flex-wrap [&>:first-child]:min-w-16 [&>:first-child]:shrink-[1000]",
+            )}
+          >
             <ChatMessageSenderName
               sender={sender}
               currentUserId={currentUserId}
@@ -2898,12 +2975,20 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               reserveHeaderWidth
               outboundErrorMessage={readOutboundErrorMessage(message)}
               outboundContentLength={message.content.length}
-              className="text-muted-foreground text-xs leading-none"
+              className="text-muted-foreground shrink-0 text-xs leading-none whitespace-nowrap"
             />
             {showEdited && editedAt != null ? (
               <MessageEditedLabel editedAt={editedAt} />
             ) : null}
             {showPinned ? <MessagePinnedLabel /> : null}
+            {hasSignals ? (
+              <MessageSignalBar
+                message={message}
+                currentUserId={currentUserId}
+                usersById={usersById}
+                placement="nameLine"
+              />
+            ) : null}
           </div>
         )}
         <div
@@ -3063,7 +3148,14 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                   ) : (
                     <ChannelMessageBody
                       messageId={message.id}
-                      content={message.content}
+                      content={
+                        message.sender.type === "sokoBot"
+                          ? replyBesideCards(
+                              message.content,
+                              message.resultPreviews?.length ?? 0,
+                            )
+                          : message.content
+                      }
                       onSaveTranscript={
                         canEdit && onSaveTranscript
                           ? (transcript) =>
@@ -3109,6 +3201,10 @@ export const ChatMessageRow = memo(function ChatMessageRow({
                         : undefined
                     }
                   />
+                  {/* A bot's own result cards already show its Tasks. */}
+                  {message.resultPreviews?.length ? null : (
+                    <RoomMessageTaskLinkCards content={message.content} />
+                  )}
                   <ResultPreviews
                     descriptors={message.resultPreviews ?? []}
                     source={{ roomId: message.roomId, messageId: message.id }}
@@ -3193,6 +3289,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
+              onReplyPrivately={
+                canReplyPrivately ? handleReplyPrivately : undefined
+              }
               onSaveForLater={
                 isDurableRoomMessage
                   ? () => void handleSaveForLater()
@@ -3208,7 +3307,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               showCopyLinkButton={canCopyLink}
               showEditButton={canEdit}
               showDeleteButton={canDelete}
-              isContinuation={isContinuation}
+              lead={
+                isContinuation ? "continuation" : hasSignals ? "tags" : "header"
+              }
             />
           ) : null}
           {sheetMounted ? (
@@ -3223,6 +3324,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               onCopy={handleCopy}
               onCopyLink={handleCopyLink}
               onSendToSelf={canSendToSelf ? handleSendToSelf : undefined}
+              onReplyPrivately={
+                canReplyPrivately ? handleReplyPrivately : undefined
+              }
               onSaveForLater={
                 isDurableRoomMessage
                   ? () => void handleSaveForLater()

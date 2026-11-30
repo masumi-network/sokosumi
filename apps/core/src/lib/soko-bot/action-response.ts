@@ -1,12 +1,19 @@
 import type { Prisma } from "@sokosumi/database";
+import { PrismaRaw } from "@sokosumi/database/client";
 import {
   ACTION_LABELS,
+  cmoSelfContainedChatReply,
   getSokoBotVersion,
   isSokoBotSilentAnswer,
 } from "@sokosumi/soko-bot";
 import { withoutSokosumiLinks } from "@sokosumi/utils";
 import { z } from "zod";
 import { getWebAppBaseUrl } from "@/config/env";
+import {
+  type NetworkScope,
+  networkUsesSharedSchema,
+} from "@/lib/db/network-scope";
+import prisma from "@/lib/db/prisma";
 import { cursorPaginationMetaSchema } from "@/schemas/pagination.schema";
 import {
   ACCOUNT_QUESTION_HEADING,
@@ -54,13 +61,17 @@ export const actionNarrativeSchema = z
     kind: z.enum(["REPORT", "CLARIFY", "SILENT"]),
     /** The bot's own words; action lines never come from here. */
     message: z.string().trim().max(8_000).nullable().optional(),
+    // A reply of only kind and message is still the narrative: requiring
+    // these would post the raw JSON instead of the message.
     question: z
       .enum(["TARGET", "SCOPE", "TIME", "APPROVAL", "DETAILS"])
-      .nullable(),
+      .nullable()
+      .default(null),
     // A weekly wrap reads a dozen Tasks; rejecting the extra ids would post
     // the raw JSON instead of the message.
     observationToolCallIds: z
       .array(z.string())
+      .default([])
       .transform((ids) => ids.slice(0, MAX_OBSERVATIONS)),
     /**
      * Set by Core, never the model: the claim check could not run, or cut
@@ -497,12 +508,136 @@ async function cmoSavedRecord(
   return saves > 0;
 }
 
+const DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES = new Set([
+  "create_social_post",
+  "update_social_post",
+  "update_social_posts",
+  "schedule_social_post",
+  "cancel_social_post",
+]);
+
+async function cmoWriteStrategyReceiptLines(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  hasDirectSocialPostChanges: boolean,
+): Promise<string[]> {
+  const calls = await tx.sokoBotToolCall.findMany({
+    where: {
+      turnId,
+      capability: "write_strategy",
+      status: "COMPLETED",
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { result: true },
+  });
+  const written = calls.filter(
+    (call) => isPlainObject(call.result) && call.result.written === true,
+  );
+  if (written.length === 0) return [];
+  const hasTruncated = written.some((call) => {
+    const record = call.result as Record<string, unknown>;
+    return (
+      record.truncated === true ||
+      (typeof record.postsChangedMore === "number" &&
+        record.postsChangedMore > 0)
+    );
+  });
+  const recoveredByVersion = new Map<string, string[]>();
+  if (hasTruncated && typeof tx.sokoBotRuntimeEvent?.findMany === "function") {
+    const events = await tx.sokoBotRuntimeEvent.findMany({
+      where: { turnId, type: "cmo.strategy_step.ended" },
+      orderBy: { startIndex: "desc" },
+      select: { data: true },
+    });
+    for (const event of events) {
+      const data = event.data as {
+        state?: unknown;
+        versionId?: unknown;
+        apply?: { applied?: unknown; receipts?: unknown };
+      } | null;
+      if (
+        data?.state === "saved" &&
+        typeof data.versionId === "string" &&
+        !recoveredByVersion.has(data.versionId) &&
+        data.apply?.applied === true &&
+        Array.isArray(data.apply.receipts)
+      ) {
+        recoveredByVersion.set(
+          data.versionId,
+          data.apply.receipts.filter(
+            (line): line is string =>
+              typeof line === "string" && line.trim().length > 0,
+          ),
+        );
+      }
+    }
+  }
+  const resolved = written.map((call) => {
+    const record = call.result as Record<string, unknown>;
+    const versionId =
+      typeof record.versionId === "string" ? record.versionId : null;
+    const rawChanged = Array.isArray(record.postsChanged)
+      ? record.postsChanged.filter(
+          (line): line is string =>
+            typeof line === "string" && line.trim().length > 0,
+        )
+      : [];
+    const changed =
+      versionId && recoveredByVersion.has(versionId)
+        ? (recoveredByVersion.get(versionId) ?? [])
+        : rawChanged;
+    return { record, changed };
+  });
+  const hasUpcomingPostChanges =
+    hasDirectSocialPostChanges ||
+    resolved.some(({ changed }) => changed.length > 0);
+  const lines: string[] = [];
+  for (const { record, changed } of resolved) {
+    if (changed.length > 0) {
+      lines.push(...changed);
+    } else if (record.approved === true) {
+      lines.push("Updated marketing strategy.");
+    } else if (typeof record.upcomingPosts === "string") {
+      lines.push(
+        hasUpcomingPostChanges
+          ? "Saved a new strategy version waiting for your approval."
+          : "Saved a new strategy version waiting for your approval; no upcoming post changed.",
+      );
+    } else {
+      lines.push("Saved marketing strategy.");
+    }
+  }
+  return [...new Set(lines)];
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Model text cannot confer evidence. Replays reference original committed proof. */
+function isRedirectedOwnerSelfMessage(call: {
+  capability: string;
+  status: string;
+  result: unknown;
+}): boolean {
+  if (call.capability !== "send_message" || call.status !== "COMPLETED") {
+    return false;
+  }
+  if (
+    !call.result ||
+    typeof call.result !== "object" ||
+    Array.isArray(call.result)
+  ) {
+    return false;
+  }
+  return (
+    "deliveredInFinalReply" in call.result &&
+    call.result.deliveredInFinalReply === true
+  );
+}
+
 export async function buildActionResponse(
+  scope: NetworkScope,
   tx: Prisma.TransactionClient,
   turnId: string,
   answerText: string,
@@ -523,8 +658,10 @@ export async function buildActionResponse(
   });
   const calls = turnCalls.filter(
     (call) =>
-      ACTION_CAPABILITIES.has(call.capability) ||
-      (call.capability === "investor_warm_paths" && call.disposition !== null),
+      !isRedirectedOwnerSelfMessage(call) &&
+      (ACTION_CAPABILITIES.has(call.capability) ||
+        (call.capability === "investor_warm_paths" &&
+          call.disposition !== null)),
   );
   const replayIds = calls.flatMap((call) =>
     call.replayedReceiptId ? [call.replayedReceiptId] : [],
@@ -632,13 +769,19 @@ export async function buildActionResponse(
   const hiredJobIds = unique.flatMap((call) =>
     call.capability === "hire_agent" && call.targetId ? [call.targetId] : [],
   );
+  // A refusal still permits shared receipt reads, but cannot read a Job.
+  if (hiredJobIds.length) void scope.network;
   const jobAgents = new Map(
     hiredJobIds.length
-      ? (
-          await tx.job.findMany({
-            where: { id: { in: hiredJobIds } },
-            select: { id: true, agentId: true },
-          })
+      ? (tx !== prisma && !networkUsesSharedSchema()
+          ? await tx.$queryRaw<{ id: string; agentId: string }[]>`
+                SELECT id, "agentId" FROM ${scope.networkTable("Job")}
+                WHERE id IN (${PrismaRaw.join(hiredJobIds)})
+              `
+          : await (tx === prisma ? scope.networkDb : tx).job.findMany({
+              where: { id: { in: hiredJobIds } },
+              select: { id: true, agentId: true },
+            })
         ).map((job) => [job.id, job.agentId])
       : [],
   );
@@ -647,21 +790,6 @@ export async function buildActionResponse(
       .filter((call) => call.capability === "assign_task")
       .map((call) => call.targetId),
   );
-  // One line per kind of effect: a hire recorded twice, or one Task reached
-  // two ways, is still one thing done, and thirteen archives are one line.
-  const receiptLines = collapseActionLines(
-    unique.map((call) => ({
-      head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
-        call.disposition === "ALREADY_SATISFIED"
-          ? "Already satisfied"
-          : actionLabel(call)
-      }`,
-      target: actionTarget(call, tasks, jobAgents, assignedTaskIds, seoTasks),
-    })),
-  );
-  // Cuso reports through a card in the founder's chat. Once he filed one this
-  // turn, the receipts repeat the card; only refusals and unknowns, which the
-  // card does not carry, still follow as lines.
   // One read of the turn serves every question about it below.
   let turnRow:
     | Promise<{
@@ -677,10 +805,65 @@ export async function buildActionResponse(
     });
     return turnRow;
   };
-  const isCmo = async () =>
-    getSokoBotVersion((await turnInfo())?.versionId).profile === "cmo";
-  const reportedByCard = await cmoReportedByCard(tx, turnId, await isCmo());
-  const actionText: string[] = reportedByCard ? [] : receiptLines;
+  const version = getSokoBotVersion((await turnInfo())?.versionId);
+  const cmo = version.profile === "cmo";
+  const webOrigin = cmo ? getWebAppBaseUrl() : null;
+  // One line per kind of effect: a hire recorded twice, or one Task reached
+  // two ways, is still one thing done, and thirteen archives are one line.
+  // For CMO turns, strip Sokosumi link targets before joining while keeping
+  // each distinct raw target as the dedup key so repeated post edits format
+  // cleanly as "Updated social post (3×)." instead of orphan commas.
+  const receiptLines = collapseActionLines(
+    unique.map((call) => {
+      const rawTarget = actionTarget(
+        call,
+        tasks,
+        jobAgents,
+        assignedTaskIds,
+        seoTasks,
+      );
+      return {
+        head: `${call.turnId !== turnId ? "Previously verified: " : ""}${
+          call.disposition === "ALREADY_SATISFIED"
+            ? "Already satisfied"
+            : actionLabel(call)
+        }`,
+        target: webOrigin
+          ? withoutSokosumiLinks(rawTarget, webOrigin).trim()
+          : rawTarget,
+        key: rawTarget,
+      };
+    }),
+  );
+  // Cuso reports through a card in the founder's chat. Once he filed one this
+  // turn, the receipts repeat the card; only refusals and unknowns, which the
+  // card does not carry, still follow as lines.
+  const reportedByCard = await cmoReportedByCard(tx, turnId, cmo);
+  // A refused attempt matters to an owner who asked for it. On a turn the bot
+  // started itself nobody did, and "Not confirmed: …" read as a failure notice
+  // at the top of a morning update. An unknown outcome is always said.
+  let ownerStarted: boolean | undefined;
+  const isOwnerStarted = async () => {
+    ownerStarted ??= await turnInfo().then(
+      (row) => !row?.source || OWNER_STARTED_SOURCES.has(row.source),
+    );
+    return ownerStarted;
+  };
+  // Opted-in CMO chat paths give a self-contained chat reply instead of
+  // hiding behind the report card: keep both write_strategy plan receipts and
+  // direct action receipts (e.g., standalone post edits) even after
+  // report_update so empty or cut replies still render every confirmed change.
+  const selfContainedCmo =
+    cmoSelfContainedChatReply(version) && (await isOwnerStarted());
+  const hasDirectSocialPostChanges = unique.some((call) =>
+    DIRECT_UPCOMING_SOCIAL_POST_CHANGE_CAPABILITIES.has(call.capability),
+  );
+  const strategyReceiptLines = selfContainedCmo
+    ? await cmoWriteStrategyReceiptLines(tx, turnId, hasDirectSocialPostChanges)
+    : [];
+  const confirmedReceiptLines = [...strategyReceiptLines, ...receiptLines];
+  const actionText: string[] =
+    reportedByCard && !selfContainedCmo ? [] : [...confirmedReceiptLines];
   // A file link on its own line renders as the file's card in chat.
   const attachments = [
     ...new Set(
@@ -696,16 +879,6 @@ export async function buildActionResponse(
       }),
     ),
   ];
-  // A refused attempt matters to an owner who asked for it. On a turn the bot
-  // started itself nobody did, and "Not confirmed: …" read as a failure notice
-  // at the top of a morning update. An unknown outcome is always said.
-  let ownerStarted: boolean | undefined;
-  const isOwnerStarted = async () => {
-    ownerStarted ??= await turnInfo().then(
-      (row) => !row?.source || OWNER_STARTED_SOURCES.has(row.source),
-    );
-    return ownerStarted;
-  };
   const ownerAsked = unfulfilledActions.some(
     (action) => action.reason !== "UNKNOWN",
   )
@@ -790,16 +963,35 @@ export async function buildActionResponse(
     narrative?.message === HELD_BACK_REPLY && !(await isOwnerStarted())
       ? null
       : narrative?.message || null;
+  let savedCmoRecord: boolean | undefined;
+  const hasCmoSavedRecord = async () => {
+    savedCmoRecord ??= await cmoSavedRecord(tx, turnId, cmo);
+    return savedCmoRecord;
+  };
+  const workCompletedCleanly =
+    unfulfilledActions.length === 0 &&
+    (appliedReceiptIds.length > 0 ||
+      reportedByCard ||
+      (await hasCmoSavedRecord()));
+  // Suppress the generic DETAILS fallback once work completed cleanly, and
+  // suppress any canned question when the claim check cut/held the message.
+  // Specific questions (TIME, TARGET, SCOPE, APPROVAL) and questions after
+  // refused/unfulfilled work stay intact so the owner can unblock the rest.
+  const suppressQuestion =
+    Boolean(narrative?.replyCheck) ||
+    (narrative?.question === "DETAILS" && workCompletedCleanly);
   const question =
-    !message && narrative?.kind === "CLARIFY" && narrative.question
+    !message &&
+    !suppressQuestion &&
+    narrative?.kind === "CLARIFY" &&
+    narrative.question
       ? QUESTIONS[narrative.question]
       : null;
   // Observations restate reads in fixed wording; the bot's own message says
   // the same in plain words, so they are shown only when it wrote none. A
   // CMO bot (Cuso) never shows them: its reports are cards in the founder's
   // chat, and raw ids and statuses there read as a leak.
-  const showObservations =
-    !message && observations.length > 0 && !(await isCmo());
+  const showObservations = !message && observations.length > 0 && !cmo;
   const narrativeText = message
     ? [message]
     : actionText.length
@@ -822,6 +1014,7 @@ export async function buildActionResponse(
     !(await isOwnerStarted());
   const silent =
     (!calls.length &&
+      !strategyReceiptLines.length &&
       (narrative?.kind === "SILENT" ||
         isSokoBotSilentAnswer(answerText) ||
         (actionRequested && nothingToSay && !(await isOwnerStarted())))) ||
@@ -843,13 +1036,13 @@ export async function buildActionResponse(
   // (28×)." beside them is bookkeeping. Refusals and unknowns still show.
   // When Core cut his words, the receipts are what says what he did.
   const receiptsShown =
-    message && !narrative?.replyCheck && (await isCmo())
-      ? actionText.filter((line) => !receiptLines.includes(line))
+    message && !narrative?.replyCheck && cmo
+      ? actionText.filter((line) => !confirmedReceiptLines.includes(line))
       : actionText;
   const text =
     silent || cardSaysIt
       ? "Nothing to add."
-      : calls.length || narrativeText.length
+      : calls.length || receiptsShown.length || narrativeText.length
         ? [
             receiptsShown.join("\n"),
             reportedByCard ? "" : attachments.join("\n"),
@@ -861,19 +1054,29 @@ export async function buildActionResponse(
           ? // The card says what Cuso did; a line beside it would only repeat
             // it, or call a delivered video "nothing changed".
             "Nothing to add."
-          : actionRequested &&
-              !(await cmoSavedRecord(tx, turnId, await isCmo()))
-            ? (await isCmo()) && Boolean((await turnInfo())?.parentTurnId)
+          : actionRequested && !(await hasCmoSavedRecord())
+            ? cmo && Boolean((await turnInfo())?.parentTurnId)
               ? // A follow-up of Cuso's that changed nothing (it fetched a
                 // finished picture) has nothing to tell: CMO's chat already
                 // shows what was made, where he started it.
                 "Nothing to add."
               : "Nothing was changed in this turn."
-            : answerText;
+            : narrative?.replyCheck
+              ? // Never fall through to raw uncut answerText (or raw JSON)
+                // when Core's claim check already cut or held the message.
+                !(await isOwnerStarted())
+                ? "Nothing to add."
+                : narrative.replyCheck === "unchecked"
+                  ? HELD_BACK_REPLY
+                  : REPLY_CHECK_NOTES.cut
+              : answerText;
   // Beside the bot's words, never inside them: an 8,000-character reply has
   // no room left, and the note is Core's, not the bot's.
   const noted =
-    narrative?.replyCheck && text !== "Nothing to add."
+    narrative?.replyCheck &&
+    text !== "Nothing to add." &&
+    text !== HELD_BACK_REPLY &&
+    text !== REPLY_CHECK_NOTES[narrative.replyCheck]
       ? `${text}\n\n${REPLY_CHECK_NOTES[narrative.replyCheck]}`
       : text;
   // A draft Core refused for want of an account: Core asks, with the stored
@@ -898,8 +1101,8 @@ export async function buildActionResponse(
     observations,
     unfulfilledActions,
     // Cuso's owner reads this in CMO.xyz, where nothing opens Sokosumi.
-    answerText: (await isCmo())
-      ? withoutSokosumiLinks(checked, getWebAppBaseUrl())
+    answerText: webOrigin
+      ? withoutSokosumiLinks(checked, webOrigin)
       : linkCalendarContacts(checked, turnCalls),
   };
 }

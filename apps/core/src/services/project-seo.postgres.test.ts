@@ -30,6 +30,7 @@ import seo from "@/routes/v1/projects/[id]/seo";
 import mountTaskEvents from "@/routes/v1/tasks/[id]/events/post";
 import mountRunNow from "@/routes/v1/tasks/schedules/[id]/runs/post";
 import {
+  projectSeoWorkspaceSchema,
   requestSeoAnalysisSchema,
   type SeoActor,
 } from "@/schemas/project-seo.schema";
@@ -80,6 +81,10 @@ import {
 import { seoRankPoints } from "./project-seo-rank-points";
 import { backfillSeoRankPoints } from "./project-seo-rank-points-backfill";
 import { loadSeoRankPoints } from "./project-seo-rank-sources";
+import {
+  loadSeoRunDiffBaselines,
+  SEO_RUN_DIFF_BASELINES,
+} from "./project-seo-run-diff-baselines";
 import { saveProjectSeoBrandTerms } from "./project-seo-settings.service";
 import { acknowledgeSeoReview } from "./seo-action-reviews";
 import { getSeoBrief } from "./seo-audit-brief.service";
@@ -87,6 +92,10 @@ import {
   connectionVersion,
   resolveSeoStatisticsIntegration,
 } from "./seo-connections.service";
+import {
+  readSeoReviewDismissals,
+  setSeoReviewDismissed,
+} from "./seo-review-dismissals";
 import {
   changeTaskScheduleState,
   createTaskSchedule,
@@ -375,6 +384,453 @@ describe.skipIf(!enabled)(
         expect.arrayContaining([first.id, second.id]),
       );
       expect(selectedBody.data.scope.pageIds).toHaveLength(2);
+    });
+
+    it("dismisses and restores report findings and standalone steps without changing the report", async () => {
+      const url = "https://example.test/review-decisions";
+      const page = await addProjectSeoPage(actor, {
+        url,
+        relationship: "primary",
+      });
+      const raw = { ...legacyReport(), request: { url } };
+      const titleFinding = raw.findings[0]!;
+      titleFinding.devices.push("mobile");
+      raw.findings.push({
+        ...titleFinding,
+        id: "description",
+        row: "description",
+        name: "Missing description",
+        devices: ["mobile"],
+      });
+      const source = parsePublicSeoArtifact(raw);
+      const firstAction = source.actions[0]!;
+      const secondAction = {
+        ...firstAction,
+        id: "title-snippet",
+        title: "Check the search snippet",
+      };
+      const payload = publicSeoPayloadSchema.parse({
+        ...source,
+        actions: [firstAction, secondAction],
+        plan: {
+          summary: "Review the title.",
+          steps: [
+            {
+              pageUrl: url,
+              kind: "measure",
+              action: "Check the next search snippet",
+              why: "The current title is empty.",
+              nextCheck: "Read the indexed snippet after a crawl.",
+              actionIds: [],
+            },
+            {
+              pageUrl: url,
+              kind: "fix",
+              action: "Add a title",
+              why: "The current title is empty.",
+              nextCheck: "Read the page title after the edit.",
+              actionIds: [firstAction.id, firstAction.id],
+            },
+            {
+              pageUrl: url,
+              kind: "fix",
+              action: "Improve the page title and search snippet",
+              why: "The current title is empty.",
+              nextCheck: "Compare the title with the indexed snippet.",
+              actionIds: [firstAction.id, secondAction.id],
+            },
+          ],
+        },
+      });
+      const observation = await storeResult(page.id, payload, {
+        points: false,
+      });
+      const endpoint = `http://localhost/projects/${projectId}/seo`;
+      function testApp(viewer: SeoActor) {
+        return createTaskScheduleTestApp(
+          (app) => app.route("/projects/:id/seo", seo),
+          {
+            actor: "user",
+            userId: viewer.userId,
+            organizationId: viewer.organizationId,
+            role: "user",
+          },
+          {
+            workspaceId: viewer.workspaceId,
+            userId: viewer.userId,
+            organizationId: viewer.organizationId,
+          },
+        );
+      }
+      const app = testApp(actor);
+      const read = async () => {
+        const response = await app.request(`${endpoint}?pageId=${page.id}`);
+        expect(response.status).toBe(200);
+        return projectSeoWorkspaceSchema.parse((await response.json()).data);
+      };
+      const before = await read();
+      expect(before.reviewDismissals).toBeUndefined();
+      const finding = before.findings.find(
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row,
+      );
+      expect(finding).toBeDefined();
+      expect(before.actions.map((action) => action.id)).toEqual([
+        firstAction.id,
+        secondAction.id,
+      ]);
+      expect(before.actions[0]?.findingIds).toContain(finding!.id);
+      const findingTarget = {
+        kind: "finding",
+        observationId: observation.id,
+        targetId: finding!.id,
+      };
+      const otherDevice = before.findings.find(
+        (row) =>
+          row.observationId === observation.id &&
+          row.rowId === titleFinding.row &&
+          row.id !== finding!.id,
+      )!;
+      const bothDevices = {
+        ...findingTarget,
+        additionalFindingIds: [otherDevice.id],
+      };
+      const stepTarget = {
+        kind: "plan_step",
+        observationId: observation.id,
+        targetId: "0",
+      };
+      const compoundTarget = { ...stepTarget, targetId: "2" };
+      const view = { pageId: page.id };
+      const dismiss = (target: unknown) =>
+        app.request(
+          `${endpoint}/review-dismissals`,
+          jsonRequest("PUT", target),
+        );
+      expect(
+        (await dismiss({ ...stepTarget, targetId: "1", dismissed: true, view }))
+          .status,
+      ).toBe(404);
+      const foreign = testApp({
+        ...actor,
+        workspaceId: otherWorkspaceId,
+        userId: otherId,
+      });
+      expect(
+        (
+          await foreign.request(
+            `${endpoint}/review-dismissals`,
+            jsonRequest("PUT", { ...findingTarget, dismissed: true, view }),
+          )
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [otherDevice.id, "missing-device"],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      const differentIssue = before.findings.find(
+        (row) => row.rowId === "description",
+      )!;
+      expect(
+        (
+          await dismiss({
+            ...bothDevices,
+            additionalFindingIds: [differentIssue.id],
+            dismissed: true,
+            view,
+          })
+        ).status,
+      ).toBe(404);
+      expect((await read()).reviewDismissals).toBeUndefined();
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: true, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual(
+        expect.arrayContaining([
+          findingTarget,
+          { ...findingTarget, targetId: otherDevice.id },
+        ]),
+      );
+      expect(
+        (await dismiss({ ...bothDevices, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toBeUndefined();
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...stepTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect(
+        (await dismiss({ ...compoundTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      const after = await read();
+      expect(after.reviewDismissals).toEqual([
+        findingTarget,
+        stepTarget,
+        compoundTarget,
+      ]);
+      expect(after.findings).toEqual(before.findings);
+      expect(after.actions).toEqual(before.actions);
+      expect(after.observations).toEqual(before.observations);
+      // A reason is optional, trimmed, shared with the receipt and replaced by a later one.
+      expect(
+        (
+          await dismiss({
+            ...findingTarget,
+            dismissed: true,
+            reason: "x".repeat(281),
+            view,
+          })
+        ).status,
+      ).toBe(422);
+      expect(
+        (
+          await dismiss({
+            ...findingTarget,
+            dismissed: true,
+            reason: "  Intentional on this page.  ",
+            view,
+          })
+        ).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([
+        { ...findingTarget, reason: "Intentional on this page." },
+        stepTarget,
+        compoundTarget,
+      ]);
+      expect(
+        (
+          await dismiss({
+            ...findingTarget,
+            dismissed: true,
+            reason: "Owner decided to keep it.",
+            view,
+          })
+        ).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals?.[0]).toEqual({
+        ...findingTarget,
+        reason: "Owner decided to keep it.",
+      });
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: true, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals?.[0]?.reason).toBe(
+        "Owner decided to keep it.",
+      );
+      const sharedReceipt = await prisma.projectSeoObservation.findFirst({
+        where: {
+          kind: "review_dismissal",
+          payload: { path: ["targetId"], equals: finding!.id },
+        },
+        select: { ownerId: true, visibility: true },
+      });
+      expect(sharedReceipt).toEqual({ ownerId: null, visibility: "SHARED" });
+      const actionDismissal = (body: object) =>
+        app.request(
+          `${endpoint}/actions/dismissal`,
+          jsonRequest("PUT", {
+            observationId: observation.id,
+            actionId: secondAction.id,
+            ...body,
+          }),
+        );
+      expect(
+        (await actionDismissal({ dismissed: true, reason: "Not now." })).status,
+      ).toBe(204);
+      expect(
+        (await read()).actions.find((row) => row.id === secondAction.id),
+      ).toMatchObject({ dismissed: true, dismissedReason: "Not now." });
+      expect((await actionDismissal({ dismissed: false })).status).toBe(204);
+      expect(
+        (await read()).actions.find((row) => row.id === secondAction.id)
+          ?.dismissedReason,
+      ).toBeUndefined();
+      expect(
+        (await dismiss({ ...findingTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([
+        stepTarget,
+        compoundTarget,
+      ]);
+      expect(
+        (await dismiss({ ...stepTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([compoundTarget]);
+      expect(
+        (await dismiss({ ...compoundTarget, dismissed: false, view })).status,
+      ).toBe(204);
+      const restored = await read();
+      expect(restored.reviewDismissals).toBeUndefined();
+      expect(restored.actions).toEqual(before.actions);
+    });
+
+    it("carries a finding dismissal to a later check only while its evidence is unchanged", async () => {
+      const url = "https://example.test/carry-over";
+      const page = await addProjectSeoPage(actor, {
+        url,
+        relationship: "primary",
+      });
+      const check = (capturedAt: string, evidence?: string[]) => {
+        const raw = legacyReport();
+        raw.request = { url };
+        raw.header.capturedAt = capturedAt;
+        if (evidence) raw.findings[0]!.evidence = evidence;
+        const source = parsePublicSeoArtifact(raw);
+        // The writer read no owner corrections: its plan names the fix of the dismissed finding.
+        return publicSeoPayloadSchema.parse({
+          ...source,
+          plan: {
+            summary: "Fix the title.",
+            steps: [
+              {
+                pageUrl: url,
+                kind: "fix",
+                action: "Add a title",
+                why: "The current title is empty.",
+                nextCheck: "Read the page title after the edit.",
+                actionIds: [source.actions[0]!.id],
+              },
+            ],
+          },
+        });
+      };
+      const app = createTaskScheduleTestApp(
+        (route) => route.route("/projects/:id/seo", seo),
+        {
+          actor: "user",
+          userId: actor.userId,
+          organizationId: actor.organizationId,
+          role: "user",
+        },
+        {
+          workspaceId: actor.workspaceId,
+          userId: actor.userId,
+          organizationId: actor.organizationId,
+        },
+      );
+      const endpoint = `http://localhost/projects/${projectId}/seo`;
+      const read = async (range = "") => {
+        const response = await app.request(
+          `${endpoint}?pageId=${page.id}${range}`,
+        );
+        expect(response.status).toBe(200);
+        return projectSeoWorkspaceSchema.parse((await response.json()).data);
+      };
+      const dismiss = async (
+        target: { id: string; observationId: string },
+        dismissed: boolean,
+        reason?: string,
+      ) =>
+        (
+          await app.request(
+            `${endpoint}/review-dismissals`,
+            jsonRequest("PUT", {
+              kind: "finding",
+              observationId: target.observationId,
+              targetId: target.id,
+              dismissed,
+              reason,
+              view: { pageId: page.id },
+            }),
+          )
+        ).status;
+      await storeResult(page.id, check("2026-11-01T12:00:00.000Z"), {
+        points: false,
+      });
+      await storeResult(page.id, check("2026-10-30T12:00:00.000Z"), {
+        points: false,
+      });
+      const first = (await read()).findings[0]!;
+      expect(await dismiss(first, true, "Known and accepted.")).toBe(204);
+
+      expect((await read("&to=2026-10-31")).reviewDismissals).toBeUndefined();
+      const german = await storeResult(
+        page.id,
+        { ...check("2026-11-01T16:00:00.000Z"), countryCode: "DE" },
+        { points: false },
+      );
+      const markets = await read();
+      expect(
+        markets.findings.some((row) => row.observationId === german.id),
+      ).toBe(true);
+      expect(
+        markets.reviewDismissals?.some(
+          (row) => row.observationId === german.id,
+        ),
+      ).not.toBe(true);
+      const same = await storeResult(
+        page.id,
+        check("2026-11-02T12:00:00.000Z"),
+        { points: false },
+      );
+      const carried = (await read()).findings.find(
+        (row) => row.observationId === same.id,
+      )!;
+      expect(await dismiss(carried, true)).toBe(204);
+      expect((await read()).reviewDismissals).toEqual([
+        {
+          kind: "finding",
+          observationId: same.id,
+          targetId: carried.id,
+          reason: "Known and accepted.",
+        },
+      ]);
+      // The plan stays as written. Each finding of its fix carries the dismissal on the same check, so the
+      // workspace plan (Web seoPlanMessage) leaves the fix out without the owner's reason.
+      const view = await read();
+      const plan = view.observations.find(
+        (row) => row.id === same.id,
+      )?.auditPlan;
+      const fix = view.actions.find((row) => row.observationId === same.id)!;
+      expect(plan?.steps[0]?.actionIds).toEqual([fix.id]);
+      expect(fix.findingIds).toContain(carried.id);
+      expect(
+        fix.findingIds.every((id) =>
+          view.reviewDismissals?.some(
+            (row) =>
+              row.kind === "finding" &&
+              row.observationId === fix.observationId &&
+              row.targetId === id,
+          ),
+        ),
+      ).toBe(true);
+      expect(JSON.stringify(plan)).not.toContain("Known and accepted.");
+
+      const changed = await storeResult(
+        page.id,
+        check("2026-11-03T12:00:00.000Z", ["The title is now too long"]),
+        { points: false },
+      );
+      const resurfaced = await read();
+      expect(
+        resurfaced.findings.some((row) => row.observationId === changed.id),
+      ).toBe(true);
+      expect(resurfaced.reviewDismissals).toBeUndefined();
+
+      // Restoring in a later check clears the carried dismissal for the unchanged finding too.
+      const sameAgain = await storeResult(
+        page.id,
+        check("2026-11-04T12:00:00.000Z"),
+        { points: false },
+      );
+      const latest = (await read()).findings.find(
+        (row) => row.observationId === sameAgain.id,
+      )!;
+      expect((await read()).reviewDismissals).toHaveLength(1);
+      expect(await dismiss(latest, false)).toBe(204);
+      expect((await read()).reviewDismissals).toBeUndefined();
     });
 
     it("scopes pages, freezes group versions and fences cancelled writes", async () => {
@@ -2604,6 +3060,149 @@ describe.skipIf(!enabled)(
       ).toBe(true);
     });
 
+    it("recovers a failed full audit from its original report above 2 MiB", async () => {
+      const task = await prisma.task.create({
+        data: {
+          name: "Completed full audit",
+          ownerId: userId,
+          workspaceId,
+          projectId,
+          status: "COMPLETED",
+          assigneeId: coworkerId,
+        },
+      });
+      await prisma.projectSeoAnalysis.create({
+        data: {
+          projectId,
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          requestHash: "large-full-audit",
+          kind: "audit_full",
+          status: "failed",
+          requestedBy: userId,
+          pageIds: [],
+          request: {
+            pageUrls: [SEO_TEST_PAGE],
+            countryCode: "US",
+            languageCode: "en",
+          },
+        },
+      });
+      const body = JSON.stringify(legacyReport()).padEnd(3 * 1024 * 1024);
+      const file = await prisma.taskFile.create({
+        data: {
+          taskId: task.id,
+          name: `seo-report-${task.id}.data.json`,
+          fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+          mimeType: "application/json",
+          size: BigInt(Buffer.byteLength(body)),
+          uploadedByCoworkerId: coworkerId,
+        },
+      });
+      const input = { taskId: task.id, fileId: file.id };
+      const options = { fetchImpl: async () => new Response(body) };
+      // Enforce the streaming limit even if the stored file size is too small.
+      await expect(
+        importProjectSeoAudit(actor, input, {
+          fetchImpl: async () => new Response(body.padEnd(8 * 1024 * 1024 + 1)),
+        }),
+      ).rejects.toMatchObject({
+        message: "The SEO report exceeds the import limit",
+      });
+      const imported = await importProjectSeoAudit(actor, input, options);
+      expect(imported).toMatchObject({
+        kind: "audit_full",
+        sourceTaskId: task.id,
+      });
+      expect((await importProjectSeoAudit(actor, input, options)).id).toBe(
+        imported.id,
+      );
+      expect(
+        await prisma.projectSeoAnalysis.findUniqueOrThrow({
+          where: { taskId: task.id },
+        }),
+      ).toMatchObject({ status: "completed" });
+    });
+
+    it("rechecks imported checklist rows and repairs the status on replay", async () => {
+      const project = await prisma.project.create({
+        data: { workspaceId, name: "Audit recheck replay" },
+      });
+      const owner: SeoActor = {
+        ...actor,
+        owner: { kind: "project", id: project.id },
+      };
+      const base = legacyReport();
+      async function report(result: "fired" | "pass", capturedAt: string) {
+        const task = await prisma.task.create({
+          data: {
+            name: "Completed audit",
+            ownerId: userId,
+            workspaceId,
+            projectId: project.id,
+            status: "COMPLETED",
+            assigneeId: coworkerId,
+          },
+        });
+        const body = JSON.stringify({
+          ...base,
+          header: {
+            ...base.header,
+            capturedAt,
+            finalUrl: { desktop: SEO_TEST_PAGE },
+          },
+          checklist: base.checklist.map((row) => ({
+            ...row,
+            result,
+            ruleKey: "0123456789abcdef",
+            pageOnly: true,
+          })),
+          findings: result === "fired" ? base.findings : [],
+          actions: result === "fired" ? base.actions : [],
+        });
+        const file = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(body)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        return () =>
+          importProjectSeoAudit(
+            owner,
+            { taskId: task.id, fileId: file.id },
+            { fetchImpl: async () => new Response(body) },
+          );
+      }
+      const earlier = await (
+        await report("fired", "2026-11-01T12:00:00.000Z")
+      )();
+      const importPassingAudit = await report(
+        "pass",
+        "2026-11-09T12:00:00.000Z",
+      );
+      const later = await importPassingAudit();
+      const where = { observationId: earlier.id };
+      const closingStatus = { status: "done", checkedObservationId: later.id };
+      expect(
+        await prisma.projectSeoAuditActionStatus.findMany({ where }),
+      ).toMatchObject([closingStatus]);
+
+      // Simulate the first import committing without its separate recheck write.
+      await prisma.projectSeoAuditActionStatus.deleteMany({ where });
+      await prisma.projectSeoObservation.update({
+        where: { id: later.id },
+        data: { needsAuditRecheck: true },
+      });
+      expect((await importPassingAudit()).id).toBe(later.id);
+      expect(
+        await prisma.projectSeoAuditActionStatus.findMany({ where }),
+      ).toMatchObject([closingStatus]);
+    });
+
     it("recovers page speed once from the exact saved report without changing earlier conclusions", async () => {
       const project = await prisma.project.create({
         data: { workspaceId, name: "Page speed recovery" },
@@ -2685,6 +3284,70 @@ describe.skipIf(!enabled)(
         field: { status: "not_checked" },
       });
       expect(latest.pageSpeedRecoveryFileId).toBeUndefined();
+    });
+
+    it("stores a site audit's speed table and serves it on the workspace", async () => {
+      const project = await prisma.project.create({
+        data: { workspaceId, name: "Site speed table" },
+      });
+      const owner: SeoActor = {
+        ...actor,
+        owner: { kind: "project", id: project.id },
+      };
+      const task = await prisma.task.create({
+        data: {
+          name: "Completed site audit",
+          ownerId: userId,
+          workspaceId,
+          projectId: project.id,
+          status: "COMPLETED",
+          assigneeId: coworkerId,
+        },
+      });
+      const page = legacyReport();
+      const extra = new URL("/pricing", page.request.url).href;
+      const body = JSON.stringify({
+        kind: "site",
+        rulebookVersion: page.rulebookVersion,
+        pages: [page],
+        speed: {
+          pages: [
+            { url: page.request.url, n: 1, source: "audited", speed: null },
+            // No tier, cause or check: Prisma must not get their undefined values.
+            { url: extra, n: null, source: "search-console", speed: null },
+            { url: "https://foreign.test/", n: null, source: "links" },
+          ],
+          note: null,
+        },
+      });
+      const file = await prisma.taskFile.create({
+        data: {
+          taskId: task.id,
+          name: `seo-report-${task.id}.json`,
+          fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+          mimeType: "application/json",
+          size: BigInt(Buffer.byteLength(body)),
+          uploadedByCoworkerId: coworkerId,
+        },
+      });
+      const observation = await importProjectSeoAudit(
+        owner,
+        { taskId: task.id, fileId: file.id },
+        { fetchImpl: async () => new Response(body) },
+      );
+      const rows = [
+        { url: page.request.url, audited: true, devices: [] },
+        { url: extra, audited: false, devices: [] },
+      ];
+      expect(reportObject(observation.payload)?.siteSpeed).toEqual({
+        rows,
+        dropped: 1,
+      });
+      expect((await getProjectSeoWorkspace(owner)).siteSpeed).toMatchObject({
+        observationId: observation.id,
+        rows,
+        dropped: 1,
+      });
     });
 
     it.each([true, false])(
@@ -2974,6 +3637,36 @@ describe.skipIf(!enabled)(
           },
         }),
       ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("retains the previous Light read past the custom check history limit", async () => {
+      const page = await addProjectSeoPage(actor, {
+        url: "https://example.test/light-history",
+        relationship: "primary",
+      });
+      const base = parsePublicSeoArtifact({
+        ...focusedReport(),
+        kind: "audit_lite",
+      });
+      const put = (time: number, light: boolean) =>
+        storeResult(
+          page.id,
+          {
+            ...base,
+            observedAt: new Date(Date.UTC(2026, 10, 1, time)).toISOString(),
+            ...(light && { lightAudit: true as const }),
+          },
+          { points: false },
+        );
+      const first = await put(0, true);
+      for (let i = 1; i <= SEO_RUN_DIFF_BASELINES; i++) await put(i, false);
+      const recent = await put(SEO_RUN_DIFF_BASELINES + 1, true);
+      const rows = await loadSeoRunDiffBaselines(
+        { projectId, pageIds: { has: page.id } },
+        [recent],
+        1,
+      );
+      expect(rows.some((row) => row.id === first.id)).toBe(true);
     });
 
     it("keeps old rankings reads in the position history past the bounded result list", async () => {
@@ -3455,7 +4148,7 @@ describe.skipIf(!enabled)(
       expect(week?.others).toBeGreaterThan(0);
     });
 
-    it("shows an audit's Search Console snapshot, property-wide data included, to a colleague for a public Task only, and offers the retry to the requester only", async () => {
+    async function sharedAuditProject() {
       const organizationId = randomUUID();
       const sharedWorkspaceId = randomUUID();
       const sharedProjectId = randomUUID();
@@ -3475,24 +4168,200 @@ describe.skipIf(!enabled)(
           workspace: { create: { id: sharedWorkspaceId } },
         },
       });
+      await prisma.project.create({
+        data: {
+          id: sharedProjectId,
+          workspaceId: sharedWorkspaceId,
+          name: "Shared SEO project",
+        },
+      });
+      const requester: SeoActor = {
+        owner: { kind: "project", id: sharedProjectId },
+        workspaceId: sharedWorkspaceId,
+        organizationId,
+        userId,
+      };
+      const page = await addProjectSeoPage(requester, {
+        url: "https://example.test/shared-audit",
+        relationship: "primary",
+      });
+      return {
+        organizationId,
+        sharedWorkspaceId,
+        sharedProjectId,
+        requester,
+        page,
+        close: async () => {
+          await prisma.task.deleteMany({
+            where: { workspaceId: sharedWorkspaceId },
+          });
+          await prisma.workspace.deleteMany({
+            where: { id: sharedWorkspaceId },
+          });
+          await prisma.organization.deleteMany({
+            where: { id: organizationId },
+          });
+        },
+      };
+    }
+    it("imports the Task strategy for organization members and withdraws it when the source is archived", async () => {
+      const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
+        await sharedAuditProject();
+      const colleague = { ...requester, userId: otherId };
       try {
-        await prisma.project.create({
+        const task = await prisma.task.create({
           data: {
-            id: sharedProjectId,
+            name: "Completed SEO strategy",
             workspaceId: sharedWorkspaceId,
-            name: "Shared SEO project",
+            ownerId: userId,
+            projectId: sharedProjectId,
+            status: "COMPLETED",
+            visibility: "PUBLIC",
+            assigneeId: coworkerId,
           },
         });
-        const requester: SeoActor = {
-          owner: { kind: "project", id: sharedProjectId },
-          workspaceId: sharedWorkspaceId,
-          organizationId,
-          userId,
+        // The approved Task plan is visible in the Agent view only while its source is visible.
+        const start = { ...legacyReport(), request: { url: page.url } };
+        const step = {
+          pageUrl: page.url,
+          action: "Improve the guide",
+          why: "The guide earned 12 clicks.",
+          nextCheck: "Compare clicks after the change.",
         };
-        const page = await addProjectSeoPage(requester, {
-          url: "https://example.test/shared-audit",
-          relationship: "primary",
+        const publicMove = {
+          ...step,
+          action: "Check the title",
+          why: "The HTML title is empty.",
+          summary: "Review the HTML title.",
+        };
+        const planFile = JSON.stringify({
+          recommendedPlan: publicMove,
+          kind: "site",
+          rulebookVersion: start.rulebookVersion,
+          pages: [
+            {
+              ...start,
+              searchConsolePlan: {
+                plan: { ...step, summary: step.why },
+                evidence: [
+                  {
+                    url: page.url,
+                    property: "sc-domain:example.test",
+                    startDate: "2026-10-01",
+                    endDate: "2026-10-31",
+                    clicks: 12,
+                    impressions: 100,
+                  },
+                ],
+              },
+            },
+          ],
         });
+        await prisma.projectSeoAnalysis.create({
+          data: {
+            projectId: sharedProjectId,
+            idempotencyKey: randomUUID(),
+            requestHash: "task-plan",
+            kind: "audit_full",
+            status: "completed",
+            taskId: task.id,
+            pageIds: [page.id],
+            requestedBy: userId,
+            request: {
+              pageUrls: [page.url],
+              countryCode: "US",
+              languageCode: "en",
+              searchConsoleAccess: {
+                propertyId: "sc-domain:example.test",
+                connectionVersion: "a".repeat(64),
+              },
+            },
+          },
+        });
+        const reportFile = await prisma.taskFile.create({
+          data: {
+            taskId: task.id,
+            name: `seo-report-${task.id}.json`,
+            fileUrl: `https://seo-test.public.blob.vercel-storage.com/tasks/${task.id}/report.json`,
+            mimeType: "application/json",
+            size: BigInt(Buffer.byteLength(planFile)),
+            uploadedByCoworkerId: coworkerId,
+          },
+        });
+        const imported = await importProjectSeoAudit(
+          requester,
+          { taskId: task.id, fileId: reportFile.id },
+          { fetchImpl: async () => new Response(planFile) },
+        );
+        expect(JSON.stringify(imported.payload)).not.toContain(step.why);
+        const reportFor = async (
+          viewer: SeoActor,
+          includeTaskPlans: boolean | "shared_chat" = true,
+        ) =>
+          (
+            await getProjectSeoWorkspace(viewer, {}, { includeTaskPlans })
+          ).observations.find((r) => r.id === imported.id);
+        const taskPlan = async (...args: Parameters<typeof reportFor>) =>
+          (await reportFor(...args))?.auditPlan;
+        expect((await reportFor(colleague))?.auditPlanChatAvailable).toBe(true);
+        expect(await taskPlan(colleague)).toMatchObject({ summary: step.why });
+        expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
+        expect(await taskPlan(requester, "shared_chat")).toMatchObject({
+          summary: step.why,
+        });
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { visibility: "PRIVATE" },
+        });
+        expect((await reportFor(requester))?.auditPlanChatAvailable).toBe(
+          false,
+        );
+        expect(await taskPlan(requester)).toMatchObject({ summary: step.why });
+        expect(await taskPlan(requester, "shared_chat")).toMatchObject({
+          summary: publicMove.summary,
+        });
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { visibility: "PUBLIC" },
+        });
+        expect(await taskPlan(requester, false)).toMatchObject({
+          summary: publicMove.summary,
+        });
+        const target = {
+          kind: "plan_step",
+          observationId: imported.id,
+          targetId: "task-plan:0",
+        } as const;
+        await setSeoReviewDismissed(requester, {
+          ...target,
+          dismissed: true,
+          reason: "Reviewed with our team.",
+        });
+        const reviews = (viewer: SeoActor, includeTaskPlans: boolean) =>
+          getProjectSeoWorkspace(viewer, {}, { includeTaskPlans }).then(
+            async (w) =>
+              (await readSeoReviewDismissals(viewer, w)).reviewDismissals,
+          );
+        expect(await reviews(colleague, true)).toEqual([
+          { ...target, reason: "Reviewed with our team." },
+        ]);
+        expect(await reviews(colleague, false)).toBeUndefined();
+        await prisma.task.update({
+          where: { id: task.id },
+          data: { archivedAt: now },
+        });
+        expect(await taskPlan(colleague)).toMatchObject({
+          summary: publicMove.summary,
+        });
+        expect(await reviews(colleague, true)).toBeUndefined();
+      } finally {
+        await close();
+      }
+    });
+    it("shows an audit's Search Console snapshot, property-wide data included, to a colleague for a public Task only, and offers the retry to the requester only", async () => {
+      const { sharedWorkspaceId, sharedProjectId, requester, page, close } =
+        await sharedAuditProject();
+      try {
         // A retry reads Google through the connection the audit approved.
         await prisma.seoConnection.create({
           data: {
@@ -3559,6 +4428,25 @@ describe.skipIf(!enabled)(
                 ...metrics([page.url]),
                 provider: "search_console",
                 propertyId: "sc-domain:example.test",
+                auditDiscovery: {
+                  checkedAt: now.toISOString(),
+                  status: "available",
+                  sitemaps: [
+                    {
+                      path: "https://example.test/sitemap.xml",
+                      type: "sitemap",
+                      index: false,
+                      pending: false,
+                      submittedAt: null,
+                      downloadedAt: null,
+                      errors: 1,
+                      warnings: 0,
+                      webUrls: 3,
+                    },
+                  ],
+                  inspections: [],
+                  changes: [],
+                },
                 auditPropertyTotals: {
                   clicks: 900,
                   impressions: 9000,
@@ -3603,6 +4491,75 @@ describe.skipIf(!enabled)(
           retry: [],
           propertyClicks: [900],
         });
+        const payload = parsePublicSeoArtifact({
+          ...legacyReport(),
+          request: { url: page.url },
+        });
+        await prisma.projectSeoObservation.create({
+          data: {
+            projectId: sharedProjectId,
+            kind: "audit_full",
+            source: "seo_coworker",
+            sourceKey: randomUUID(),
+            sourceTaskId: audits.PUBLIC,
+            pageIds: [page.id],
+            artifactHash: "shared-review-audit",
+            observedAt: now,
+            payload,
+          },
+        });
+        const reviewView = { pageId: page.id };
+        const colleague = { ...requester, userId: otherId };
+        const projected = (viewer: SeoActor) =>
+          getProjectSeoWorkspace(viewer, reviewView, {
+            includeAuditPerformance: true,
+          });
+        const consoleEvidence = (
+          await projected(colleague)
+        ).auditSearchConsole?.find((row) => row.taskId === audits.PUBLIC);
+        const discoveryAction = consoleEvidence?.discovery?.actions[0];
+        expect(consoleEvidence?.observationId).toBeDefined();
+        expect(discoveryAction).toBeDefined();
+        const review = {
+          kind: "discovery_action" as const,
+          observationId: consoleEvidence!.observationId!,
+          targetId: JSON.stringify([
+            discoveryAction!.url,
+            discoveryAction!.action,
+          ]),
+        };
+        const dismiss = { ...review, dismissed: true, view: reviewView };
+        await expect(
+          setSeoReviewDismissed(requester, dismiss),
+        ).rejects.toMatchObject({
+          status: 404,
+        });
+        await prisma.projectSeoAnalysis.updateMany({
+          where: { taskId: audits.PUBLIC },
+          data: {
+            request: {
+              searchConsoleAccess: {
+                propertyId: "sc-domain:example.test",
+                connectionVersion: approved,
+                includeSitemaps: true,
+              },
+            },
+          },
+        });
+        const decisions = async (viewer: SeoActor) =>
+          (await readSeoReviewDismissals(viewer, await projected(viewer)))
+            .reviewDismissals;
+        await setSeoReviewDismissed(requester, dismiss);
+        expect(await decisions(requester)).toEqual([review]);
+        expect(await decisions(colleague)).toBeUndefined();
+        await setSeoReviewDismissed(colleague, dismiss);
+        await setSeoReviewDismissed(requester, {
+          ...dismiss,
+          dismissed: false,
+        });
+        expect(await decisions(requester)).toBeUndefined();
+        expect(await decisions(colleague)).toEqual([review]);
+
         // An archived audit Task leaves the workspace, so its snapshot leaves with it.
         await prisma.task.update({
           where: { id: audits.PUBLIC },
@@ -3613,6 +4570,12 @@ describe.skipIf(!enabled)(
           retry: [],
           propertyClicks: [],
         });
+        expect(await decisions(colleague)).toBeUndefined();
+        await expect(
+          setSeoReviewDismissed(colleague, dismiss),
+        ).rejects.toMatchObject({
+          status: 404,
+        });
         // The retry candidates leave out the archived audit too.
         expect(await read(userId)).toEqual({
           snapshots: [audits.PRIVATE],
@@ -3620,11 +4583,7 @@ describe.skipIf(!enabled)(
           propertyClicks: [900],
         });
       } finally {
-        await prisma.task.deleteMany({
-          where: { workspaceId: sharedWorkspaceId },
-        });
-        await prisma.workspace.deleteMany({ where: { id: sharedWorkspaceId } });
-        await prisma.organization.deleteMany({ where: { id: organizationId } });
+        await close();
       }
     });
   },

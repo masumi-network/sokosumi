@@ -31,6 +31,9 @@ vi.mock("next-intl", () => ({
     if (namespace === "App" && key === "Channels.Metadata.title") {
       return "Chat";
     }
+    if (namespace === "App" && key === "Metadata.home") {
+      return "Home";
+    }
     return key;
   },
 }));
@@ -238,6 +241,12 @@ describe("AppMobileChrome", () => {
 
     expect(screen.getByRole("navigation", { name: "ariaLabel" })).toBeTruthy();
   });
+  it("titles bare /chat Home, not Chat", () => {
+    mockPathname = "/chat";
+    render(<AppMobileChrome>child</AppMobileChrome>);
+    expect(document.title).toBe("Sokosumi - Home");
+  });
+
   it("retains the chat title across rooms and releases it on other sections", async () => {
     mockPathname = "/chat/rooms/room-1";
     const { rerender } = render(<AppMobileChrome>child</AppMobileChrome>);

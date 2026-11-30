@@ -109,7 +109,7 @@ jobs:
       # fallback tokens with apps/web/src/app/globals.css, and the
       # `packages` filter skips Web-only changes.
       - name: Run Tests
-        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui
+        run: pnpm exec turbo run test:ci --filter=web --filter=cmo --filter=@sokosumi/mcp-ui --filter=cmo-website
 
   # Core's PostgreSQL suites in a job of their own, beside the unit suite in
   # `Test Core` instead of after it: the unit suite no longer waits ~100s on
@@ -164,6 +164,11 @@ jobs:
       - name: Check Prisma schema matches migrations
         env: *migrated-db
         run: pnpm prisma:check-drift
+
+      - name: Test the Network rehearsal harness against PostgreSQL
+        env:
+          NETWORK_REHEARSAL_TEST_DATABASE_URL: "postgresql://user:password@localhost:5432/sokosumi"
+        run: pnpm --filter @sokosumi/database exec vitest run scripts/network-rehearsal/runner.postgres.test.ts --passWithNoTests=false
 
       # `optInDbExclude` in apps/core/vitest.config.ts keeps every
       # `src/**/*.postgres.test.ts` out of `test:ci`, so these files run
@@ -399,8 +404,8 @@ jobs:
 
       # apps/cli is excluded from the `js` filter, so Typecheck, Biome and
       # Build all skip on a CLI-only PR. These three steps carry that
-      # coverage instead — without them the CLI would merge on `tsx --test`
-      # alone, which strips types rather than checking them.
+      # coverage instead. Vitest transforms the CLI's TypeScript source without
+      # typechecking it, so keep the dedicated typecheck step.
       - name: Typecheck the CLI
         run: pnpm --filter @masumi_network/sokosumi typecheck
 
@@ -409,7 +414,7 @@ jobs:
 
       # Build and launch the compiled binary: the Build job never runs it, and
       # skips it outright on a CLI-only PR, while the CLI test suite exercises
-      # source via tsx rather than dist.
+      # source through Vitest rather than dist.
       - name: Smoke the built CLI
         run: |
           pnpm --filter @masumi_network/sokosumi build
@@ -536,22 +541,26 @@ jobs:
         with:
           fetch-depth: 2
 
-      # Biome is one binary with no workspace dependencies: nested
-      # biome.json files extend the root and the Grit plugin is a repo
-      # file. So no Setup and no workspace install: npm installs the exact
-      # version from package.json, its binary from the npm registry.
-      # setup-biome downloaded it from GitHub Releases, which answered 504
-      # for over an hour (2026-11-08) and failed this job.
-      - name: Install Biome
-        run: npm install --global --no-fund --no-audit "@biomejs/biome@$(node -p "require('./package.json').devDependencies['@biomejs/biome']")"
+      # Nested Biome configs and the Grit plugins use repo files. Install the
+      # locked root tooling for Biome and Vitest from the npm registry. The
+      # setup-biome GitHub Releases download failed for over an hour on 2026-11-08.
+      - uses: pnpm/setup@v2
+        with:
+          install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install root check tools
+        run: pnpm install --filter sokosumi --frozen-lockfile
 
       - name: Run Biome checks
-        run: biome check .
+        run: pnpm check
 
-      # Required here because `Test CI config` is advisory. Plain Node, no
-      # install. Apple-only PRs get the same rule from SwiftLint.
+      # Required here because `Test CI config` is advisory. Apple-only PRs get
+      # the same rule from SwiftLint.
       - name: Check for sparkle icons
-        run: node --test scripts/ci/__tests__/no-sparkles.test.mjs
+        run: pnpm exec vitest run scripts/ci/__tests__/no-sparkles.test.mjs
 
       - name: Check direct effect baseline
         env:
@@ -571,7 +580,7 @@ jobs:
             git fetch --no-tags --depth=1 origin "$MERGE_GROUP_BASE_SHA"
             export EFFECT_BASELINE_BASE_REF="$MERGE_GROUP_BASE_SHA"
           fi
-          node --test scripts/ci/__tests__/no-direct-effects.test.mjs
+          pnpm exec vitest run scripts/ci/__tests__/no-direct-effects.test.mjs
 
   typecheck:
     name: Typecheck

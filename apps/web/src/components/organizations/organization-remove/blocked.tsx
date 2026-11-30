@@ -51,6 +51,14 @@ const ROWS: Record<
     href: "/billing",
     link: "billing",
   },
+  TASK_PAYMENT_CLAIM_PENDING: {
+    icon: Clock,
+    message: "taskPaymentClaimPending",
+  },
+  TASK_PAYMENT_CLAIM_REVIEW_REQUIRED: {
+    icon: CreditCard,
+    message: "taskPaymentClaimReviewRequired",
+  },
   LAST_WORKSPACE: { icon: Building2, message: "lastWorkspace" },
   IN_FLIGHT_JOB: {
     icon: Clock,

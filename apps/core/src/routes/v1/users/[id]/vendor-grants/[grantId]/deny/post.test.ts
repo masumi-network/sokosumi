@@ -129,6 +129,7 @@ describe("POST /users/{id}/vendor-grants/{grantId}/deny", () => {
       permission: VendorPermission.workspace,
       status: VendorGrantStatus.PENDING,
       requestedByUserId: "user_ctx",
+      grantedOnWorkspaceCreate: false,
       resolvedAt: null,
       resolvedById: null,
       createdAt: new Date("2026-07-01T00:00:00.000Z"),

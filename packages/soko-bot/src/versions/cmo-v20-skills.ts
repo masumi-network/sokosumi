@@ -3,9 +3,14 @@ import {
   SHORT_VIDEO_FORMAT_GUIDE,
 } from "@sokosumi/utils";
 import { CMO_PRODUCTION_TURN_PREFIX } from "../cmo.js";
+import {
+  cmoV23RevisedWritingSkills,
+  reviseCmoLinkedinSkill,
+} from "../writing-skills/cmo-revised.js";
 import { LINKEDIN_HOOK_RULE } from "../writing-skills/social.js";
 import type { WritingSkill } from "../writing-skills/types.js";
 import { CMO_PLAIN_WORDS_STRATEGY_SKILL } from "./cmo-v15-skills.js";
+import { CMO_CONTEXT_ON_DEMAND_SKILL } from "./cmo-v23-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -147,6 +152,13 @@ What would you stop making if you looked at your numbers?
   ],
 };
 
+/**
+ * Live (`cmo-v23+`) LinkedIn skill derived from `CMO_SPECIFIC_LINKEDIN_SKILL`,
+ * keeping the frozen `cmo-v20..cmo-v22` constant unchanged.
+ */
+export const CMO_V23_LINKEDIN_SKILL: Omit<WritingSkill, "audience"> =
+  reviseCmoLinkedinSkill(CMO_SPECIFIC_LINKEDIN_SKILL);
+
 /** Whether a Cuso version's month writer gives each piece its point (cmo-v20). */
 export function cmoMarksPoints(skills: readonly string[]): boolean {
   return skills.includes(CMO_MONTH_POINTS_SKILL);
@@ -158,6 +170,14 @@ export function cmoRevisedWritingSkills(
   shared: readonly WritingSkill[],
 ): WritingSkill[] {
   if (!cmoMarksPoints(skills)) return [];
+  // Live cmo-v23+ versions get the platform-native revised writing skills while
+  // frozen cmo-v20..cmo-v22 keep their historical LinkedIn override unchanged.
+  if (
+    skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
+    skills.includes("cmo-strategy-archetype")
+  ) {
+    return cmoV23RevisedWritingSkills(shared, CMO_SPECIFIC_LINKEDIN_SKILL);
+  }
   const audience = shared.find((skill) => skill.id === "linkedin")?.audience;
   return [
     { ...CMO_SPECIFIC_LINKEDIN_SKILL, ...(audience ? { audience } : {}) },
@@ -176,7 +196,9 @@ const NOT_IN_PRODUCTION: ReadonlySet<string> = new Set([
   CMO_V20_STRATEGY_SKILL,
   "cmo-strategy-v21",
   "cmo-strategy-v22",
+  "cmo-strategy-archetype",
   "cmo-brand-brain-groups",
+  "cmo-brand-brain-groups-v2",
 ]);
 
 /** The skills a turn's system prompt carries, by the kind of turn. */
@@ -238,6 +260,27 @@ ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_
 - hookLine: at most six words on screen over the first seconds, saying what the viewer gets; not the hook sentence word for word. Null for a slideshow.
 - visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
 The draft is the post's caption, as for any video.`;
+
+/**
+ * Live (`cmo-v23+`) short-video writing guide, leaving frozen `CMO_SHORTS_WRITING_GUIDE`
+ * unchanged for historical `cmo-v20..cmo-v22` versions.
+ */
+export const CMO_V23_SHORTS_WRITING_GUIDE = `## Short videos
+A short video (tiktok video, instagram reel, youtube short) has no person on camera. Core cuts it from the brand's pictures and its website to a voice, so it gets these besides its visual:
+- shortFormat, one of ${CMO_WRITTEN_SHORT_VIDEO_FORMATS.join(", ")}. Vary them across the month to match the business and the post: no two short videos in a row take the same kind; never force website tours onto restaurants, venues or physical shops, and use site_tour only when the brand has a website and showing a live page actually helps.
+${CMO_WRITTEN_SHORT_VIDEO_FORMATS.map((format) => `  - ${format}: ${SHORT_VIDEO_FORMAT_GUIDE[format]}`).join("\n")}
+- script: for a voiced kind, the spoken words, hook first, 150 to 400 characters, in the brand's own voice, never as a customer and never describing music, footage or cuts. For a slideshow, its lines, one per row.
+- hookLine: at most six words on screen over the first seconds, saying what the viewer gets; not the hook sentence word for word. Null for a slideshow.
+- visual: one scene from the buyer's world that the short opens on, a place, hands, an object, light. Never a screen, a phone or a laptop showing anything: the website is shown from its real page.
+The draft is the post's caption, as for any video. On YouTube Shorts the first line is a searchable 40 to 70 character title (not the full caption) followed by a blank line and the short description.`;
+
+/** Selects the version-appropriate short-video writing guide. */
+export function cmoShortsWritingGuide(skills: readonly string[]): string {
+  return skills.includes(CMO_CONTEXT_ON_DEMAND_SKILL) ||
+    skills.includes("cmo-strategy-archetype")
+    ? CMO_V23_SHORTS_WRITING_GUIDE
+    : CMO_SHORTS_WRITING_GUIDE;
+}
 
 function swap(content: string, from: string, to: string): string {
   if (!content.includes(from))

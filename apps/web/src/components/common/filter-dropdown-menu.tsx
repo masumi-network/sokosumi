@@ -351,6 +351,7 @@ function FilterDropdownMenuSectionItem({
           className="**:data-[slot=command-list]:max-h-72"
           shouldFilter
           filter={hasGroups ? matchGroupedOption : undefined}
+          label={searchPlaceholder}
         >
           <CommandInput autoFocus placeholder={searchPlaceholder} />
           <CommandList>
@@ -595,6 +596,7 @@ function FilterDropdownMenuSectionMobile({
             className="min-w-0 w-full overflow-hidden **:data-[slot=command-list]:max-h-[40dvh]"
             shouldFilter
             filter={hasGroups ? matchGroupedOption : undefined}
+            label={searchPlaceholder}
           >
             <CommandInput autoFocus placeholder={searchPlaceholder} />
             <CommandList>

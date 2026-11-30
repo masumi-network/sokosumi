@@ -32,6 +32,10 @@ vi.mock("next-intl/server", () => ({
         if (key === "description") return "Shared job description";
       }
 
+      if (namespace === "Share.Projects.Metadata") {
+        if (key === "title") return "Project progress";
+      }
+
       if (namespace === "Share.Tasks.Metadata") {
         if (key === "title")
           return `Shared task: ${values?.name ?? "Untitled task"}`;
@@ -402,5 +406,22 @@ describe("canonical share page", () => {
       }),
     ).rejects.toThrow("notFound");
     expect(notFoundMock).toHaveBeenCalled();
+  });
+
+  it("gives a Project link a generic title and keeps it out of search", async () => {
+    getPubliclySharedResourceMock.mockResolvedValue({
+      kind: "project",
+      share: { allowSearchIndexing: false },
+      project: { name: "Client name in title", tasks: [] },
+    });
+
+    const { generateMetadata } = await import("./page");
+    const metadata = await generateMetadata({
+      params: Promise.resolve({ token: "public-share-token" }),
+    });
+
+    expect(metadata.title).toBe("Project progress");
+    expect(metadata.robots).toMatchObject({ index: false, follow: false });
+    expect(JSON.stringify(metadata)).not.toContain("Client name in title");
   });
 });

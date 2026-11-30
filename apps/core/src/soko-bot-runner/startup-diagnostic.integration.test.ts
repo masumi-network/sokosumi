@@ -2,8 +2,12 @@ import { spawn } from "node:child_process";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { SOKO_BOT_TURN_TOKEN_HEADER } from "@sokosumi/soko-bot";
+import {
+  SOKO_BOT_TURN_TOKEN_HEADER,
+  type SokoBotCapability,
+} from "@sokosumi/soko-bot";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { serviceUnavailable } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
@@ -156,21 +160,154 @@ describe("a runner whose start call fails", () => {
   }, 30_000);
 });
 
-it("completes a turn when older Core sends only an absolute deadline", async () => {
+function startTurn(capabilities: SokoBotCapability[] = []) {
   service.startSandboxTurn.mockResolvedValueOnce({
     message: "Hello",
     system: "Reply with a greeting.",
     model: "google/gemini-3.6-flash",
-    capabilities: [],
+    capabilities,
     deadlineAt: new Date(Date.now() + 60_000).toISOString(),
     maxSteps: 1,
   });
+}
+
+function streamReply(events: object[], reason: "stop" | "tool-calls") {
   service.proxySandboxModelCall.mockResolvedValueOnce({
     status: 200,
     contentType: "text/event-stream",
     body: [
+      ...events,
+      {
+        type: "finish",
+        finishReason: { unified: reason, raw: reason },
+        usage: { inputTokens: { total: 10 }, outputTokens: { total: 3 } },
+      },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+      .join(""),
+  });
+}
+
+function streamAnswer() {
+  streamReply(
+    [
       { type: "text-start", id: "answer" },
       { type: "text-delta", id: "answer", delta: "Hello there." },
+      { type: "text-end", id: "answer" },
+    ],
+    "stop",
+  );
+}
+
+it.each([
+  { title: "completes a turn when older Core sends only an absolute deadline" },
+  {
+    title: "stops on soko_bot_network_stale",
+    status: 409,
+    kind: "soko_bot_network_stale",
+  },
+  { title: "stops on preprod_off", status: 403, kind: "preprod_off" },
+] as const)(
+  "$title",
+  async (scenario) => {
+    startTurn();
+    streamAnswer();
+    if ("status" in scenario) {
+      service.completeSandboxTurn.mockRejectedValueOnce(
+        new HTTPException(scenario.status, {
+          cause: {
+            kind: scenario.kind,
+            reportToSentry: false,
+          },
+        }),
+      );
+    }
+
+    const result = await runRunner(await coreBehindSandboxProxy());
+    expect(result.code, result.output).toBe(0);
+    expect(service.completeSandboxTurn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ turnId: TURN_ID }),
+      { text: "Hello there.", finishReason: "stop" },
+    );
+    expect(requests.at(-1)?.path).toBe("complete");
+  },
+  30_000,
+);
+
+it("sends a tool call once when Core refuses it during a Preprod pause", async () => {
+  startTurn(["list_tasks"]);
+  streamReply(
+    [
+      {
+        type: "tool-call",
+        toolCallId: "call_1",
+        toolName: "list_tasks",
+        input: "{}",
+      },
+    ],
+    "tool-calls",
+  );
+  streamAnswer();
+  service.runSandboxTool.mockRejectedValueOnce(
+    new HTTPException(503, {
+      cause: { kind: "preprod_paused", reportToSentry: false },
+    }),
+  );
+
+  const result = await runRunner(await coreBehindSandboxProxy());
+
+  expect(
+    requests.filter(({ path }) => path === "tools/list_tasks"),
+  ).toHaveLength(1);
+  expect(result.code, result.output).toBe(0);
+}, 30_000);
+
+it("sends the pre-index partSystem and direct save_brand_brain on a deferred-tools onboarding part, then the indexed prompt and wrappers on the main turn", async () => {
+  const preIndexSystem = "You are Cuso. Base onboarding instructions.";
+  const mainSystem = `${preIndexSystem}\n\n# Deferred tools\nUse find_tool then call_tool.\n\n- create_newsletter_issue: Draft a newsletter issue.\n- save_brand_brain: Save Brand Brain.`;
+  service.startSandboxTurn.mockResolvedValueOnce({
+    message: "Onboard this brand",
+    system: mainSystem,
+    partSystem: preIndexSystem,
+    model: "google/gemini-3.6-flash",
+    capabilities: [
+      "search_exa",
+      "web_fetch",
+      "save_brand_brain",
+      "create_newsletter_issue",
+    ],
+    deferredTools: {
+      core: ["search_exa", "web_fetch"],
+      deferred: ["save_brand_brain", "create_newsletter_issue"],
+      granted: [
+        "search_exa",
+        "web_fetch",
+        "save_brand_brain",
+        "create_newsletter_issue",
+      ],
+    },
+    parts: [
+      {
+        key: "brand-brain",
+        title: "Brand Brain",
+        message: "Read the site and save essentials.",
+        tools: ["web_fetch", "save_brand_brain"],
+      },
+    ],
+    deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+    maxSteps: 2,
+  });
+
+  const capturedPayloads: Array<{
+    prompt?: Array<{ role?: string; content?: unknown }>;
+    tools?: Array<{ name?: string }>;
+  }> = [];
+  const sseAnswer = (text: string) => ({
+    status: 200,
+    contentType: "text/event-stream",
+    body: [
+      { type: "text-start", id: "answer" },
+      { type: "text-delta", id: "answer", delta: text },
       { type: "text-end", id: "answer" },
       {
         type: "finish",
@@ -181,12 +318,43 @@ it("completes a turn when older Core sends only an absolute deadline", async () 
       .map((event) => `data: ${JSON.stringify(event)}\n\n`)
       .join(""),
   });
+  service.proxySandboxModelCall.mockImplementation(
+    async (_claims: unknown, request: { body: string }) => {
+      capturedPayloads.push(JSON.parse(request.body));
+      return sseAnswer(
+        capturedPayloads.length === 1
+          ? "Saved brand essentials."
+          : "Onboarding complete.",
+      );
+    },
+  );
 
   const result = await runRunner(await coreBehindSandboxProxy());
 
   expect(result.code, result.output).toBe(0);
-  expect(service.completeSandboxTurn).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ turnId: TURN_ID }),
-    { text: "Hello there.", finishReason: "stop" },
-  );
+  expect(capturedPayloads).toHaveLength(2);
+
+  const [partPayload, mainPayload] = capturedPayloads;
+  const partSystemSent = partPayload?.prompt?.find(
+    (msg) => msg.role === "system",
+  )?.content;
+  const partToolNames = (partPayload?.tools ?? []).map((t) => t.name).sort();
+  expect(partSystemSent).toBe(preIndexSystem);
+  expect(String(partSystemSent)).not.toContain("# Deferred tools");
+  expect(String(partSystemSent)).not.toContain("find_tool");
+  expect(String(partSystemSent)).not.toContain("call_tool");
+  expect(partToolNames).toEqual(["save_brand_brain", "web_fetch"]);
+
+  const mainSystemSent = mainPayload?.prompt?.find(
+    (msg) => msg.role === "system",
+  )?.content;
+  const mainToolNames = (mainPayload?.tools ?? []).map((t) => t.name).sort();
+  expect(mainSystemSent).toBe(mainSystem);
+  expect(String(mainSystemSent)).toContain("# Deferred tools");
+  expect(mainToolNames).toEqual([
+    "call_tool",
+    "find_tool",
+    "search_exa",
+    "web_fetch",
+  ]);
 }, 30_000);

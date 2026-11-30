@@ -9,6 +9,32 @@
   let panel;
   let opener;
   let loaded = false;
+  let barObserver;
+  let onResize;
+
+  function syncBarHeight() {
+    const root = document.documentElement;
+    if (!root?.style) return;
+    if (!panel) {
+      root.style.removeProperty("--cookie-bar-h");
+      return;
+    }
+    const rect = typeof panel.getBoundingClientRect === "function"
+      ? panel.getBoundingClientRect()
+      : null;
+    const height = Math.ceil((rect && rect.height) || panel.offsetHeight || 0);
+    if (height > 0) root.style.setProperty("--cookie-bar-h", `${height}px`);
+  }
+
+  function stopBarObserver() {
+    barObserver?.disconnect();
+    barObserver = null;
+    if (onResize) {
+      window.removeEventListener?.("resize", onResize);
+      onResize = null;
+    }
+    document.documentElement?.style?.removeProperty("--cookie-bar-h");
+  }
 
   function sharedChoice() {
     const value = document.cookie.split(";").map((part) => part.trim())
@@ -82,6 +108,7 @@
     writeSharedChoice(choice);
     panel?.remove();
     panel = null;
+    stopBarObserver();
     opener?.focus();
     if (choice === "accepted") {
       loadAnalytics();
@@ -119,6 +146,13 @@
     }
     panel.append(title, copy, link, buttons);
     document.body.append(panel);
+    syncBarHeight();
+    if (typeof ResizeObserver === "function") {
+      barObserver = new ResizeObserver(syncBarHeight);
+      barObserver.observe(panel);
+    }
+    onResize = syncBarHeight;
+    window.addEventListener("resize", onResize);
     if (opener) buttons.querySelector("button").focus();
   }
 

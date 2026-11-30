@@ -51,7 +51,19 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     preloadOn: ["onboarding", "brand", "strategy"],
     requiresTools: ["save_brand_brain"],
   },
+  "cmo-brand-brain-groups-v2": {
+    useWhen:
+      "researching the business or saving the Brand Brain: the first look, a refresh, or a fact the owner corrects or adds about the business.",
+    preloadOn: ["onboarding", "brand", "strategy"],
+    requiresTools: ["save_brand_brain"],
+  },
   "cmo-strategy-v22": {
+    useWhen:
+      "writing or changing the marketing strategy or its calendar, or answering why the plan is what it is: pillars, channels, funnel, goals, weeks, pieces.",
+    preloadOn: ["strategy"],
+    requiresTools: ["save_strategy"],
+  },
+  "cmo-strategy-archetype": {
     useWhen:
       "writing or changing the marketing strategy or its calendar, or answering why the plan is what it is: pillars, channels, funnel, goals, weeks, pieces.",
     preloadOn: ["strategy"],
@@ -157,6 +169,37 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
       "read_file",
     ],
   },
+  "cmo-core-writes-strategy": {
+    useWhen:
+      "every turn: writing the strategy, or any change the owner asks for to it, goes through write_strategy.",
+    preloadOn: ["always"],
+  },
+  "cmo-playbooks": {
+    useWhen:
+      "work outside the month's posts: a landing, pricing or comparison page, a page fix, an email sequence, cold outreach, a press pitch, a launch, an offer, a free download or a referral ask.",
+  },
+  "cmo-asks-before-strategy-change": {
+    useWhen:
+      "an owner's chat message about the strategy: do the clear parts, ask about a part left to guess, decide when they leave it to you.",
+    preloadOn: ["chat"],
+  },
+  "cmo-apply-changes": {
+    useWhen:
+      "an owner's chat request to change the running month's strategy or upcoming posts: Core applies the change at once and Cuso reports only confirmed updates.",
+    preloadOn: ["chat"],
+    requiresTools: ["write_strategy", "report_update"],
+  },
+  "cmo-read-links": {
+    useWhen:
+      "a link the owner sent in chat (a page, video or post): fetch and read it before asking about it.",
+    preloadOn: ["chat"],
+    requiresTools: ["web_fetch"],
+  },
+  "cmo-compact-production": {
+    useWhen:
+      "a production run: what its small context holds and how to read the rest.",
+    preloadOn: ["production"],
+  },
   "cmo-tool-highlights": {
     useWhen: "every turn: the tools for this turn and the short save tools.",
     preloadOn: ["always"],
@@ -197,7 +240,12 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   },
   "result-cards": {
     useWhen:
-      "every turn that creates or changes something: the result card for each Task, schedule, post, image, Job or file.",
+      "every turn that creates or changes a Task, schedule, social post, image/video job, Agent Job or Drive file: attach its result card (other items have no card).",
+    preloadOn: ["always"],
+  },
+  "result-cards-messaging": {
+    useWhen:
+      "every turn that creates or changes a Task, schedule, social post, image/video job, Agent Job or Drive file: attach its result card (other items have no card).",
     preloadOn: ["always"],
   },
   "team-contacts-relationships": {
@@ -217,6 +265,31 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     useWhen:
       "asking a person, Coworker or another assistant something with send_message, or handing work over to them.",
     preloadOn: ["DELEGATE_TASK", "MIXED"],
+  },
+  // v39
+  "inbox-calendar-x": {
+    useWhen:
+      "reading, triaging, drafting or sending mail or X direct messages, the morning briefing, or anything on the calendar.",
+    preloadOn: ["mail", "schedule"],
+  },
+  "context-on-demand": {
+    useWhen:
+      "every turn: what your context packet shows, its map, and how to read the rest.",
+    preloadOn: ["always"],
+  },
+  "result-cards-send-message": {
+    useWhen:
+      "every turn that creates or changes something: the result card for each Task, schedule, post, image, Job or file.",
+    preloadOn: ["always"],
+  },
+  "social-posting-account": {
+    useWhen:
+      "drafting, scheduling or publishing a Social post (asking which account first when several fit), or analysing a social account's performance.",
+  },
+  playbooks: {
+    useWhen:
+      "writing a page, an email sequence, cold outreach, a press pitch, a launch, an offer, a referral ask, or tightening copy.",
+    preloadOn: ["always"],
   },
 };
 
@@ -254,6 +327,7 @@ export function splitSkillsForTurn(
 export function skillIndexSection(
   skills: readonly { id: string; name: string }[],
   writingSkills: boolean,
+  useWhenOverrides?: Readonly<Record<string, string>>,
 ): string {
   if (!skills.length && !writingSkills) return "";
   return [
@@ -262,7 +336,7 @@ export function skillIndexSection(
     "",
     ...skills.map(
       (skill) =>
-        `- ${skill.id} (${skill.name}): use when ${SKILL_INDEX[skill.id]?.useWhen ?? "its name says so."}`,
+        `- ${skill.id} (${skill.name}): use when ${useWhenOverrides?.[skill.id] ?? SKILL_INDEX[skill.id]?.useWhen ?? "its name says so."}`,
     ),
   ].join("\n");
 }

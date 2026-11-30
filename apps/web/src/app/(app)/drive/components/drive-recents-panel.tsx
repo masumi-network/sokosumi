@@ -26,6 +26,7 @@ import {
   forcedDownloadUrl,
 } from "@/app/drive/components/drive-item-card";
 import { DriveListSkeleton } from "@/app/drive/components/drive-list-skeleton";
+import { DriveMakeTranscript } from "@/app/drive/components/drive-make-transcript";
 import { buildDriveRecentsDayGroups } from "@/app/drive/components/drive-recents-list.utils";
 import type { DriveShareItem } from "@/app/drive/components/drive-share-dialog";
 import {
@@ -281,14 +282,14 @@ export function DriveRecentsPanel({
 
   return (
     <div
-      className={driveItemsPanelClass(viewMode)}
+      className={driveItemsPanelClass(viewMode, { fillsThePage: false })}
       data-testid={
         viewMode === "grid" ? "files-layout-grid" : "files-layout-list"
       }
     >
       <div className={cn(viewMode === "grid" ? "py-1" : "py-2")}>
         {dayGroups.map((group) => (
-          <section key={group.key} className="mb-4">
+          <section key={group.key} className="mb-4 last:mb-0">
             <div className="text-muted-foreground px-4 pb-2 text-xs font-medium capitalize">
               {group.key}
             </div>
@@ -388,6 +389,15 @@ export function DriveRecentsPanel({
                         }
                         imageActions={
                           <CropForSocial
+                            pathname={item.pathname}
+                            name={item.name}
+                            mimeType={null}
+                            sizeBytes={item.size}
+                            store={driveStore}
+                          />
+                        }
+                        mediaFooter={
+                          <DriveMakeTranscript
                             pathname={item.pathname}
                             name={item.name}
                             mimeType={null}

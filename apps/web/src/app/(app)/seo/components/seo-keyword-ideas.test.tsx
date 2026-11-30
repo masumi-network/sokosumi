@@ -1,0 +1,262 @@
+import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import messages from "../../../../../messages/en.json";
+import { SeoKeywordIdeas } from "./seo-keyword-ideas";
+import { keywordGroups, type SeoKeywordGroup } from "./seo-keyword-rows-model";
+import { seoTestKeyword, seoTestWorkspace } from "./seo-test-fixture";
+import type { SeoWorkspaceModel } from "./use-seo-workspace";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+
+type Keyword = ProjectSeoWorkspace["keywords"][number];
+
+afterEach(cleanup);
+
+/** Clicks now and at the first-page places, with `extra` more at position 10. */
+function clicks(extra: number) {
+  return { now: 0, top10: extra, top3: extra * 2, top1: extra * 3 };
+}
+
+/** A keyword a check lists without a position read. */
+function idea(keyword: string, patch: Partial<Keyword> = {}): Keyword {
+  return seoTestKeyword({
+    id: keyword,
+    keyword,
+    source: "opportunity",
+    saved: false,
+    version: 0,
+    device: null,
+    position: null,
+    positionStatus: "unavailable",
+    checkedResults: null,
+    observationId: null,
+    observedAt: null,
+    ...patch,
+  });
+}
+
+const APP = "mac app battery health";
+const CYCLES = "battery cycle count on macbook";
+const ZERO = "zero traffic";
+const POPULAR = "popular unmeasured query";
+const UNKNOWN = "unknown traffic";
+const ideas = keywordGroups([
+  idea(CYCLES, { volume: 480, difficulty: 0, clicks: clicks(4) }),
+  idea(APP, {
+    volume: 110,
+    difficulty: 4,
+    conversion: "high",
+    clicks: clicks(1),
+  }),
+  idea(ZERO, { volume: 0, difficulty: 2, clicks: clicks(0) }),
+  idea(POPULAR, { volume: 960 }),
+  idea(UNKNOWN),
+]).ideas;
+
+const RESTORE = "Restore recommended order";
+const SEARCHES = /Searches a month/;
+const GAIN = /Est\. gain at #10/;
+
+const model = {
+  data: seoTestWorkspace(),
+  pending: false,
+  keywordSearch: "",
+  openChat: vi.fn(),
+  toggleKeyword: vi.fn(),
+} as unknown as SeoWorkspaceModel;
+
+function renderIdeas(ideas: SeoKeywordGroup[], viewer = model) {
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoKeywordIdeas ideas={ideas} model={viewer} />
+    </NextIntlClientProvider>,
+  );
+  return screen.getByRole("table");
+}
+
+/** The keywords of the rows in view, top to bottom. */
+function order(table: HTMLElement) {
+  return bodyRows(table).map(
+    (row) => within(row).getByRole("button", { expanded: false }).textContent,
+  );
+}
+
+function bodyRows(table: HTMLElement) {
+  return within(table).getAllByRole("row").slice(1);
+}
+
+function column(table: HTMLElement, name: RegExp) {
+  return within(table).getByRole("columnheader", { name });
+}
+
+function sortButton(table: HTMLElement, name: RegExp) {
+  return within(column(table, name)).getByRole("button", { name });
+}
+
+describe("SEO keyword idea sorting", () => {
+  it("says when every click estimate is missing", () => {
+    const table = renderIdeas(keywordGroups([idea(APP), idea(CYCLES)]).ideas);
+    expect(
+      within(table).queryByRole("columnheader", { name: GAIN }),
+    ).toBeNull();
+    expect(
+      screen.getByText("These ideas have no click estimates."),
+    ).toBeVisible();
+  });
+
+  it.each([
+    {
+      header: SEARCHES,
+      direction: "descending",
+      first: [POPULAR, CYCLES, APP, ZERO, UNKNOWN],
+      reverse: [ZERO, APP, CYCLES, POPULAR, UNKNOWN],
+    },
+    {
+      header: GAIN,
+      direction: "descending",
+      first: [CYCLES, APP, ZERO, POPULAR, UNKNOWN],
+      reverse: [ZERO, APP, CYCLES, POPULAR, UNKNOWN],
+    },
+    {
+      header: /Difficulty/,
+      direction: "ascending",
+      first: [CYCLES, ZERO, APP, POPULAR, UNKNOWN],
+      reverse: [APP, ZERO, CYCLES, POPULAR, UNKNOWN],
+    },
+  ])(
+    "sorts all ideas by $header, including folded rows, then restores the default",
+    async ({ header, direction, first, reverse }) => {
+      const user = userEvent.setup();
+      const table = renderIdeas(ideas);
+      expect(order(table)).toEqual([APP]);
+
+      await user.click(sortButton(table, header));
+      expect(column(table, header)).toHaveAttribute("aria-sort", direction);
+      // A sort swaps the rows in view and keeps how many show.
+      expect(order(table)).toEqual([first[0]]);
+      await user.click(
+        screen.getByRole("button", { name: "Show 4 more ideas" }),
+      );
+      expect(order(table)).toEqual(first);
+      expect(
+        within(table).getByText("Recommended").closest("tr"),
+      ).toHaveTextContent(APP);
+
+      await user.click(sortButton(table, header));
+      expect(column(table, header)).toHaveAttribute(
+        "aria-sort",
+        direction === "ascending" ? "descending" : "ascending",
+      );
+      expect(order(table)).toEqual(reverse);
+      await user.click(screen.getByRole("button", { name: "Show less" }));
+      expect(order(table)).toEqual([reverse[0]]);
+      await user.click(screen.getByRole("button", { name: RESTORE }));
+      expect(order(table)).toEqual([APP]);
+      expect(sortButton(table, /Keyword/)).toHaveFocus();
+      expect(column(table, header)).not.toHaveAttribute("aria-sort");
+    },
+  );
+
+  it("sorts alphabetically and uses the page to break keyword ties", async () => {
+    const user = userEvent.setup();
+    const data = seoTestWorkspace();
+    const [home] = data.pages;
+    data.pages.push({
+      ...home,
+      id: crypto.randomUUID(),
+      url: "https://example.com/guide",
+      label: "https://example.com/guide",
+      relationship: "related",
+      relatedToPageId: home.id,
+    });
+    data.scope.pageIds = data.pages.map((page) => page.id);
+    const table = renderIdeas(
+      keywordGroups([
+        idea("zebra guide", { volume: 100 }),
+        idea("aardvark tips", { volume: 100 }),
+        idea("battery guide", {
+          id: "battery guide on the guide",
+          volume: 100,
+          pageUrl: "https://example.com/guide",
+        }),
+        idea("battery guide", { volume: 100 }),
+      ]).ideas,
+      { ...model, data } as SeoWorkspaceModel,
+    );
+    expect(column(table, /Keyword and its page/)).toBeVisible();
+
+    await user.click(sortButton(table, /Keyword and its page/));
+    const rows = bodyRows(table);
+    expect(order(table)).toEqual([
+      "aardvark tips",
+      "battery guide",
+      "battery guide",
+      "zebra guide",
+    ]);
+    // The same keyword on two pages: the page address breaks the tie.
+    expect(rows[1]).not.toHaveTextContent("/guide");
+    expect(rows[2]).toHaveTextContent("/guide");
+  });
+});
+
+it("lets phone readers sort all ideas by gain and restore the recommendation", async () => {
+  const user = userEvent.setup();
+  renderIdeas(ideas);
+  const sort = screen.getByRole("combobox", { name: "Sort by" });
+  await user.click(sort);
+  await user.click(
+    screen.getByRole("option", { name: "Est. gain at #10, highest first" }),
+  );
+  const first = within(screen.getByRole("table")).getAllByRole("row")[1];
+  expect(first).toHaveTextContent("battery cycle count on macbook");
+  await user.click(sort);
+  await user.click(screen.getByRole("option", { name: "Recommended order" }));
+  expect(screen.queryByText("battery cycle count on macbook")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "mac app battery health" }),
+  ).toBeVisible();
+});
+
+it.each(["filter", "track"])(
+  "keeps the phone sort selector when %s leaves one idea",
+  async (operation) => {
+    const user = userEvent.setup();
+    const view = (matches: SeoKeywordGroup[]) => (
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas
+          ideas={matches}
+          comparisonIdeas={operation === "filter" ? ideas : matches}
+          model={model}
+        />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(view(ideas));
+    const sort = screen.getByRole("combobox", { name: "Sort by" });
+    await user.click(sort);
+    await user.click(
+      screen.getByRole("option", { name: "Est. gain at #10, highest first" }),
+    );
+    // The idea left in view has no click estimate.
+    rerender(
+      view(
+        ideas
+          .filter((idea) => idea.lead.keyword === CYCLES)
+          .map((idea) => ({ ...idea, clicks: null })),
+      ),
+    );
+    expect(sort).toHaveTextContent("Est. gain at #10, highest first");
+    await user.click(sort);
+    await user.click(screen.getByRole("option", { name: "Recommended order" }));
+    expect(screen.getByRole("combobox", { name: "Sort by" })).toBe(sort);
+    // A search keeps the market's columns: the gain sort stays on offer.
+    await user.click(sort);
+    const gain = screen.queryByRole("option", {
+      name: "Est. gain at #10, highest first",
+    });
+    if (operation === "filter") expect(gain).toBeInTheDocument();
+    else expect(gain).toBeNull();
+  },
+);

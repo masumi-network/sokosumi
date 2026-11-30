@@ -104,6 +104,72 @@ describe("syncLockService", () => {
     );
   });
 
+  const uniqueViolation = (meta?: Record<string, unknown>) =>
+    Object.assign(new Error("Unique constraint failed"), {
+      code: "P2002",
+      meta,
+    });
+
+  it.each([
+    [
+      "the adapter's constraint index",
+      {
+        driverAdapterError: {
+          cause: { constraint: { index: "Lock_key_key" } },
+        },
+      },
+    ],
+    ["a target naming the index", { target: "Lock_key_key" }],
+    ["a single-field target `key`", { target: ["key"] }],
+  ])(
+    "answers a unique violation on the lock key (%s) as locked",
+    async (_name, meta) => {
+      const syncLockService = await getSyncLockService();
+      prismaTransactionMock.mockRejectedValue(uniqueViolation(meta));
+
+      await expect(syncLockService.acquireLock("agents-sync")).rejects.toThrow(
+        "LOCK_IS_LOCKED",
+      );
+    },
+  );
+
+  it.each([
+    [
+      "the primary key",
+      {
+        driverAdapterError: { cause: { constraint: { index: "Lock_pkey" } } },
+      },
+    ],
+    ["a target naming the primary key", { target: "Lock_pkey" }],
+    ["a target of another field", { target: ["id"] }],
+    ["a composite target containing `key`", { target: ["key", "id"] }],
+    ["no constraint information", undefined],
+    ["empty metadata", {}],
+  ])(
+    "rethrows a unique violation on %s as the original error",
+    async (_name, meta) => {
+      const syncLockService = await getSyncLockService();
+      const failure = uniqueViolation(meta);
+      prismaTransactionMock.mockRejectedValue(failure);
+
+      await expect(syncLockService.acquireLock("agents-sync")).rejects.toBe(
+        failure,
+      );
+    },
+  );
+
+  it("rethrows any other error of the transaction unchanged", async () => {
+    const syncLockService = await getSyncLockService();
+    const failure = Object.assign(new Error("connection lost"), {
+      code: "P1001",
+    });
+    prismaTransactionMock.mockRejectedValue(failure);
+
+    await expect(syncLockService.acquireLock("agents-sync")).rejects.toBe(
+      failure,
+    );
+  });
+
   it("acquires lock when a stale lock exists", async () => {
     const syncLockService = await getSyncLockService();
 

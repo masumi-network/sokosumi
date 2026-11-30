@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { VOICE_TRANSCRIPTION_MAX_BYTES } from "@sokosumi/utils";
 import { bodyLimit } from "hono/body-limit";
 import { badRequest, payloadTooLarge } from "@/helpers/error";
 import { jsonErrorResponse, jsonSuccessResponse } from "@/helpers/openapi";
@@ -7,7 +8,6 @@ import type { OpenAPIHonoWithAuth } from "@/lib/hono";
 import {
   transcribeVoice,
   VOICE_TRANSCRIPTION_CONTENT_TYPES,
-  VOICE_TRANSCRIPTION_MAX_BYTES,
 } from "@/lib/voice-transcription";
 import { requireUserAuthContext } from "@/middleware/auth";
 

@@ -117,6 +117,8 @@ interface DriveFilePreviewProps {
   detailsHref: string | null;
   /** Extra image viewer toolbar buttons, for an image. */
   imageActions?: ReactNode;
+  /** Shown under the player of a recording, such as its transcript. */
+  mediaFooter?: ReactNode;
   children: (api: DriveFilePreviewApi) => ReactNode;
 }
 
@@ -160,6 +162,7 @@ export function DriveFilePreview({
   sizeBytes,
   detailsHref,
   imageActions,
+  mediaFooter,
   children,
 }: DriveFilePreviewProps): ReactElement {
   const { isImage, isVideo, isAudio, documentKind } = classifyFilePreview(
@@ -213,6 +216,7 @@ export function DriveFilePreview({
                 detailsHref={detailsHref}
                 media={isVideo ? "video" : isAudio ? "audio" : null}
                 onClose={() => setIsMediaDialogOpen(false)}
+                footer={isVideo || isAudio ? mediaFooter : null}
               />
             ) : null}
           </>

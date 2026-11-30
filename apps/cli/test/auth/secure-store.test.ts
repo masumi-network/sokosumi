@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 
 import { resolveTargetScope } from "../../src/auth/config.js";
 import {
@@ -115,6 +115,43 @@ test("custom target vault entries stay isolated in case-insensitive vaults", () 
     apiKey: "lowercase-path-key",
     target: "custom",
   });
+});
+
+test("custom target OAuth entry does not depend on the client id", () => {
+  const entries = new Map<string, string>();
+  const entryFactory = (serviceName: string, accountName: string) => {
+    const key = `${serviceName}\0${accountName}`;
+    return {
+      getPassword: () => entries.get(key) || null,
+      setPassword: (value: string) => {
+        entries.set(key, value);
+      },
+      deletePassword: () => entries.delete(key),
+    };
+  };
+  const scope = resolveTargetScope("custom", "https://core.example.test");
+  const stores = (targetScope: string, clientId: string) =>
+    createAuthCredentialStores<StoredCredentials>({
+      targetScope,
+      clientId,
+      platform: "darwin",
+      entryFactory,
+    });
+
+  stores(scope, "cli-client").oauth.write({
+    authToken: "custom-access",
+    refreshToken: "custom-refresh",
+  });
+  assert.deepEqual(stores(scope, "").oauth.read(), {
+    authToken: "custom-access",
+    refreshToken: "custom-refresh",
+  });
+
+  stores("mainnet", "first-client").oauth.write({
+    authToken: "mainnet-access",
+    refreshToken: "mainnet-refresh",
+  });
+  assert.equal(stores("mainnet", "other-client").oauth.read(), null);
 });
 
 test("custom target scopes omit standalone key credentials", () => {

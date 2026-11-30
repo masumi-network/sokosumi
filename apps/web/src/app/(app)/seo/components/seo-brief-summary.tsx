@@ -34,6 +34,11 @@ export function SeoBriefSummary({
   onShareChange?: () => void;
 }) {
   const t = useTranslations("App.Seo");
+  // No brief and no failed read: the read is still running, so its button would not know its own label.
+  const loading = brief === undefined && !model.brief?.error;
+  // A failed read without a saved brief: the button retries the read instead of opening an empty editor.
+  const failed = !brief?.revision && Boolean(model.brief?.error);
+  const retrying = loading && model.brief?.retrying;
   const pageGoals = (brief?.pages ?? []).flatMap((goal) => {
     if (
       !model.data.scope.pageIds.includes(goal.pageId) ||
@@ -58,25 +63,34 @@ export function SeoBriefSummary({
           )}
         </>
       ) : !pageGoals.length ? (
-        <p className="text-muted-foreground text-sm">
-          {model.brief?.error
-            ? t("brief.readFailed")
-            : brief
-              ? t("brief.empty")
-              : t("loading")}
-        </p>
+        loading ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {t("brief.loading")}
+          </p>
+        ) : failed ? (
+          <p role="alert" className="text-muted-foreground text-sm">
+            {t("brief.readFailed")}
+          </p>
+        ) : (
+          <p className="text-muted-foreground text-sm">{t("brief.empty")}</p>
+        )
       ) : null}
-      {model.data.availableActions.canEdit && (
+      {model.data.availableActions.canEdit && (!loading || retrying) ? (
         <Button
           type="button"
           size="sm"
           variant="link"
           className="h-auto px-0"
-          onClick={edit}
+          loading={retrying}
+          onClick={failed ? () => void model.brief?.reload() : edit}
         >
-          {brief?.revision ? t("brief.edit") : t("brief.add")}
+          {brief?.revision
+            ? t("brief.edit")
+            : failed || retrying
+              ? t("brief.retry")
+              : t("brief.add")}
         </Button>
-      )}
+      ) : null}
       {!!pageGoals.length && brief && (
         <fieldset
           key={`${brief.revision}:${model.setupScopeKey}:${model.setupGoalPageId ?? ""}`}
