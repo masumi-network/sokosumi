@@ -64,7 +64,7 @@ export function SeoKeywordMapPopover({
         const box = content.current;
         if (event.key !== "Tab" || !box) return;
         const items = box.querySelectorAll<HTMLElement>(
-          "button:not(:disabled), a[href]",
+          "button:not(:disabled), a[href], summary",
         );
         const edge = event.shiftKey
           ? [box, items[0]]

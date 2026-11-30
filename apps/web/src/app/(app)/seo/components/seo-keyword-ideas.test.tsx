@@ -198,7 +198,7 @@ describe("SEO keyword idea sorting", () => {
       "battery guide",
       "zebra guide",
     ]);
-    // The same keyword on two pages: the one of the Audit's own page comes first.
+    // The same keyword on two pages: the page address breaks the tie.
     expect(rows[1]).not.toHaveTextContent("/guide");
     expect(rows[2]).toHaveTextContent("/guide");
   });
@@ -241,10 +241,24 @@ it.each(["filter", "track"])(
     await user.click(
       screen.getByRole("option", { name: "Est. gain at #10, highest first" }),
     );
-    rerender(view(ideas.filter((idea) => idea.lead.keyword === CYCLES)));
+    // The idea left in view has no click estimate.
+    rerender(
+      view(
+        ideas
+          .filter((idea) => idea.lead.keyword === CYCLES)
+          .map((idea) => ({ ...idea, clicks: null })),
+      ),
+    );
     expect(sort).toBeInTheDocument();
     await user.click(sort);
     await user.click(screen.getByRole("option", { name: "Recommended order" }));
     expect(screen.getByRole("combobox", { name: "Sort by" })).toBe(sort);
+    // A search keeps the market's columns: the gain sort stays on offer.
+    await user.click(sort);
+    const gain = screen.queryByRole("option", {
+      name: "Est. gain at #10, highest first",
+    });
+    if (operation === "filter") expect(gain).toBeInTheDocument();
+    else expect(gain).toBeNull();
   },
 );

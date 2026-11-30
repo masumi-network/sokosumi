@@ -55,10 +55,14 @@ import {
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-// A table of fixed columns keeps every width while rows swap on a sort. The keyword column takes the rest.
-const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[36rem]";
-const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-36";
-const SEO_IDEA_DIFFICULTY_CLASS = cn(SEO_DIFFICULTY_COLUMN_CLASS, "sm:w-44");
+// A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
+// minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
+const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[43rem]";
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-32 sm:whitespace-normal";
+const SEO_IDEA_DIFFICULTY_CLASS = cn(
+  SEO_DIFFICULTY_COLUMN_CLASS,
+  "sm:w-40 sm:whitespace-normal",
+);
 const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
 
 /**
@@ -94,16 +98,20 @@ export function SeoKeywordIdeas({
   const rows =
     expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
   const hasClickEstimates = ideas.some((group) => group.clicks != null);
-  // Keep an active column available when a search leaves only rows with missing values.
+  // Columns follow the whole market, so a search or a sort never hides one and moves the others. The active
+  // column also stays when tracking leaves only rows with missing values.
   const shown = {
     volume:
-      sort?.key === "volume" || ideas.some((group) => group.volume !== null),
+      sort?.key === "volume" ||
+      comparisonIdeas.some((group) => group.volume !== null),
     // Only a check that reads keyword difficulty fills the column.
     difficulty:
       sort?.key === "difficulty" ||
-      ideas.some((group) => group.difficulty !== null),
+      comparisonIdeas.some((group) => group.difficulty !== null),
     // Only a check that estimates conversion fills the column.
-    gain: sort?.key === "gain" || hasClickEstimates,
+    gain:
+      sort?.key === "gain" ||
+      comparisonIdeas.some((group) => group.clicks != null),
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
   // A row names its page only when it is not the primary page: the header says "and its page" only when a row
@@ -155,7 +163,8 @@ export function SeoKeywordIdeas({
       // The three lists of the switch start with a title of one size.
       strong
       actions={
-        // Every idea the search matches, not only the rows in view, with the difficulty of each.
+        // Every idea the search matches, not only the rows in view, with the difficulty of each. The file keeps
+        // the order on screen, so a column sort sorts the export too.
         <SeoExportMenu
           name="keyword-ideas"
           titleKey="keywords.ideas.name"
@@ -339,7 +348,7 @@ function SeoIdeaRow({
             aria-controls={open ? id : undefined}
             onClick={() => setOpen((value) => !value)}
             // 32 px to hit around a 14 px icon, pulled back so the row keeps its height.
-            className="focus-visible:ring-ring inline-flex min-h-8 items-center gap-2 rounded-sm text-start font-medium focus-visible:ring-2"
+            className="focus-visible:ring-ring inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
           >
             <ChevronDown
               aria-hidden
@@ -403,6 +412,8 @@ function SeoIdeaRow({
               <Button
                 variant="ghost"
                 size="sm"
+                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over.
+                className="h-auto min-h-8 text-right whitespace-normal"
                 disabled={model.pending}
                 onClick={() => {
                   void model.toggleKeyword(lead);
