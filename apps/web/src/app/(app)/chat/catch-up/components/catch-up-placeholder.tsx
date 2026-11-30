@@ -14,9 +14,17 @@ import { cn } from "@/lib/utils";
  */
 export function CatchUpPlaceholder({ children }: { children?: ReactNode }) {
   return (
-    <div className={HOLDER_CLASS} data-testid="catch-up-placeholder">
+    <div
+      className={HOLDER_CLASS}
+      data-testid="catch-up-placeholder"
+      // Without a label (the sync loading shell has no i18n) it is decoration.
+      aria-hidden={children ? undefined : true}
+    >
       <div className={cn(HOLDER_ITEM_CLASS, "p-4 md:p-5")}>
-        <div className="flex flex-col gap-2" aria-busy>
+        <div
+          className="flex flex-col gap-2"
+          aria-busy={children ? true : undefined}
+        >
           {children}
           <Skeleton className="h-5 w-full" />
           <Skeleton className="h-5 w-4/5" />

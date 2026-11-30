@@ -57,7 +57,10 @@ export function CatchUpView({
   // Read beside the summary, not after it: an empty summary needs this answer
   // to choose its message, and asked only then it cost a second wait and a
   // second placeholder.
-  const { isPending: firstStepsPending } = useQuery(
+  // ponytail: one active-rooms read per visit even when the summary has
+  // content and the answer goes unused; the roster action still runs only for
+  // a reader with no room. Gate on the summary only if that read gets costly.
+  const { data: firstSteps, isPending: firstStepsPending } = useQuery(
     catchUpFirstStepsQuery(currentUserId, organizationId),
   );
   const reload = () => void refetch();
@@ -105,10 +108,7 @@ export function CatchUpView({
         elsewhereRooms.length > 0 ? (
           elsewhere
         ) : (
-          <CatchUpEmpty
-            currentUserId={currentUserId}
-            organizationId={organizationId}
-          />
+          <CatchUpEmpty firstSteps={firstSteps} />
         )
       ) : (
         <>

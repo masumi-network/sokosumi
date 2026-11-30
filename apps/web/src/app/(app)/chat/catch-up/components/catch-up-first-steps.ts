@@ -1,9 +1,11 @@
+// Not a client module on purpose: only client components import it, and the
+// roster read is a server action they may call.
 import { queryOptions } from "@tanstack/react-query";
 import { loadChatComposeRosterAction } from "@/app/chat/actions";
 import { fetchSidebarRoomCollection } from "@/components/chat/fetch-sidebar-room-collection";
 import { chatQueryKeys } from "@/queries/chat";
 
-interface FirstSteps {
+export interface FirstSteps {
   canCreateChannel: boolean;
   hasTeammates: boolean;
 }

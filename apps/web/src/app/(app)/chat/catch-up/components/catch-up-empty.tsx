@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Hash, MessageSquare, Sunrise } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { ChatEmptyState } from "@/app/chat/components/chat-unread-view-header";
@@ -12,20 +12,19 @@ import {
   HOLDER_CLASS,
   HOLDER_ITEM_CLASS,
 } from "@/components/ui/holder-surface";
-import { Skeleton } from "@/components/ui/skeleton";
 import { chatQueryKeys } from "@/queries/chat";
-import { catchUpFirstStepsQuery } from "./catch-up-first-steps";
+import type { FirstSteps } from "./catch-up-first-steps";
 
 interface CatchUpEmptyProps {
-  currentUserId: string;
-  organizationId: string | null;
+  /**
+   * The overview's first-steps answer, read beside the summary: null or
+   * missing (not read) means simply caught up.
+   */
+  firstSteps: FirstSteps | null | undefined;
 }
 
 /** Catch up with nothing unread: caught up, or for a new reader, where to start. */
-export function CatchUpEmpty({
-  currentUserId,
-  organizationId,
-}: CatchUpEmptyProps) {
+export function CatchUpEmpty({ firstSteps }: CatchUpEmptyProps) {
   const t = useTranslations("App.Channels.Signals");
   const queryClient = useQueryClient();
   // A room created, joined or left (the dialogs and the control channel both
@@ -40,20 +39,11 @@ export function CatchUpEmpty({
     onRoom: refresh,
     onInvalidated: refresh,
   });
-  const { data: firstSteps, isPending } = useQuery(
-    catchUpFirstStepsQuery(currentUserId, organizationId),
-  );
 
   return (
     <div className={HOLDER_CLASS}>
       <div className={HOLDER_ITEM_CLASS}>
-        {isPending ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-6" aria-busy>
-            <Skeleton className="size-8 rounded-full" />
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-5 w-64 max-w-full" />
-          </div>
-        ) : firstSteps ? (
+        {firstSteps ? (
           <ChatEmptyState
             icon={Sunrise}
             title={t("firstCatchUpTitle")}

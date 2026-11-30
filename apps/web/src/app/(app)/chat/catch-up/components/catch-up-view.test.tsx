@@ -524,6 +524,8 @@ describe("CatchUpView's unread rooms elsewhere", () => {
       expect(
         await screen.findByText("App.Channels.Signals.firstCatchUpTitle"),
       ).toBeTruthy();
+      // One read: the first steps shown are the overview's, not read again.
+      expect(listActiveMock).toHaveBeenCalledTimes(1);
       expect(screen.getByRole("button", { name: CREATE })).toBeTruthy();
       expect(screen.getByRole("button", { name: MESSAGE })).toBeTruthy();
       expect(

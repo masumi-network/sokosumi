@@ -5,6 +5,7 @@ import { after, before, describe, test } from "node:test";
 import { type Browser, chromium } from "playwright";
 
 import { resolveBaseUrl } from "./base-url.ts";
+import { showChatList } from "./chat-list.ts";
 import { signUpWithOrganization } from "./sign-up.ts";
 
 /**
@@ -42,16 +43,9 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
       page.on("pageerror", (e) => errors.push(e.message));
 
       await signUpWithOrganization(page, BASE_URL);
-      if (name === "phone") {
-        await page
-          .getByRole("navigation", { name: "Main navigation" })
-          .getByRole("link", { name: "Chats" })
-          .click();
-      }
-      const showSidebar = page.getByRole("button", { name: "Show sidebar" });
-      if (name === "tablet") await showSidebar.click();
-      // The chat list redraws once rooms load; a tap before that can be lost.
-      await page.getByText("No direct messages yet.").waitFor();
+      // Retries a phone tap lost to hydration, opens the sidebar only when
+      // it is closed, and waits for the list's Catch up row.
+      await showChatList(page, name);
 
       // Every busy placeholder in the page column, once per frame, by shape.
       await page.evaluate(() => {
@@ -73,7 +67,7 @@ for (const { name, isMobile, ...viewport } of PROJECTS) {
         };
         tick();
       });
-      await page.getByRole("link", { name: "Catch up" }).click();
+      await page.getByRole("link", { name: "Catch up" }).first().click();
       await page.getByText("Nothing to catch up on yet").waitFor();
       const placeholders = await page.evaluate(() => [
         ...(window as unknown as { placeholders: Set<string> }).placeholders,
