@@ -13,6 +13,21 @@ export function cusoEnvFrom(search: string): CusoEnv | null {
 }
 
 const subscribe = () => () => {};
+const KEY = "cuso-env";
+
+/**
+ * The page strips the query as it mounts (`useCmoAppInitialUrl`), so a pick
+ * in the address is kept for the tab's session; `?cuso-env=off` clears it.
+ */
+function pickedEnv(): CusoEnv | null {
+  try {
+    const asked = new URLSearchParams(window.location.search).get(KEY);
+    if (asked !== null) sessionStorage.setItem(KEY, asked);
+    return cusoEnvFrom(`?${KEY}=${sessionStorage.getItem(KEY)}`);
+  } catch {
+    return cusoEnvFrom(window.location.search);
+  }
+}
 
 /**
  * The set the address names. The server and the first client render read
@@ -20,11 +35,7 @@ const subscribe = () => () => {};
  * changes.
  */
 export function useCusoEnv(): CusoEnv | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => cusoEnvFrom(window.location.search),
-    () => null,
-  );
+  return useSyncExternalStore(subscribe, pickedEnv, () => null);
 }
 
 /*
