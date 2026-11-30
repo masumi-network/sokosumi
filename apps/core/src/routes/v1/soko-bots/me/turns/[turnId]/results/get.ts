@@ -88,10 +88,8 @@ async function handle(
     // caller cannot see: origin/main's answer for that.
     const preprodScope = requestPreprodScope(c);
     if (turn.network === "preprod") {
-      // A refusing Preprod scope answers its refusal (a key the header
-      // contradicts, no Preprod access) when it is read here.
-      if (!preprodScope && c.var.networkScope.network !== "preprod")
-        throw notFound("Result unavailable");
+      // A user on Mainnet cannot see a completed Preprod turn.
+      if (!preprodScope) throw notFound("Result unavailable");
       turnScope = preprodScope;
     } else if (preprodScope) throw notFound("Result unavailable");
     // A Mainnet or legacy turn's cards read on Mainnet, whatever they say.
