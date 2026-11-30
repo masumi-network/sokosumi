@@ -201,6 +201,7 @@ const {
     toolCallFindFirst: vi.fn(),
     libraryAvailable: vi.fn(() => false),
     findCuso: vi.fn(),
+    startCmoProduction: vi.fn(),
     finishChatPicture: vi.fn(),
   },
   files: {
@@ -576,6 +577,16 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
       images.findCuso.getMockImplementation()
         ? images.findCuso(sokoBotId)
         : original.findCusoForBot(sokoBotId),
+    startCmoProduction: (
+      sokoBotId: string,
+      options?: {
+        onlyIfPending?: boolean;
+        onlyForEntryIds?: readonly string[];
+      },
+    ) =>
+      images.startCmoProduction.getMockImplementation()
+        ? images.startCmoProduction(sokoBotId, options)
+        : original.startCmoProduction(sokoBotId, options),
   };
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
@@ -757,6 +768,8 @@ vi.mock("@/lib/db/prisma", () => ({
       findUniqueOrThrow: workspaceFindUniqueMock,
     },
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
+    socialPost: { findMany: async () => [] },
+    marketingStrategyFile: { findMany: async () => [] },
   },
 }));
 vi.mock("@/lib/soko-bot/jev-tool", () => ({
@@ -18044,6 +18057,149 @@ describe("CMO record saves", () => {
       approved: false,
     });
     expect(result).not.toHaveProperty("firstUndrafted");
+  });
+
+  it("scopes startCmoProduction in save_strategy(part: pieces) to turnSnapshot.entryIds during scoped production runs and keeps unscoped/non-production runs unscoped", async () => {
+    const PROJECT = "01960001-0001-7001-8001-0000000000ac";
+    const approvedAt = new Date("2026-11-01T09:00:00Z");
+    const plan = {
+      month: "2026-11",
+      summary: "Founder-led LinkedIn posts that show the product working.",
+      goals: ["More demo requests"],
+      pillars: ["Product stories"],
+      channels: [{ channel: "linkedin", cadence: "3 a week" }],
+      calendar: [],
+    };
+    const cusoBot = {
+      id: SCOPE.sokoBotId,
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      project: {
+        id: PROJECT,
+        workspaceId: SCOPE.workspaceId,
+        websiteUrl: "https://acme.io",
+        workspace: { organizationId: "org-1" },
+        brandBrain: null,
+      },
+    };
+    const approved = {
+      id: "strategy-1",
+      projectId: PROJECT,
+      plan,
+      approvedAt,
+      updatedAt: approvedAt,
+    };
+    const runPiecesSave = async (options: {
+      turn: { source: "EVENT" | "SCHEDULE"; clientTurnId: string };
+      snapshotData?: Record<string, unknown> | null;
+    }) => {
+      images.startCmoProduction.mockReset();
+      images.startCmoProduction.mockResolvedValue(undefined);
+      runtimeEventFindFirstMock.mockReset();
+      runtimeEventFindFirstMock.mockResolvedValue(
+        options.snapshotData ? { data: options.snapshotData } : null,
+      );
+      botFindFirstMock.mockResolvedValueOnce(cusoBot);
+      turnFindUniqueMock.mockResolvedValueOnce({
+        ...options.turn,
+        createdAt: new Date("2026-11-02T09:00:00Z"),
+      });
+      const tx = {
+        sokoBot: {
+          findFirst: vi.fn().mockResolvedValue(cusoBot),
+        },
+        marketingStrategy: {
+          findFirst: vi
+            .fn()
+            .mockImplementation(async (args: { where: { OR?: unknown } }) =>
+              args.where.OR ? null : approved,
+            ),
+        },
+      };
+      transactionMock.mockImplementationOnce(
+        async (operation: (client: typeof tx) => unknown) => operation(tx),
+      );
+      serializableTransactionMock.mockResolvedValueOnce(undefined);
+      const service = new SokoBotRuntimeService();
+      service["requireMutationAuthority"] = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      service["writeCmoPieceFiles"] = vi.fn().mockResolvedValue(0);
+      service["reviewCmoPlan"] = vi.fn().mockResolvedValue(null);
+      await service["saveCmoRecord"](owner as never, {
+        ...SCOPE,
+        capability: "save_strategy",
+        toolCallId: "strategy-pieces",
+        cmoBaseVersionId: approved.id,
+        cmoExpectedPostRevisions: {},
+        input: { part: "pieces", strategy: { calendar: [] } },
+      });
+    };
+
+    try {
+      const productionClientTurnId = `cmo:production:${SCOPE.sokoBotId}:${approvedAt.getTime()}:1:0`;
+
+      // 1. Scoped cmo:production: turn forwards { onlyForEntryIds }
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-new"],
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(SCOPE.sokoBotId, {
+        onlyForEntryIds: ["entry-new"],
+      });
+
+      // 2. Scoped cmo:production: turn with empty entryIds skips startCmoProduction
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: [],
+        },
+      });
+      expect(images.startCmoProduction).not.toHaveBeenCalled();
+
+      // 3. Unscoped cmo:production: turn (no entryIds on snapshot) stays unscoped
+      await runPiecesSave({
+        turn: { source: "EVENT", clientTurnId: productionClientTurnId },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+        },
+      });
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+
+      // 4. Non-production executing turn (e.g. SCHEDULE rhythm) stays unscoped
+      await runPiecesSave({
+        turn: { source: "SCHEDULE", clientTurnId: "rhythm-1" },
+        snapshotData: {
+          versionId: approved.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: {},
+          entryIds: ["entry-ignored"],
+        },
+      });
+      expect(runtimeEventFindFirstMock).not.toHaveBeenCalled();
+      expect(images.startCmoProduction).toHaveBeenCalledTimes(1);
+      expect(images.startCmoProduction).toHaveBeenCalledWith(
+        SCOPE.sokoBotId,
+        undefined,
+      );
+    } finally {
+      images.startCmoProduction.mockReset();
+      runtimeEventFindFirstMock.mockReset();
+    }
   });
 
   it("saves the Brand Brain to Cuso's Project", async () => {

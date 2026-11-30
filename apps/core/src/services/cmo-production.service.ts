@@ -691,7 +691,7 @@ export function matchesCmoProductionEntryScope(
  * edits that already have complete copy and visual/script briefs from waking a
  * no-op `EVENT` turn after `advanceCmoMedia` schedules or starts media in Core.
  */
-function cmoPieceNeedsProductionRun(
+export function cmoPieceNeedsProductionRun(
   piece: CmoPiece,
   context: {
     connected: ReadonlySet<string>;
@@ -699,8 +699,11 @@ function cmoPieceNeedsProductionRun(
     schedulesEveryPost: boolean;
   },
 ): boolean {
-  if (isMarketingFilePiece(piece)) return !piece.fileId;
-  if (!piece.draft?.trim()) return true;
+  if (isMarketingFilePiece(piece)) {
+    if (!piece.fileId) return true;
+  } else if (!piece.draft?.trim()) {
+    return true;
+  }
   if (cmoPieceIsTalking(piece) && !piece.videoOf && !piece.script?.trim()) {
     return true;
   }
@@ -715,6 +718,7 @@ function cmoPieceNeedsProductionRun(
   if (context.failedMedia.has(piece.id)) return true;
   // Legacy pre-cmo-v6 bots schedule text-only connected posts themselves.
   if (
+    !isMarketingFilePiece(piece) &&
     !context.schedulesEveryPost &&
     !cmoPieceNeedsMedia(piece) &&
     context.connected.has(piece.channel) &&

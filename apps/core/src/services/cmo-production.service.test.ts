@@ -169,6 +169,7 @@ import {
   cmoHiredAt,
   cmoMixLedger,
   cmoPieceLine,
+  cmoPieceNeedsProductionRun,
   cmoPieceReady,
   cmoPraiseOnly,
   cmoProductionMessage,
@@ -1600,6 +1601,106 @@ describe("advanceCmoProduction", () => {
     ]);
     expect(startTurn).not.toHaveBeenCalled();
     expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
+
+  it("evaluates visual and failed-media requirements on file pieces in cmoPieceNeedsProductionRun and scoped advanceCmoProduction", async () => {
+    const metaAdMissingVisual = piece({
+      id: "meta-ad-no-visual",
+      channel: "meta_ads",
+      format: "image_ad",
+      title: "Meta image ad missing visual",
+      fileId: "file-meta-1",
+    });
+    const metaAdFailedMedia = piece({
+      id: "meta-ad-failed",
+      channel: "meta_ads",
+      format: "image_ad",
+      title: "Meta image ad with failed media",
+      fileId: "file-meta-2",
+      visual: "Clean product shot on light backdrop",
+    });
+    const searchAdFiled = piece({
+      id: "search-ad-filed",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Filed Google search ad",
+      fileId: "file-search-1",
+    });
+
+    // (a) meta_ads/image_ad with fileId + missing visual -> needs production run
+    expect(
+      cmoPieceNeedsProductionRun(metaAdMissingVisual, {
+        connected: new Set(),
+        failedMedia: new Set(),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(true);
+
+    // (b) meta_ads/image_ad with fileId + failedMedia -> needs production run
+    expect(
+      cmoPieceNeedsProductionRun(metaAdFailedMedia, {
+        connected: new Set(),
+        failedMedia: new Set(["meta-ad-failed"]),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(true);
+
+    // meta_ads/image_ad with fileId + visual and no failedMedia -> Core handles media
+    expect(
+      cmoPieceNeedsProductionRun(metaAdFailedMedia, {
+        connected: new Set(),
+        failedMedia: new Set(),
+        schedulesEveryPost: true,
+      }),
+    ).toBe(false);
+
+    // (c) google_ads/search_ad with fileId -> does not need production run (even on legacy pre-cmo-v6 bots)
+    expect(
+      cmoPieceNeedsProductionRun(searchAdFiled, {
+        connected: new Set(["google_ads"]),
+        failedMedia: new Set(),
+        schedulesEveryPost: false,
+      }),
+    ).toBe(false);
+
+    // End-to-end scoped advanceCmoProduction: visual file piece missing visual
+    // starts a scoped run rather than being stranded once fileId exists.
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    const status = await advanceCmoProduction(
+      cuso([], [], {
+        calendar: [
+          entry({
+            id: "meta-ad-no-visual",
+            channel: "meta_ads",
+            format: "image_ad",
+            title: "Meta image ad missing visual",
+          }),
+          entry({
+            id: "search-ad-filed",
+            channel: "google_ads",
+            format: "search_ad",
+            title: "Filed Google search ad",
+          }),
+        ],
+        files: new Map([
+          ["meta-ad-no-visual", { fileId: "file-meta-1", media: [] }],
+          ["search-ad-filed", { fileId: "file-search-1", media: [] }],
+        ]),
+      }),
+      NOW,
+      {
+        onlyIfPending: true,
+        onlyForEntryIds: ["meta-ad-no-visual", "search-ad-filed"],
+      },
+    );
+    expect(status.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    expect(startTurn.mock.calls[0]?.[0].message).toContain(
+      "Meta image ad missing visual",
+    );
+    expect(startTurn.mock.calls[0]?.[0].message).not.toContain(
+      "Filed Google search ad",
+    );
   });
 });
 
