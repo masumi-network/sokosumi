@@ -3,7 +3,11 @@ import type {
   ProjectSeoWorkspace,
 } from "@sokosumi/core-client";
 import { expect, it } from "vitest";
-import { seoPlanExcerpt, seoPlanMessage } from "./seo-plan-message-model";
+import {
+  seoPlanExcerpt,
+  seoPlanLead,
+  seoPlanMessage,
+} from "./seo-plan-message-model";
 import { seoTestObservation, seoTestWorkspace } from "./seo-test-fixture";
 
 type Plan = NonNullable<
@@ -101,8 +105,9 @@ it("keeps a dismissed action out of its step and out of the count of the rest", 
     report({ steps: [step({ actionIds: ["1"] })] }),
     none,
   );
-  expect(message?.steps[0]).toMatchObject({ actions: [] });
-  expect(message?.rest).toBe(1);
+  expect(message?.steps).toEqual([]);
+  expect(message?.dismissedSteps).toHaveLength(1);
+  expect(message?.remaining.length).toBe(1);
 });
 
 it("rates a step by the worst issue its actions fix", () => {
@@ -139,7 +144,7 @@ it("gives a step only the actions it names that are on its own page", () => {
   expect(misplaced?.steps[0].actions).toEqual([home]);
   expect(misplaced?.steps[1].actions).toEqual([]);
   // The wrong-page references stay among the actions no step names.
-  expect(misplaced?.rest).toBe(2);
+  expect(misplaced?.remaining.length).toBe(2);
   // The step for the guide's own page places the guide's action where it names it.
   const placed = seoPlanMessage(
     { actions: [charge, guide, home] },
@@ -153,7 +158,7 @@ it("gives a step only the actions it names that are on its own page", () => {
   );
   expect(placed?.steps[0].actions).toEqual([home]);
   expect(placed?.steps[1].actions).toEqual([guide]);
-  expect(placed?.rest).toBe(1);
+  expect(placed?.remaining.length).toBe(1);
   // A step that names no page takes every action it names.
   expect(
     seoPlanMessage(
@@ -198,19 +203,205 @@ it("marks a step done only when each of its actions is on the page, and started 
   expect(state()).toBe("open");
 });
 
-it("counts the waiting actions that no step names", () => {
+it("counts the waiting actions of the report that no step names", () => {
   const actions = [
     action("1"),
     action("2"),
     action("3", { status: "needs_review" }),
     action("4", { status: "implemented" }),
     action("5", { status: "task_created" }),
+    // An action of another report is not this plan's to count: the Actions tab lists it on its own.
+    action("6", { observationId: "another-report" }),
   ];
   expect(
     seoPlanMessage(
       { actions },
       report({ steps: [step({ actionIds: ["1"] })] }),
       none,
-    )?.rest,
+    )?.remaining.length,
   ).toBe(2);
+});
+
+it("routes a step's dismissal by what stands behind it", () => {
+  const one = action("1");
+  const two = action("2");
+  const three = action("3");
+  const message = seoPlanMessage(
+    { actions: [one, two, three] },
+    report({
+      steps: [
+        step({ action: "Measurement", kind: "measure" }),
+        step({ actionIds: [] }),
+        step({ actionIds: ["1"] }),
+        step({ actionIds: ["2", "3"] }),
+      ],
+    }),
+    none,
+  );
+  expect(message?.steps.map((row) => row.review)).toEqual([
+    // A measurement, a step without an action, and one that stands on several actions: a plan step.
+    {
+      kind: "plan_step",
+      target: {
+        kind: "plan_step",
+        observationId: seoTestObservation(data).id,
+        targetId: "0",
+      },
+    },
+    {
+      kind: "plan_step",
+      target: {
+        kind: "plan_step",
+        observationId: seoTestObservation(data).id,
+        targetId: "1",
+      },
+    },
+    // Exactly one action: the action's own decision, so the Actions tab and the plan agree.
+    { kind: "action", action: one },
+    {
+      kind: "plan_step",
+      target: {
+        kind: "plan_step",
+        observationId: seoTestObservation(data).id,
+        targetId: "3",
+      },
+    },
+  ]);
+});
+
+it("moves both dismissed plan steps and dismissed linked actions to the fold", () => {
+  const gone = { ...action("1"), dismissed: true };
+  const kept = action("2");
+  const observationId = seoTestObservation(data).id;
+  const message = seoPlanMessage(
+    {
+      actions: [gone, kept],
+      reviewDismissals: [
+        { kind: "strategy_action", observationId, targetId: "0" },
+        { kind: "plan_step", observationId, targetId: "0" },
+      ],
+    },
+    report({
+      steps: [
+        step({ action: "Gone", actionIds: [] }),
+        step({ action: "Single", actionIds: ["1"] }),
+        step({ action: "Kept", actionIds: ["2"] }),
+      ],
+    }),
+    none,
+  );
+  expect(message?.steps.map((row) => row.action)).toEqual(["Kept"]);
+  expect(message?.dismissedSteps[1]).toMatchObject({
+    dismissed: true,
+    actions: [],
+  });
+  expect(message?.dismissedSteps.map((row) => row.action)).toEqual([
+    "Gone",
+    "Single",
+  ]);
+  // A dismissal of another kind, or of another check, hides nothing.
+  expect(
+    seoPlanMessage(
+      {
+        actions: [],
+        reviewDismissals: [
+          { kind: "plan_step", observationId: "another-check", targetId: "0" },
+        ],
+      },
+      report({ steps: [step({ actionIds: [] })] }),
+      none,
+    )?.dismissedSteps,
+  ).toEqual([]);
+});
+
+it("carries the worker's rating, and none for a plan that gave none", () => {
+  const message = seoPlanMessage(
+    { actions: [] },
+    report({
+      steps: [
+        step({ priority: "high" }),
+        step({ priority: "uncertain" }),
+        step(),
+      ],
+    }),
+    none,
+  );
+  expect(message?.steps.map((row) => row.priority)).toEqual([
+    "high",
+    "uncertain",
+    undefined,
+  ]);
+});
+
+it("keeps for the fold of remaining recommendations the waiting actions no step names, and returns the ones a dismissed compound step stood on", () => {
+  const orphanA = action("c1");
+  const orphanB = action("c2");
+  const linked = action("l");
+  const gone = { ...action("g"), dismissed: true };
+  const observationId = seoTestObservation(data).id;
+  const message = seoPlanMessage(
+    {
+      actions: [
+        orphanA,
+        orphanB,
+        linked,
+        gone,
+        action("r"),
+        action("x", { status: "task_created" }),
+        action("x2", { status: "implemented" }),
+        action("x3", { observationId: "another-report" }),
+      ],
+      reviewDismissals: [{ kind: "plan_step", observationId, targetId: "1" }],
+    },
+    report({
+      steps: [step({ actionIds: ["l"] }), step({ actionIds: ["c1", "c2"] })],
+    }),
+    (row) => (row.id === "r" ? "critical" : null),
+  );
+  // The worst issue first, then the plan's own order.
+  expect(message?.remaining.map((row) => row.action.id)).toEqual([
+    "r",
+    "c1",
+    "c2",
+  ]);
+  expect(message?.remaining.length).toBe(3);
+  expect(message?.dismissedSteps.map((row) => row.review)).toEqual([
+    {
+      kind: "plan_step",
+      target: { kind: "plan_step", observationId, targetId: "1" },
+    },
+  ]);
+  // With the compound step in place, the two actions are its and wait nowhere else.
+  const kept = seoPlanMessage(
+    { actions: [orphanA, orphanB, linked] },
+    report({
+      steps: [step({ actionIds: ["l"] }), step({ actionIds: ["c1", "c2"] })],
+    }),
+    none,
+  );
+  expect(kept?.remaining).toEqual([]);
+});
+
+it("leads with the evidence and the direction, one sentence each, and keeps the rest for the fold", () => {
+  expect(
+    seoPlanLead(
+      "The audit found two prices. The page also lacks a title. A third sentence.",
+      "Make the page say one thing. Then add the title.",
+    ),
+  ).toEqual({
+    lead: "The audit found two prices. Make the page say one thing.",
+    summaryRest: "The page also lacks a title. A third sentence.",
+    directionRest: "Then add the title.",
+  });
+  // A text alone leads with two of its own sentences.
+  expect(seoPlanLead("One. Two. Three.", undefined)).toEqual({
+    lead: "One. Two.",
+    summaryRest: "Three.",
+    directionRest: "",
+  });
+  expect(seoPlanLead("", "One. Two. Three.")).toEqual({
+    lead: "One. Two.",
+    summaryRest: "",
+    directionRest: "Three.",
+  });
 });

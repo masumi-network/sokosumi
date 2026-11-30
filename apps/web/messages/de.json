@@ -14079,7 +14079,9 @@
           "restore": "Wiederherstellen",
           "saved": "Aktion ausgeblendet",
           "restored": "Aktion wiederhergestellt",
-          "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen."
+          "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen.",
+          "reviewSaved": "Ausgeblendet. Bleibt unter „Ausgeblendet“, und die Prüfungen behalten, was sie gefunden haben.",
+          "reviewRestored": "Wiederhergestellt"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -14838,7 +14840,6 @@
         "wording": "Vorgeschlagener Wortlaut",
         "check": "Woran du erkennst, dass es gewirkt hat",
         "window": "Zielmonat: {month}",
-        "rest": "{count, plural, one {# weitere Aktion} other {# weitere Aktionen}}",
         "more": "Mehr Details",
         "kinds": {
           "access": "Zugriff",
@@ -14848,13 +14849,23 @@
           "offsite": "Außerhalb der Website",
           "measure": "Messung"
         },
-        "ask": {
-          "title": "Fragen zu diesem Plan",
-          "how": "Wie fange ich an?",
-          "why": "Warum diese Reihenfolge?",
-          "howQuestion": "Wie setze ich den ersten Schritt meines Plans um: „{step}“?",
-          "whyQuestion": "Warum ist „{step}“ der erste Schritt meines Plans, vor den anderen Schritten?"
-        }
+        "moreSteps": "{count, plural, one {# weiterer Schritt} other {# weitere Schritte}}",
+        "moreStepsLabel": "Weitere Schritte des Plans",
+        "priority": {
+          "high": "Hohe Priorität",
+          "medium": "Mittlere Priorität",
+          "low": "Niedrige Priorität",
+          "uncertain": "Priorität ungewiss"
+        },
+        "priorityHint": {
+          "high": "Erledige dies vor den anderen Schritten.",
+          "medium": "Erledige dies nach den Schritten mit hoher Priorität.",
+          "low": "Erledige dies, sobald die wichtigeren Schritte erledigt sind.",
+          "uncertain": "Die Belege haben nicht geklärt, wo dieser Schritt steht."
+        },
+        "remaining": "{count, plural, one {# weitere Empfehlung dieser Prüfung} other {# weitere Empfehlungen dieser Prüfung}}",
+        "discuss": "Diesen Plan besprechen",
+        "discussDraft": "Lass uns über den Plan sprechen, der mit „{step}“ beginnt."
       },
       "reportPlan": {
         "changedShort": "Seit dem letzten Bericht hat sich der erste Schritt geändert.",

@@ -17,6 +17,7 @@ const setArchivedMock = vi.hoisted(() => vi.fn());
 const createAuditMock = vi.hoisted(() => vi.fn());
 const createMonitorMock = vi.hoisted(() => vi.fn());
 const continueCrawlMock = vi.hoisted(() => vi.fn());
+const setReviewDismissedMock = vi.hoisted(() => vi.fn());
 const setActionDismissedMock = vi.hoisted(() => vi.fn());
 const authenticatedSessionId = vi.hoisted(() =>
   vi.fn<() => string | undefined>(),
@@ -54,6 +55,7 @@ vi.mock("@/lib/services/seo.service", () => ({
     createMonitor: createMonitorMock,
     continueCrawl: continueCrawlMock,
     setActionDismissed: setActionDismissedMock,
+    setReviewDismissed: setReviewDismissedMock,
     setAuditArchived: setArchivedMock,
     createAudit: createAuditMock,
   },
@@ -114,6 +116,22 @@ it("sends a dismissal and a restore for one action of one check to Core, with it
     dismissed: true,
   });
   expect(refused).toMatchObject({ ok: false, error: { status: 409 } });
+});
+
+it("preserves a stale finding refusal on restore and passes the selected audit view to Core", async () => {
+  const body = {
+    kind: "finding" as const,
+    observationId: "01960001-0001-7001-8001-000000000003",
+    targetId: "0:SD-06:mobile",
+    view: { pageId: "01960001-0001-7001-8001-000000000005" },
+    dismissed: false,
+  };
+  setReviewDismissedMock.mockRejectedValueOnce(
+    new CoreApiRequestError("SEO review evidence not found", { status: 404 }),
+  );
+  const refused = await mutate({ kind: "set_review_dismissed", body });
+  expect(setReviewDismissedMock).toHaveBeenCalledWith(OWNER, body);
+  expect(refused).toMatchObject({ ok: false, error: { status: 404 } });
 });
 
 it("preserves the Core refusal so the confirmation can explain how to resolve it", async () => {

@@ -1,6 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { seoWorkspaceQuerySchema } from "./project-seo.schema";
 import { reviewKinds } from "./project-seo-action.schema";
+import { seoReviewTargetSchema } from "./project-seo-review-dismissal.schema";
 import { seoIdSchema } from "./seo-page.schema";
 
 export const acknowledgeSeoReviewSchema = z
@@ -17,3 +18,11 @@ export const acknowledgeSeoReviewSchema = z
     observationId: seoIdSchema,
   })
   .openapi("AcknowledgeProjectSeoReviewRequest");
+
+export const setSeoReviewDismissedSchema = z
+  .strictObject({
+    ...seoReviewTargetSchema.shape,
+    dismissed: z.boolean(),
+    view: seoWorkspaceQuerySchema.optional(),
+  })
+  .openapi("SetProjectSeoReviewDismissedRequest");

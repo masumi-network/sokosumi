@@ -49715,6 +49715,12 @@ export const ProjectSeoWorkspaceSchema = {
                 $ref: '#/components/schemas/ProjectSeoAction'
             }
         },
+        reviewDismissals: {
+            type: 'array',
+            items: {
+                $ref: '#/components/schemas/ProjectSeoReviewTarget'
+            }
+        },
         metricsStatus: {
             type: 'string',
             enum: [
@@ -50664,6 +50670,10 @@ export const ProjectSeoWorkspaceSchema = {
                     },
                     taskId: {
                         type: 'string'
+                    },
+                    observationId: {
+                        type: 'string',
+                        format: 'uuid'
                     },
                     propertyId: {
                         type: 'string'
@@ -52671,6 +52681,15 @@ export const SeoAuditPlanSchema = {
                             'measure'
                         ]
                     },
+                    priority: {
+                        type: 'string',
+                        enum: [
+                            'high',
+                            'medium',
+                            'low',
+                            'uncertain'
+                        ]
+                    },
                     action: {
                         type: 'string',
                         minLength: 1,
@@ -54417,6 +54436,39 @@ export const ProjectSeoBodyDraftSchema = {
     ]
 } as const;
 
+export const ProjectSeoReviewTargetSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId'
+    ],
+    additionalProperties: false
+} as const;
+
 export const ProjectSeoMetricSchema = {
     type: 'object',
     properties: {
@@ -55205,6 +55257,10 @@ export const ProjectSeoSiteEvidenceSchema = {
     properties: {
         taskId: {
             type: 'string'
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
         },
         auditPageUrl: {
             type: 'string',
@@ -58666,6 +58722,92 @@ export const SetProjectSeoActionDismissedRequestSchema = {
     required: [
         'observationId',
         'actionId',
+        'dismissed'
+    ],
+    additionalProperties: false
+} as const;
+
+export const SetProjectSeoReviewDismissedRequestSchema = {
+    type: 'object',
+    properties: {
+        kind: {
+            type: 'string',
+            enum: [
+                'finding',
+                'plan_step',
+                'page_speed',
+                'discovery_action',
+                'property_suggestion',
+                'site_target',
+                'strategy_action'
+            ]
+        },
+        observationId: {
+            type: 'string',
+            format: 'uuid'
+        },
+        targetId: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 12000
+        },
+        dismissed: {
+            type: 'boolean'
+        },
+        view: {
+            type: 'object',
+            properties: {
+                scopeId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageId: {
+                    type: 'string',
+                    format: 'uuid'
+                },
+                pageIds: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        format: 'uuid'
+                    },
+                    minItems: 1,
+                    maxItems: 10
+                },
+                from: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                to: {
+                    type: 'string',
+                    pattern: '^\\d{4}-\\d{2}-\\d{2}$'
+                },
+                channel: {
+                    type: 'string',
+                    enum: [
+                        'all',
+                        'organic',
+                        'ai_assistant'
+                    ]
+                },
+                searchType: {
+                    type: 'string',
+                    enum: [
+                        'web',
+                        'image',
+                        'video',
+                        'news',
+                        'discover',
+                        'googleNews'
+                    ]
+                }
+            }
+        }
+    },
+    required: [
+        'kind',
+        'observationId',
+        'targetId',
         'dismissed'
     ],
     additionalProperties: false

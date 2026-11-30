@@ -668,6 +668,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
       dismissed: true,
     },
   },
+  seo_audit_set_review_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      kind: "finding",
+      targetId: "finding-1",
+      dismissed: true,
+    },
+  },
   seo_audit_review_action: {
     id: "00000000-0000-4000-8000-0000000000a1",
     body: {
@@ -810,6 +819,15 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
     body: {
       observationId: "00000000-0000-4000-8000-0000000000f1",
       actionId: "action-1",
+      dismissed: false,
+    },
+  },
+  seo_project_set_review_dismissed: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    body: {
+      observationId: "00000000-0000-4000-8000-0000000000f1",
+      kind: "finding",
+      targetId: "finding-1",
       dismissed: false,
     },
   },
