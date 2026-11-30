@@ -56,7 +56,7 @@ import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
 
 type Deployment = "Mainnet" | "Preprod";
 type CreateAnswer = "ok" | "permanent" | "transient" | "throw";
-type ResolveAnswer = "ok" | "ambiguous" | "mismatch";
+type ResolveAnswer = "ok" | "ambiguous" | "mismatch" | "not_found";
 
 const state = vi.hoisted(() => ({
   pools: [] as Pool[],
@@ -110,6 +110,13 @@ vi.mock("@vercel/functions", async (importOriginal) => ({
 /** Runs once the tick has started its claim sync, before any claim write. */
 const hooks = vi.hoisted(() => ({
   beforeSync: undefined as undefined | (() => Promise<void>),
+  /**
+   * Runs in the tick's `nth` Preprod fence stamp, in its transaction before
+   * its first statement (1: the first claim's lease).
+   */
+  beforeStamp: undefined as
+    | undefined
+    | { nth: number; run: () => Promise<unknown> },
 }));
 vi.mock("@/services/task-payment-claim.service", async (importOriginal) => {
   const actual =
@@ -118,11 +125,29 @@ vi.mock("@/services/task-payment-claim.service", async (importOriginal) => {
     >();
   return {
     ...actual,
-    syncPendingTaskPaymentClaims: (async (...args) => {
+    syncPendingTaskPaymentClaims: (async (scope, options) => {
       const before = hooks.beforeSync;
       hooks.beforeSync = undefined;
       await before?.();
-      return actual.syncPendingTaskPaymentClaims(...args);
+      const fence = options?.fence;
+      // Mainnet has no fence: its call goes through as it came.
+      if (!fence) return actual.syncPendingTaskPaymentClaims(scope, options);
+      let stamps = 0;
+      return actual.syncPendingTaskPaymentClaims(scope, {
+        ...options,
+        fence: {
+          ...fence,
+          stamp: async (tx) => {
+            stamps += 1;
+            const hook = hooks.beforeStamp;
+            if (hook?.nth === stamps) {
+              hooks.beforeStamp = undefined;
+              await hook.run();
+            }
+            return fence.stamp(tx);
+          },
+        },
+      });
     }) satisfies typeof actual.syncPendingTaskPaymentClaims,
   };
 });
@@ -582,6 +607,7 @@ beforeEach(async () => {
   node.byReference = {};
   node.silent = {};
   hooks.beforeSync = undefined;
+  hooks.beforeStamp = undefined;
   state.parsed = undefined;
   state.checkIn.mockClear();
   state.captureMessage.mockClear();
@@ -1220,6 +1246,98 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
         point === "at the lease" ? ids.claim(1) : `purchase-${reference(1)}`,
       );
       expect((await rowsOf("preprod")).transactions).toHaveLength(1);
+    },
+  );
+
+  // The create is what buys: its fence is read once more just before it, in
+  // its own transaction. A lookup instructs nothing and is not checked.
+  it.each([
+    ["a raise", "sends no create", () => control.raisePreprodGeneration()],
+    ["a pause", "still buys", () => pause()],
+  ] as const)(
+    "%s committed between the lease and the first attempt's create: %s",
+    async (name, _outcome, change) => {
+      await preprodClaim(1);
+      node.create.preprod = "ok";
+      let leased: Awaited<ReturnType<typeof claimOf>> | undefined;
+      // Stamp 1 is the lease's; stamp 2 comes before the create.
+      hooks.beforeStamp = {
+        nth: 2,
+        run: async () => {
+          leased = await claimOf("preprod", 1);
+          await change();
+        },
+      };
+      const refused =
+        name === "a pause" ? [] : expectCoreLog("warn", REFUSAL_LOG);
+      expect((await tick("preprod")).status).toBe(200);
+      expect(leased).toMatchObject({
+        attemptCount: 1,
+        processingToken: expect.any(String),
+      });
+      if (refused.length === 0) {
+        expect(await claimOf("preprod", 1)).toMatchObject({
+          status: "PURCHASED",
+          externalPurchaseId: `purchase-${reference(1)}`,
+        });
+        expect(node.calls.map(({ call }) => call)).toEqual(["create"]);
+        return;
+      }
+      expect(await claimOf("preprod", 1)).toEqual(leased);
+      expect(node.calls).toEqual([]);
+      expect(refused[0]?.event).toMatchObject({
+        operation: "task_payment_claim_fence",
+        claimId: ids.claim(1),
+        warnings: [
+          {
+            details: {
+              preprodGeneration: 1,
+              reason: "soko_bot_network_stale",
+            },
+          },
+        ],
+      });
+    },
+  );
+
+  it("sends no create when a raise commits between a lookup's answer of not found and the next create", async () => {
+    await preprodClaim(1, { attemptCount: 1 });
+    node.resolve.preprod = "not_found";
+    node.create.preprod = "ok";
+    let leased = await claimOf("preprod", 1);
+    at("after the node's reply", async () => {
+      leased = await claimOf("preprod", 1);
+      await control.raisePreprodGeneration();
+    });
+    const refused = expectCoreLog("warn", REFUSAL_LOG);
+    expect((await tick("preprod")).status).toBe(200);
+    expect(node.calls.map(({ call }) => call)).toEqual(["resolve"]);
+    expect(leased).toMatchObject({
+      attemptCount: 2,
+      processingToken: expect.any(String),
+    });
+    expect(await claimOf("preprod", 1)).toEqual(leased);
+    expect(refused[0]?.event).toMatchObject({ claimId: ids.claim(1) });
+  });
+
+  it.each(["not_found", "ok"] as const)(
+    "sends no further create after an uncertain create and a raise, its lookup answering %s",
+    async (resolve) => {
+      await preprodClaim(1);
+      node.create.preprod = "transient";
+      node.resolve.preprod = resolve;
+      let leased = await claimOf("preprod", 1);
+      at("after the node's reply", async () => {
+        leased = await claimOf("preprod", 1);
+        await control.raisePreprodGeneration();
+      });
+      const refused = expectCoreLog("warn", REFUSAL_LOG);
+      expect((await tick("preprod")).status).toBe(200);
+      // The lookup still goes out: it instructs nothing. Its answer's write
+      // is refused, so the claim stays as leased and nothing buys again.
+      expect(node.calls.map(({ call }) => call)).toEqual(["create", "resolve"]);
+      expect(await claimOf("preprod", 1)).toEqual(leased);
+      expect(refused[0]?.event).toMatchObject({ claimId: ids.claim(1) });
     },
   );
 
