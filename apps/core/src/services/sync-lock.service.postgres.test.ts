@@ -25,6 +25,12 @@ const harness = vi.hoisted(() => {
     gate: undefined as
       | { size: number; waiting: (() => void)[]; open: boolean }
       | undefined,
+    /**
+     * Runs once, with the INSERT's binds, before the next Lock insert is sent.
+     */
+    beforeInsert: undefined as
+      | ((values: unknown[]) => Promise<void>)
+      | undefined,
     /** Work a cron route handed to `waitUntil`. */
     pending: [] as Promise<unknown>[],
   };
@@ -37,12 +43,17 @@ const harness = vi.hoisted(() => {
           typeof first === "string"
             ? first
             : ((first as { text?: string } | undefined)?.text ?? "");
+        const isLockInsert = /INSERT INTO\s+(?:"[^"]+"\.)?"Lock"/.test(text);
+        const before = state.beforeInsert;
+        if (before && isLockInsert) {
+          state.beforeInsert = undefined;
+          const values = (first as { values?: unknown[] } | undefined)?.values;
+          return before(values ?? (args[1] as unknown[]) ?? []).then(() =>
+            query(...args),
+          );
+        }
         const gate = state.gate;
-        if (
-          gate &&
-          !gate.open &&
-          /INSERT INTO\s+(?:"[^"]+"\.)?"Lock"/.test(text)
-        ) {
+        if (gate && !gate.open && isLockInsert) {
           return new Promise<void>((resolve) => {
             gate.waiting.push(resolve);
             if (gate.waiting.length === gate.size) {
@@ -113,6 +124,7 @@ describe.skipIf(!enabled)("syncLockService.acquireLock on PostgreSQL", () => {
 
   afterEach(() => {
     harness.state.gate = undefined;
+    harness.state.beforeInsert = undefined;
   });
 
   afterAll(async () => {
@@ -124,13 +136,16 @@ describe.skipIf(!enabled)("syncLockService.acquireLock on PostgreSQL", () => {
   it("answers a lost race on a key that does not exist yet as locked, and the winner owns the row", async () => {
     // Both calls are inside their transaction and have read that the row is
     // missing before either insert reaches PostgreSQL.
-    harness.state.gate = { size: 2, waiting: [], open: false };
+    const gate = { size: 2, waiting: [], open: false };
+    harness.state.gate = gate;
 
     const calls = await Promise.allSettled([
       syncLockService.acquireLock("first-create"),
       syncLockService.acquireLock("first-create"),
     ]);
 
+    // `open` turns true only once both inserts have arrived at the gate.
+    expect(gate.open).toBe(true);
     const acquired = calls.filter((call) => call.status === "fulfilled");
     const refused = calls.filter((call) => call.status === "rejected");
     expect(acquired).toHaveLength(1);
@@ -144,6 +159,74 @@ describe.skipIf(!enabled)("syncLockService.acquireLock on PostgreSQL", () => {
       isLocked: true,
       lockedBy: (acquired[0] as PromiseFulfilledResult<{ ownerToken: string }>)
         .value.ownerToken,
+    });
+  });
+
+  describe("a unique violation that is not on the lock key", () => {
+    /**
+     * While the insert for `key` is held back, another connection takes its
+     * generated id for a free row with a different key: PostgreSQL then
+     * reports `Lock_pkey`, and the row for `key` never exists.
+     */
+    function collideOnPrimaryKey() {
+      const seeded = { id: undefined as string | undefined };
+      harness.state.beforeInsert = async (values) => {
+        seeded.id = values.find(
+          (value): value is string =>
+            typeof value === "string" &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+              value,
+            ),
+        );
+        expect(seeded.id).toBeDefined();
+        await prisma.lock.create({
+          data: { id: seeded.id!, key: "other-key" },
+        });
+      };
+      return seeded;
+    }
+
+    it("rethrows a primary-key collision as the original error", async () => {
+      const seeded = collideOnPrimaryKey();
+
+      const error = await syncLockService
+        .acquireLock("pk-collision")
+        .catch((caught: unknown) => caught);
+
+      expect(seeded.id).toBeDefined();
+      expect(error).not.toEqual(new Error("LOCK_IS_LOCKED"));
+      expect(error).toMatchObject({ code: "P2002" });
+      expect(JSON.stringify((error as { meta?: unknown }).meta)).toContain(
+        "Lock_pkey",
+      );
+      expect(
+        await prisma.lock.findMany({ where: { key: "pk-collision" } }),
+      ).toEqual([]);
+      expect(
+        await prisma.lock.findMany({ where: { key: "other-key" } }),
+      ).toHaveLength(1);
+    });
+
+    it("answers a cron route 500, as it does without the mapping", async () => {
+      collideOnPrimaryKey();
+      const router = new Hono();
+      (await import("@/routes/sync/task-payment-claims/get")).default(router);
+      const app = new Hono().route("/sync", router);
+
+      const response = await app.request("/sync/task-payment-claims", {
+        headers: { Authorization: "Bearer test-cron-secret" },
+      });
+      await Promise.all(harness.state.pending.splice(0));
+
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({
+        message: "Failed to acquire lock",
+      });
+      expect(
+        await prisma.lock.findMany({
+          where: { key: "task-payment-claims-sync" },
+        }),
+      ).toEqual([]);
     });
   });
 
@@ -240,7 +323,8 @@ describe.skipIf(!enabled)("syncLockService.acquireLock on PostgreSQL", () => {
     const router = new Hono();
     (await import("@/routes/sync/task-payment-claims/get")).default(router);
     const app = new Hono().route("/sync", router);
-    harness.state.gate = { size: 2, waiting: [], open: false };
+    const gate = { size: 2, waiting: [], open: false };
+    harness.state.gate = gate;
 
     const responses = await Promise.all(
       [1, 2].map(() =>
@@ -251,6 +335,7 @@ describe.skipIf(!enabled)("syncLockService.acquireLock on PostgreSQL", () => {
     );
     await Promise.all(harness.state.pending.splice(0));
 
+    expect(gate.open).toBe(true);
     expect(responses.map((response) => response.status).sort()).toEqual([
       200, 409,
     ]);
