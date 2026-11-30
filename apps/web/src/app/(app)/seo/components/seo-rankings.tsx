@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
   SEGMENTED_CONTROL_ITEM_CLASS_NAME,
@@ -9,6 +10,7 @@ import {
 import { cn } from "@/lib/utils";
 import { SeoCompetitors } from "./seo-competitors";
 import { SeoKeywordMap } from "./seo-keyword-map";
+import { seoOpenArticleIdeas } from "./seo-keyword-reach";
 import { workspaceKeywordGroups } from "./seo-keyword-rows-model";
 import { SeoKeywords } from "./seo-keywords";
 import { SeoMarkets } from "./seo-markets";
@@ -91,7 +93,6 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
         <SeoKeywordMap
           key="ideas"
           model={model}
-          comparisonIdeas={groups.ideas}
           groups={{ checked: [], ideas: filtered.ideas }}
         />
       )}
@@ -102,7 +103,15 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
           groups={{ checked: filtered.checked, ideas: [] }}
         />
       )}
-      <SeoKeywords model={model} section={section} />
+      <SeoKeywords
+        model={model}
+        section={section}
+        // The article ideas sit under the Keywords list: it shows first, so the fold can take the focus.
+        onArticleIdeas={() => {
+          flushSync(() => setSection("keywords"));
+          seoOpenArticleIdeas();
+        }}
+      />
       <div
         className={cn("space-y-6", seoSectionClass(section === "competitors"))}
       >

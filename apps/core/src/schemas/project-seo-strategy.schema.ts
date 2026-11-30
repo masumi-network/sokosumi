@@ -94,10 +94,18 @@ export const seoArticleIdeasSchema = z
   )
   .max(SEO_KEYWORD_REACH_ROWS_MAX)
   .optional();
+/**
+ * Why the audit looked for article ideas: no keyword passed the recommendation rule for this cause (SEO bot rule v2).
+ * Absent when the ideas had another trigger, or in an older report.
+ */
+export const seoArticleIdeasCauseSchema = z
+  .enum(["fit", "competition", "demand"])
+  .optional();
 export type SeoKeywordReach = {
   featureReach?: z.infer<typeof seoFeatureReachSchema>;
   rivalKeywords?: z.infer<typeof seoRivalKeywordsSchema>;
   articleIdeas?: z.infer<typeof seoArticleIdeasSchema>;
+  articleIdeasCause?: z.infer<typeof seoArticleIdeasCauseSchema>;
 };
 
 export const seoStrategyPurpose = z.enum(["sales", "traffic"]);
@@ -216,6 +224,7 @@ const seoStrategyFields = z.object({
   featureReach: seoFeatureReachSchema,
   rivalKeywords: seoRivalKeywordsSchema,
   articleIdeas: seoArticleIdeasSchema,
+  articleIdeasCause: seoArticleIdeasCauseSchema,
 });
 // A missing or malformed extension in a saved observation must leave the older evidence readable.
 const {
