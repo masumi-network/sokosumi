@@ -260,9 +260,12 @@ export function ChatUnreadNavRows({
               <SidebarRowSlot>
                 <Sunrise aria-hidden />
               </SidebarRowSlot>
+              {/* `truncate` of its own: the menu button truncates only its
+                  last span, and the spacer below is that span here. */}
               <span
                 className={cn(
                   SIDEBAR_ROW_LABEL_CLASS,
+                  "truncate",
                   (needsYouTotal > 0 || mentionCount > 0) &&
                     "text-foreground font-semibold",
                 )}
@@ -302,12 +305,16 @@ export function ChatUnreadNavRows({
               ) : null}
               {/* Holds the label clear of the buttons drawn over the end: the
                   same boxes, unseen, so the hole is as wide as the chip's
-                  word is in the reader's language. */}
+                  word is in the reader's language. `-me-1` lines the hole up
+                  with the buttons, which sit at `right-1` inside the link's
+                  `px-2`. From md, `-ms-1` leaves 4px of the row's 8px gap
+                  before them; a phone keeps all 8px, as far as the buttons'
+                  touch targets reach. */}
               {showMarkAll || showsChip ? (
                 <span
                   aria-hidden
                   data-slot="catch-up-end-spacer"
-                  className="invisible flex shrink-0 items-center"
+                  className="invisible -me-1 flex shrink-0 items-center md:-ms-1"
                 >
                   {showMarkAll ? (
                     <span
@@ -326,7 +333,10 @@ export function ChatUnreadNavRows({
           )}
         </SidebarMenuButton>
         {onUnreadOnlyChange ? (
-          <div className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center">
+          <div
+            data-slot="catch-up-end-controls"
+            className="absolute top-1/2 right-1 z-10 flex -translate-y-1/2 items-center"
+          >
             <ChatMarkAllReadButton
               rooms={markAllRooms}
               unreadOnly={unreadOnly}

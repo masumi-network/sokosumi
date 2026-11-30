@@ -340,6 +340,11 @@ export type BrandBrain = z.infer<typeof brandBrainSchema>;
 export const storedBrandBrainSchema = brandBrainSchema.extend({
   /** A member rewrote the promise, so it is their words, not the site's. */
   promiseByOwner: z.boolean().optional(),
+  /** Answered question ids whose section finding a member later removed or replaced. */
+  supersededQuestionIds: z
+    .array(z.string().trim().min(1).max(40))
+    .max(12)
+    .optional(),
 });
 export type StoredBrandBrainBody = z.infer<typeof storedBrandBrainSchema>;
 
