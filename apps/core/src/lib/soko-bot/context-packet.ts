@@ -126,6 +126,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   personAsked?: boolean;
   /** Capabilities granted on this turn, used to clarify scheduled-run tools. */
   grantedCapabilities?: readonly SokoBotCapability[];
+  /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run tool hints. */
+  meetingPrep?: boolean;
   /** State Core holds for this turn, such as an open account question. */
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
@@ -154,23 +156,37 @@ const SCHEDULED_TASK_CAPABILITIES = [
   "link_tasks",
 ] as const satisfies readonly SokoBotCapability[];
 
+export const SCHEDULED_RUN_BACKGROUND_HINT =
+  "This turn is already a scheduled background run: start_background_run is neither needed nor available here, so never refuse or give up because you cannot start a background run. Carry out the scheduled work directly in this turn using your available tools.";
+
 /**
- * Clarifies Task/Coworker tool availability on scheduled runs that actually
- * hold Task creation rights, so the run does not confuse unavailable
- * interactive background runs with missing Task tools.
+ * Clarifies scheduled-run execution on non-meeting-prep SCHEDULE turns where
+ * `start_background_run` is not granted (whether or not `create_task` is
+ * granted), so the run carries out work directly instead of refusing over
+ * unavailable interactive background runs, and names direct Task tools when
+ * `create_task` is granted.
  */
 export function scheduledRunTaskCapabilityHint(
   source: string | null | undefined,
   grantedCapabilities: readonly string[] | undefined,
+  options?: { meetingPrep?: boolean },
 ): string | null {
-  if (source !== "SCHEDULE" || !grantedCapabilities?.includes("create_task")) {
+  if (
+    source !== "SCHEDULE" ||
+    options?.meetingPrep ||
+    !grantedCapabilities?.length ||
+    grantedCapabilities.includes("start_background_run")
+  ) {
     return null;
   }
   const grantedSet = new Set(grantedCapabilities);
+  if (!grantedSet.has("create_task")) {
+    return SCHEDULED_RUN_BACKGROUND_HINT;
+  }
   const available = SCHEDULED_TASK_CAPABILITIES.filter((capability) =>
     grantedSet.has(capability),
   );
-  return `This scheduled run can create and manage Tasks directly (${available.join(", ")}). Background runs (start_background_run) are not available in scheduled runs; create and assign Coworker Tasks directly with create_task (passing followUp for steps that run once the Task finishes) rather than declining for lack of Task or background-run capability.`;
+  return `${SCHEDULED_RUN_BACKGROUND_HINT} This scheduled run can create and manage Tasks directly (${available.join(", ")}): create and assign Coworker Tasks directly with create_task (passing followUp for steps that run once the Task finishes) rather than declining for lack of Task or background-run capability.`;
 }
 
 /**
@@ -182,6 +198,7 @@ export function triggerHints(input: BuildContextPacketInput): string[] {
     const scheduleTaskHint = scheduledRunTaskCapabilityHint(
       input.source,
       input.grantedCapabilities,
+      { meetingPrep: input.meetingPrep },
     );
     return scheduleTaskHint ? [scheduleTaskHint] : [];
   }

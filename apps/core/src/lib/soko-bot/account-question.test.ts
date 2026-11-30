@@ -1,7 +1,7 @@
-import type { Prisma } from "@sokosumi/database";
 import { describe, expect, it, vi } from "vitest";
 import {
   ACCOUNT_QUESTION_HEADING,
+  type AccountQuestionDedupeClient,
   accountQuestionHint,
   deduplicateAccountQuestionInAnswer,
   replyAlreadyAsksWhichAccount,
@@ -41,28 +41,51 @@ describe("deduplicateAccountQuestionInAnswer", () => {
     "1. @acme_hq (Company marketing)\n2. @pat (Founder notes)";
   const CORE_BLOCK = `${ACCOUNT_QUESTION_HEADING}\n${OPTIONS_BLOCK}`;
 
-  function mockTx(optionIds = ["c-1", "c-2"]) {
-    const findFirst = vi.fn().mockResolvedValue({ id: "q-1", optionIds });
-    const findMany = vi.fn().mockResolvedValue([
-      {
-        id: "c-1",
-        externalHandle: "acme_hq",
-        projectId: "p1",
-        project: { name: "Company marketing" },
-      },
-      {
-        id: "c-2",
-        externalHandle: "pat",
-        projectId: "p2",
-        project: { name: "Founder notes" },
-      },
-    ]);
+  function mockTx(
+    optionIds = ["c-1", "c-2"],
+    overrides: {
+      answeredTurnId?: string | null;
+      shownAt?: Date | null;
+      live?: Array<{
+        id: string;
+        externalHandle: string | null;
+        projectId: string;
+        project: { name: string };
+      }>;
+    } = {},
+  ) {
+    const findFirst = vi.fn().mockResolvedValue({
+      id: "q-1",
+      optionIds,
+      answeredTurnId: overrides.answeredTurnId ?? null,
+      shownAt:
+        overrides.shownAt !== undefined
+          ? overrides.shownAt
+          : new Date("2026-11-26T10:00:00Z"),
+    });
+    const findMany = vi.fn().mockResolvedValue(
+      overrides.live ?? [
+        {
+          id: "c-1",
+          externalHandle: "acme_hq",
+          projectId: "p1",
+          project: { name: "Company marketing" },
+        },
+        {
+          id: "c-2",
+          externalHandle: "pat",
+          projectId: "p2",
+          project: { name: "Founder notes" },
+        },
+      ],
+    );
     const update = vi.fn().mockResolvedValue({});
+    const tx: AccountQuestionDedupeClient = {
+      sokoBotAccountQuestion: { findFirst, update },
+      projectSocialConnection: { findMany },
+    };
     return {
-      tx: {
-        sokoBotAccountQuestion: { findFirst, update },
-        projectSocialConnection: { findMany },
-      } as unknown as Prisma.TransactionClient,
+      tx,
       findFirst,
       findMany,
       update,
@@ -123,6 +146,95 @@ describe("deduplicateAccountQuestionInAnswer", () => {
       `${firstPass}\n\n${CORE_BLOCK}`,
     );
     expect(rebuilt).toBe(firstPass);
+  });
+
+  it("maps numbered replies to their displayed list order even when an earlier sentence mentions another handle or project", async () => {
+    const { tx, update } = mockTx(["c-1", "c-2"]);
+    const reply = `I checked @pat. Which account?\n${OPTIONS_BLOCK}`;
+    const result = await deduplicateAccountQuestionInAnswer(
+      tx,
+      "t-1",
+      `${reply}\n\n${CORE_BLOCK}`,
+    );
+    expect(result).toBe(reply);
+    expect(update).not.toHaveBeenCalled();
+
+    const reversed =
+      "I checked @acme_hq earlier. Which account?\n1. @pat (Founder notes)\n2. @acme_hq (Company marketing)";
+    const reversedResult = await deduplicateAccountQuestionInAnswer(
+      tx,
+      "t-1",
+      `${reversed}\n\n${CORE_BLOCK}`,
+    );
+    expect(reversedResult).toBe(reversed);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "q-1" },
+      data: { optionIds: ["c-2", "c-1"] },
+    });
+  });
+
+  it("keeps Core's full picker for an unrelated question mentioning both project names", async () => {
+    const { tx, findFirst } = mockTx();
+    const reply =
+      "I checked Company marketing and Founder notes. When should the posts go out?";
+    const answer = `${reply}\n\n${CORE_BLOCK}`;
+    expect(await deduplicateAccountQuestionInAnswer(tx, "t-1", answer)).toBe(
+      answer,
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
+  it("keeps Core's numbered choices when prose mentions project names without listing handles", async () => {
+    const { tx, update } = mockTx(["c-1", "c-2"]);
+    const base =
+      "I checked Company marketing and Founder notes. Which X account should this go on?";
+    const result = await deduplicateAccountQuestionInAnswer(
+      tx,
+      "t-1",
+      `${base}\n\n${CORE_BLOCK}`,
+    );
+    expect(result).toBe(`${base}\n\n${OPTIONS_BLOCK}`);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("replaces stale heading-stripped Core options cleanly when live options change or drop below 2 at settlement", async () => {
+    const base = "I haven't created a draft yet. Which X account should I use?";
+    const staleFirstPass = `${base}\n\n${OPTIONS_BLOCK}`;
+
+    // Handle renamed between finishTurn and settleTurn -> replaces stale list cleanly.
+    const updatedOptions =
+      "1. @acme_hq (Company marketing)\n2. @pat_new (Founder notes)";
+    const { tx: renamedTx } = mockTx(["c-1", "c-2"], {
+      live: [
+        {
+          id: "c-1",
+          externalHandle: "acme_hq",
+          projectId: "p1",
+          project: { name: "Company marketing" },
+        },
+        {
+          id: "c-2",
+          externalHandle: "pat_new",
+          projectId: "p2",
+          project: { name: "Founder notes" },
+        },
+      ],
+    });
+    const rebuiltRenamed = await deduplicateAccountQuestionInAnswer(
+      renamedTx,
+      "t-1",
+      `${staleFirstPass}\n\n${ACCOUNT_QUESTION_HEADING}\n${updatedOptions}`,
+    );
+    expect(rebuiltRenamed).toBe(`${base}\n\n${updatedOptions}`);
+
+    // Live options dropped below 2 so showAccountQuestion cleared shownAt and returned null.
+    const { tx: unshownTx } = mockTx(["c-1", "c-2"], { shownAt: null });
+    const rebuiltUnshown = await deduplicateAccountQuestionInAnswer(
+      unshownTx,
+      "t-1",
+      staleFirstPass,
+    );
+    expect(rebuiltUnshown).toBe(base);
   });
 
   it("classifies account-choice prompts without false positives on unrelated questions", () => {

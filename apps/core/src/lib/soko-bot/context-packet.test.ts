@@ -1231,7 +1231,7 @@ describe("triggerHints", () => {
     ).toEqual([]);
   });
 
-  it("clarifies Task and Coworker availability on SCHEDULE turns that grant create_task, and stays silent without it", () => {
+  it("clarifies scheduled background-run execution on SCHEDULE turns without start_background_run, adding Task tools only when create_task is granted", () => {
     const withTasks = triggerHints({
       ...buildInput(),
       source: "SCHEDULE",
@@ -1247,24 +1247,53 @@ describe("triggerHints", () => {
     });
     expect(withTasks).toHaveLength(1);
     expect(withTasks[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withTasks[0]).toContain(
       "This scheduled run can create and manage Tasks directly",
     );
     expect(withTasks[0]).toContain("create_task");
     expect(withTasks[0]).toContain("find_coworkers");
     expect(withTasks[0]).toContain("start_background_run");
 
-    // Read-only or memory-only schedules without create_task get no Task claim.
+    // Non-Task schedules without start_background_run (e.g. integration + chat digests)
+    // still receive the scheduled background-run hint without claiming Task creation.
+    const withoutCreateTask = triggerHints({
+      ...buildInput(),
+      source: "SCHEDULE",
+      classification: { ...CLASSIFICATION, route: "MANAGE_WORK" },
+      personAsked: false,
+      grantedCapabilities: ["read_integration_tool", "post_chat"],
+    });
+    expect(withoutCreateTask).toHaveLength(1);
+    expect(withoutCreateTask[0]).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withoutCreateTask[0]).toContain(
+      "start_background_run is neither needed nor available here",
+    );
+    expect(withoutCreateTask[0]).not.toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+
+    // Schedules that explicitly grant start_background_run or meetingPrep stay silent.
+    expect(
+      scheduledRunTaskCapabilityHint("SCHEDULE", [
+        "read_integration_tool",
+        "start_background_run",
+      ]),
+    ).toBeNull();
     expect(
       triggerHints({
         ...buildInput(),
         source: "SCHEDULE",
-        classification: { ...CLASSIFICATION, route: "MANAGE_WORK" },
         personAsked: false,
-        grantedCapabilities: ["list_tasks", "update_memory"],
+        meetingPrep: true,
+        grantedCapabilities: ["list_tasks"],
       }),
     ).toEqual([]);
 
-    // Non-SCHEDULE turns never emit the scheduled-run Task hint.
+    // Non-SCHEDULE turns never emit the scheduled-run hint.
     expect(
       scheduledRunTaskCapabilityHint("CHAT", ["create_task", "find_coworkers"]),
     ).toBeNull();

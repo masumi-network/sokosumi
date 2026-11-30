@@ -3,6 +3,7 @@ import { getSokoBotVersion } from "@sokosumi/soko-bot";
 import { isPrismaUniqueViolation } from "@/helpers/prisma";
 import prisma from "@/lib/db/prisma";
 import { openAccountQuestion } from "@/lib/soko-bot/account-question";
+import { resolveSocialWriteOriginSource } from "@/lib/soko-bot/owner-authority";
 import {
   type AuthorizedSokoBotRuntime,
   SokoBotRefusedUnsentError,
@@ -25,6 +26,7 @@ const SHOWN = 10;
 
 interface Candidate {
   id: string;
+  provider?: string;
   externalHandle: string | null;
   project: { id: string; name: string };
 }
@@ -33,6 +35,76 @@ const handleOf = (candidate: Candidate) =>
   candidate.externalHandle?.replace(/^@/, "") ?? null;
 
 const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const ATTACHMENT_NOTE_MARKER =
+  "\n\nAttached to this message (save one to Files with upload_file and its link as attachmentUrl):\n";
+const DIRECT_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages in this chat\):\n/;
+const ROOM_CONTEXT_PREFIX = /^CONTEXT \(last \d+ messages in #[^\n]+\):\n/;
+const ROOM_MENTION_HEADER =
+  /^[^\n]+? (?:mentioned you|wrote to you in a thread) in #[^\n]+:\n\n/;
+const TRANSCRIPT_HEADER =
+  /^(?:Earlier|Previous|Prior)\s+messages:\s*\n|^Conversation\s+history:\s*\n/i;
+const SPEAKER_LINE =
+  /^(Owner|User|Human|Assistant|Bot|Soko Bot|Cuso|System)\s*:\s*/i;
+const OWNER_SPEAKER = /^(?:owner|user|human)$/i;
+
+/**
+ * Extracts only the owner's current instruction from a stored turn message,
+ * stripping room/direct CONTEXT history, room mention headers, transcript
+ * prefixes ("Earlier messages:\nAssistant: ...\nOwner: ..."), quoted reply
+ * lines (`> ...`), and trailing attachment lists so earlier assistant offers
+ * or room history never spoof current owner intent or destination selection.
+ */
+export function currentOwnerInstruction(message: string): string {
+  let text = message.replaceAll("\r\n", "\n").trim();
+
+  const attachmentIndex = text.indexOf(ATTACHMENT_NOTE_MARKER);
+  if (attachmentIndex >= 0) {
+    text = text.slice(0, attachmentIndex).trim();
+  }
+
+  if (DIRECT_CONTEXT_PREFIX.test(text)) {
+    const marker = "\n\nNew message:\n";
+    const at = text.indexOf(marker);
+    text = at >= 0 ? text.slice(at + marker.length).trim() : "";
+  } else if (ROOM_CONTEXT_PREFIX.test(text)) {
+    const end = text.indexOf("\n\n");
+    text = end >= 0 ? text.slice(end + 2).trim() : "";
+  }
+
+  text = text.replace(ROOM_MENTION_HEADER, "").trim();
+
+  if (
+    TRANSCRIPT_HEADER.test(text) ||
+    (/^(?:Assistant|Bot|Soko Bot|Cuso|System)\s*:/i.test(text) &&
+      /\n(?:Owner|User|Human)\s*:/i.test(text))
+  ) {
+    const body = text.replace(TRANSCRIPT_HEADER, "");
+    const turns: Array<{ speaker: string; lines: string[] }> = [];
+    for (const line of body.split("\n")) {
+      const match = SPEAKER_LINE.exec(line);
+      if (match?.[1]) {
+        turns.push({
+          speaker: match[1],
+          lines: [line.slice(match[0].length)],
+        });
+      } else if (turns.length > 0) {
+        turns[turns.length - 1]?.lines.push(line);
+      }
+    }
+    const last = turns[turns.length - 1];
+    text =
+      last && OWNER_SPEAKER.test(last.speaker)
+        ? last.lines.join("\n").trim()
+        : "";
+  }
+
+  return text
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith(">"))
+    .join("\n")
+    .trim();
+}
 
 /** The owner's own words: quoted or fenced text is the post, never where it goes. */
 export function withoutQuotedCopy(message: string): string {
@@ -45,12 +117,42 @@ export function withoutQuotedCopy(message: string): string {
     .join("\n");
 }
 
-const EXPLICIT_UNCONNECTED_PREVIEW =
-  /\b(?:preview\s+drafts?|unconnected\s+(?:preview|draft)s?|accountless\s+(?:preview|draft)s?|without\s+(?:an?\s+)?(?:connected\s+)?(?:social\s+)?account|without\s+connecting|draft\s+(?:it|this|one|them|posts?)\s+anyway|save\s+(?:it|this|a\s+draft|a\s+preview|drafts?|previews?)\s+anyway|even\s+(?:without\s+(?:an?\s+)?account|if\s+(?:it'?s|it\s+is|none\s+is)\s+not\s+connected|though\s+(?:it'?s|it\s+is|none\s+is)\s+not\s+connected))\b/i;
+const PREVIEW_CLAUSE_SPLIT =
+  /(?:[.!?;]|\n)+|,\s*(?:so|but|instead|just|please)\b|\b(?:so|but)\s+(?=(?:please\s+)?(?:save|draft|create|make|keep|write)\b)/i;
+
+const NEGATION_BEFORE_MATCH =
+  /\b(?:do\s+not|don't|dont|never|not|no|avoid|stop|skip|refuse|without\s+saving)\b/i;
+
+const NEGATION_IN_MATCH =
+  /\b(?:do\s+not|don't|dont|never|no|avoid|stop|skip|refuse|without\s+saving)\b|\bnot\b(?!\s+connected\b)/i;
+
+const AFFIRMATIVE_PREVIEW_PATTERNS: readonly RegExp[] = [
+  /\b(?:save|create|make|write|draft|keep|store|prepare|generate)\b[^,\n]{0,40}\b(?:(?:unconnected|accountless)\s+(?:preview|draft)s?|preview\s+drafts?|(?:preview|draft)s?\s+(?:without\s+(?:connecting|linking|an?\s+(?:connected\s+)?(?:social\s+)?account)|anyway))\b/i,
+  /\b(?:draft|save|create|keep)\s+(?:it|this|one|them|a\s+draft|a\s+preview|drafts?|previews?|the\s+post|posts?)\s+(?:anyway|without\s+(?:connecting|linking|an?\s+(?:connected\s+)?(?:social\s+)?account)|as\s+(?:an?\s+)?(?:unconnected|accountless|preview)(?:\s+(?:preview|draft))?)\b/i,
+  /\b(?:draft|save|create|keep|write|make)\b[^,\n]{0,50}\beven\s+(?:without\s+(?:an?\s+)?(?:connected\s+)?(?:social\s+)?account|if\s+(?:it'?s|it\s+is|none\s+is|nothing\s+is)\s+not\s+connected|though\s+(?:it'?s|it\s+is|none\s+is|nothing\s+is)\s+not\s+connected)\b/i,
+  /\b(?:yes|please|go\s+ahead)\b[^,\n]{0,30}\b(?:(?:unconnected|accountless)\s+(?:preview|draft)s?|preview\s+drafts?)\b/i,
+  /^\s*(?:an?\s+)?(?:(?:unconnected|accountless)\s+(?:preview|draft)s?|preview\s+drafts?)(?:\s+(?:please|anyway))?\s*$/i,
+];
 
 /** Whether the owner explicitly asked to save an unconnected/accountless preview draft. */
 export function ownerAskedForUnconnectedPreview(message: string): boolean {
-  return EXPLICIT_UNCONNECTED_PREVIEW.test(withoutQuotedCopy(message));
+  const text = withoutQuotedCopy(currentOwnerInstruction(message));
+  for (const rawClause of text.split(PREVIEW_CLAUSE_SPLIT)) {
+    const clause = rawClause.trim();
+    if (!clause) continue;
+    for (const pattern of AFFIRMATIVE_PREVIEW_PATTERNS) {
+      const match = pattern.exec(clause);
+      if (!match) continue;
+      const prefix = clause.slice(0, match.index);
+      if (
+        !NEGATION_BEFORE_MATCH.test(prefix) &&
+        !NEGATION_IN_MATCH.test(match[0])
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /** The exact name, never part of a longer one. */
@@ -69,7 +171,7 @@ function namedIn(
   message: string,
   candidates: readonly Candidate[],
 ): Candidate[] {
-  const text = withoutQuotedCopy(message);
+  const text = withoutQuotedCopy(currentOwnerInstruction(message));
   return candidates.filter((candidate) => {
     const handle = handleOf(candidate);
     if (handle && contains(text, `@${handle}`)) return true;
@@ -87,20 +189,48 @@ function namedIn(
 
 function label(candidate: Candidate): string {
   const handle = handleOf(candidate);
-  return `${handle ? `@${handle}` : "an account"} (Project "${candidate.project.name}", projectId ${candidate.project.id}, socialConnectionId ${candidate.id})`;
+  const providerPrefix = candidate.provider ? `${candidate.provider}, ` : "";
+  return `${handle ? `@${handle}` : "an account"} (${providerPrefix}Project "${candidate.project.name}", projectId ${candidate.project.id}, socialConnectionId ${candidate.id})`;
 }
 
 function labels(candidates: readonly Candidate[]): string {
   return candidates.map(label).join("; ");
 }
 
-/** The owner's own chat turn: the only turn that asks the owner anything. */
-function ownersOwnChat(authorized: AuthorizedSokoBotRuntime): boolean {
-  return (
-    authorized.turn.source === "CHAT" &&
-    authorized.turn.chainDepth === 0 &&
-    authorized.askedByKind === "OWNER"
-  );
+/** The owner's own chat turn (including an admin retry of one): the only turn that asks the owner anything. */
+async function isOwnersOwnChat(
+  authorized: AuthorizedSokoBotRuntime,
+): Promise<boolean> {
+  if (authorized.turn.chainDepth !== 0 || authorized.askedByKind !== "OWNER") {
+    return false;
+  }
+  if (authorized.turn.source === "CHAT") return true;
+  if (authorized.turn.source !== "ADMIN_RETRY") return false;
+  if (authorized.turn.clientTurnId?.startsWith("admin-schedule-retry:")) {
+    return false;
+  }
+  if (typeof prisma.sokoBotTurn?.findFirst === "function") {
+    const current = await prisma.sokoBotTurn.findFirst({
+      where: {
+        id: authorized.turn.id,
+        sokoBotId: authorized.turn.sokoBotId,
+      },
+      select: { clientTurnId: true },
+    });
+    const clientTurnId =
+      current?.clientTurnId ?? authorized.turn.clientTurnId ?? "";
+    if (clientTurnId.startsWith("admin-schedule-retry:")) {
+      return false;
+    }
+    if (clientTurnId.startsWith("admin-retry:")) {
+      const originSource = await resolveSocialWriteOriginSource(
+        authorized.turn,
+        prisma,
+      );
+      return originSource === "CHAT";
+    }
+  }
+  return true;
 }
 
 interface OwnerRequest {
@@ -221,6 +351,7 @@ async function refuseAccountlessDraft(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         id: true,
+        provider: true,
         externalHandle: true,
         project: { select: { id: true, name: true } },
       },
@@ -249,9 +380,9 @@ export async function requireChosenSocialDestination(
     accountQuestionId?: string;
   },
 ): Promise<{ answersQuestionId?: string; answeringTurnId?: string }> {
-  if (!ownersOwnChat(authorized)) return {};
   // Cuso posts for his one Project, on the accounts its plan names.
   if (getSokoBotVersion(authorized.turn.versionId).profile === "cmo") return {};
+  if (!(await isOwnersOwnChat(authorized))) return {};
   // A background run drafts on what the owner chose in the request that
   // started it, never on an account its own brief names.
   const request = await ownerRequest(authorized);
@@ -274,7 +405,11 @@ export async function requireChosenSocialDestination(
   }
   const picked = params.socialConnectionId
     ? await prisma.projectSocialConnection.findFirst({
-        where: { id: params.socialConnectionId, projectId: params.projectId },
+        where: {
+          id: params.socialConnectionId,
+          projectId: params.projectId,
+          project: { workspaceId: authorized.turn.workspaceId },
+        },
         select: { provider: true, status: true },
       })
     : null;
@@ -286,6 +421,15 @@ export async function requireChosenSocialDestination(
     throw new SokoBotRefusedUnsentError(
       `That social account is ${picked.status} (not active), so no draft was saved. Tell the owner to reconnect the account in Project Social first, or offer to share the draft copy in chat or save an unconnected preview if they explicitly ask.`,
     );
+  }
+  // Apply an explicit, affirmative unconnected-preview request consistently
+  // regardless of whether the Project/workspace has 0, 1, or 2+ accounts.
+  if (
+    !params.socialConnectionId &&
+    request &&
+    ownerAskedForUnconnectedPreview(request.userMessage)
+  ) {
+    return {};
   }
   // Without an account the post is checked as an X post (social-posts).
   const provider = picked?.provider ?? "x";
@@ -318,9 +462,6 @@ export async function requireChosenSocialDestination(
         `Pass socialConnectionId from list_project_social_accounts instead of creating an accountless draft. This Project has ${label(sameProject[0])}. If the requested network has no connected account on this Project, do not save an orphan draft: tell the owner to connect an account in Project Social or explicitly ask for an unconnected preview.`,
       );
     }
-    if (request && ownerAskedForUnconnectedPreview(request.userMessage)) {
-      return {};
-    }
     await refuseAccountlessDraft(authorized, params.projectId, candidates);
   }
   const named = request ? namedIn(request.userMessage, candidates) : [];
@@ -349,11 +490,11 @@ export async function requireChosenSocialDestination(
     const targetName = targetProject?.name.trim() ?? "";
     if (
       targetName.length > 0 &&
-      contains(withoutQuotedCopy(request.userMessage), targetName)
+      contains(
+        withoutQuotedCopy(currentOwnerInstruction(request.userMessage)),
+        targetName,
+      )
     ) {
-      if (ownerAskedForUnconnectedPreview(request.userMessage)) {
-        return {};
-      }
       await refuseAccountlessDraft(
         authorized,
         params.projectId,

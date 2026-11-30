@@ -3001,6 +3001,9 @@ export class SokoBotControlPlane {
       classification: classification.classification,
       personAsked,
       grantedCapabilities: capabilities,
+      ...(input.presetRoute?.systemKey === "meeting-prep"
+        ? { meetingPrep: true }
+        : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,

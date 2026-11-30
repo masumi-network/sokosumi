@@ -100,12 +100,68 @@ describe("prepareTurn toolDescriptions", () => {
     expect(SOKO_BOT_TOOL_DESCRIPTIONS.create_schedule).toContain("post_chat");
   });
 
-  it("clarifies Task availability on SCHEDULE turns with create_task without duplicating packet hints", async () => {
+  it("keeps the same static system prompt and cache key for EVENT and SCHEDULE with identical tools under skillsOnDemand", async () => {
+    const original = { ...fixture };
+    try {
+      fixture.skillsOnDemand = true;
+      fixture.versionId = "v37";
+      fixture.capabilities = ["create_task", "list_tasks"];
+      fixture.packet = {};
+      fixture.source = "EVENT";
+      const event = await prepareTurn("session", "turn", { sandbox: false });
+      fixture.source = "SCHEDULE";
+      const scheduled = await prepareTurn("session", "turn", {
+        sandbox: false,
+      });
+      expect(scheduled.cacheKey).toBeTruthy();
+      expect(scheduled.cacheKey).toBe(event.cacheKey);
+      expect(scheduled.system).toBe(event.system);
+      expect(scheduled.preamble).toContain(
+        "This turn is already a scheduled background run:",
+      );
+      expect(scheduled.preamble).toContain("This scheduled run can create");
+
+      // Also when create_task and start_background_run are both absent:
+      // static system/cacheKey stays identical while preamble tells the run
+      // to work directly without start_background_run.
+      fixture.capabilities = ["list_tasks", "update_memory"];
+      fixture.source = "EVENT";
+      const eventNoTask = await prepareTurn("session", "turn", {
+        sandbox: false,
+      });
+      fixture.source = "SCHEDULE";
+      const scheduledNoTask = await prepareTurn("session", "turn", {
+        sandbox: false,
+      });
+      expect(scheduledNoTask.cacheKey).toBeTruthy();
+      expect(scheduledNoTask.cacheKey).toBe(eventNoTask.cacheKey);
+      expect(scheduledNoTask.system).toBe(eventNoTask.system);
+      expect(scheduledNoTask.system).not.toContain(
+        "This turn is already a scheduled background run:",
+      );
+      expect(scheduledNoTask.preamble).toContain(
+        "This turn is already a scheduled background run:",
+      );
+      expect(scheduledNoTask.preamble).toContain(
+        "start_background_run is neither needed nor available here",
+      );
+      expect(scheduledNoTask.preamble).not.toContain(
+        "This scheduled run can create and manage Tasks directly",
+      );
+    } finally {
+      Object.assign(fixture, original);
+    }
+  });
+
+  it("clarifies scheduled background-run execution and optional Task availability on SCHEDULE turns without duplicating packet hints", async () => {
     fixture.versionId = "v37";
     fixture.source = "SCHEDULE";
     fixture.packet = {};
     fixture.capabilities = ["create_task", "find_coworkers", "list_tasks"];
     const prepared = await prepareTurn("session", "turn", { sandbox: false });
+    expect(prepared.system).toContain(
+      "This turn is already a scheduled background run:",
+    );
     expect(prepared.system).toContain(
       "This scheduled run can create and manage Tasks directly (create_task, find_coworkers, list_tasks)",
     );
@@ -114,7 +170,7 @@ describe("prepareTurn toolDescriptions", () => {
     fixture.packet = {
       trigger: {
         hints: [
-          "This scheduled run can create and manage Tasks directly (create_task).",
+          "This turn is already a scheduled background run: start_background_run is neither needed nor available here, so never refuse or give up because you cannot start a background run. Carry out the scheduled work directly in this turn using your available tools.",
         ],
       },
     };
@@ -122,24 +178,53 @@ describe("prepareTurn toolDescriptions", () => {
       sandbox: false,
     });
     expect(alreadyHinted.system).not.toContain(
-      "This scheduled run can create and manage Tasks directly",
+      "This turn is already a scheduled background run:",
     );
 
-    // Without create_task granted, scheduled runs never claim Task creation is available.
+    // Without create_task AND without start_background_run, scheduled runs still
+    // get the scheduled background-run hint without claiming Task creation.
     fixture.packet = {};
     fixture.capabilities = ["list_tasks", "update_memory"];
-    const readOnly = await prepareTurn("session", "turn", { sandbox: false });
-    expect(readOnly.system).not.toContain(
+    const noCreateTask = await prepareTurn("session", "turn", {
+      sandbox: false,
+    });
+    expect(noCreateTask.system).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(noCreateTask.system).toContain(
+      "start_background_run is neither needed nor available here",
+    );
+    expect(noCreateTask.system).not.toContain(
       "This scheduled run can create and manage Tasks directly",
     );
 
-    // On skillsOnDemand, the scheduled-run Task hint goes into preamble so the static system cache stays invariant.
+    // Even if a SCHEDULE turn inherited start_background_run in its grant,
+    // offeredCapabilities strips it (mayStartBackgroundRun is CHAT-only), so
+    // prepareTurn still emits the scheduled background-run hint.
+    fixture.capabilities = ["list_tasks", "start_background_run"];
+    const withInheritedBackgroundRun = await prepareTurn("session", "turn", {
+      sandbox: false,
+    });
+    expect(withInheritedBackgroundRun.system).toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(withInheritedBackgroundRun.system).not.toContain(
+      "This scheduled run can create and manage Tasks directly",
+    );
+
+    // On skillsOnDemand, the scheduled-run hint goes into preamble so the static system cache stays invariant.
     fixture.skillsOnDemand = true;
     fixture.packet = {};
     fixture.capabilities = ["create_task", "find_coworkers", "list_tasks"];
     const onDemand = await prepareTurn("session", "turn", { sandbox: false });
     expect(onDemand.system).not.toContain(
+      "This turn is already a scheduled background run:",
+    );
+    expect(onDemand.system).not.toContain(
       "This scheduled run can create and manage Tasks directly",
+    );
+    expect(onDemand.preamble).toContain(
+      "This turn is already a scheduled background run:",
     );
     expect(onDemand.preamble).toContain(
       "This scheduled run can create and manage Tasks directly (create_task, find_coworkers, list_tasks)",

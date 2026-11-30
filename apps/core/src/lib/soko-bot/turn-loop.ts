@@ -62,7 +62,10 @@ import {
 } from "./action-response";
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
-import { scheduledRunTaskCapabilityHint } from "./context-packet";
+import {
+  SCHEDULED_RUN_BACKGROUND_HINT,
+  scheduledRunTaskCapabilityHint,
+} from "./context-packet";
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
@@ -594,7 +597,8 @@ function packetHasScheduledTaskHint(packet: unknown): boolean {
     hints.some(
       (hint) =>
         typeof hint === "string" &&
-        hint.includes("This scheduled run can create and manage Tasks"),
+        (hint.includes(SCHEDULED_RUN_BACKGROUND_HINT) ||
+          hint.includes("This scheduled run can create and manage Tasks")),
     )
   );
 }
@@ -639,13 +643,15 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const grantedAndOffered = authorized.grant.capabilities.filter((capability) =>
+    capabilities.includes(capability),
+  );
   const scheduleTaskHint =
-    !meetingPrep &&
-    capabilities.includes("create_task") &&
-    !packetHasScheduledTaskHint(context.packet)
+    !meetingPrep && !packetHasScheduledTaskHint(context.packet)
       ? scheduledRunTaskCapabilityHint(
           authorized.turn.source,
-          authorized.grant.capabilities,
+          grantedAndOffered,
+          { meetingPrep },
         )
       : null;
   if (scheduleTaskHint) {

@@ -326,21 +326,22 @@ describe("requireChosenSocialDestination", () => {
     expect(db.questionCreate).not.toHaveBeenCalled();
   });
 
-  it("lists other connected accounts on the same Project when omitting socialConnectionId on a 0-X Project", async () => {
+  it("lists other connected accounts with provider on the same Project when omitting socialConnectionId on a 0-X Project", async () => {
     ownerSays("Draft a post for our release.");
     db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: "li-1",
+        provider: "linkedin",
         externalHandle: "acme_linkedin",
         project: { id: "p3", name: "Side project" },
       },
     ]);
     await expect(check({ projectId: "p3" })).rejects.toThrow(
-      /Connected accounts on this Project: @acme_linkedin/,
+      /Connected accounts on this Project: @acme_linkedin \(linkedin, Project "Side project"/,
     );
   });
 
-  it("refuses drafting onto an inactive or revoked socialConnectionId", async () => {
+  it("refuses drafting onto an inactive or revoked socialConnectionId with a workspace-scoped read", async () => {
     ownerSays("Draft an X post on @acme_hq.");
     db.connectionFindFirst.mockResolvedValueOnce({
       provider: "x",
@@ -349,6 +350,63 @@ describe("requireChosenSocialDestination", () => {
     await expect(check(onCompany)).rejects.toThrow(
       /is revoked \(not active\), so no draft was saved.*reconnect/i,
     );
+    expect(db.connectionFindFirst).toHaveBeenCalledWith({
+      where: {
+        id: COMPANY,
+        projectId: "p1",
+        project: { workspaceId: "ws" },
+      },
+      select: { provider: true, status: true },
+    });
+  });
+
+  it.each([
+    "Do not save an unconnected preview.",
+    "Please don't save an unconnected preview.",
+    "Draft a post explaining how customers can try the product without an account.",
+    "Earlier messages:\nAssistant: I can save an unconnected preview.\nOwner: Write a launch post.",
+    "CONTEXT (last 1 messages in this chat):\n- Assistant: I can save an unconnected preview.\n\nNew message:\nWrite a launch post.",
+  ])(
+    "requires present affirmative owner intent for an unconnected draft: %s",
+    async (message) => {
+      db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      ownerSays(message);
+      expect(ownerAskedForUnconnectedPreview(message)).toBe(false);
+      await expect(check({ projectId: "p3" })).rejects.toThrow(
+        /has no connected X account, so no draft was saved/,
+      );
+    },
+  );
+
+  it("respects explicit affirmative preview opt-in consistently across 1-account and 2+-account Projects", async () => {
+    ownerSays("Save an unconnected preview without linking it to an account.");
+    db.connectionFindMany.mockResolvedValueOnce([candidates[0]]);
+    await expect(check({ projectId: "p1" })).resolves.toEqual({});
+
+    ownerSays("Save an unconnected preview without linking it to an account.");
+    db.connectionFindMany.mockResolvedValueOnce(candidates);
+    await expect(check({ projectId: "p1" })).resolves.toEqual({});
+  });
+
+  it("preserves owner-chat null-account refusal on ADMIN_RETRY while skipping schedule retries", async () => {
+    db.connectionFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    ownerSays("Draft a launch announcement.");
+    await expect(
+      requireChosenSocialDestination(turn({ source: "ADMIN_RETRY" }), {
+        projectId: "p3",
+      }),
+    ).rejects.toThrow(/has no connected X account, so no draft was saved/);
+
+    await expect(
+      requireChosenSocialDestination(
+        turn({
+          source: "ADMIN_RETRY",
+          clientTurnId:
+            "admin-schedule-retry:01960001-0001-7001-8001-000000000099:op",
+        }),
+        { projectId: "p3" },
+      ),
+    ).resolves.toEqual({});
   });
 
   it("allows an accountless preview draft only when the owner explicitly asks outside quoted copy, and keeps Cuso unblocked", async () => {

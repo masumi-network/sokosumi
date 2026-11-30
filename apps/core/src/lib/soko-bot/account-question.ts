@@ -32,9 +32,57 @@ const OPTION_SELECT = {
   project: { select: { name: true } },
 } as const;
 
+interface LiveOptionsClient {
+  projectSocialConnection: {
+    findMany(args: {
+      where: {
+        id: { in: string[] };
+        status: "active";
+        project: { closedAt: null; closingAt: null };
+      };
+      select: typeof OPTION_SELECT;
+    }): PromiseLike<
+      Array<{
+        id: string;
+        externalHandle: string | null;
+        projectId: string;
+        project: { name: string };
+      }>
+    >;
+  };
+}
+
+export interface AccountQuestionDedupeClient extends LiveOptionsClient {
+  sokoBotAccountQuestion: {
+    findFirst(args: {
+      where: {
+        turnId: string;
+        answeredTurnId?: null;
+        shownAt?: { not: null };
+      };
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }];
+      select: {
+        id: true;
+        optionIds: true;
+        answeredTurnId: true;
+        shownAt: true;
+      };
+    }): PromiseLike<{
+      id: string;
+      optionIds: string[];
+      answeredTurnId: string | null;
+      shownAt: Date | null;
+    } | null>;
+    update(args: {
+      where: { id: string };
+      data: { optionIds: string[] };
+    }): PromiseLike<unknown>;
+  };
+}
+
 /** Options that can still take a post (connected, in an open Project), in stored order. */
 async function liveOptions(
-  client: Prisma.TransactionClient,
+  client: LiveOptionsClient,
   optionIds: readonly string[],
 ): Promise<AccountOption[]> {
   const options = await client.projectSocialConnection.findMany({
@@ -181,6 +229,10 @@ const TRAILING_ACCOUNT_QUESTION = new RegExp(
   `\\n\\n${escapeRegex(ACCOUNT_QUESTION_HEADING)}\\n((?:\\d+\\. [^\\n]+(?:\\n|$))+)$`,
 );
 
+/** Core's own heading-stripped trailing numbered options list (e.g. `1. @handle (Project)`). */
+const TRAILING_CORE_OPTION_LIST =
+  /\n\n(1\. (?:@[^\s()]+|an account) \([^()\n]+\)(?:\n\d+\. (?:@[^\s()]+|an account) \([^()\n]+\))*)$/;
+
 interface ParsedShownOption {
   handle: string | null;
   projectName: string | null;
@@ -207,39 +259,6 @@ function mentionIndex(text: string, token: string): number {
   return match.index + (match[1]?.length ?? 0);
 }
 
-function optionMentionIndex(
-  text: string,
-  option: ParsedShownOption,
-  all: readonly ParsedShownOption[],
-): number {
-  const indices: number[] = [];
-  if (option.handle) {
-    const atIndex = mentionIndex(text, `@${option.handle}`);
-    if (atIndex >= 0) indices.push(atIndex);
-    const uniqueHandle =
-      all.filter(
-        (other) => other.handle?.toLowerCase() === option.handle?.toLowerCase(),
-      ).length === 1;
-    if (uniqueHandle) {
-      const bareIndex = mentionIndex(text, option.handle);
-      if (bareIndex >= 0) indices.push(bareIndex);
-    }
-  }
-  if (option.projectName) {
-    const uniqueProject =
-      all.filter(
-        (other) =>
-          other.projectName?.toLowerCase() ===
-          option.projectName?.toLowerCase(),
-      ).length === 1;
-    if (uniqueProject) {
-      const projectIndex = mentionIndex(text, option.projectName);
-      if (projectIndex >= 0) indices.push(projectIndex);
-    }
-  }
-  return indices.length > 0 ? Math.min(...indices) : -1;
-}
-
 const ACCOUNT_ASK_WHICH =
   /\b(?:which|what)\s+(?:of\s+(?:these|the|your|those)\s+)?(?:(?:x|twitter|linkedin|instagram|facebook|tiktok|youtube|social)\s+){0,2}(?:accounts?|handles?|profiles?|channels?|pages?)\b/i;
 
@@ -248,6 +267,203 @@ const ACCOUNT_ASK_IMPERATIVE =
 
 const ASK_CUE =
   /\?|\b(?:let\s+me\s+know|tell\s+me|please\s+(?:confirm|pick|choose|select|reply|specify)|confirm\s+which|reply\s+with)\b/i;
+
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function explicitHandleCountInSentence(
+  sentence: string,
+  options: readonly ParsedShownOption[],
+): number {
+  let count = 0;
+  for (const option of options) {
+    if (option.handle && mentionIndex(sentence, `@${option.handle}`) >= 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function isAccountChoiceSentence(
+  sentence: string,
+  options: readonly ParsedShownOption[],
+): boolean {
+  if (ACCOUNT_ASK_IMPERATIVE.test(sentence)) return true;
+  if (ACCOUNT_ASK_WHICH.test(sentence) && ASK_CUE.test(sentence)) return true;
+  if (
+    options.length >= 2 &&
+    ASK_CUE.test(sentence) &&
+    explicitHandleCountInSentence(sentence, options) >= 2
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function matchOptionInChoiceLine(
+  line: string,
+  options: readonly ParsedShownOption[],
+): number | null {
+  const matched: number[] = [];
+  for (let i = 0; i < options.length; i += 1) {
+    const option = options[i]!;
+    if (option.handle) {
+      const hasAt = mentionIndex(line, `@${option.handle}`) >= 0;
+      const uniqueHandle =
+        options.filter(
+          (other) =>
+            other.handle?.toLowerCase() === option.handle?.toLowerCase(),
+        ).length === 1;
+      const hasBare = uniqueHandle && mentionIndex(line, option.handle) >= 0;
+      if (hasAt || hasBare) {
+        matched.push(i);
+      }
+    } else if (option.projectName) {
+      const uniqueProject =
+        options.filter(
+          (other) =>
+            other.projectName?.toLowerCase() ===
+            option.projectName?.toLowerCase(),
+        ).length === 1;
+      if (uniqueProject && mentionIndex(line, option.projectName) >= 0) {
+        matched.push(i);
+      }
+    }
+  }
+  return matched.length === 1 ? matched[0]! : null;
+}
+
+function matchChoiceLines(
+  lines: readonly string[],
+  options: readonly ParsedShownOption[],
+): number[] | null {
+  if (lines.length !== options.length) return null;
+  const order: number[] = [];
+  const seen = new Set<number>();
+  for (const line of lines) {
+    const matched = matchOptionInChoiceLine(line, options);
+    if (matched === null || seen.has(matched)) return null;
+    seen.add(matched);
+    order.push(matched);
+  }
+  return order.length === options.length ? order : null;
+}
+
+/**
+ * Resolves the exact displayed option order ONLY when `text` explicitly lists
+ * every option as choices (a numbered list `1. ...`, a bulleted list `- ...`,
+ * or inline `@handle` choices inside the account-question sentence itself).
+ * Earlier prose mentions (e.g. "I checked @pat.") and bare project names in
+ * narrative prose never determine choice order or strip Core's numbered picker.
+ */
+function displayedOptionOrder(
+  text: string,
+  options: readonly ParsedShownOption[],
+): number[] | null {
+  if (options.length < 2) return null;
+  const rawLines = text.split("\n");
+
+  // 1. Explicit numbered list (1. ... / 1) ...), taking the last complete run.
+  const numberedRuns: string[][] = [];
+  let currentNumbered: string[] = [];
+  let expectedNumber = 1;
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const match = /^(\d+)[.)]\s+(.+)$/.exec(trimmed);
+    const num = match ? Number(match[1]) : NaN;
+    if (match?.[2] && num === expectedNumber) {
+      currentNumbered.push(match[2]);
+      expectedNumber += 1;
+    } else if (match?.[2] && num === 1) {
+      if (currentNumbered.length > 0) numberedRuns.push(currentNumbered);
+      currentNumbered = [match[2]];
+      expectedNumber = 2;
+    } else {
+      if (currentNumbered.length > 0) numberedRuns.push(currentNumbered);
+      currentNumbered = [];
+      expectedNumber = 1;
+    }
+  }
+  if (currentNumbered.length > 0) numberedRuns.push(currentNumbered);
+  for (let i = numberedRuns.length - 1; i >= 0; i -= 1) {
+    const matched = matchChoiceLines(numberedRuns[i]!, options);
+    if (matched) return matched;
+  }
+
+  // 2. Explicit bulleted list (- / * / •), taking the last complete run.
+  const bulletRuns: string[][] = [];
+  let currentBullets: string[] = [];
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      if (currentBullets.length > 0) {
+        bulletRuns.push(currentBullets);
+        currentBullets = [];
+      }
+      continue;
+    }
+    const match = /^[-*•]\s+(.+)$/.exec(trimmed);
+    if (match?.[1]) {
+      currentBullets.push(match[1]);
+    } else if (currentBullets.length > 0) {
+      bulletRuns.push(currentBullets);
+      currentBullets = [];
+    }
+  }
+  if (currentBullets.length > 0) bulletRuns.push(currentBullets);
+  for (let i = bulletRuns.length - 1; i >= 0; i -= 1) {
+    const matched = matchChoiceLines(bulletRuns[i]!, options);
+    if (matched) return matched;
+  }
+
+  // 3. Inline @handle choices inside the account-question sentence itself.
+  const sentences = splitSentences(text);
+  for (let i = sentences.length - 1; i >= 0; i -= 1) {
+    const sentence = sentences[i]!;
+    if (!isAccountChoiceSentence(sentence, options)) continue;
+    const positioned: Array<{ optionIndex: number; charIndex: number }> = [];
+    let allFound = true;
+    for (let idx = 0; idx < options.length; idx += 1) {
+      const option = options[idx]!;
+      let charIndex = -1;
+      if (option.handle) {
+        charIndex = mentionIndex(sentence, `@${option.handle}`);
+      } else if (option.projectName) {
+        const uniqueProject =
+          options.filter(
+            (other) =>
+              other.projectName?.toLowerCase() ===
+              option.projectName?.toLowerCase(),
+          ).length === 1;
+        if (uniqueProject) {
+          charIndex = mentionIndex(sentence, option.projectName);
+        }
+      }
+      if (charIndex < 0) {
+        allFound = false;
+        break;
+      }
+      positioned.push({ optionIndex: idx, charIndex });
+    }
+    if (allFound) {
+      const distinctPositions = new Set(
+        positioned.map((item) => item.charIndex),
+      );
+      if (distinctPositions.size === options.length) {
+        return [...positioned]
+          .sort((a, b) => a.charIndex - b.charIndex)
+          .map((item) => item.optionIndex);
+      }
+    }
+  }
+
+  return null;
+}
 
 /**
  * Whether the bot's own reply text already asks the owner which social
@@ -260,47 +476,78 @@ export function replyAlreadyAsksWhichAccount(
   if (ACCOUNT_ASK_IMPERATIVE.test(text)) return true;
   if (ACCOUNT_ASK_WHICH.test(text) && ASK_CUE.test(text)) return true;
   if (options.length >= 2) {
-    const namedCount = options.filter(
-      (option) => optionMentionIndex(text, option, options) >= 0,
-    ).length;
-    if (namedCount >= 2 && text.includes("?")) {
-      return true;
-    }
+    return splitSentences(text).some(
+      (sentence) =>
+        ASK_CUE.test(sentence) &&
+        explicitHandleCountInSentence(sentence, options) >= 2,
+    );
   }
   return false;
 }
 
+const QUESTION_DEDUPE_SELECT = {
+  id: true,
+  optionIds: true,
+  answeredTurnId: true,
+  shownAt: true,
+} as const;
+
 /**
  * Prevents double-asking when Core appended its numbered account-picker block
  * onto a reply that already asks which account to use:
- * - If the reply already names every live option, drops Core's duplicate block
- *   and aligns the stored `optionIds` order with their appearance in the reply
- *   so a later numeric answer ("1" / "the first one") matches what the owner read.
- * - If the reply asks which account without naming all options, drops only the
- *   duplicate heading line and keeps the numbered options once.
+ * - If the reply explicitly displays every live option as choices (numbered
+ *   list, bulleted list, or inline `@handle`s in the account-question
+ *   sentence), drops Core's duplicate block and aligns stored `optionIds` with
+ *   the displayed order so a later numeric answer ("1" / "the first one")
+ *   matches what the owner read.
+ * - If the reply asks which account without displaying all options, drops only
+ *   the duplicate heading line and keeps Core's numbered options once.
+ * - On non-narrative settlement rebuilds where live options changed or dropped
+ *   below 2, replaces or strips stale heading-stripped Core option lists so
+ *   owners never see outdated or duplicate numbered lists.
  * - Otherwise leaves the answer unchanged.
  */
 export async function deduplicateAccountQuestionInAnswer(
-  tx: Prisma.TransactionClient,
+  tx: AccountQuestionDedupeClient,
   turnId: string,
   answerText: string,
 ): Promise<string> {
   const match = TRAILING_ACCOUNT_QUESTION.exec(answerText);
-  if (!match) return answerText;
+  if (!match) {
+    // Non-narrative settlement rebuild when showAccountQuestion returned null
+    // (live options dropped below 2 or the question was answered): strip any
+    // stale heading-stripped Core option list left from finishTurn.
+    const staleTrailing = TRAILING_CORE_OPTION_LIST.exec(answerText);
+    if (!staleTrailing) return answerText;
+    const question = await tx.sokoBotAccountQuestion.findFirst({
+      where: { turnId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: QUESTION_DEDUPE_SELECT,
+    });
+    if (
+      question &&
+      (question.shownAt === null || question.answeredTurnId !== null)
+    ) {
+      return answerText.slice(0, staleTrailing.index);
+    }
+    return answerText;
+  }
 
   const base = answerText.slice(0, match.index);
   const optionsBlock = (match[1] ?? "").trimEnd();
   if (base.endsWith(`\n\n${optionsBlock}`)) return base;
 
   const parsedOptions = optionsBlock.split("\n").map(parseShownOptionLine);
-  if (!replyAlreadyAsksWhichAccount(base, parsedOptions)) {
+  const staleTrailing = TRAILING_CORE_OPTION_LIST.exec(base);
+  const baseAsks = replyAlreadyAsksWhichAccount(base, parsedOptions);
+  if (!baseAsks && !staleTrailing) {
     return answerText;
   }
 
   const question = await tx.sokoBotAccountQuestion.findFirst({
     where: { turnId, answeredTurnId: null, shownAt: { not: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, optionIds: true },
+    select: QUESTION_DEDUPE_SELECT,
   });
   if (question) {
     const live = await liveOptions(tx, question.optionIds);
@@ -309,32 +556,37 @@ export async function deduplicateAccountQuestionInAnswer(
         handle: option.externalHandle?.replace(/^@/, "") ?? null,
         projectName: option.project.name.trim() || null,
       }));
-      const positioned = live.map((option, idx) => ({
-        option,
-        index: optionMentionIndex(base, liveParsed[idx]!, liveParsed),
-      }));
-      if (positioned.every((item) => item.index >= 0)) {
-        const orderedIds = [...positioned]
-          .sort(
-            (a, b) => a.index - b.index || a.option.number - b.option.number,
-          )
-          .map((item) => item.option.id);
-        if (orderedIds.some((id, idx) => id !== question.optionIds[idx])) {
-          await tx.sokoBotAccountQuestion.update({
-            where: { id: question.id },
-            data: { optionIds: orderedIds },
-          });
+      if (baseAsks) {
+        const order = displayedOptionOrder(base, liveParsed);
+        if (order) {
+          const orderedIds = order.map((idx) => live[idx]!.id);
+          if (orderedIds.some((id, idx) => id !== question.optionIds[idx])) {
+            await tx.sokoBotAccountQuestion.update({
+              where: { id: question.id },
+              data: { optionIds: orderedIds },
+            });
+          }
+          return base;
         }
-        return base;
       }
-      return `${base}\n\n${optionsBlock}`;
+      if (staleTrailing) {
+        const cleanBase = base.slice(0, staleTrailing.index);
+        return replyAlreadyAsksWhichAccount(cleanBase, liveParsed)
+          ? `${cleanBase}\n\n${optionsBlock}`
+          : `${cleanBase}\n\n${ACCOUNT_QUESTION_HEADING}\n${optionsBlock}`;
+      }
+      return baseAsks ? `${base}\n\n${optionsBlock}` : answerText;
     }
   }
 
-  const allParsedNamed =
-    parsedOptions.length >= 2 &&
-    parsedOptions.every(
-      (option) => optionMentionIndex(base, option, parsedOptions) >= 0,
-    );
-  return allParsedNamed ? base : `${base}\n\n${optionsBlock}`;
+  if (baseAsks && displayedOptionOrder(base, parsedOptions)) {
+    return base;
+  }
+  if (staleTrailing) {
+    const cleanBase = base.slice(0, staleTrailing.index);
+    return replyAlreadyAsksWhichAccount(cleanBase, parsedOptions)
+      ? `${cleanBase}\n\n${optionsBlock}`
+      : `${cleanBase}\n\n${ACCOUNT_QUESTION_HEADING}\n${optionsBlock}`;
+  }
+  return baseAsks ? `${base}\n\n${optionsBlock}` : answerText;
 }
