@@ -8863,6 +8863,7 @@ export type BrandBrain = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     } | null;
     /**
      * When the essentials were last saved.
@@ -9275,6 +9276,7 @@ export type BrandBrainRequest = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     };
 };
 
@@ -15953,6 +15955,7 @@ export type CmoOverview = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     } | null;
     brandBrainUpdatedAt: Date | null;
     brandBrainConfirmedAt: Date | null;
@@ -101254,6 +101257,142 @@ export type FinalizeCmoSocialConnectionForProjectResponses = {
 };
 
 export type FinalizeCmoSocialConnectionForProjectResponse = FinalizeCmoSocialConnectionForProjectResponses[keyof FinalizeCmoSocialConnectionForProjectResponses];
+
+export type DisconnectCmoSocialConnectionForProjectData = {
+    body?: never;
+    path: {
+        projectId: string;
+        connectionId: string;
+    };
+    query?: never;
+    url: '/cmo/projects/{projectId}/social-connections/{connectionId}';
+};
+
+export type DisconnectCmoSocialConnectionForProjectErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Cuso or social connection not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unprocessable Entity
+     */
+    422: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Internal Server Error
+     */
+    500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DisconnectCmoSocialConnectionForProjectError = DisconnectCmoSocialConnectionForProjectErrors[keyof DisconnectCmoSocialConnectionForProjectErrors];
+
+export type DisconnectCmoSocialConnectionForProjectResponses = {
+    /**
+     * Project social connection disconnected
+     */
+    200: {
+        data: DisconnectProjectSocialConnectionResponse;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DisconnectCmoSocialConnectionForProjectResponse = DisconnectCmoSocialConnectionForProjectResponses[keyof DisconnectCmoSocialConnectionForProjectResponses];
 
 export type GetSokoBotsByIdApiKeysData = {
     body?: never;

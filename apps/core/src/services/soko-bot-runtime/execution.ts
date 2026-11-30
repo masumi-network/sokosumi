@@ -733,6 +733,21 @@ export async function executeTool(
           operationKey,
         );
         mediaSpendRequest = checked.authoritySpend;
+        const resolvedProjectId = checked.input?.projectId;
+        if (
+          resolvedProjectId &&
+          input.input &&
+          typeof input.input === "object" &&
+          !Array.isArray(input.input)
+        ) {
+          input = {
+            ...input,
+            input: {
+              ...input.input,
+              projectId: resolvedProjectId,
+            },
+          };
+        }
       } else if (input.capability === "generate_video") {
         const checked = await runtime.checkVideoRequest(
           authorized,

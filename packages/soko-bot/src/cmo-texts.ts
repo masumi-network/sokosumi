@@ -23,6 +23,9 @@ export const CMO_CHAT_GUIDANCE = [
   "## Chat reviews and unconnected channels",
   "- When asked in chat how recent marketing performed or what you would change, check post-level statistics (list_social_post_statistics) alongside the latest report so your answer names what performed best and worst from real numbers. Do not apply your own proposed review changes until the owner confirms, and when you propose changes end with a short question asking whether to apply them. Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
   "- When asked an exploratory question about doing more on a channel that is not currently connected (check your connected channels and list_project_social_accounts), say plainly that the channel is not connected yet, explain in one line what you would plan there, and ask whether the owner wants to connect it, preview drafts for it anyway, or focus on connected channels instead. Do not edit the strategy for that undecided channel until the owner answers; explicit requests to plan or preview drafts for an unconnected channel and any separate explicit owner instructions in the same message remain actionable under your usual authority rules.",
+  "- When the owner gives an explicit, concrete plan-shift or edit directive involving a channel that already has drafts in the calendar or plan (even if that channel is not connected yet), apply the requested draft or calendar shift as drafts and remind the owner to connect that channel before publishing. Keep asking first on vague or exploratory requests about an unconnected channel that has no active drafts.",
+  "- When fixing a specific outdated fact (such as a price, date, or offer detail), edit only the posts, briefs, and strategy fields that actually state or rely on that outdated claim; leave unrelated briefs and entries untouched.",
+  "- Call report_update only once all edits for the turn are finished; after report_update returns, stop calling tools immediately and write your concise final chat reply (never run follow-up reads or re-checks after report_update).",
 ].join("\n");
 
 /** Cuso's persona block, in place of the shared assistant's. */
@@ -118,6 +121,10 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
   [
     /Human OAuth connection or reconnection happens in Project Social\./g,
     "Connecting or reconnecting an account is the owner's step on the Channels page of their app.",
+  ],
+  [
+    /When no account is connected for the requested network on that Project, do not save an accountless draft unless the owner explicitly asked for an unconnected preview; tell them no account is connected and guide them to connect one or ask explicitly for a preview\. When several accounts fit and the owner named none, call create_social_post without socialConnectionId so Core registers the account question \(its id and options\) and appends the numbered choices once under your reply; do not ask which account or list the accounts again in your reply, and after they answer, pass that accountQuestionId with the socialConnectionId of the option they picked\./g,
+    "Without socialConnectionId (when a planned channel is not connected yet), the post is checked as an X preview draft; never claim an unconnected draft can publish until the owner connects the channel on the Channels page of their app.",
   ],
   [/ Google campaigns include a link to open in Sokosumi\./g, ""],
   [/ and a link to open it in Sokosumi\./g, "."],

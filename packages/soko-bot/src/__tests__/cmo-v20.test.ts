@@ -9,8 +9,10 @@ import {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
+  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
   cmoTurnSkills,
 } from "../versions/cmo-v20-skills.js";
 import {
@@ -61,6 +63,21 @@ describe("cmo-v20", () => {
       expect(CMO_SHORTS_WRITING_GUIDE).toContain(`  - ${format}: `);
     // A launch needs the owner's real date, which Cuso cannot check yet.
     expect(CMO_SHORTS_WRITING_GUIDE).not.toContain("launch");
+    // Frozen cmo-v20 keeps the historical short-video guide unchanged.
+    expect(CMO_SHORTS_WRITING_GUIDE).toContain("and every kind is used");
+    expect(cmoShortsWritingGuide(v20.skills)).toBe(CMO_SHORTS_WRITING_GUIDE);
+    // Live cmo-v23+ gets the revised short-video guide without mutating cmo-v20.
+    const v23 = getSokoBotVersion("cmo-v23");
+    expect(cmoShortsWritingGuide(v23.skills)).toBe(
+      CMO_V23_SHORTS_WRITING_GUIDE,
+    );
+    expect(CMO_V23_SHORTS_WRITING_GUIDE).not.toContain(
+      "and every kind is used",
+    );
+    expect(CMO_V23_SHORTS_WRITING_GUIDE).toContain(
+      "never force website tours onto restaurants, venues or physical shops",
+    );
+    expect(CMO_V23_SHORTS_WRITING_GUIDE).toContain("40 to 70 character title");
   });
 
   it("reports on SEO in plain words and hands technical fixes to whoever builds the site", () => {

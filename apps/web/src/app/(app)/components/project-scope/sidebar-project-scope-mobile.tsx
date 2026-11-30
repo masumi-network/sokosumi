@@ -51,6 +51,8 @@ const CHIP_LOOK = {
     wrap: "",
     chip: "h-11 max-w-[40vw]",
     mark: "",
+    // Phones show only the mark; the sr-only label still names the chip.
+    name: "max-sm:hidden",
     chevron: "size-3.5",
     clear: "size-11",
   },
@@ -58,6 +60,7 @@ const CHIP_LOOK = {
     wrap: "bg-muted -mx-1 h-10 flex-1 items-center rounded-full",
     chip: "h-10 flex-1 justify-start gap-1 rounded-full has-[>svg]:ps-2 has-[>svg]:pe-1",
     mark: "[&>*]:size-4 [&_[data-slot=avatar-fallback]]:text-2xs",
+    name: "",
     chevron: "size-3",
     clear: "size-10 rounded-full",
   },
@@ -126,7 +129,7 @@ export function SidebarScopeMobileChip() {
                   visible text, and an aria-label that skips it fails WCAG
                   2.5.3. The whole label is read out; the name shows. */}
               <span className="sr-only">{label}</span>
-              <span aria-hidden className="min-w-0 truncate">
+              <span aria-hidden className={cn("min-w-0 truncate", look.name)}>
                 {name}
               </span>
               {closed ? <ScopeClosedBadge /> : null}

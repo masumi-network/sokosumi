@@ -29,12 +29,20 @@ export interface SokoBotVersion {
    */
   strongModel?: string;
   /**
-   * CMO only (R11-C): run direct owner/member CHAT turns on `strongModel`
-   * instead of waiting for Jev to classify them as complex. Routines, presets,
-   * background runs, assistant hops, and non-CMO versions stay unchanged.
+   * Run direct owner/member CHAT turns on `strongModel` instead of waiting for
+   * Jev to classify them as complex (supported on both Soko Bot and CMO
+   * versions that define `strongModel`). Routines, presets, background runs,
+   * teammates on personal bots, and assistant hops stay unchanged.
    * Omitted on all live versions until measured.
    */
   strongOwnerChat?: true;
+  /**
+   * CMO only: run month post copywriting (`write_month_pieces`) and
+   * month-review rewrite runs on `strongModel` (e.g. `openai/gpt-6.2-sol`)
+   * at `reasoningEffort: "medium"`. Omitted on all frozen shipped versions
+   * until opted in on a new version.
+   */
+  strongPostWriter?: true;
   systemPrompt: string;
   skills: readonly string[];
   /**

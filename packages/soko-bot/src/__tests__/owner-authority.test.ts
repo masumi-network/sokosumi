@@ -696,4 +696,71 @@ describe("bindScheduleStopRule and evaluateScheduleStopRule", () => {
       }),
     ).toEqual({ allowed: true });
   });
+
+  it("validates and monotonically propagates issuedAt and unapprovedInstructionEdit across narrowing and stopRule binding", () => {
+    const issuedAt = "2026-11-29T10:00:00.000Z";
+    const stamped = ownerAuthority({
+      scheduleId: SCHED_ID,
+      issuedAt,
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: SCHED_ID,
+        maxRuns: 4,
+      },
+    });
+    expect(parseOwnerAuthority(stamped)?.issuedAt).toBe(issuedAt);
+    expect(
+      parseOwnerAuthority({ ...stamped, issuedAt: "not-a-timestamp" }),
+    ).toBeNull();
+    const invalidFlag: Record<string, unknown> = {
+      ...stamped,
+      unapprovedInstructionEdit: false,
+    };
+    expect(parseOwnerAuthority(invalidFlag)).toBeNull();
+
+    // Downgrading after an unapproved non-owner instruction edit clamps to
+    // read_only + none, stamps unapprovedInstructionEdit: true, and preserves
+    // both issuedAt and the bound maxRuns stopRule.
+    const downgraded = narrowOwnerAuthority(stamped, {
+      scheduleId: SCHED_ID,
+      scope: "read_only",
+      socialMode: "none",
+      keepStopRule: true,
+      unapprovedInstructionEdit: true,
+    });
+    expect(downgraded).toMatchObject({
+      origin: "owner_chat",
+      ownerUserId: OWNER_ID,
+      scope: "read_only",
+      socialMode: "none",
+      issuedAt,
+      unapprovedInstructionEdit: true,
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: SCHED_ID,
+        maxRuns: 4,
+      },
+    });
+
+    // Subsequent narrowing or stop-rule rebinding cannot clear unapprovedInstructionEdit
+    // or erase issuedAt.
+    const narrowedAgain = narrowOwnerAuthority(downgraded, {
+      keepStopRule: true,
+    });
+    expect(narrowedAgain.unapprovedInstructionEdit).toBe(true);
+    expect(narrowedAgain.issuedAt).toBe(issuedAt);
+
+    const reboundStopRule = bindScheduleStopRule(downgraded, {
+      scheduleId: SCHED_ID,
+      stopRule: { mode: "ends_after_runs", maxRuns: 6 },
+      edit: DIRECT_CHAT_EDIT,
+    });
+    expect(reboundStopRule.unapprovedInstructionEdit).toBe(true);
+    expect(reboundStopRule.issuedAt).toBe(issuedAt);
+    expect(reboundStopRule.stopRule).toEqual({
+      mode: "ends_after_runs",
+      scheduleId: SCHED_ID,
+      maxRuns: 6,
+    });
+  });
 });

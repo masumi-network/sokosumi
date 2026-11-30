@@ -23,6 +23,25 @@ body:has(.ob) .site-header {
   line-height: 1.125rem;
 }
 
+body:has(.cookie-panel) .ob {
+  min-height: 0;
+}
+
+/* Keep Step 1 URL input and Start reading completely clear above the cookie bar. */
+body:has(.cookie-panel) .ob-main:has(> .ob-hire) {
+  padding-top: 8px;
+  padding-bottom: 16px;
+}
+
+body:has(.cookie-panel) .ob-hire {
+  gap: 12px;
+}
+
+body:has(.cookie-panel) .ob-hire .ob-stage {
+  height: 220px;
+  margin: 0;
+}
+
 /* ── Header: logo, four step markers, the site ── */
 .ob-top {
   position: sticky;
@@ -465,7 +484,7 @@ body:has(.ob) .site-header {
 /* The step's action, always in reach at the bottom of the screen. */
 .ob-bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--cookie-bar-h, 0px);
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -945,8 +964,12 @@ body:has(.ob) .site-header {
   line-height: 1rem;
 }
 
-/* The source is one tap away, in the row's sheet. */
-.ob-tile > .ob-tile-source {
+.ob-tile:has(.ob-tile-pending) .ob-tile-go {
+  grid-row: 1 / span 4;
+}
+
+/* The source is one tap away, in the row's sheet; a pending fix stays visible. */
+.ob-tile > .ob-tile-source:not(.ob-tile-pending) {
   display: none;
 }
 
@@ -954,6 +977,11 @@ body:has(.ob) .site-header {
   color: var(--muted);
   font-size: 0.6875rem;
   line-height: 0.875rem;
+}
+
+.ob-tile-pending {
+  color: var(--foreground);
+  font-weight: 600;
 }
 
 /* Side panel: a sheet that rises from the bottom of the screen. */
@@ -2342,10 +2370,6 @@ body:has(.ob) .site-header {
     gap: 6px;
     padding-top: 12px;
   }
-
-  .ob-checkout .ob-plan-extra {
-    padding-top: 6px;
-  }
 }
 
 /* Under the plan's name: outlined, ink on the top plan; the room is kept on
@@ -2371,20 +2395,6 @@ body:has(.ob) .site-header {
   border-color: var(--strip);
   background: var(--strip);
   color: var(--strip-foreground);
-}
-
-/* What only the top plan adds, under a hairline, with a check. */
-.ob-plan-extra {
-  display: flex;
-  gap: 6px;
-  align-items: flex-start;
-  padding-top: 8px;
-  border-top: 1px solid currentColor;
-}
-
-.ob-plan-extra svg {
-  flex: none;
-  margin-top: 1px;
 }
 
 .ob-plan-option .ob-value {
@@ -2565,6 +2575,10 @@ body:has(.ob) .site-header {
     height: 250px;
   }
 
+  body:has(.cookie-panel) .ob-hire .ob-stage {
+    height: 164px;
+  }
+
   .ob-tilt {
     font-size: 0.875rem;
   }
@@ -2684,7 +2698,7 @@ body:has(.ob) .site-header {
 
   .ob-start {
     position: sticky;
-    bottom: 0;
+    bottom: var(--cookie-bar-h, 0px);
     z-index: 2;
     max-width: none;
     width: calc(100% + 32px);
@@ -2720,7 +2734,7 @@ body:has(.ob) .site-header {
   color: var(--background);
 }
 
-/* Brand: the promise, with the site beside it on wide screens. */
+/* Brand: the promise above the Brand Brain rows. */
 .ob-hero-row {
   display: grid;
   gap: 12px;
@@ -2728,26 +2742,6 @@ body:has(.ob) .site-header {
 
 .ob-promise .ob-statement {
   margin: 0;
-}
-
-.ob-sitecard {
-  display: grid;
-  gap: 12px;
-  padding: 20px;
-}
-
-/* The site is a glance, not the screen: the rows below are the work. */
-.ob-sitecard .bm-show {
-  width: 100%;
-  max-width: 420px;
-  margin: 0 auto;
-}
-
-.ob-sitecard h2 {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.25rem;
-  font-weight: 600;
 }
 
 .ob-promise > .business-mark {
