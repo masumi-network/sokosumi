@@ -43,8 +43,10 @@ import {
   cmoSpreadPoints,
   cmoStrategyRules,
   cmoTopVolumeProblems,
+  cmoTouchedEntryIds,
   cmoWeekGaps,
   cmoWithOwnerPace,
+  filterRebalancedRejectedTerms,
   funnelStageProblems,
   goesOutOn,
   mixProblems,
@@ -368,6 +370,281 @@ describe("cmoPlanProblemsSince", () => {
         six,
       ).join("\n"),
     ).toMatch(formats);
+  });
+
+  it("ignores untouched pre-existing missing claims/stories/stages/hedged titles on mid-month patches while catching newly added or regressed entries", () => {
+    const before = plan({
+      calendar: [
+        {
+          ...entry("legacy-ad", "google_ads", "search"),
+          date: "2026-11-16",
+          title: "Compare details for teams",
+        },
+        {
+          ...entry("legacy-li", "linkedin", "text"),
+          date: "2026-12-01",
+          approach: "social-proof",
+          title: "Launch note",
+        },
+        {
+          ...entry("good-x", "x", "post"),
+          date: "2026-12-03",
+          title: "Clear claim post",
+          claim: "Direct sync saves two hours a week",
+          stage: "action",
+        },
+      ],
+    });
+    const opts = {
+      claims: true,
+      channelFit: true,
+      stageSpread: true,
+      weekly: true,
+    };
+
+    // Fixing legacy-li's claim/story/stage changes the missing counts & IDs;
+    // untouched legacy-ad must NOT block the mid-month patch.
+    const patchedClean = plan({
+      calendar: [
+        before.calendar[0]!,
+        {
+          ...before.calendar[1]!,
+          claim: "First customer cut onboarding in half",
+          story: "A 12-person ops team switched in one afternoon.",
+          stage: "interest",
+        },
+        before.calendar[2]!,
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(patchedClean, before, opts).filter((problem) =>
+        /have no claim|have no story|have no stage|check details|no piece serves|calendar covers/.test(
+          problem,
+        ),
+      ),
+    ).toEqual([]);
+
+    // Adding a brand-new entry missing claim/stage/story with a hedged title
+    // MUST still report ONLY the new entry (never naming untouched legacy-ad).
+    const patchedNewBad = plan({
+      calendar: [
+        ...patchedClean.calendar,
+        {
+          ...entry("new-bad", "x", "post"),
+          date: "2026-12-05",
+          approach: "social-proof",
+          title: "Check details on our product page",
+        },
+      ],
+    });
+    const newBadProblems = cmoPlanProblemsSince(patchedNewBad, before, opts);
+    expect(newBadProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).not.toContain("legacy-ad");
+    expect(newBadProblems.join("\n")).toContain(
+      "1 calendar entries have no stage (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).toContain(
+      "1 LinkedIn or social-proof pieces have no story (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).toContain(
+      '1 calendar titles only tell people to check details ("Check details on our product page")',
+    );
+
+    // Clearing an existing claim or stage on a previously valid entry MUST fail.
+    const regressed = plan({
+      calendar: [
+        before.calendar[0]!,
+        before.calendar[1]!,
+        {
+          ...before.calendar[2]!,
+          claim: undefined,
+          stage: undefined,
+        },
+      ],
+    });
+    const regressedProblems = cmoPlanProblemsSince(regressed, before, opts);
+    expect(regressedProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (good-x)",
+    );
+    expect(regressedProblems.join("\n")).toContain(
+      "1 calendar entries have no stage (good-x)",
+    );
+
+    // fresh: true keeps full strict checks on all entries & week coverage.
+    const freshProblems = cmoPlanProblemsSince(patchedClean, before, {
+      ...opts,
+      fresh: true,
+    });
+    expect(freshProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (legacy-ad)",
+    );
+    expect(freshProblems.join("\n")).toContain("calendar covers ");
+  });
+
+  it("ignores pre-existing missing AIDA stages on mid-month patches (even when shadowed by untagged entries or partially filled) while catching newly emptied stages", () => {
+    const opts = { channelFit: true, stageSpread: true, claims: true };
+    // Before has untagged entry + only action tagged -> awareness, interest, desire all missing.
+    const before = plan({
+      calendar: [
+        {
+          ...entry("u1", "x", "post"),
+          date: "2026-12-01",
+          claim: "Claim u1",
+        },
+        {
+          ...entry("a1", "linkedin", "post"),
+          date: "2026-12-02",
+          stage: "action",
+          claim: "Claim a1",
+        },
+      ],
+    });
+
+    // Patch tags u1 as interest -> untagged drops to 0 and empty stages narrow
+    // to "awareness or desire", which were ALREADY missing in before.
+    const filledInterest = plan({
+      calendar: [
+        { ...before.calendar[0]!, stage: "interest" },
+        before.calendar[1]!,
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(filledInterest, before, opts).filter((problem) =>
+        /no piece serves|have no stage/.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Patch rewrites the only action piece to interest -> newly empties action!
+    const emptiedAction = plan({
+      calendar: [
+        { ...before.calendar[0]!, stage: "interest" },
+        { ...before.calendar[1]!, stage: "interest" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(emptiedAction, before, opts).filter((problem) =>
+        /no piece serves/.test(problem),
+      ),
+    ).toEqual([
+      "no piece serves action; give every step pieces across the networks.",
+    ]);
+  });
+
+  it("ignores pre-existing single-stage networks, picture ratios, cadence shortfalls, and untouched shared titles on mid-month patches", () => {
+    const channels = [
+      { channel: "x", cadence: "3 a day", role: "main" as const },
+      { channel: "linkedin", cadence: "2 a day", role: "main" as const },
+    ];
+    const before = plan({
+      channels,
+      calendar: [
+        ...Array.from({ length: 8 }, (_, index) => ({
+          ...entry(`x${index}`, "x", "post"),
+          date: `2026-11-${String(2 + index * 3).padStart(2, "0")}`,
+          title: index < 3 ? "Repeated title" : `Unique X title ${index}`,
+          claim: `Unique X claim ${index}`,
+          stage: "awareness" as const,
+        })),
+        {
+          ...entry("li1", "linkedin", "post"),
+          date: "2026-11-28",
+          title: "LinkedIn note",
+          claim: "LinkedIn claim",
+          stage: "action" as const,
+        },
+      ],
+    });
+    const opts = {
+      weekly: true,
+      channelFit: true,
+      stageSpread: true,
+      claims: true,
+    };
+
+    // Patch edits x2 (fixing one of 3 repeated titles, leaving untouched x0 & x1)
+    // and adds 1 more X text post (all 9 X posts still awareness, picture share still 0/9).
+    const patched = plan({
+      channels,
+      calendar: [
+        ...before.calendar.map((item) =>
+          item.id === "x2"
+            ? { ...item, title: "Distinct updated title" }
+            : item,
+        ),
+        {
+          ...entry("x8", "x", "post"),
+          date: "2026-11-29",
+          title: "Fresh X angle",
+          claim: "Fresh X claim",
+          stage: "awareness" as const,
+        },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(patched, before, opts).filter((problem) =>
+        /serve awareness|posts with a picture|calendar pieces, but its cadence|share a title|no piece serves/.test(
+          problem,
+        ),
+      ),
+    ).toEqual([]);
+    expect([...cmoTouchedEntryIds(patched, before)].sort()).toEqual([
+      "x2",
+      "x8",
+    ]);
+  });
+
+  it("scopes cmoNewNetworkProblems and cmoSideChannelFit to changes when earlier is given", async () => {
+    const brain: BrandBrain = {
+      summary: "Ops platform",
+      voice: { tone: "Direct", do: [], dont: [], examples: [] },
+      audience: ["Ops leads"],
+      products: ["OpsApp"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+    };
+    const before = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "1 a day",
+          role: "side",
+          buyer: "Ops leads",
+          why: "Reach ops leads",
+        },
+      ],
+      calendar: [entry("x1", "x", "post")],
+    });
+    expect(cmoNewNetworkProblems(before, brain, [], before)).toEqual([]);
+    const withAdded = plan({
+      channels: [
+        ...before.channels,
+        {
+          channel: "tiktok",
+          cadence: "1 a day",
+          role: "side",
+          buyer: "Ops leads",
+          why: "Short product demos",
+        },
+      ],
+      calendar: before.calendar,
+    });
+    expect(cmoNewNetworkProblems(withAdded, brain, [], before)).toEqual([
+      'the Brand Brain shows no profile on tiktok; start its why with "New:" and say the owner opens the account.',
+    ]);
+
+    jev.answer = async () => {
+      throw new Error("should not call Jev for untouched side channel");
+    };
+    await expect(cmoSideChannelFit(before, before)).resolves.toEqual({
+      problems: [],
+      costUsd: 0,
+    });
   });
 });
 
@@ -742,6 +1019,116 @@ describe("the funnel strategy", () => {
       costUsd: 0,
     });
     expect(jev.input).toBeUndefined();
+    // A patch that leaves a side channel's titles untouched skips re-checking it.
+    jev.input = undefined;
+    expect(await cmoSideChannelFit(strategy, strategy)).toEqual({
+      problems: [],
+      costUsd: 0,
+    });
+    expect(jev.input).toBeUndefined();
+    // A patch that changes a side channel's title still checks it.
+    const edited = plan({
+      channels: strategy.channels,
+      calendar: [
+        { ...entry("l1", "linkedin", "post"), title: "New off-target dish" },
+        { ...entry("i1", "instagram", "image"), title: "Our tartare" },
+      ],
+    });
+    const editedFit = await cmoSideChannelFit(edited, strategy);
+    expect(editedFit.problems).toHaveLength(1);
+    const readInput = () => jev.input;
+    expect(JSON.stringify(readInput()?.state)).toContain("New off-target dish");
+  });
+
+  it("handles budget constraints, curly apostrophes, mixed phrases, and comma-split negations when filtering rebalanced terms", () => {
+    expect(
+      filterRebalancedRejectedTerms(
+        "Shift effort from Facebook to Instagram without increasing the budget.",
+        ["facebook"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Shift from Facebook to Instagram. We don\u2019t use Facebook at all.",
+        ["facebook"],
+      ),
+    ).toEqual(["facebook"]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Don't change our budget, just put more into X instead of LinkedIn.",
+        ["LinkedIn"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Put more effort into X instead of LinkedIn, and stop offering free audits.",
+        ["LinkedIn", "free linkedin audits"],
+      ),
+    ).toEqual(["free linkedin audits"]);
+  });
+
+  it("flags skipping the final week of a full four-week calendar unless the owner explicitly requested skipping a week", () => {
+    const before = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 1 },
+      calendar: ["02", "09", "16", "23"].map((day) => ({
+        ...entry(`w${day}`, "x", "post"),
+        date: `2026-11-${day}`,
+      })),
+    });
+    const after = {
+      ...before,
+      calendar: before.calendar.map((post, index) =>
+        index === 3 ? { ...post, status: "skipped" as const } : post,
+      ),
+    };
+    expect(
+      cmoPlanProblemsSince(after, before, { weekly: true }).some((problem) =>
+        problem.startsWith("calendar covers "),
+      ),
+    ).toBe(true);
+    expect(
+      cmoPlanProblemsSince(after, before, {
+        weekly: true,
+        ownerRequestedSkip: true,
+      }).some((problem) => problem.startsWith("calendar covers ")),
+    ).toBe(false);
+  });
+
+  it("reviews edited existing-id titles and contentLanguage switches in cmoCalendarLanguage", async () => {
+    const before = plan({
+      contentLanguage: "English",
+      calendar: [
+        { ...entry("kept", "x", "post"), title: "Opening the studio" },
+      ],
+    });
+    const editedTitle = {
+      ...before,
+      calendar: before.calendar.map((post) => ({
+        ...post,
+        title: "Das Studio öffnet",
+      })),
+    };
+    const readInput = () => jev.input;
+    jev.input = undefined;
+    jev.answer = async () => ({
+      answers: new Map([
+        ["inContentLanguage", { type: "boolean", probability: 0.05 }],
+      ]),
+      costUsd: 0,
+    });
+    const titleChecked = await cmoCalendarLanguage(editedTitle, before);
+    expect(titleChecked.problems).toHaveLength(1);
+    expect(readInput()?.state).toMatchObject({ titles: ["Das Studio öffnet"] });
+
+    // Switching contentLanguage also reviews unchanged titles against the new language.
+    jev.input = undefined;
+    const languageSwitched = { ...before, contentLanguage: "German" };
+    const langChecked = await cmoCalendarLanguage(languageSwitched, before);
+    expect(langChecked.problems).toHaveLength(1);
+    expect(readInput()?.state).toMatchObject({
+      contentLanguage: "German",
+      titles: ["Opening the studio"],
+    });
   });
 
   it("asks Jev whether new calendar titles are in the posts' language", async () => {
@@ -2201,6 +2588,80 @@ describe("a pace or cadence only the owner lowers", () => {
       "calendar has about 4 pieces a week; the all_in pace says 43. Match them.",
     ]);
   });
+
+  it("does not loop on pre-existing partial week-count or pace shortfalls during mid-month edits", () => {
+    const partialBefore = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 5 },
+      calendar: [
+        { ...entry("p1", "x", "post"), date: "2026-11-04" },
+        { ...entry("p2", "x", "post"), date: "2026-11-06" },
+      ],
+    });
+    const partialAfter = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 5 },
+      calendar: [
+        { ...entry("p1", "x", "post"), date: "2026-11-04" },
+        { ...entry("p2", "x", "post"), date: "2026-11-11" },
+      ],
+    });
+    const editedShortfall = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 5 },
+      calendar: [
+        { ...entry("p1", "x", "post"), date: "2026-11-04", status: "skipped" },
+        { ...entry("p2", "x", "post"), date: "2026-11-11" },
+      ],
+    });
+    const weekOrPace = (
+      after: MarketingStrategyPlan,
+      before: MarketingStrategyPlan,
+      fresh = false,
+    ) =>
+      cmoPlanProblemsSince(after, before, { weekly: true, fresh }).filter(
+        (problem) =>
+          problem.startsWith("calendar covers ") ||
+          problem.includes("pace says"),
+      );
+
+    expect(weekOrPace(partialAfter, partialBefore)).toEqual([]);
+    expect(weekOrPace(editedShortfall, partialBefore)).toEqual([]);
+    // Fresh strategy turns still require full four-week coverage and pace match.
+    expect(weekOrPace(partialAfter, partialBefore, true)).toHaveLength(2);
+
+    // Shrinking a full four-week calendar down to two weeks still flags.
+    const fullFourWeeks = plan({
+      pace: { level: "steady", why: "Steady", perWeek: 1 },
+      calendar: [
+        { ...entry("w1", "x", "post"), date: "2026-11-02" },
+        { ...entry("w2", "x", "post"), date: "2026-11-09" },
+        { ...entry("w3", "x", "post"), date: "2026-11-16" },
+        { ...entry("w4", "x", "post"), date: "2026-11-23" },
+      ],
+    });
+    expect(
+      weekOrPace(
+        {
+          ...fullFourWeeks,
+          calendar: fullFourWeeks.calendar.slice(0, 2),
+        },
+        fullFourWeeks,
+      ),
+    ).toEqual([
+      "calendar covers 2 of four weeks; add each later week with part patch (new ids). The month's counts are checked once all four are in.",
+    ]);
+
+    // Raising pace.perWeek on a partial plan still checks against the new target.
+    expect(
+      weekOrPace(
+        {
+          ...partialAfter,
+          pace: { level: "steady", why: "More posts", perWeek: 8 },
+        },
+        partialBefore,
+      ),
+    ).toEqual([
+      "calendar has about 1 pieces a week; the steady pace says 8. Match them.",
+    ]);
+  });
 });
 
 // cmo-v8: NMKR's month (2026-11-20) made one point in most posts, in other
@@ -2482,6 +2943,51 @@ describe("an owner's correction", () => {
     await expect(
       cmoRejectedTerms("turn-down", "No caps.", null, ask as never),
     ).resolves.toEqual({ terms: [], costUsd: 0 });
+  });
+
+  it("ignores channel or topic rebalancing phrasing instead of rejecting the deprioritized channel", async () => {
+    expect(
+      filterRebalancedRejectedTerms(
+        "Let's put more effort into X instead of LinkedIn this month.",
+        ["linkedin"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Shift effort from Facebook to Instagram, and lean more into YouTube rather than email.",
+        ["facebook", "email"],
+      ),
+    ).toEqual([]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "Do less on LinkedIn and more on X, and stop mentioning our old free tier.",
+        ["linkedin", "old free tier"],
+      ),
+    ).toEqual(["old free tier"]);
+    expect(
+      filterRebalancedRejectedTerms(
+        "We don't sell ballcaps and stop posting on Facebook.",
+        ["ballcaps", "facebook"],
+      ),
+    ).toEqual(["ballcaps", "facebook"]);
+
+    const ask = vi.fn(async () => ({
+      output: { rejected: ["LinkedIn", "old free tier"] },
+      costUsd: 0.000_2,
+    }));
+    await expect(
+      cmoRejectedTerms(
+        "turn-rebalance-mixed",
+        "Put more into X instead of LinkedIn, and we don't offer the old free tier anymore.",
+        null,
+        ask as never,
+      ),
+    ).resolves.toEqual({ terms: ["old free tier"], costUsd: 0.000_2 });
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        system: expect.stringContaining("rebalancing"),
+      }),
+    );
   });
 });
 

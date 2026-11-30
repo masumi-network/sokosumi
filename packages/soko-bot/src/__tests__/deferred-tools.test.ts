@@ -68,6 +68,9 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
     );
     expect(sokoSplit.core.length).toBeLessThanOrEqual(30);
     expect(sokoSplit.core).toContain("send_message");
+    expect(sokoSplit.core).toContain("create_table");
+    expect(sokoSplit.core).toContain("write_table_rows");
+    expect(sokoSplit.core).toContain("generate_image");
     expect(sokoSplit.core).not.toContain("post_chat");
     expect(sokoSplit.deferred.length).toBeGreaterThan(100);
 
@@ -76,7 +79,11 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
       v34,
       applyVersionCapabilities(v34, SOKO_BOT_CAPABILITIES),
     );
+    expect(v34Split.core.length).toBeLessThanOrEqual(30);
     expect(v34Split.core).toContain("post_chat");
+    expect(v34Split.core).toContain("create_table");
+    expect(v34Split.core).toContain("write_table_rows");
+    expect(v34Split.core).toContain("generate_image");
     expect(v34Split.core).not.toContain("send_message");
 
     const cmo = {
@@ -111,6 +118,7 @@ describe("deferred long-tail tools (E17 / R7-B)", () => {
     expect(section).toContain("# Deferred tools");
     expect(section).toContain("find_tool");
     expect(section).toContain("call_tool");
+    expect(section).toMatch(/rather than falling back to plain chat text/i);
     expect(section.indexOf("- create_newsletter_issue:")).toBeLessThan(
       section.indexOf("- save_brand_brain:"),
     );

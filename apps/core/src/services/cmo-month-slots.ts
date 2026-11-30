@@ -42,6 +42,249 @@ export interface CmoMonthSlot {
   seed?: string;
 }
 
+/** One distinct industry angle from the deep research pool, ready to spread across the month. */
+export interface CmoIndustryAngleSeed {
+  id: string;
+  seed: string;
+  bucket?: string;
+  pillars?: readonly string[];
+}
+
+/** Approaches whose posts draw fresh industry angles rather than product/offer copy. */
+export const CMO_INDUSTRY_APPROACHES: ReadonlySet<Approach> = new Set([
+  "educational",
+  "thought-leadership",
+  "problem-solution",
+  "research-led",
+  "community-led",
+  "people-led",
+  "entertainment",
+]);
+
+const SEED_STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "that",
+  "this",
+  "from",
+  "into",
+  "over",
+  "more",
+  "most",
+  "than",
+  "your",
+  "their",
+  "they",
+  "have",
+  "are",
+  "was",
+  "will",
+  "can",
+  "about",
+  "und",
+  "der",
+  "die",
+  "das",
+  "mit",
+  "fur",
+  "von",
+  "auf",
+]);
+
+function seedTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  const normalized = text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{Diacritic}/gu, "");
+  for (const match of normalized.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const token = match[0];
+    if (token.length >= 3 && !SEED_STOP_WORDS.has(token)) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+function seedTokenSimilarity(
+  a: ReadonlySet<string>,
+  b: ReadonlySet<string>,
+): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let shared = 0;
+  for (const token of a) {
+    if (b.has(token)) shared += 1;
+  }
+  return shared / (a.size + b.size - shared);
+}
+
+/** Extracts research item id (`i42`) from a formatted seed or calendar brief. */
+export function cmoSeedItemId(text: string | undefined): string | null {
+  if (!text) return null;
+  const leading = /^\s*(i\d+)\b/.exec(text);
+  if (leading) return leading[1]!;
+  const cited = /\b(i\d+)\b/.exec(text);
+  return cited ? cited[1]! : null;
+}
+
+/**
+ * Stateful distributor that spreads unique industry angles across Days 1-28
+ * with global-first uniqueness, per-channel deduplication, same-week avoidance,
+ * bucket rotation, and recent-angle semantic deduplication.
+ */
+export function createCmoIndustrySeedDistributor(
+  pool: readonly CmoIndustryAngleSeed[],
+  start: string,
+  existing: readonly Pick<
+    CmoCalendarEntry,
+    "channel" | "date" | "brief" | "status"
+  >[] = [],
+) {
+  const indexed = pool.map((item, order) => ({
+    item,
+    order,
+    tokens: seedTokens(item.seed),
+    pillarSet: new Set(
+      (item.pillars ?? []).map((name) => name.trim().toLowerCase()),
+    ),
+  }));
+  const monthCount = new Map<string, number>();
+  const channelCount = new Map<string, Map<string, number>>();
+  const channelWeekUsed = new Map<string, Set<string>>();
+  const channelLastBucket = new Map<string, string>();
+  const channelBucketCount = new Map<string, Map<string, number>>();
+  const channelRecentTokens = new Map<string, ReadonlySet<string>[]>();
+
+  const record = (
+    channel: string,
+    date: string,
+    itemId: string,
+    bucket?: string,
+    tokens?: ReadonlySet<string>,
+  ) => {
+    const net = channel.toLowerCase();
+    monthCount.set(itemId, (monthCount.get(itemId) ?? 0) + 1);
+    const perChannel = channelCount.get(net) ?? new Map<string, number>();
+    perChannel.set(itemId, (perChannel.get(itemId) ?? 0) + 1);
+    channelCount.set(net, perChannel);
+    const week = Math.floor(dayIndex(start, date) / 7);
+    const weekKey = `${net}:${week}`;
+    const inWeek = channelWeekUsed.get(weekKey) ?? new Set<string>();
+    inWeek.add(itemId);
+    channelWeekUsed.set(weekKey, inWeek);
+    if (bucket) {
+      channelLastBucket.set(net, bucket);
+      const buckets = channelBucketCount.get(net) ?? new Map<string, number>();
+      buckets.set(bucket, (buckets.get(bucket) ?? 0) + 1);
+      channelBucketCount.set(net, buckets);
+    }
+    if (tokens) {
+      const recent = channelRecentTokens.get(net) ?? [];
+      recent.push(tokens);
+      if (recent.length > 4) recent.shift();
+      channelRecentTokens.set(net, recent);
+    }
+  };
+
+  for (const entry of existing) {
+    if (entry.status === "skipped") continue;
+    const id = cmoSeedItemId(entry.brief);
+    if (!id) continue;
+    const match = indexed.find((candidate) => candidate.item.id === id);
+    record(entry.channel, entry.date, id, match?.item.bucket, match?.tokens);
+  }
+
+  return {
+    pick(input: {
+      channel: string;
+      date: string;
+      pillar: string;
+      excludeIds?: ReadonlySet<string>;
+    }): CmoIndustryAngleSeed | null {
+      if (indexed.length === 0) return null;
+      const net = input.channel.toLowerCase();
+      const pillarKey = input.pillar.trim().toLowerCase();
+      const week = Math.floor(dayIndex(start, input.date) / 7);
+      const inWeek = channelWeekUsed.get(`${net}:${week}`);
+      const perChannel = channelCount.get(net);
+      const lastBucket = channelLastBucket.get(net);
+      const perChannelBuckets = channelBucketCount.get(net);
+      const recentTokens = channelRecentTokens.get(net) ?? [];
+
+      const candidates =
+        input.excludeIds && input.excludeIds.size > 0
+          ? indexed.filter(
+              (candidate) => !input.excludeIds!.has(candidate.item.id),
+            )
+          : indexed;
+      const active = candidates.length > 0 ? candidates : indexed;
+
+      let best = active[0]!;
+      let bestScore: number[] | null = null;
+
+      for (const candidate of active) {
+        const usedMonth = monthCount.get(candidate.item.id) ?? 0;
+        const usedChannel = perChannel?.get(candidate.item.id) ?? 0;
+        const sameWeek = inWeek?.has(candidate.item.id) ? 1 : 0;
+        const pillarMiss = candidate.pillarSet.has(pillarKey) ? 0 : 1;
+        const sameBucket =
+          lastBucket && candidate.item.bucket === lastBucket ? 1 : 0;
+        const bucketUsesOnChannel = candidate.item.bucket
+          ? (perChannelBuckets?.get(candidate.item.bucket) ?? 0)
+          : 0;
+        const semanticClash = recentTokens.some(
+          (prev) => seedTokenSimilarity(prev, candidate.tokens) >= 0.45,
+        )
+          ? 1
+          : 0;
+
+        // Tier 0: globally unused + matches pillar; Tier 1: globally unused;
+        // Tier 2: unused on this channel + matches pillar; Tier 3: unused on channel;
+        // Tier 4: reuse with lowest global & channel count, avoiding same-week repeats.
+        const tier =
+          usedMonth === 0 && pillarMiss === 0
+            ? 0
+            : usedMonth === 0
+              ? 1
+              : usedChannel === 0 && pillarMiss === 0
+                ? 2
+                : usedChannel === 0
+                  ? 3
+                  : 4;
+
+        const score = [
+          tier,
+          sameWeek,
+          usedMonth,
+          usedChannel,
+          semanticClash,
+          sameBucket,
+          bucketUsesOnChannel,
+          pillarMiss,
+          candidate.order,
+        ];
+        if (!bestScore || compareTuple(score, bestScore) < 0) {
+          bestScore = score;
+          best = candidate;
+        }
+      }
+
+      record(net, input.date, best.item.id, best.item.bucket, best.tokens);
+      return best.item;
+    },
+  };
+}
+
+function compareTuple(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < a.length; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 /** A month is four weeks: what a plan's rates are counted over. */
 export const CMO_MONTH_DAYS = 28;
 /**
@@ -1059,6 +1302,12 @@ export function cmoPlanMonthSlots(input: {
   start: string;
   /** Material per pillar, handed out in turn: research items, then facts. */
   seeds?: ReadonlyMap<string, readonly string[]>;
+  /**
+   * Deep month-wide industry pool: when present, every industry-focused post
+   * receives a distinct angle across Days 1-28 with per-channel, bucket, and
+   * semantic deduplication instead of modulo-recycling pillar seeds.
+   */
+  industryPool?: readonly CmoIndustryAngleSeed[];
   /** Proof for social-proof posts, in turn. */
   proof?: readonly string[];
 }): CmoMonthSlot[] {
@@ -1135,6 +1384,10 @@ export function cmoPlanMonthSlots(input: {
     ]);
   const slots: CmoMonthSlot[] = [];
   const seedTurn = new Map<string, number>();
+  const industryDistributor =
+    input.industryPool && input.industryPool.length > 0
+      ? createCmoIndustrySeedDistributor(input.industryPool, input.start, live)
+      : null;
   let proofTurn = 0;
   for (const [network, own] of byNetwork) {
     const ordered = own.toSorted(
@@ -1190,6 +1443,15 @@ export function cmoPlanMonthSlots(input: {
       if (approach === "social-proof" && input.proof?.length) {
         seed = input.proof[proofTurn % input.proof.length];
         proofTurn += 1;
+      } else if (industryDistributor) {
+        if (CMO_INDUSTRY_APPROACHES.has(approach)) {
+          seed =
+            industryDistributor.pick({
+              channel: network,
+              date: position.date,
+              pillar,
+            })?.seed ?? undefined;
+        }
       } else if (pillarSeeds.length > 0) {
         const turn = seedTurn.get(pillar) ?? 0;
         seed = pillarSeeds[turn % pillarSeeds.length];

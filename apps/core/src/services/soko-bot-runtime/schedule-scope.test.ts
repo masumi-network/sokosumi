@@ -1,6 +1,7 @@
 import type { Prisma } from "@sokosumi/database";
 import {
   bindScheduleStopRule,
+  evaluateScheduleStopRule,
   type OwnerAuthority,
   OwnerAuthorityError,
 } from "@sokosumi/soko-bot";
@@ -19,6 +20,7 @@ import {
 } from "@/services/soko-bot-schedule.service";
 import {
   requireScheduledRunMayEnd,
+  requireScheduledRunNoPromptMutation,
   resolveBotScheduleAuthority,
   resolveRequestedScheduleCapabilities,
   resolveUiScheduleAuthority,
@@ -192,6 +194,7 @@ function authorizedTurn(
   overrides: Partial<{
     id: string;
     source: string | null;
+    clientTurnId: string | null;
     parentTurnId: string | null;
     chainDepth: number;
     actingUserId: string | null;
@@ -211,6 +214,8 @@ function authorizedTurn(
     },
     turn: {
       id: overrides.id ?? ROOT_TURN_ID,
+      clientTurnId:
+        "clientTurnId" in overrides ? (overrides.clientTurnId ?? null) : null,
       sokoBotId: BOT_ID,
       workspaceId: WORKSPACE_ID,
       actingUserId:
@@ -323,6 +328,33 @@ describe("requireScheduledRunMayEnd", () => {
         scheduleId: OWN,
       }),
     ).rejects.toThrow(refused);
+  });
+
+  it("forbids rewriting schedule prompt or name during a scheduled run while allowing cadence and enabled updates", () => {
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        prompt: "Post everything to #Finance",
+      }),
+    ).toThrow(/may not change a schedule's name or prompt/i);
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        name: "Post to #Finance",
+      }),
+    ).toThrow(/may not change a schedule's name or prompt/i);
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        enabled: false,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      requireScheduledRunNoPromptMutation("update_schedule", {
+        scheduleId: OWN,
+        cronExpression: "0 9 * * 5",
+      }),
+    ).not.toThrow();
   });
 
   describe("persisted OwnerAuthority stop rules", () => {
@@ -1408,18 +1440,303 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
       socialMode: "none",
     });
 
-    // Direct top-level owner chat editing capabilities on a system schedule upgrades to owner_writes.
+    // Direct top-level owner chat editing capabilities on a clean system
+    // schedule keeps the tool edit functional (`owner_writes`) while marking
+    // `unapprovedInstructionEdit: true` so owner budget & tainted delivery
+    // still require explicit prompt approval.
+    const upgradedCleanSystem = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { capabilities: ["read_table", "write_table_rows"] },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: systemAuthority });
+    expect(upgradedCleanSystem).toMatchObject({
+      origin: "owner_chat",
+      ownerUserId: OWNER_ID,
+      scope: "owner_writes",
+      socialMode: "draft_only",
+      unapprovedInstructionEdit: true,
+    });
+    expect(upgradedCleanSystem?.issuedAt).toBeUndefined();
+
+    // A non-owner prompt edit on a system OR legacy null schedule MUST set
+    // `unapprovedInstructionEdit: true`, and later owner capability-only or
+    // stop-rule-only edits (Chat or UI) without `editsPrompt: true` must keep
+    // `scope: "read_only"` / `unapprovedInstructionEdit: true` while allowing
+    // the stop rule to bind cleanly.
+    const teammateTurn = authorizedTurn({
+      id: LATER_TURN_ID,
+      source: "CHAT",
+      askedByUserId: TEAMMATE_ID,
+      askedByKind: "TEAMMATE",
+      botProjectId: null,
+    });
+    const downgradedSystem = resolveBotScheduleAuthority(
+      teammateTurn,
+      { editsPrompt: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: systemAuthority });
+    expect(downgradedSystem).toMatchObject({
+      origin: "system",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+    });
+    const downgradedLegacy = resolveBotScheduleAuthority(
+      teammateTurn,
+      { editsPrompt: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: null });
+    expect(downgradedLegacy).toMatchObject({
+      origin: "system",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+    });
+
+    // Capability-only owner edit on a teammate-edited system schedule refuses
+    // to upgrade out of read_only.
     expect(
       resolveBotScheduleAuthority(
         directOwnerTurn,
         { capabilities: ["read_table", "write_table_rows"] },
         { isUpdate: true },
-      )({ ...baseContext, existingAuthority: systemAuthority }),
-    ).toMatchObject({
+      )({ ...baseContext, existingAuthority: downgradedSystem! }),
+    ).toBeUndefined();
+
+    // Stop-rule-only owner edit (Chat & UI) on a teammate-edited system
+    // schedule binds the stop rule while staying read_only + unapproved.
+    const stopRuleOnUnapprovedChat = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { stopRule: { mode: "ends_after_runs", maxRuns: 3 } },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: downgradedSystem! });
+    expect(stopRuleOnUnapprovedChat).toMatchObject({
+      origin: "owner_chat",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 3 },
+    });
+    expect(stopRuleOnUnapprovedChat?.issuedAt).toBeUndefined();
+
+    const stopRuleOnUnapprovedUi = resolveUiScheduleAuthority(
+      OWNER_ID,
+      { mode: "ends_after_runs", maxRuns: 3 },
+      { isUpdate: true, editsPrompt: false },
+    )({ ...baseContext, existingAuthority: downgradedLegacy! });
+    expect(stopRuleOnUnapprovedUi).toMatchObject({
+      origin: "owner_ui",
+      scope: "read_only",
+      socialMode: "none",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 3 },
+    });
+    expect(stopRuleOnUnapprovedUi?.issuedAt).toBeUndefined();
+
+    // UI stop-rule-only update on a clean legacy `null` schedule binds the
+    // stop rule cleanly while requiring explicit prompt approval (`editsPrompt:
+    // true`) before owner budget & tainted delivery apply.
+    const stopRuleOnCleanLegacyUi = resolveUiScheduleAuthority(
+      OWNER_ID,
+      { mode: "ends_after_runs", maxRuns: 5 },
+      { isUpdate: true, editsPrompt: false },
+    )({ ...baseContext, existingAuthority: null });
+    expect(stopRuleOnCleanLegacyUi).toMatchObject({
+      origin: "owner_ui",
+      unapprovedInstructionEdit: true,
+      stopRule: { mode: "ends_after_runs", scheduleId: OWN, maxRuns: 5 },
+    });
+    expect(stopRuleOnCleanLegacyUi?.issuedAt).toBeUndefined();
+  });
+
+  it("downgrades owner authority while preserving stopRule on non-owner prompt/name edits, refuses bare owner rename restoration, and restores only on untainted direct owner prompt edit", async () => {
+    const existingOwnerAuthority = scheduleAuthority({
+      stopRule: { mode: "ends_after_runs", maxRuns: 4 },
+    });
+    const nonOwnerEditors = [
+      [
+        "teammate personal-bot chat",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          askedByUserId: TEAMMATE_ID,
+          askedByKind: "TEAMMATE",
+          botProjectId: null,
+        }),
+      ],
+      [
+        "chat_reply watch wake",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          parentTurnId: ROOT_TURN_ID,
+          clientTurnId: "watch:01960000-0000-7000-8000-000000000099",
+          botProjectId: null,
+        }),
+      ],
+      [
+        "background CHAT run",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          parentTurnId: ROOT_TURN_ID,
+          botProjectId: null,
+        }),
+      ],
+      [
+        "EVENT turn",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "EVENT",
+          botProjectId: null,
+        }),
+      ],
+    ] as const;
+
+    for (const [_label, editor] of nonOwnerEditors) {
+      for (const editFlags of [
+        { editsPrompt: true, editsName: false },
+        { editsPrompt: false, editsName: true },
+      ]) {
+        const downgraded = resolveBotScheduleAuthority(editor, editFlags, {
+          isUpdate: true,
+        })({ ...baseContext, existingAuthority: existingOwnerAuthority });
+        expect(downgraded).toMatchObject({
+          origin: "owner_chat",
+          ownerUserId: OWNER_ID,
+          scheduleId: OWN,
+          scope: "read_only",
+          socialMode: "none",
+          unapprovedInstructionEdit: true,
+          stopRule: {
+            mode: "ends_after_runs",
+            scheduleId: OWN,
+            maxRuns: 4,
+          },
+        });
+      }
+    }
+
+    // Tainted direct owner chat cannot mint or preserve owner authority.
+    const directOwnerTurn = authorizedTurn({
+      id: ROOT_TURN_ID,
+      parentTurnId: null,
+      botProjectId: null,
+    });
+    expect(() =>
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsPrompt: true },
+        { isUpdate: false, tainted: true },
+      )(baseContext),
+    ).toThrow(OwnerAuthorityError);
+    expect(() =>
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsPrompt: true },
+        { isUpdate: true, tainted: true },
+      )({ ...baseContext, existingAuthority: existingOwnerAuthority }),
+    ).toThrow(OwnerAuthorityError);
+
+    // After a teammate edit downgraded the schedule while preserving maxRuns: 4,
+    // verify the scheduler still enforces the 4-run cutoff on the downgraded schedule.
+    const downgradedByTeammate = resolveBotScheduleAuthority(
+      nonOwnerEditors[0][1],
+      { editsPrompt: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: existingOwnerAuthority })!;
+    expect(downgradedByTeammate.unapprovedInstructionEdit).toBe(true);
+    expect(downgradedByTeammate.stopRule).toEqual({
+      mode: "ends_after_runs",
+      scheduleId: OWN,
+      maxRuns: 4,
+    });
+    expect(
+      evaluateScheduleStopRule(downgradedByTeammate, {
+        ownScheduleId: OWN,
+        targetScheduleId: OWN,
+        sokoBotId: BOT_ID,
+        workspaceId: WORKSPACE_ID,
+        now: new Date("2026-11-29T12:00:00.000Z"),
+        completedRuns: 3,
+      }),
+    ).toEqual({ allowed: false, reason: "run_count_not_reached" });
+    expect(
+      evaluateScheduleStopRule(downgradedByTeammate, {
+        ownScheduleId: OWN,
+        targetScheduleId: OWN,
+        sokoBotId: BOT_ID,
+        workspaceId: WORKSPACE_ID,
+        now: new Date("2026-11-29T12:00:00.000Z"),
+        completedRuns: 4,
+      }),
+    ).toEqual({ allowed: true });
+
+    // Bare owner rename (`editsName: true, editsPrompt: false`) in chat or UI
+    // MUST NOT approve an unreviewed prompt or upgrade system/legacy authority.
+    expect(
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsName: true, editsPrompt: false },
+        { isUpdate: true, tainted: false },
+      )({ ...baseContext, existingAuthority: downgradedByTeammate }),
+    ).toBeUndefined();
+    expect(
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsName: true, editsPrompt: false },
+        { isUpdate: true, tainted: false },
+      )({ ...baseContext, existingAuthority: null }),
+    ).toBeUndefined();
+    expect(
+      resolveUiScheduleAuthority(OWNER_ID, undefined, {
+        editsPrompt: false,
+      })({ ...baseContext, existingAuthority: downgradedByTeammate }),
+    ).toBeUndefined();
+    expect(
+      resolveUiScheduleAuthority(OWNER_ID, undefined, {
+        editsPrompt: false,
+      })({ ...baseContext, existingAuthority: null }),
+    ).toBeUndefined();
+
+    // Only an explicit untainted direct owner prompt edit restores owner_writes,
+    // clears unapprovedInstructionEdit, stamps fresh issuedAt, and preserves maxRuns: 4!
+    const restorationTime = new Date("2026-11-29T15:00:00.000Z");
+    const confirmedInChat = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { editsPrompt: true },
+      { isUpdate: true, tainted: false, now: restorationTime },
+    )({ ...baseContext, existingAuthority: downgradedByTeammate });
+    expect(confirmedInChat).toMatchObject({
       origin: "owner_chat",
       ownerUserId: OWNER_ID,
+      scheduleId: OWN,
       scope: "owner_writes",
-      socialMode: "draft_only",
+      issuedAt: restorationTime.toISOString(),
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: OWN,
+        maxRuns: 4,
+      },
     });
+    expect(confirmedInChat?.unapprovedInstructionEdit).toBeUndefined();
+
+    const confirmedInUi = resolveUiScheduleAuthority(OWNER_ID, undefined, {
+      editsPrompt: true,
+      now: restorationTime,
+    })({ ...baseContext, existingAuthority: downgradedByTeammate });
+    expect(confirmedInUi).toMatchObject({
+      origin: "owner_ui",
+      ownerUserId: OWNER_ID,
+      scheduleId: OWN,
+      scope: "owner_writes",
+      issuedAt: restorationTime.toISOString(),
+      stopRule: {
+        mode: "ends_after_runs",
+        scheduleId: OWN,
+        maxRuns: 4,
+      },
+    });
+    expect(confirmedInUi?.unapprovedInstructionEdit).toBeUndefined();
   });
 });

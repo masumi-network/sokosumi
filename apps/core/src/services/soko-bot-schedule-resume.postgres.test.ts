@@ -402,7 +402,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
         }),
       ).toBe(0);
       await expectNoCharges(fixture);
-      if (measured) expect(measured.count).toBe(21);
+      if (measured) expect(measured.count).toBe(24);
     },
   );
 
@@ -465,7 +465,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       expect(start).toHaveBeenCalledWith(
         expect.objectContaining({ network: "mainnet" }),
       );
-      expect(count).toBe(onSplitLayout ? 21 : network === null ? 183 : 182);
+      expect(count).toBe(onSplitLayout ? 24 : network === null ? 185 : 184);
       expect(result).toMatchObject({
         claimed: 1,
         ...(onSplitLayout ? { failed: 1 } : { deferred: 1 }),
@@ -516,7 +516,7 @@ describe.skipIf(!enabled)("detached schedules on PostgreSQL", () => {
       } else await fund(fixture);
 
       const { count } = await capture(() => retry(service, fixture));
-      expect(count).toBe(onSplitLayout ? 24 : 117);
+      expect(count).toBe(onSplitLayout ? 24 : 116);
       expect(
         await prisma.sokoBotAdminAction.findMany({
           where: { sokoBotId: fixture.bot.id },

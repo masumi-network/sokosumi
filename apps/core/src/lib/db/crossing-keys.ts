@@ -18,7 +18,7 @@ type DeleteFlow =
 
 type CrossingKey<Child, Parent> = readonly [
   child: Child,
-  column: string,
+  columns: readonly [string, ...string[]],
   parent: Parent,
   onDelete: ReferentialAction,
   onUpdate: ReferentialAction,
@@ -26,19 +26,31 @@ type CrossingKey<Child, Parent> = readonly [
   owners: readonly DeleteFlow[],
 ];
 
-// Each parent key is its table's "id". An empty owner list means no Core
-// flow deletes the parent (Coworker).
+// Each parent key is its table's "id", followed by the child's further
+// columns under the same names: task_event_charge's key matches (id, network),
+// the event's id and its Network tag (ticket 54). The owners are the Core
+// deletion flows that delete the parent and do the key's work themselves as
+// well (ticket 26). An empty list means none does: no Core flow deletes a
+// Coworker, and task_event_charge's two actions are the database's alone.
 export const NETWORK_TO_SHARED_KEYS = [
-  ["Transaction", "userId", "user", "Cascade", "Cascade", true, ["user"]],
-  ["credit_bucket", "userId", "user", "Cascade", "Cascade", true, ["user"]],
-  ["UserAgentRating", "userId", "user", "Cascade", "Cascade", false, ["user"]],
-  ["coworker_usage", "userId", "user", "Cascade", "Cascade", false, ["user"]],
-  ["soko_bot_usage", "userId", "user", "Cascade", "Cascade", true, ["user"]],
-  ["Job", "ownerId", "user", "SetNull", "Cascade", true, ["user"]],
-  ["Job", "creatorUserId", "user", "SetNull", "Cascade", true, ["user"]],
+  ["Transaction", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
+  ["credit_bucket", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
+  [
+    "UserAgentRating",
+    ["userId"],
+    "user",
+    "Cascade",
+    "Cascade",
+    false,
+    ["user"],
+  ],
+  ["coworker_usage", ["userId"], "user", "Cascade", "Cascade", false, ["user"]],
+  ["soko_bot_usage", ["userId"], "user", "Cascade", "Cascade", true, ["user"]],
+  ["Job", ["ownerId"], "user", "SetNull", "Cascade", true, ["user"]],
+  ["Job", ["creatorUserId"], "user", "SetNull", "Cascade", true, ["user"]],
   [
     "credit_bucket",
-    "organizationId",
+    ["organizationId"],
     "organization",
     "Cascade",
     "Cascade",
@@ -47,7 +59,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Transaction",
-    "organizationId",
+    ["organizationId"],
     "organization",
     "SetNull",
     "Cascade",
@@ -56,7 +68,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Job",
-    "organizationId",
+    ["organizationId"],
     "organization",
     "SetNull",
     "Cascade",
@@ -65,7 +77,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "coworker_usage",
-    "organizationId",
+    ["organizationId"],
     "organization",
     "SetNull",
     "Cascade",
@@ -74,7 +86,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "soko_bot_usage",
-    "organizationId",
+    ["organizationId"],
     "organization",
     "SetNull",
     "Cascade",
@@ -83,7 +95,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Job",
-    "workspaceId",
+    ["workspaceId"],
     "workspace",
     "Restrict",
     "Cascade",
@@ -92,7 +104,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "credit_bucket",
-    "projectId",
+    ["projectId"],
     "project",
     "Cascade",
     "Cascade",
@@ -101,7 +113,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Job",
-    "projectId",
+    ["projectId"],
     "project",
     "SetNull",
     "Cascade",
@@ -110,7 +122,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Job",
-    "taskId",
+    ["taskId"],
     "task",
     "SetNull",
     "Cascade",
@@ -119,7 +131,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "task_x402_payment",
-    "taskId",
+    ["taskId"],
     "task",
     "Restrict",
     "Cascade",
@@ -128,7 +140,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "task_payment_claim",
-    "taskEventId",
+    ["taskEventId"],
     "taskEvent",
     "SetNull",
     "Cascade",
@@ -137,7 +149,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "task_x402_payment",
-    "taskEventId",
+    ["taskEventId"],
     "taskEvent",
     "SetNull",
     "Cascade",
@@ -146,7 +158,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "Job",
-    "creatorSokoBotId",
+    ["creatorSokoBotId"],
     "soko_bot",
     "Restrict",
     "Cascade",
@@ -161,7 +173,7 @@ export const NETWORK_TO_SHARED_KEYS = [
   ],
   [
     "soko_bot_usage",
-    "sokoBotId",
+    ["sokoBotId"],
     "soko_bot",
     "Cascade",
     "Cascade",
@@ -174,14 +186,31 @@ export const NETWORK_TO_SHARED_KEYS = [
       "failed CMO hire",
     ],
   ],
-  ["Job", "creatorCoworkerId", "coworker", "Restrict", "Cascade", true, []],
-  ["coworker_usage", "coworkerId", "coworker", "Cascade", "Cascade", false, []],
+  ["Job", ["creatorCoworkerId"], "coworker", "Restrict", "Cascade", true, []],
+  [
+    "coworker_usage",
+    ["coworkerId"],
+    "coworker",
+    "Cascade",
+    "Cascade",
+    false,
+    [],
+  ],
+  [
+    "task_event_charge",
+    ["taskEventId", "network"],
+    "taskEvent",
+    "Cascade",
+    "NoAction",
+    false,
+    [],
+  ],
 ] as const satisfies readonly CrossingKey<NetworkTableName, SharedTableName>[];
 
 export const SHARED_TO_NETWORK_KEYS = [
   [
     "taskEvent",
-    "transactionId",
+    ["transactionId"],
     "Transaction",
     "SetNull",
     "Cascade",
@@ -191,7 +220,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "soko_bot_delegation",
-    "jobId",
+    ["jobId"],
     "Job",
     "SetNull",
     "Cascade",
@@ -201,7 +230,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "soko_bot_schedule",
-    "jobId",
+    ["jobId"],
     "Job",
     "Cascade",
     "Cascade",
@@ -211,7 +240,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "competitor_check",
-    "transactionId",
+    ["transactionId"],
     "Transaction",
     "SetNull",
     "Cascade",
@@ -221,7 +250,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "project_image_job",
-    "transactionId",
+    ["transactionId"],
     "Transaction",
     "SetNull",
     "Cascade",
@@ -231,7 +260,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "project_image_job",
-    "refundTransactionId",
+    ["refundTransactionId"],
     "Transaction",
     "SetNull",
     "Cascade",
@@ -241,7 +270,7 @@ export const SHARED_TO_NETWORK_KEYS = [
   ],
   [
     "seo_audit_chat_turn",
-    "transactionId",
+    ["transactionId"],
     "Transaction",
     "SetNull",
     "Cascade",
@@ -249,7 +278,16 @@ export const SHARED_TO_NETWORK_KEYS = [
     ["user"],
     "mainnet",
   ],
-  ["jobShare", "jobId", "Job", "Cascade", "Cascade", true, ["user"], "mainnet"],
+  [
+    "jobShare",
+    ["jobId"],
+    "Job",
+    "Cascade",
+    "Cascade",
+    true,
+    ["user"],
+    "mainnet",
+  ],
 ] as const satisfies readonly [
   ...CrossingKey<SharedTableName, NetworkTableName>,
   routing: "tagged" | "mainnet",

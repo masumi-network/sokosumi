@@ -3760,6 +3760,31 @@ describe("social posts service", () => {
     expect(socialPostCreateMock).not.toHaveBeenCalled();
   });
 
+  it("rejects a reauthorization_required connection on a draft when requireActiveConnection is true", async () => {
+    socialConnectionFindFirstMock.mockResolvedValue({
+      ...activeConnection,
+      status: "reauthorization_required",
+    });
+    const { createSocialPost } = await loadService();
+
+    await expect(
+      createSocialPost({
+        projectId: PROJECT_ID,
+        workspaceId: WORKSPACE_ID,
+        organizationId: null,
+        userId: USER_ID,
+        sokoBotId: "bot-1",
+        text: "Hello world",
+        socialConnectionId: SOCIAL_CONNECTION_ID,
+        requireActiveConnection: true,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message: "Social connection is not active",
+    });
+    expect(socialPostCreateMock).not.toHaveBeenCalled();
+  });
+
   it("creates a scheduled post through an active connection", async () => {
     socialPostCreateMock.mockResolvedValue(scheduledPost);
     const { createSocialPost } = await loadService();

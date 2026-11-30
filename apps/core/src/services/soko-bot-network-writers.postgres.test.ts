@@ -90,7 +90,7 @@ const mainnetStatements = {
   assign_task: [57, 60],
   update_assigned_task: [55, 58],
   reply_to_task: [54, 57],
-  create_schedule: [57, 57],
+  create_schedule: [60, 60],
 } as const;
 
 async function countMainnetStatements<T>(
