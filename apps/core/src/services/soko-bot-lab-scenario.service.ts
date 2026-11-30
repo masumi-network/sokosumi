@@ -88,6 +88,7 @@ export async function startLabScenarioTurn(
           ).message;
     return reconciled(
       await sokoBotControlPlane.startTurn({
+        network: "mainnet",
         userId: owner.bot.userId,
         workspaceId: owner.workspaceId,
         clientTurnId,
@@ -133,6 +134,7 @@ export async function startLabScenarioTurn(
   if (key && !schedule) throw new Error(`Missing system schedule: ${key}`);
   return reconciled(
     await sokoBotControlPlane.startTurn({
+      network: "mainnet",
       userId: owner.bot.userId,
       workspaceId: owner.workspaceId,
       clientTurnId,

@@ -17,6 +17,7 @@ import { generateText, Output } from "ai";
 import { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { rethrowAiGatewayFailure } from "@/lib/ai-gateway-budget";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { isEvalCusoProject } from "@/lib/evals/eval-guard";
 import {
@@ -745,7 +746,12 @@ async function paysForLevel(
   tx: Prisma.TransactionClient,
 ): Promise<boolean> {
   if (await isEvalCusoProject(projectId)) return true;
-  const paid = await cmoPaidFor(projectId, now, tx);
+  const paid = await cmoPaidFor(
+    projectId,
+    now,
+    createNetworkScope("mainnet"),
+    tx,
+  );
   if (!paid.subscribed && !paid.testerCreditsLeft) return false;
   return (
     cmoVolumeLevelForTier(paid.testerCreditsLeft ? null : paid.tier) === level
@@ -798,6 +804,9 @@ async function saveWrite(input: {
 }): Promise<void> {
   await prisma.$transaction(
     async (tx) => {
+      // Lock the Project row before the strategy row, matching
+      // approveMarketingStrategy's lock order to prevent deadlocks.
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.cuso.projectId}::uuid FOR UPDATE`;
       const locked = await lockedPlan(tx, input.versionId);
       const writer = locked?.plan.monthWriter;
       if (!locked || !writer) return;

@@ -1,20 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NetworkScope } from "@/lib/db/network-scope";
 
 const {
   buildActionResponseMock,
   claimsActionMock,
+  claimsActionBySentenceMock,
   turnUpdate,
   turnFind,
   toolCallFind,
   runtimeEventFind,
+  runtimeEventFindMany,
   eventTransaction,
+  strategyFind,
 } = vi.hoisted(() => ({
+  strategyFind: vi.fn(),
   buildActionResponseMock: vi.fn(),
   claimsActionMock: vi.fn(),
+  claimsActionBySentenceMock: vi.fn(),
   turnUpdate: vi.fn(),
   turnFind: vi.fn(),
   toolCallFind: vi.fn(),
   runtimeEventFind: vi.fn(),
+  runtimeEventFindMany: vi.fn(),
   eventTransaction: vi.fn(),
 }));
 
@@ -22,11 +29,19 @@ vi.mock("@/lib/db/prisma", () => ({
   default: {
     sokoBotTurn: { update: turnUpdate, findUnique: turnFind },
     sokoBotToolCall: { findMany: toolCallFind },
-    sokoBotRuntimeEvent: { findFirst: runtimeEventFind },
+    sokoBotRuntimeEvent: {
+      findFirst: runtimeEventFind,
+      findMany: runtimeEventFindMany,
+    },
+    marketingStrategy: { findMany: strategyFind },
     $transaction: eventTransaction,
   },
 }));
-vi.mock("./answer-claims", () => ({ claimsAction: claimsActionMock }));
+vi.mock("./answer-claims", () => ({
+  claimsAction: claimsActionMock,
+  claimsActionBySentence: (...args: unknown[]) =>
+    claimsActionBySentenceMock(...args),
+}));
 vi.mock("./action-response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./action-response")>()),
   buildActionResponse: buildActionResponseMock,
@@ -43,6 +58,8 @@ import {
   isOwnerDirected,
   isTaintBlocked,
   offeredCapabilities,
+  PENDING_STRATEGY_LABEL,
+  prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
   runtimeEvent,
@@ -51,7 +68,9 @@ import {
   sokoBotToolCallTimeoutMs,
   stableCapabilities,
   turnRequiresActionProof,
+  turnToolDescriptions,
   WEB_GUIDANCE,
+  webTaintGuidance,
 } from "./turn-loop";
 
 describe("a version with one fixed tool set", () => {
@@ -72,12 +91,24 @@ describe("a version with one fixed tool set", () => {
     const readOnly = {
       grant: { capabilities: ["read_calendar"] },
       turn: { source: "SCHEDULE", chainDepth: 0 },
+      scope: { network: "mainnet" },
     } as never;
     const offered = offeredCapabilities(v24, readOnly, { sandbox: true });
     expect(offered).toContain("create_social_post");
     expect(turnRequiresActionProof(offered)).toBe(true);
     // Before the fixed tool set, the grant alone decided.
     expect(turnRequiresActionProof(["read_calendar"])).toBe(false);
+  });
+
+  it("offers a Preprod turn its grant only, also on a version with skills on demand", () => {
+    const preprod = {
+      grant: { capabilities: ["read_memory", "list_tasks"] },
+      turn: { source: "CHAT", chainDepth: 0 },
+      scope: { network: "preprod" },
+    } as never;
+    const offered = offeredCapabilities(v24, preprod, { sandbox: true });
+    expect(offered).toEqual(["read_memory", "list_tasks"]);
+    expect(turnRequiresActionProof(offered)).toBe(false);
   });
 
   it("offers the sandbox's own tools only when the route grants them", () => {
@@ -92,6 +123,24 @@ describe("a version with one fixed tool set", () => {
     expect(asked).toContain("web_fetch");
   });
 
+  it("offers update_plan without a sandbox only where Core keeps the plan", () => {
+    const owner = {
+      grant: { capabilities: ["update_plan", "bash", "create_task"] },
+      turn: { source: "CHAT", chainDepth: 0 },
+      scope: { network: "mainnet" },
+    } as never;
+    const v37 = getSokoBotVersion("v37");
+    expect(
+      offeredCapabilities(v37, owner, { sandbox: false, web: true }),
+    ).toEqual(["create_task"]);
+    expect(
+      offeredCapabilities({ ...v37, planLoop: true }, owner, {
+        sandbox: false,
+        web: true,
+      }),
+    ).toEqual(["update_plan", "create_task"]);
+  });
+
   it("keys the cache by system prompt and tools, not by turn", () => {
     const key = promptCacheKey("cmo-v24", "system", ["a", "b"], []);
     expect(promptCacheKey("cmo-v24", "system", ["a", "b"], [])).toBe(key);
@@ -100,6 +149,38 @@ describe("a version with one fixed tool set", () => {
       promptCacheKey("cmo-v24", "system", ["a", "b"], ["save_strategy"]),
     ).not.toBe(key);
     expect(key).toMatch(/^cmo-v24:[0-9a-f]{16}$/);
+  });
+
+  it("prepares deferred tools only when version.deferredTools is set and tools are deferred", () => {
+    const v36 = getSokoBotVersion("v36");
+    const offered = [
+      "list_tasks",
+      "send_message",
+      "create_newsletter_issue",
+      "send_email_draft",
+    ] as const;
+    const granted = ["list_tasks", "create_newsletter_issue"] as const;
+
+    // Flag off: null.
+    expect(prepareDeferredTools(v36, offered, granted)).toBeNull();
+
+    // Flag on: splits core/deferred and scopes granted to offered ∩ granted.
+    const flagged = { ...v36, deferredTools: true as const };
+    expect(
+      prepareDeferredTools(flagged, offered, [
+        ...granted,
+        "publish_announcement",
+      ]),
+    ).toEqual({
+      core: ["list_tasks", "send_message"],
+      deferred: ["create_newsletter_issue", "send_email_draft"],
+      granted: ["list_tasks", "create_newsletter_issue"],
+    });
+
+    // Tiny route where every offered capability is already core: stays null.
+    expect(
+      prepareDeferredTools(flagged, ["list_tasks", "send_message"], granted),
+    ).toBeNull();
   });
 
   it("asks OpenAI to keep the prefix as long as the model allows", () => {
@@ -192,9 +273,11 @@ describe("RuntimeEventLog", () => {
 });
 
 const log = { append: vi.fn(), turnId: "turn-1" };
+const preprodScope = { network: "preprod" } as NetworkScope;
 
 function finish(text: string, requiresActionProof: boolean) {
   return finishTurn({
+    scope: preprodScope,
     log: log as never,
     turnId: "turn-1",
     text,
@@ -211,10 +294,13 @@ function completedMessage(): unknown {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  claimsActionMock.mockReset();
+  claimsActionBySentenceMock.mockReset();
   claimsActionMock.mockResolvedValue(false);
   toolCallFind.mockResolvedValue([]);
+  strategyFind.mockResolvedValue([]);
   buildActionResponseMock.mockImplementation(
-    async (_tx, _turnId, text: string) => ({ answerText: text }),
+    async (_scope, _tx, _turnId, text: string) => ({ answerText: text }),
   );
 });
 
@@ -224,16 +310,47 @@ describe("finishTurn", () => {
       '{"kind":"REPORT","message":"Team trials now lead.","question":null,"observationToolCallIds":[]}',
       false,
     );
-    expect(buildActionResponseMock.mock.calls[0][2]).toBe(
+    expect(buildActionResponseMock.mock.calls[0][0]).toBe(preprodScope);
+    expect(buildActionResponseMock.mock.calls[0][3]).toBe(
       "Team trials now lead.",
     );
   });
 
   it("keeps plain prose as the bot's message on a turn that could act", async () => {
     await finish("Here is the draft for your review.", true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       kind: "REPORT",
       message: "Here is the draft for your review.",
+    });
+  });
+
+  it("shows the message of a minimal JSON reply, not the JSON", async () => {
+    const reply =
+      '{"kind":"REPORT","message":"1. Meet the baker.\\n\\n2. Bread."}';
+    await finish(reply, false);
+    expect(buildActionResponseMock.mock.calls[0][3]).toBe(
+      "1. Meet the baker.\n\n2. Bread.",
+    );
+    await finish(reply, true);
+    expect(buildActionResponseMock.mock.calls[1][5]).toEqual({
+      kind: "REPORT",
+      message: "1. Meet the baker.\n\n2. Bread.",
+      question: null,
+      observationToolCallIds: [],
+    });
+  });
+
+  it("still checks a minimal JSON reply's claims against receipts", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValue(true);
+    await finish('{"kind":"REPORT","message":"I created the task."}', true);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
     });
   });
 
@@ -245,7 +362,7 @@ describe("finishTurn", () => {
     );
     claimsActionMock.mockResolvedValue(true);
     await finish("I created the task and assigned it to Hannah.", true);
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: null,
     });
     // Counted, never quoted.
@@ -266,7 +383,7 @@ describe("finishTurn", () => {
       "Your Padierfind project has an X account. I created the schedule. Approve the draft when you are ready?",
       true,
     );
-    const narrative = buildActionResponseMock.mock.calls[0][4];
+    const narrative = buildActionResponseMock.mock.calls[0][5];
     expect(narrative.message).toBe(
       "Your Padierfind project has an X account. Approve the draft when you are ready?",
     );
@@ -289,7 +406,7 @@ describe("finishTurn", () => {
       "I created the schedule. The post has not been drafted, scheduled, or published because the X account needs your approval. Nothing was posted — I drafted it.",
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBe(
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBe(
       "The post has not been drafted, scheduled, or published because the X account needs your approval.",
     );
   });
@@ -311,7 +428,7 @@ describe("finishTurn", () => {
       ].join(" "),
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBe(
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBe(
       "Hannah sent the recording on Monday. The reviewer added two comments to the Task.",
     );
   });
@@ -327,7 +444,7 @@ describe("finishTurn", () => {
       "The review is in. Nothing was posted, drafted 3 options for you. No posts were published, saved the draft instead. It was not drafted or posted yet.",
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBe(
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBe(
       "The review is in. It was not drafted or posted yet.",
     );
   });
@@ -343,25 +460,26 @@ describe("finishTurn", () => {
       "The research is in. No one objected, so I created the schedule. Nothing was posted, I drafted it for you.",
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBe(
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBe(
       "The research is in.",
     );
   });
 
-  it("shows the cut reply as unchecked when the second check cannot run", async () => {
+  it("keeps individually cleared sentences when the final recheck cannot run", async () => {
     expectCoreLogWhys(
       "warn",
       "Cut a Soko Bot reply's claim of an unconfirmed change",
       ["The reply claims a change that no action receipt confirms"],
     );
     claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+    claimsActionBySentenceMock.mockResolvedValueOnce([false, true]);
     await finish(
       "Your Padierfind project has an X account. I created the schedule.",
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
       message: "Your Padierfind project has an X account.",
-      replyCheck: "unchecked",
+      replyCheck: "cut",
     });
   });
 
@@ -376,7 +494,7 @@ describe("finishTurn", () => {
       "I sent the brief to Hannah. No posts have been drafted because the account still needs approval. I created the schedule. I scheduled the post, which needs your approval.",
       true,
     );
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBe(
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBe(
       "No posts have been drafted because the account still needs approval.",
     );
   });
@@ -389,7 +507,213 @@ describe("finishTurn", () => {
     );
     claimsActionMock.mockResolvedValue(true);
     await finish("Hannah is on it now. I created the schedule.", true);
-    expect(buildActionResponseMock.mock.calls[0][4].message).toBeNull();
+    expect(buildActionResponseMock.mock.calls[0][5].message).toBeNull();
+  });
+
+  it("drops only the unsupported scheduling sentence and preserves confirmed draft summary + bullets", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "create_social_post",
+        result: {
+          id: "post-1",
+          status: "NEEDS_APPROVAL",
+          scheduledAt: null,
+        },
+      },
+    ]);
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    claimsActionBySentenceMock.mockResolvedValueOnce([
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+
+    const reply = [
+      "I prepared three X drafts from the one-pager:",
+      "- Draft 1: Typed memory replaces stale notes automatically.",
+      "- Draft 2: Nightly dream runs keep memory clean.",
+      "They are spread across Monday, Wednesday, and Friday next week.",
+      "Approve them in the cards below when ready.",
+    ].join("\n");
+
+    await finish(reply, true);
+
+    expect(claimsActionMock).toHaveBeenNthCalledWith(1, reply, [
+      "Created social post (draft awaiting approval; not scheduled)",
+    ]);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: [
+        "I prepared three X drafts from the one-pager:",
+        "- Draft 1: Typed memory replaces stale notes automatically.",
+        "- Draft 2: Nightly dream runs keep memory clean.",
+        "Approve them in the cards below when ready.",
+      ].join("\n"),
+      replyCheck: "cut",
+    });
+  });
+
+  it("prunes only the unsupported clause from a single mixed sentence", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "create_social_post",
+        result: {
+          id: "post-1",
+          status: "NEEDS_APPROVAL",
+          scheduledAt: null,
+        },
+      },
+    ]);
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    claimsActionBySentenceMock
+      .mockResolvedValueOnce([true])
+      .mockResolvedValueOnce([false, true]);
+
+    await finish(
+      "I drafted three X posts from the one-pager, and scheduled them for Monday, Wednesday, and Friday.",
+      true,
+    );
+
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: "I drafted three X posts from the one-pager.",
+      replyCheck: "cut",
+    });
+  });
+
+  it("withholds an unverified remainder when all sentence checks and the recheck time out", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+    claimsActionBySentenceMock.mockResolvedValueOnce([null, null]);
+    await finish("I created a task. I forwarded the invoice to Finance.", true);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
+  it("does not restore an unchanged reply already rejected as a whole", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true);
+    claimsActionBySentenceMock.mockResolvedValueOnce([null]);
+    await finish("I forwarded the invoice to Finance.", true);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
+  it("does not restore an individually rejected sentence after a recheck outage", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+    claimsActionBySentenceMock.mockResolvedValueOnce([true, true]);
+    await finish("I created a task. I forwarded the invoice to Finance.", true);
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
+  it("keeps only positively cleared sentences when later sentences are unchecked due to budget exhaustion", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(null);
+    claimsActionBySentenceMock.mockResolvedValueOnce([false, true, null]);
+
+    await finish(
+      "The file is ready for review. I scheduled the posts. I forwarded the invoice to Finance.",
+      true,
+    );
+
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: "The file is ready for review.",
+      replyCheck: "cut",
+    });
+  });
+
+  it("falls back to strictly cut deterministic scrub when per-sentence check is unavailable and recheck passes", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    claimsActionBySentenceMock.mockResolvedValueOnce([null, null]);
+
+    await finish(
+      "The file is ready for review. I scheduled the posts for next week.",
+      true,
+    );
+
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: "The file is ready for review.",
+      replyCheck: "cut",
+    });
+  });
+
+  it("still drops a reply when every sentence and clause is an unconfirmed claim", async () => {
+    expectCoreLogWhys(
+      "warn",
+      "Cut a Soko Bot reply's claim of an unconfirmed change",
+      ["The reply claims a change that no action receipt confirms"],
+    );
+    claimsActionMock.mockResolvedValueOnce(true);
+    claimsActionBySentenceMock
+      .mockResolvedValueOnce([true])
+      .mockResolvedValueOnce([true, true]);
+
+    await finish("I created the task, and I assigned it to Hannah.", true);
+
+    expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
+      message: null,
+      replyCheck: "cut",
+    });
+  });
+
+  it("passes planned-time draft state to confirmedChanges when scheduledAt is set", async () => {
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "create_social_post",
+        result: {
+          id: "post-1",
+          status: "NEEDS_APPROVAL",
+          scheduledAt: "2026-12-01T09:00:00.000Z",
+        },
+      },
+    ]);
+    claimsActionMock.mockResolvedValueOnce(false);
+
+    await finish("Created a draft awaiting approval with planned time.", true);
+
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Created a draft awaiting approval with planned time.",
+      ["Created social post (draft awaiting approval; planned time set)"],
+    );
   });
 
   it("lets the message report the changes its receipts confirm", async () => {
@@ -458,6 +782,99 @@ describe("finishTurn", () => {
     );
   });
 
+  it("confirms a chat strategy change only as a version awaiting approval", async () => {
+    // Run 01a2186c: three saves of an unapproved version, no post moved,
+    // and Cuso answered "Done".
+    const v1 = "0196a000-0000-7000-8000-0000000000a1";
+    const v2 = "0196a000-0000-7000-8000-0000000000a2";
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: { written: true, versionId: v2 },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: v2, approved: false },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: v1, approved: true },
+      },
+      {
+        capability: "save_strategy",
+        result: { saved: "strategy", versionId: "not-a-uuid" },
+      },
+    ]);
+    strategyFind.mockResolvedValue([{ id: v2 }]);
+    await finish("Done, the update is in the card below.", true);
+    // Each version once, and never a value Postgres would refuse as a uuid.
+    expect(strategyFind).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: [v2, v1] }, approvedAt: null },
+      }),
+    );
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Done, the update is in the card below.",
+      [PENDING_STRATEGY_LABEL, "Saved marketing strategy"],
+    );
+  });
+
+  it("confirms each post an applied owner's change moved, from Core's receipts", async () => {
+    const moved = 'Moved the linkedin post "Launch" from Fri to Mon';
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          written: true,
+          versionId: "0196a000-0000-7000-8000-0000000000a3",
+          approved: true,
+          postsChanged: [moved, 7],
+        },
+      },
+    ]);
+    await finish("Done: Friday's launch post now goes out Monday.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith(
+      "Done: Friday's launch post now goes out Monday.",
+      ["Saved marketing strategy", moved],
+    );
+  });
+
+  it("recovers omitted write_strategy receipts from cmo.strategy_step.ended when the audit row truncated", async () => {
+    const versionId = "0196a000-0000-7000-8000-0000000000a9";
+    const receipt1 =
+      'Moved the x post "Launch" (post p-1) from Mon, Dec 1, 09:00 AM to Thu, Dec 4, 09:00 AM';
+    const receipt2 =
+      'Moved the linkedin post "Follow-up" (post p-2) from Tue, Dec 2, 09:00 AM to Fri, Dec 5, 09:00 AM';
+    toolCallFind.mockResolvedValue([
+      {
+        capability: "write_strategy",
+        result: {
+          truncated: true,
+          written: true,
+          versionId,
+          approved: true,
+          postsChanged: [receipt1],
+          postsChangedMore: 1,
+        },
+      },
+    ]);
+    runtimeEventFindMany.mockResolvedValueOnce([
+      {
+        data: {
+          state: "saved",
+          versionId,
+          apply: { applied: true, receipts: [receipt1, receipt2], refused: [] },
+        },
+      },
+    ]);
+    await finish("Done: moved both posts.", true);
+    expect(claimsActionMock).toHaveBeenCalledWith("Done: moved both posts.", [
+      "Saved marketing strategy",
+      receipt1,
+      receipt2,
+    ]);
+  });
+
   describe("when the check cannot run", () => {
     beforeEach(() => {
       expectCoreLogWhys(
@@ -470,7 +887,7 @@ describe("finishTurn", () => {
 
     it("shows the reply, never withholds it", async () => {
       await finish("Here is what I found: two X accounts.", true);
-      const narrative = buildActionResponseMock.mock.calls[0][4];
+      const narrative = buildActionResponseMock.mock.calls[0][5];
       expect(narrative.message).toBe("Here is what I found: two X accounts.");
       expect(narrative.replyCheck).toBe("unchecked");
     });
@@ -481,7 +898,7 @@ describe("finishTurn", () => {
         "I created the weekly schedule and drafted three posts.",
         true,
       );
-      expect(buildActionResponseMock.mock.calls[0][4]).toMatchObject({
+      expect(buildActionResponseMock.mock.calls[0][5]).toMatchObject({
         message: null,
         replyCheck: "unchecked",
       });
@@ -499,7 +916,7 @@ describe("finishTurn", () => {
         .join("\n")
         .slice(0, 7_960);
       await finish(body, true);
-      const message = buildActionResponseMock.mock.calls[0][4].message;
+      const message = buildActionResponseMock.mock.calls[0][5].message;
       expect(message).not.toContain("I created the weekly schedule.");
       expect(message).toContain("Week 1: the team is reviewing");
       expect(message.length).toBeLessThanOrEqual(8_000);
@@ -513,7 +930,7 @@ describe("finishTurn", () => {
       toolCalls: [],
     });
     buildActionResponseMock.mockImplementation(
-      async (_tx, _turnId, text: string, _requested, narrative) => ({
+      async (_scope, _tx, _turnId, text: string, _requested, narrative) => ({
         answerText: text,
         narrative,
       }),
@@ -828,5 +1245,62 @@ describe("isOwnerDirected and isTaintBlocked", () => {
       );
       expect(guidance).toContain("editing scheduled social posts are refused");
     }
+    expect(webTaintGuidance("sandbox", false)).toBe(SANDBOX_GUIDANCE);
+    expect(webTaintGuidance("web", false)).toBe(WEB_GUIDANCE);
+    for (const guidance of [
+      webTaintGuidance("sandbox", true),
+      webTaintGuidance("web", true),
+    ]) {
+      expect(guidance).toContain(
+        "publishing a social post immediately (publish_social_post), ad campaigns",
+      );
+      expect(guidance).toContain(
+        "On a direct top-level chat turn from your owner, creating, editing, rescheduling, or cancelling unsent social posts (DRAFT, NEEDS_APPROVAL, or SCHEDULED, never published or publishing posts)",
+      );
+      expect(guidance).toContain(
+        "in background runs, scheduled/cancel/existing-post edits remain refused",
+      );
+    }
+  });
+
+  it("populates autoResultCards tool descriptions only when flagged and preserves planLoop overrides", () => {
+    const v34 = getSokoBotVersion("v34");
+    const v36 = getSokoBotVersion("v36");
+    const capabilities = [
+      "preview_result",
+      "create_social_post",
+      "schedule_social_post",
+      "publish_social_post",
+      "update_plan",
+    ] as const;
+
+    expect(turnToolDescriptions(v34, capabilities)).toEqual({});
+    const v36FlagOff = turnToolDescriptions(v36, capabilities);
+    expect(Object.keys(v36FlagOff)).toEqual(["preview_result"]);
+    expect(v36FlagOff.preview_result).toContain(
+      "Use send_message resultReferences for another authorized chat.",
+    );
+
+    const flagged = turnToolDescriptions(
+      { ...v36, autoResultCards: true, planLoop: true },
+      capabilities,
+    );
+    expect(flagged.preview_result).toContain(
+      "Core attaches result cards automatically from committed write receipts",
+    );
+    expect(flagged.preview_result).toContain(
+      "Use send_message resultReferences",
+    );
+    expect(flagged.create_social_post).toContain(
+      "Core attaches its approval card automatically.",
+    );
+    expect(flagged.create_social_post).not.toContain("call preview_result");
+    expect(flagged.schedule_social_post).toContain(
+      "Core attaches its approval card automatically",
+    );
+    expect(flagged.publish_social_post).toContain(
+      "call preview_result only if you did not create or edit the post this turn",
+    );
+    expect(flagged.update_plan).toContain("request");
   });
 });

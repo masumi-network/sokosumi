@@ -4,6 +4,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
 import type { AuthenticationContext } from "@/middleware/auth";
 import type { WorkspaceVariables } from "@/middleware/workspace";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 
 import mountPostAgentJob from "./post";
@@ -76,6 +77,9 @@ const JOB_PAYLOAD = {
   maxCredits: 5,
 };
 
+/** The request's scope, told apart by identity. */
+const REQUEST_SCOPE = testNetworkScope();
+
 function createApp(authContext: AuthenticationContext = USER_AUTH_CONTEXT) {
   const app = new OpenAPIHonoWithAuth();
 
@@ -83,6 +87,7 @@ function createApp(authContext: AuthenticationContext = USER_AUTH_CONTEXT) {
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
     c.set("workspaceContext", WORKSPACE_CONTEXT);
+    c.set("networkScope", REQUEST_SCOPE);
 
     return await next();
   });
@@ -167,6 +172,10 @@ describe("POST /agents/{id}/jobs", () => {
         },
         creator: { kind: "user", userId: "user_123" },
       }),
+    );
+    // The request's own Network, not one the route names.
+    expect(createAgentJobForUserMock.mock.calls[0]?.[0].scope).toBe(
+      REQUEST_SCOPE,
     );
   });
 

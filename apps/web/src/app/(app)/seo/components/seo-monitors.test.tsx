@@ -141,7 +141,9 @@ describe("SEO monitor card", () => {
       ),
     ).toBeVisible();
     expect(within(card).getByText(/Completed,/)).toBeVisible();
-    expect(within(card).getByText("2 runs")).toBeVisible();
+    // The term names the unit once: "Runs left", then the count alone.
+    const left = within(card).getByText("Runs left");
+    expect(left.nextElementSibling).toHaveTextContent("2");
     expect(within(card).getByText(t.change.none)).toBeVisible();
     expect(
       within(card).getByRole("button", { name: t.createAnother }),
@@ -211,6 +213,8 @@ describe("SEO monitor card", () => {
             ],
             moveCount: 1,
             dropCount: 1,
+            lostCitations: [],
+            lostCitationCount: 0,
           },
         }),
       ),
@@ -218,6 +222,16 @@ describe("SEO monitor card", () => {
     const summary = within(card).getByRole("button", {
       name: "Since the last run: 1 new failure, 1 fixed, and 1 ranking drop",
     });
+    // Each part carries its own tone: only the bad news is red.
+    const parts = within(summary);
+    expect(summary).not.toHaveClass("text-status-destructive");
+    expect(parts.getByText("1 new failure")).toHaveClass(
+      "text-status-destructive",
+    );
+    expect(parts.getByText("1 fixed")).toHaveClass("text-status-success");
+    expect(parts.getByText("1 ranking drop")).toHaveClass(
+      "text-status-destructive",
+    );
     expect(within(card).queryByText("Title too long")).toBeNull();
     await user.click(summary);
     expect(within(card).getByText("Title too long")).toBeVisible();
@@ -225,6 +239,83 @@ describe("SEO monitor card", () => {
     expect(
       within(card).getByText("agent payments: position 2 → 9"),
     ).toBeVisible();
+  });
+
+  // Cast: the older response this stands for has no citation fields.
+  const lostChange = (
+    patch: Partial<NonNullable<ProjectSeoMonitor["change"]>>,
+  ) =>
+    ({
+      from: new Date("2026-11-02T08:00:00Z"),
+      to: new Date("2026-11-09T08:00:00Z"),
+      comparable: true,
+      newFailureCount: 0,
+      fixedCount: 0,
+      newFailures: [],
+      fixed: [],
+      moves: [
+        {
+          keyword: "agent payments",
+          pageUrl: "https://example.com/",
+          device: "mobile" as const,
+          from: 2,
+          to: 9,
+        },
+      ],
+      moveCount: 1,
+      dropCount: 1,
+      ...patch,
+    }) as ProjectSeoMonitor["change"];
+
+  it("shows the change of a Core build from before the lost citations", async () => {
+    const user = userEvent.setup();
+    const card = renderCard(
+      withMonitors(
+        // The older response has neither citation field.
+        monitor({ change: lostChange({}) }),
+      ),
+    );
+    await user.click(
+      within(card).getByRole("button", {
+        name: "Since the last run: 1 ranking drop",
+      }),
+    );
+    expect(
+      within(card).getByText("agent payments: position 2 → 9"),
+    ).toBeVisible();
+    expect(within(card).queryByText(t.change.lostCitationsTitle)).toBeNull();
+  });
+
+  it("names the device of each lost citation and says when the list is cut", async () => {
+    const user = userEvent.setup();
+    const card = renderCard(
+      withMonitors(
+        monitor({
+          change: lostChange({
+            lostCitations: [
+              { keyword: "x402", device: "mobile", shown: true },
+              { keyword: "x402", device: "desktop", shown: false },
+            ],
+            lostCitationCount: 12,
+          }),
+        }),
+      ),
+    );
+    await user.click(
+      within(card).getByRole("button", {
+        name: /12 lost AI Overview citations/,
+      }),
+    );
+    const rows = within(card)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent);
+    expect(rows).toContain(
+      "x402: the AI Overview no longer cites your page Mobile",
+    );
+    expect(rows).toContain(
+      "x402: the AI Overview that cited your page no longer shows Desktop",
+    );
+    expect(within(card).getByText("Showing 2 of 12")).toBeVisible();
   });
 
   it("pauses an active monitor and resumes a paused one", async () => {
@@ -415,7 +506,7 @@ describe("SEO monitor card", () => {
     const save = within(card).getByRole("button", { name: t.saveRule });
     expect(save).toBeDisabled();
     fireEvent.change(count, { target: { value: "6" } });
-    await user.click(within(card).getByRole("button", { name: "Daily" }));
+    await user.click(within(card).getByRole("radio", { name: "Daily" }));
     await user.click(save);
     await waitFor(() => expect(mutate).toHaveBeenCalled());
     expect(mutate.mock.calls[0][0].command).toEqual({

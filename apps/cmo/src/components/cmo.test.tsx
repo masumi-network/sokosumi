@@ -4,13 +4,7 @@ import type { CmoOverview } from "@sokosumi/core-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import {
-  calendarKind,
-  planRange,
-  planWeeks,
-  relativeDay,
-  socialPostsPerWeek,
-} from "../lib/calendar";
+import { calendarKind, planRange, planWeeks } from "../lib/calendar";
 import { toCusoMessages } from "../lib/chat-messages";
 import { buildThread, cusoStatus } from "../lib/thread";
 import { VIEW_PATHS, viewFromPath } from "../lib/views";
@@ -81,27 +75,6 @@ describe("calendar", () => {
     expect(planRange(calendar)).toBe("27 Oct to 21 Nov");
   });
 
-  it("counts social posts a week, not website or newsletter pieces", () => {
-    const entry = (date: string, channel: string) => ({
-      id: `${date}-${channel}`,
-      date,
-      channel,
-      title: "Piece",
-      format: "post",
-      status: "idea" as const,
-    });
-    expect(
-      socialPostsPerWeek([
-        entry("2026-10-27", "linkedin"),
-        entry("2026-10-29", "x"),
-        entry("2026-11-03", "linkedin"),
-        entry("2026-11-05", "newsletter"),
-        entry("2026-11-10", "instagram"),
-        entry("2026-11-20", "linkedin"),
-      ]),
-    ).toBeCloseTo(5 / 4);
-  });
-
   it("marks ads, newsletters and articles apart from posts", () => {
     expect(calendarKind({ format: "post", channel: "linkedin" })).toBe("post");
     expect(calendarKind({ format: "ad", channel: "meta" })).toBe("ad");
@@ -111,11 +84,6 @@ describe("calendar", () => {
     expect(calendarKind({ format: "article", channel: "blog" })).toBe(
       "article",
     );
-  });
-
-  it("names nearby days", () => {
-    expect(relativeDay("2026-10-05", "2026-10-05")).toBe("Today");
-    expect(relativeDay("2026-10-06", "2026-10-05")).toBe("Tomorrow");
   });
 });
 

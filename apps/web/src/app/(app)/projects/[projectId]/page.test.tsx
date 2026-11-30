@@ -119,6 +119,10 @@ vi.mock("@/app/projects/components/project-close-status", () => ({
   ),
 }));
 
+vi.mock("@/app/projects/organization-brand-name", () => ({
+  organizationBrandName: async () => null,
+}));
+
 vi.mock("@/app/projects/components/project-brand-card", () => ({
   ProjectBrandProvider: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
@@ -628,5 +632,21 @@ describe("ProjectDetailPage", () => {
     );
     expect(column?.contains(screen.getByTestId("project-briefing"))).toBe(true);
     expect(screen.getByText(/Shipped/)).toBeInTheDocument();
+  });
+});
+
+describe("Overview's title", () => {
+  // Set on the page, not the project layout: a layout's own title stops
+  // the app's "Sokosumi - %s" template from reaching every page below it.
+  it("is the project's name", async () => {
+    projectServiceMock.getProjectById.mockResolvedValue({
+      id: "project-1",
+      name: "Spring launch",
+    });
+    const { generateMetadata } = await import("./page");
+
+    await expect(
+      generateMetadata({ params: Promise.resolve({ projectId: "project-1" }) }),
+    ).resolves.toEqual({ title: "Spring launch" });
   });
 });

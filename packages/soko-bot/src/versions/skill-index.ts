@@ -197,7 +197,12 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
   },
   "result-cards": {
     useWhen:
-      "every turn that creates or changes something: the result card for each Task, schedule, post, image, Job or file.",
+      "every turn that creates or changes a Task, schedule, social post, image/video job, Agent Job or Drive file: attach its result card (other items have no card).",
+    preloadOn: ["always"],
+  },
+  "result-cards-messaging": {
+    useWhen:
+      "every turn that creates or changes a Task, schedule, social post, image/video job, Agent Job or Drive file: attach its result card (other items have no card).",
     preloadOn: ["always"],
   },
   "team-contacts-relationships": {
@@ -254,6 +259,7 @@ export function splitSkillsForTurn(
 export function skillIndexSection(
   skills: readonly { id: string; name: string }[],
   writingSkills: boolean,
+  useWhenOverrides?: Readonly<Record<string, string>>,
 ): string {
   if (!skills.length && !writingSkills) return "";
   return [
@@ -262,7 +268,7 @@ export function skillIndexSection(
     "",
     ...skills.map(
       (skill) =>
-        `- ${skill.id} (${skill.name}): use when ${SKILL_INDEX[skill.id]?.useWhen ?? "its name says so."}`,
+        `- ${skill.id} (${skill.name}): use when ${useWhenOverrides?.[skill.id] ?? SKILL_INDEX[skill.id]?.useWhen ?? "its name says so."}`,
     ),
   ].join("\n");
 }

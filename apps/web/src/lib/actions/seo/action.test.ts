@@ -16,6 +16,8 @@ const { revalidatePathMock, runNowMock, changeStateMock, requestAnalysisMock } =
 const setArchivedMock = vi.hoisted(() => vi.fn());
 const createAuditMock = vi.hoisted(() => vi.fn());
 const createMonitorMock = vi.hoisted(() => vi.fn());
+const continueCrawlMock = vi.hoisted(() => vi.fn());
+const setActionDismissedMock = vi.hoisted(() => vi.fn());
 const authenticatedSessionId = vi.hoisted(() =>
   vi.fn<() => string | undefined>(),
 );
@@ -50,11 +52,14 @@ vi.mock("@/lib/services/seo.service", () => ({
   seoServiceNoRedirect: {
     requestAnalysis: requestAnalysisMock,
     createMonitor: createMonitorMock,
+    continueCrawl: continueCrawlMock,
+    setActionDismissed: setActionDismissedMock,
     setAuditArchived: setArchivedMock,
     createAudit: createAuditMock,
   },
 }));
 
+import { seoCrawlNextPrice } from "@sokosumi/utils";
 import { seoTestWorkspace } from "@/app/seo/components/seo-test-fixture";
 import { mutateSeo } from "./action";
 import { createSeoAuditAction } from "./create-audit";
@@ -71,6 +76,44 @@ const CURRENT_SESSION_ID = "current-session";
 beforeEach(() => {
   vi.clearAllMocks();
   authenticatedSessionId.mockReturnValue(CURRENT_SESSION_ID);
+});
+
+it("sends a dismissal and a restore for one action of one check to Core, with its refusal status", async () => {
+  const observationId = "01960001-0001-7001-8001-000000000003";
+  setActionDismissedMock.mockResolvedValueOnce(undefined);
+  const dismissed = await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  expect(dismissed).toEqual({ ok: true, value: null });
+  expect(setActionDismissedMock).toHaveBeenLastCalledWith(OWNER, {
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: false,
+  });
+  expect(setActionDismissedMock).toHaveBeenLastCalledWith(OWNER, {
+    observationId,
+    actionId: "action-1",
+    dismissed: false,
+  });
+  setActionDismissedMock.mockRejectedValueOnce(
+    new CoreApiRequestError("The action is gone", { status: 409 }),
+  );
+  const refused = await mutate({
+    kind: "set_action_dismissed",
+    observationId,
+    actionId: "action-1",
+    dismissed: true,
+  });
+  expect(refused).toMatchObject({ ok: false, error: { status: 409 } });
 });
 
 it("preserves the Core refusal so the confirmation can explain how to resolve it", async () => {
@@ -356,6 +399,28 @@ it.each(["request_analysis", "create_monitor"] as const)(
   },
 );
 
+it.each(["request_analysis", "create_monitor"] as const)(
+  "rejects a Light %s confirmation from a replaced session",
+  async (kind) => {
+    const analysis = { kind: "audit_lite", lightAudit: true };
+    const body = kind === "create_monitor" ? { analysis } : analysis;
+    const result = await mutateSeo({
+      owner: OWNER,
+      command: { kind, body } as SeoCommand,
+      briefViewer: {
+        userId: "reader",
+        organizationId: "team",
+        sessionId: "previous",
+      },
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { status: 409, kind: "seo_viewer_changed" },
+    });
+    expect(requestAnalysisMock).not.toHaveBeenCalled();
+  },
+);
+
 it("returns only the safe refusal kind when Search Console access fails during launch", async () => {
   requestAnalysisMock.mockRejectedValueOnce(
     new CoreApiRequestError("private Google access details", {
@@ -433,4 +498,57 @@ it("starts the free page check of a new audit, and keeps the audit when that che
   expect(revalidatePathMock).toHaveBeenCalledWith("/seo");
   // A failed response can still follow a saved Task.
   expect(revalidatePathMock).toHaveBeenCalledWith("/tasks");
+});
+
+it("keys the first page check with the audit key, so a retried create starts one check", async () => {
+  const audit = { ...seoTestWorkspace(), auditId: OWNER.id };
+  createAuditMock.mockResolvedValue(audit);
+  requestAnalysisMock.mockResolvedValue(audit);
+  await createSeoAuditAction({
+    body: {
+      name: "Example",
+      firstPage: { url: "https://example.com/" },
+      idempotencyKey: "form-key-0001",
+    },
+  });
+  expect(requestAnalysisMock).toHaveBeenCalledWith(
+    OWNER,
+    expect.objectContaining({ idempotencyKey: "form-key-0001" }),
+  );
+});
+
+it("asks Core for a crawl continuation on the server's price terms and keeps Core's refusal status", async () => {
+  const command = {
+    kind: "continue_crawl",
+    continues: "b".repeat(64),
+    idempotencyKey: "crawl-next-1",
+  } as const;
+  const viewer = {
+    userId: "reader",
+    organizationId: "team",
+    sessionId: CURRENT_SESSION_ID,
+  };
+  const send = (briefViewer?: typeof viewer) =>
+    mutateSeo({ owner: OWNER, command, briefViewer });
+  // The price was confirmed by one session: another session's cookie never buys it.
+  for (const stale of [undefined, { ...viewer, sessionId: "previous" }])
+    expect(await send(stale)).toMatchObject({
+      ok: false,
+      error: { kind: "seo_viewer_changed" },
+    });
+  expect(continueCrawlMock).not.toHaveBeenCalled();
+  expect(await send(viewer)).toMatchObject({ ok: true });
+  expect(continueCrawlMock).toHaveBeenCalledExactlyOnceWith(OWNER, {
+    continues: command.continues,
+    price: seoCrawlNextPrice(),
+    idempotencyKey: command.idempotencyKey,
+  });
+  expect(revalidatePathMock).toHaveBeenCalledWith("/tasks");
+  continueCrawlMock.mockRejectedValueOnce(
+    new CoreApiRequestError("Not enough credits", { status: 422 }),
+  );
+  expect(await send(viewer)).toMatchObject({
+    ok: false,
+    error: { status: 422 },
+  });
 });

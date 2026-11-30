@@ -22,6 +22,10 @@ const files = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db/prisma", () => ({ default: db }));
+const lane = vi.hoisted(() => ({ isEval: vi.fn(async () => false) }));
+vi.mock("@/lib/evals/eval-lane-lookup", () => ({
+  isEvalProjectNow: lane.isEval,
+}));
 vi.mock("@/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config/env")>();
   return {
@@ -283,6 +287,15 @@ describe("captureCmoBrandMedia", () => {
     files.updateFileMetadata.mockResolvedValue({ status: "applied" });
     site.robots.mockResolvedValue({ allows: () => true, sitemaps: [] });
     site.sitemap.mockResolvedValue(["https://acme.io/about"]);
+  });
+
+  it("an eval lane's Cuso reaches no real site: no robots, browser, logo or file", async () => {
+    lane.isEval.mockResolvedValueOnce(true);
+    await captureCmoBrandMedia("bot-1");
+    expect(lane.isEval).toHaveBeenCalledWith("project-1");
+    expect(site.robots).not.toHaveBeenCalled();
+    expect(logo.refresh).not.toHaveBeenCalled();
+    expect(files.put).not.toHaveBeenCalled();
   });
 
   it("saves each page, its sections and the pictures as the Project's files under Brand research", async () => {

@@ -14,6 +14,7 @@ import { errorHandler } from "@/helpers/error-handler";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { coreEvlogMiddleware } from "@/lib/evlog";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { Network } from "@/lib/network";
 import type { AuthenticationContext } from "@/middleware/auth";
 import {
   expectBackgroundProbe,
@@ -25,6 +26,7 @@ import {
   expectCoreLog,
   expectCoreLogWhys,
 } from "@/test/core-log";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 import { TEST_VENDOR_ID } from "@/test-fixtures/vendor.js";
 import mountPostTaskEvents from "./post";
 
@@ -44,8 +46,8 @@ const {
   createTaskPaymentClaimMock,
   createTaskEventTransactionMock,
   enqueueTaskOutputsFromMarkdownMock,
-  getCardanoV2ReadySourcesMock,
-  getCreditCostsOrThrowMock,
+  cardanoV2ReadySourcesMock,
+  requireRatesMock,
   sokoBotFindFirstMock,
   prismaTaskEventFindUniqueMock,
   prismaTaskFindFirstMock,
@@ -65,8 +67,8 @@ const {
   createTaskPaymentClaimMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
   enqueueTaskOutputsFromMarkdownMock: vi.fn().mockResolvedValue(undefined),
-  getCardanoV2ReadySourcesMock: vi.fn(),
-  getCreditCostsOrThrowMock: vi.fn(),
+  cardanoV2ReadySourcesMock: vi.fn(),
+  requireRatesMock: vi.fn(),
   sokoBotFindFirstMock: vi.fn(),
   prismaTaskEventFindUniqueMock: vi.fn(),
   prismaTaskFindFirstMock: vi.fn(),
@@ -171,12 +173,13 @@ vi.mock("@/lib/db/prisma", () => ({
   },
 }));
 
-vi.mock("@/helpers/agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/helpers/agent")>();
+vi.mock("@/lib/agent-catalog/availability", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/agent-catalog/availability")>();
   return {
     ...actual,
-    getCardanoV2ReadySources: getCardanoV2ReadySourcesMock,
-    getCreditCostsOrThrow: getCreditCostsOrThrowMock,
+    cardanoV2ReadySources: cardanoV2ReadySourcesMock,
+    requireRates: requireRatesMock,
   };
 });
 
@@ -357,8 +360,9 @@ function createTaskEvent(
 
 function createApp(
   authContext: AuthenticationContext,
-  options: { evlog?: boolean } = {},
+  options: { evlog?: boolean; network?: Network } = {},
 ) {
+  const { network } = options;
   const app = new OpenAPIHonoWithAuth();
   if (options.evlog) app.use("*", coreEvlogMiddleware());
 
@@ -366,6 +370,12 @@ function createApp(
     c.set("requestId", "req_task_events_test");
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
+    // A scope the middleware keeps: Preprod itself is off on this layout.
+    if (network)
+      c.set(
+        "networkScope",
+        Object.create(testNetworkScope(), { network: { value: network } }),
+      );
     return await next();
   });
 
@@ -457,13 +467,13 @@ describe("POST /{id}/events", () => {
     });
     publishTaskEventDataMock.mockResolvedValue(undefined);
     // Default: V2 rail purchase-ready (individual tests override to []).
-    getCardanoV2ReadySourcesMock.mockResolvedValue([
+    cardanoV2ReadySourcesMock.mockResolvedValue([
       {
         policyId: V2_READY_POLICY_ID,
         smartContractAddress: V2_READY_CONTRACT_ADDRESS,
       },
     ]);
-    getCreditCostsOrThrowMock.mockResolvedValue([
+    requireRatesMock.mockResolvedValue([
       {
         id: "cc_1",
         createdAt: new Date(),
@@ -1085,6 +1095,46 @@ describe("POST /{id}/events", () => {
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
+  it("tags a charged event with the Network of the request's scope", async () => {
+    const tx: TransactionMock = {
+      taskEvent: {
+        create: vi.fn().mockResolvedValue(
+          createTaskEvent({
+            status: null,
+            cents: convertCreditsToCents(2),
+            transactionId: "txn_first",
+          }),
+        ),
+      },
+      task: { updateMany: vi.fn() },
+    };
+    mockTransaction(tx);
+    createTaskEventTransactionMock.mockResolvedValue("txn_first");
+    requireTaskCollaborationMock.mockResolvedValue(
+      createTask({ status: TaskStatus.RUNNING, organizationId: "org-1" }),
+    );
+    const app = createApp(
+      { actor: "coworker", coworkerId: COWORKER_ID, vendorId: TEST_VENDOR_ID },
+      { network: "preprod" },
+    );
+
+    const response = await app.request(`http://localhost/${TASK_ID}/events`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ credits: 2 }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(tx.taskEvent.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          transactionId: "txn_first",
+          network: "preprod",
+        }),
+      }),
+    );
+  });
+
   it("allows multiple sequential credit charges on the same task", async () => {
     const tx: TransactionMock = {
       taskEvent: {
@@ -1145,10 +1195,13 @@ describe("POST /{id}/events", () => {
     expect(waitUntilCapturedPromises).toHaveLength(2);
     await Promise.all(waitUntilCapturedPromises);
     expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledTimes(2);
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: USER_ID,
-      organizationId: "org-1",
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: USER_ID,
+        organizationId: "org-1",
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("auto-sets OUT_OF_CREDITS on credit-only when balance is insufficient mid-run", async () => {
@@ -2153,7 +2206,8 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(createTaskEventTransactionMock).toHaveBeenCalled();
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith({
-      network: "Preprod",
+      scope: expect.objectContaining({ network: "mainnet" }),
+      deploymentNetwork: "Preprod",
       blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
       purchasePayload: expect.objectContaining({
         blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
@@ -2167,7 +2221,10 @@ describe("POST /{id}/events", () => {
       tx,
     });
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
     expect(tx.task.updateMany).not.toHaveBeenCalled();
   });
 
@@ -2391,7 +2448,7 @@ describe("POST /{id}/events", () => {
   });
 
   it("rejects a V2 masumiPayment before charging when no ready V2 source is cached", async () => {
-    getCardanoV2ReadySourcesMock.mockResolvedValue([]);
+    cardanoV2ReadySourcesMock.mockResolvedValue([]);
     const chargeSpy = vi.fn();
     const tx: TransactionMock = {
       taskEvent: {
@@ -2515,7 +2572,7 @@ describe("POST /{id}/events", () => {
     expect(response.status).toBe(201);
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(prismaTransactionMock).toHaveBeenCalledTimes(1);
-    expect(getCreditCostsOrThrowMock).toHaveBeenCalled();
+    expect(requireRatesMock).toHaveBeenCalled();
     expect(calculateCentsFromMasumiAmountStringsMock).toHaveBeenCalledWith(
       validMasumiPaymentBody.Amounts,
       expect.anything(),
@@ -2527,7 +2584,8 @@ describe("POST /{id}/events", () => {
     );
     expect(createTaskPaymentClaimMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        network: "Preprod",
+        scope: expect.objectContaining({ network: "mainnet" }),
+        deploymentNetwork: "Preprod",
         purchasePayload: expect.objectContaining({
           blockchainIdentifier: validMasumiPaymentBody.blockchainIdentifier,
           identifierFromPurchaser:
@@ -2547,7 +2605,7 @@ describe("POST /{id}/events", () => {
   });
 
   it("rejects a V2 masumiPayment whose payment source tuple is not purchase-ready", async () => {
-    getCardanoV2ReadySourcesMock.mockResolvedValue([
+    cardanoV2ReadySourcesMock.mockResolvedValue([
       {
         policyId: V2_READY_POLICY_ID,
         smartContractAddress: "addr_test1_other_contract",
@@ -2639,7 +2697,7 @@ describe("POST /{id}/events", () => {
     });
 
     expect(response.status).toBe(201);
-    expect(getCardanoV2ReadySourcesMock).not.toHaveBeenCalled();
+    expect(cardanoV2ReadySourcesMock).not.toHaveBeenCalled();
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     // The V1 tuple is informational — its address must NOT be forwarded to
     // the node (an unoperated address would fail the purchase post-charge).
@@ -3025,7 +3083,10 @@ describe("POST /{id}/events", () => {
     expect(processTaskPaymentClaimMock).toHaveBeenCalledTimes(1);
     expect(publishTaskEventDataMock).toHaveBeenCalledTimes(1);
     await Promise.all(waitUntilCapturedPromises);
-    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith("claim-task-1");
+    expect(processTaskPaymentClaimMock).toHaveBeenCalledWith(
+      expect.objectContaining({ network: "mainnet" }),
+      "claim-task-1",
+    );
   });
 
   it("rejects masumiPayment together with credits", async () => {
@@ -4728,10 +4789,13 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
           cents: convertCreditsToCents(2),
         }),
       );
-      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-        userId: owner,
-        organizationId: ORGANIZATION_ID,
-      });
+      expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+        {
+          userId: owner,
+          organizationId: ORGANIZATION_ID,
+        },
+        expect.objectContaining({ network: "mainnet" }),
+      );
     },
   );
 
@@ -4770,10 +4834,13 @@ describe("POST /{id}/events charges the Owner (ADR 0057)", () => {
         organizationId: ORGANIZATION_ID,
       }),
     );
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: null,
-      organizationId: ORGANIZATION_ID,
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: null,
+        organizationId: ORGANIZATION_ID,
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("refuses a Task Schedule Run's charge when its Owner lost their Seat", async () => {

@@ -138,6 +138,10 @@ model Organization {
 
   stripeCustomerId String?
 
+  /// Preprod access, switched by a platform admin (PreprodAccessChange records
+  /// each change). Not a Better Auth field: never writable by a client.
+  preprodEnabled Boolean @default(false)
+
   // Credit Buckets
   creditBuckets CreditBucket[]
 
@@ -192,6 +196,7 @@ model Workspace {
   sokoBotTurns             SokoBotTurn[]
   sokoBotPendingDecisions  SokoBotPendingDecision[]
   sokoBotSchedules         SokoBotSchedule[]
+  sokoBotAuthoritySpends   SokoBotAuthoritySpend[]
 
   sokoBots SokoBot[]
 
@@ -349,6 +354,11 @@ model VendorGrant {
   requestedByUserId String?
   requestedBy       User?   @relation("VendorGrantRequestedBy", fields: [requestedByUserId], references: [id], onDelete: SetNull)
 
+  /// True only when Sokosumi granted this itself while creating the workspace
+  /// (`ensureServiceplanWorkspaceGrantOnCreate`). False when a person granted it,
+  /// and on rows from before this column, the 2026-07 backfill included.
+  grantedOnWorkspaceCreate Boolean @default(false)
+
   pendingTasks Task[]
 
   @@unique([vendorId, workspaceId])
@@ -417,8 +427,16 @@ model History {
   sokoBotId      String?     @db.Uuid
   bucketSlug     String?
   archivedAt     DateTime?
+  /// "mainnet" or "preprod": the Network of the Job this row points
+  /// at. Null when it points at none, or on a row written before the column
+  /// or by a release that does not know it. The check
+  /// `history_network_check` holds the two values; it lives in SQL only,
+  /// because Prisma cannot express CHECKs.
+  network        String?
 
   @@unique([kind, entityId])
+  @@unique([network, kind, entityId], map: "history_network_kind_entityId_key")
+  @@unique([kind, entityId], map: "history_untagged_kind_entityId_key", where: { network: null })
   @@index([userId, sortAt(sort: Desc), id(sort: Desc)])
   @@index([workspaceId, sortAt(sort: Desc), id(sort: Desc)])
   @@index([sokoBotId])
@@ -509,6 +527,7 @@ model Project {
   seoAnalyses             ProjectSeoAnalysis[]
   seoActionTasks          ProjectSeoActionTask[]
   seoSuggestions          ProjectSeoSuggestion[]
+  seoImpactVerdicts       ProjectSeoImpactVerdict[]
   seoResearch             ProjectSeoResearch[]
   cmoPicturePicks         CmoPicturePick[]
   /// What the website runs on when it is a shop system Cuso can measure
@@ -516,6 +535,7 @@ model Project {
   sitePlatform            String?
   logo                    String?
   studioLogoPosition      String?
+  studioBrandAssets       Json?
   studioBrandLook         Json?
   studioBrandLookRevision Int       @default(0)
   designMdUrl             String?
@@ -544,6 +564,7 @@ model Project {
   events           ProjectEvent[]
   stars            ProjectStar[]
   hides            ProjectHide[]
+  publicShare      PublicShare?
 
   socialConnections       ProjectSocialConnection[]
   socialPosts             SocialPost[]
@@ -2099,6 +2120,7 @@ enum TaskFileOrigin {
   TASK_OUTPUT
 }
 
+/// SQL-only check `jobShare_single_target_check`: exactly one of jobId, taskId and projectId is set.
 model PublicShare {
   id        String   @id @default(uuid(7))
   createdAt DateTime @default(now())
@@ -2109,6 +2131,10 @@ model PublicShare {
 
   taskId String? @unique
   task   Task?   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  /// A Project's client progress link: names, statuses and due dates of its public Tasks only.
+  projectId String?  @unique @db.Uuid
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   // Security & Access
   token String @unique
@@ -2492,6 +2518,10 @@ model SokoBotWatch {
   outcome     String?
   firedAt     DateTime?
   firedTurnId String?   @db.Uuid
+  /// Core-owned OwnerAuthority envelope attenuated for this watch's follow-up
+  /// wake (ADR: neon-arch-owner-authority). Null for legacy rows created before
+  /// OwnerAuthority persistence.
+  authority   Json?
 
   @@index([status, createdAt])
   @@index([sokoBotId, status])
@@ -2738,7 +2768,9 @@ model SokoBot {
   memoryRevisions      SokoBotMemoryRevision[]
   legacyMessages       SokoBotLegacyMessage[]
   pendingDecisions     SokoBotPendingDecision[]
+  accountQuestions     SokoBotAccountQuestion[]
   schedules            SokoBotSchedule[]
+  authoritySpends      SokoBotAuthoritySpend[]
   cmoUpgradesSeen      CmoUpgradeSeen[]
 
   // One LIVE bot per user and workspace. Partial, because a plain unique would
@@ -2786,6 +2818,13 @@ model SokoBotTurn {
   id               String                   @id @default(uuid(7)) @db.Uuid
   createdAt        DateTime                 @default(now())
   updatedAt        DateTime                 @updatedAt
+
+  /// Network that started the turn. Null on legacy writes during rollout.
+  /// SQL-only CHECK `soko_bot_turn_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
 
   sokoBotId String  @db.Uuid
   sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
@@ -2898,7 +2937,9 @@ model SokoBotTurn {
   modelCalls          SokoBotModelCall[]
   delegations         SokoBotDelegation[]
   watches             SokoBotWatch[]
+  authoritySpends     SokoBotAuthoritySpend[]
   pendingDecisions    SokoBotPendingDecision[]
+  accountQuestions    SokoBotAccountQuestion[]
   memoryRevisions     SokoBotMemoryRevision[]
   scheduleRun         SokoBotScheduleRun?
   /// Marketing strategy versions this turn wrote.
@@ -3222,6 +3263,13 @@ model SokoBotDelegation {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Network that delegated the work. Null on legacy rows with no Job or written during rollout.
+  /// SQL-only CHECK `soko_bot_delegation_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
+
   turnId String      @db.Uuid
   turn   SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
 
@@ -3250,11 +3298,45 @@ model SokoBotDelegation {
   /// The owner's own limits for `followUp` ({ images?, maxCredits? }):
   /// the turn that carries it out may make no more images or spend no more.
   followUpAllows Json?
+  /// Core-owned OwnerAuthority envelope attenuated for this delegation's
+  /// follow-up wake (ADR: neon-arch-owner-authority). Null for legacy rows
+  /// created before OwnerAuthority persistence.
+  authority      Json?
 
   @@unique([turnId, toolCallId])
   @@index([taskId])
   @@index([jobId])
   @@map("soko_bot_delegation")
+}
+
+/// Durable spend reservation and settlement ledger keyed by OwnerAuthority
+/// `grantId` (ADR: neon-arch-owner-authority). Parallel children, retries, and
+/// mixed wakes reserve atomically under one shared balance per `grantId` and
+/// settle once per `operationKey`; `UNKNOWN` provider outcomes stay held so
+/// crashes cannot double-spend.
+model SokoBotAuthoritySpend {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  sokoBotId    String      @db.Uuid
+  sokoBot      SokoBot     @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+  workspaceId  String      @db.Uuid
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  grantId      String
+  operationKey String?     @unique
+  turnId       String      @db.Uuid
+  turn         SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+  toolCallId   String
+  capability   String
+  images       Int         @default(0)
+  videos       Int         @default(0)
+  credits      Float       @default(0)
+  /// RESERVED | SETTLED | UNKNOWN | RELEASED
+  status       String      @default("RESERVED")
+
+  @@unique([turnId, toolCallId])
+  @@index([sokoBotId, grantId, status])
+  @@map("soko_bot_authority_spend")
 }
 
 model SokoBotIntent {
@@ -3304,6 +3386,32 @@ model SokoBotIntentOutcome {
   @@map("soko_bot_intent_outcome")
 }
 
+/// "Which account?" asked before a social post (social-destination.ts): the
+/// options shown, in order. A later owner chat turn answers it by passing its
+/// id and one option to create_social_post.
+model SokoBotAccountQuestion {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  createdAt         DateTime    @default(now())
+  sokoBotId         String      @db.Uuid
+  sokoBot           SokoBot     @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
+  turnId            String      @db.Uuid
+  turn              SokoBotTurn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+  requestedByUserId String?
+  destinationRoomId String?     @db.Uuid
+  provider          String
+  /// Connection ids, in the order the question showed them.
+  optionIds         String[]    @db.Uuid
+  /// When Core put the question with its options into the owner's reply;
+  /// a question never shown is never open.
+  shownAt           DateTime?
+  /// The owner turn that answered it; its drafts may use it, no later turn.
+  answeredTurnId    String?     @db.Uuid
+
+  @@unique([turnId, provider])
+  @@index([sokoBotId, createdAt(sort: Desc)])
+  @@map("soko_bot_account_question")
+}
+
 model SokoBotPendingDecision {
   intentId  String?        @db.Uuid
   intent    SokoBotIntent? @relation(fields: [intentId], references: [id], onDelete: SetNull)
@@ -3344,6 +3452,13 @@ model SokoBotSchedule {
   id        String   @id @default(uuid(7)) @db.Uuid
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  /// Network that created the schedule. Null on legacy rows with no Job or written during rollout.
+  /// SQL-only CHECK `soko_bot_schedule_network_check`.
+  network String?
+
+  /// Preprod generation the row started under; null on every Mainnet row.
+  preprodGeneration Int?
 
   sokoBotId String  @db.Uuid
   sokoBot   SokoBot @relation(fields: [sokoBotId], references: [id], onDelete: Cascade)
@@ -3475,6 +3590,28 @@ model SokoBotAdminAction {
   @@index([operatorId, createdAt(sort: Desc)])
   @@index([traceId, createdAt(sort: Desc)])
   @@map("soko_bot_admin_action")
+}
+
+/// Append-only record of Preprod access changes: who switched it, for whom and
+/// why. No foreign keys, like the other operator audit tables: a record
+/// outlives the user, the Organization and the admin it names. Nothing sweeps
+/// it, so `reason` takes a ticket id, no personal details.
+model PreprodAccessChange {
+  id        String   @id @default(uuid(7))
+  createdAt DateTime @default(now())
+
+  /// "user" | "organization" | "network" (the Preprod pause)
+  targetType String
+  /// User.id, Organization.id, or "preprod". Intentionally not a relation.
+  targetId   String
+  /// The value the flag was switched to.
+  enabled    Boolean
+  /// User.id of the admin. Intentionally not a relation.
+  operatorId String
+  reason     String @db.VarChar(500)
+
+  @@index([targetType, targetId, createdAt])
+  @@map("preprod_access_change")
 }
 
 /// A member closed CMO's "Cuso got better" dialog for this Cuso's move onto
@@ -4020,6 +4157,13 @@ model TaskEvent {
 
   transactionId String?
   transaction   Transaction? @relation("TransactionTaskEvent", fields: [transactionId], references: [id], onDelete: SetNull)
+  /// "mainnet" or "preprod": the Network of this event's charge. It stays
+  /// when the Transaction is deleted and `transactionId` is cleared. Null on
+  /// an uncharged event, and on a row written before the column or by a
+  /// release that does not know it. The check `taskEvent_network_check`
+  /// holds the two values; it lives in SQL only, because Prisma cannot
+  /// express CHECKs.
+  network       String?
 
   paymentClaim TaskPaymentClaim?
   x402Payment  TaskX402Payment?
@@ -4799,6 +4943,12 @@ model ChatRoomMention {
   /// unattended cascade terminates whatever the models decide to say.
   chainDepth Int @default(0)
 
+  /// Network of the request that posted the mention. Null on legacy writes.
+  /// SQL-only CHECK `chat_room_mention_network_check`.
+  network           String?
+  /// Preprod generation the mention was posted under; null on every Mainnet row.
+  preprodGeneration Int?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -5105,7 +5255,11 @@ model SokoBotEventInbox {
   turnId                 String      @db.Uuid
   designatedHandlerBotId String?     @db.Uuid
 
-  @@unique([botId, eventId, purpose])
+  /// SQL-only CHECK soko_bot_event_inbox_network_check allows a Network only on Job events.
+  /// The unique expression index soko_bot_event_inbox_botId_eventId_purpose_key
+  /// indexes (botId, eventId, purpose, COALESCE(network, 'mainnet')) for legacy inserts.
+  network String?
+
   @@index([turnId, entityId])
   @@map("soko_bot_event_inbox")
 }
@@ -5440,6 +5594,8 @@ model ProjectImageJob {
   /// Files (a brand's product photos) sent as references after the assets,
   /// readable by the person who asked. Ids for the same reason as above.
   referenceFileIds  String[] @default([]) @db.Uuid
+  /// Leading Files references that depict brand assets. Any product photos follow them.
+  brandReferenceCount Int @default(0)
   /// Reference library images (`reference_image`) sent first, as the style to
   /// borrow: Cuso's pictures in the look of an old ad or poster.
   referenceLibraryIds String[] @default([]) @db.Uuid

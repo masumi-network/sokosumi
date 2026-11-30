@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { projectPageMetadata } from "@/app/projects/[projectId]/project-page-metadata";
 import { BrandKitDownloadButton } from "@/app/projects/components/brand-kit-download-button";
 import { DesignMdDocument } from "@/app/projects/components/design-md-document";
 import {
@@ -12,6 +14,7 @@ import {
   ProjectWorkspaceShell,
 } from "@/app/projects/components/project-workspace-shell";
 import { PROJECT_LINE_DATE } from "@/app/projects/constants";
+import { organizationBrandName } from "@/app/projects/organization-brand-name";
 import { fetchDesignMdMarkdown } from "@/components/design-md/design-md-edit-page-shared";
 import { projectService } from "@/lib/services/project.service";
 
@@ -21,6 +24,19 @@ export const instant = false;
 
 interface ProjectDesignPageProps {
   params: Promise<{ projectId: string }>;
+}
+
+/** The section's name, then the project's, as the tab title. */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ projectId: string }>;
+}): Promise<Metadata> {
+  const [{ projectId }, t] = await Promise.all([
+    params,
+    getTranslations("App.Projects.Detail"),
+  ]);
+  return projectPageMetadata(projectId, t("tabs.design"));
 }
 
 /**
@@ -43,10 +59,11 @@ export default async function ProjectDesignPage({
     notFound();
   }
 
-  const [t, tDesignMd, formatter] = await Promise.all([
+  const [t, tDesignMd, formatter, organizationName] = await Promise.all([
     getTranslations("App.Projects.Detail"),
     getTranslations("App.DesignMd"),
     getFormatter(),
+    organizationBrandName(project),
   ]);
   const workspaceLabels = await getProjectWorkspaceLabels();
 
@@ -90,6 +107,7 @@ export default async function ProjectDesignPage({
             readOnly={project.cmo}
             projectId={project.id}
             websiteUrl={project.websiteUrl}
+            organizationName={organizationName}
             headerAction={
               loaded && "markdown" in loaded ? (
                 <BrandKitDownloadButton

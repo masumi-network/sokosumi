@@ -203,6 +203,17 @@ describe.skipIf(!db)("order.refunded against PostgreSQL", () => {
     expect(await consumed(otherId)).toEqual([]);
   });
 
+  it("leaves an order alone whose id differs only where the refunded id has an underscore", async () => {
+    const suffix = randomUUID();
+    const bucketId = await grantMonth(`order_${suffix}`, 0);
+    const otherId = await grantMonth(`orderX${suffix}`, 0);
+
+    expect(await refund(`order_${suffix}`)).toBe(200);
+
+    expect(await consumed(bucketId)).toEqual([25_000n]);
+    expect(await consumed(otherId)).toEqual([]);
+  });
+
   it("writes off every monthly grant of a yearly order", async () => {
     const orderId = `order-${randomUUID()}`;
     const months = [

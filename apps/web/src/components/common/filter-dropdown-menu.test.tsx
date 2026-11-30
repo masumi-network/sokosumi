@@ -51,7 +51,10 @@ describe("FilterDropdownMenu", () => {
     await user.hover(selected);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(full);
     await user.click(selected);
-    await user.type(screen.getByPlaceholderText("Search..."), "Europe/Prague");
+    await user.type(
+      screen.getByRole("combobox", { name: "Search..." }),
+      "Europe/Prague",
+    );
     expect(screen.getByRole("option", { name: full })).toBeVisible();
     expect(screen.getByRole("option", { name: full })).toHaveTextContent(full);
     expect(
@@ -280,7 +283,10 @@ describe("FilterDropdownMenu", () => {
     );
     await user.click(screen.getByLabelText("Filter"));
     await user.click(screen.getByRole("button", { name: "Status All" }));
-    await user.type(screen.getByPlaceholderText("Search..."), "Done");
+    await user.type(
+      screen.getByRole("combobox", { name: "Search..." }),
+      "Done",
+    );
 
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),

@@ -145,13 +145,13 @@ function Category({
   return (
     <label
       className={cn(
-        "grid grid-cols-[1rem_1fr] items-start gap-3",
+        "grid grid-cols-[auto_1fr] items-start gap-3",
         disabled ? "cursor-default" : "cursor-pointer",
       )}
     >
       <input
         type="checkbox"
-        className="accent-foreground mt-1 size-4"
+        className="mt-px"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange?.(e.target.checked)}

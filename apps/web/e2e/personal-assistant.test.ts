@@ -10,7 +10,9 @@ import { createMailbox } from "./mailbox.ts";
 // A new user names their Soko Bot, first with only spaces, then for real, and
 // opens its Advanced view: the empty and error states say what is missing,
 // the Daily limit shows its whole number, and each schedule's controls carry
-// the schedule's name.
+// the schedule's name. By keyboard, New schedule, Cancel and Change look keep
+// focus where the user is, the time chips name their values, and Repeat and
+// the animals are radio groups the arrow keys move through.
 // Each size signs up a new throwaway user; nothing is paid for or connected.
 const BASE_URL = resolveBaseUrl(process.env);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
@@ -77,11 +79,12 @@ for (const { name, ...viewport } of PROJECTS) {
         .getByRole("textbox", { name: "Code from the email" })
         .pressSequentially(await mailbox.nextCode());
       await page.getByRole("button", { name: "Register" }).click();
-      await expectStep(page, /\/setup$/, "How do you want to work?");
+      // Register sometimes lands via /chat on /setup?next=%2Fchat.
+      await expectStep(page, /\/setup(\?|$)/, "How do you want to work?");
       await page.getByRole("button", { name: "Continue" }).click();
 
       // Spaces pass the browser's `required` check, so the step says why.
-      await expectStep(page, /\/setup\/assistant$/, "Name your Soko Bot");
+      await expectStep(page, /\/setup\/assistant(\?|$)/, "Name your Soko Bot");
       const nameField = page.getByRole("textbox", { name: "Name" });
       await nameField.fill("   ");
       await page.getByRole("button", { name: "Continue" }).click();
@@ -92,7 +95,7 @@ for (const { name, ...viewport } of PROJECTS) {
       await nameField.fill(BOT);
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("button", { name: `Create ${BOT}` }).click();
-      await page.waitForURL(/\/setup\/assistant\/connect$/);
+      await page.waitForURL(/\/setup\/assistant\/connect(\?|$)/);
       await page.getByRole("link", { name: "Skip" }).click();
       await page.waitForURL(/\/chat\/rooms\//);
       // Wait for the bot's hello. Loaded before it lands, the next page's
@@ -148,6 +151,98 @@ for (const { name, ...viewport } of PROJECTS) {
       await dreaming.waitFor();
       assert.equal(await dreaming.getAttribute("aria-checked"), "true");
       await shot("4-schedules");
+
+      // By keyboard, focus follows the form and the picture dialog instead of
+      // falling back to the page start.
+      const focused = (locator: ReturnType<Page["getByRole"]>) =>
+        locator.evaluate((el) => el === document.activeElement);
+      const newSchedule = main.getByRole("button", { name: "New schedule" });
+      await newSchedule.focus();
+      await page.keyboard.press("Enter");
+      const scheduleName = main.getByRole("textbox", { name: "Name" });
+      await scheduleName.waitFor();
+      assert.ok(await focused(scheduleName), "New schedule left focus behind");
+      // The chips say their value, not only "Time" and "Timezone".
+      await main.getByRole("button", { name: /^Time \d{2}:\d{2}$/ }).waitFor();
+      await main.getByRole("button", { name: /^Timezone \S+$/ }).waitFor();
+      await main.getByRole("group", { name: "At" }).waitFor();
+      // Repeat is one Tab stop; the arrow keys move the choice.
+      const repeat = main.getByRole("radiogroup", { name: "Repeat" });
+      await repeat.getByRole("radio", { checked: true }).focus();
+      await page.keyboard.press("ArrowRight");
+      // Radix moves focus a tick after the key, so wait for the choice.
+      const weekly = repeat.getByRole("radio", {
+        name: "Weekly",
+        checked: true,
+      });
+      await weekly.waitFor();
+      assert.ok(await focused(weekly), "ArrowRight left Repeat's choice");
+      // A press on Monthly that slides off before release chooses nothing
+      // (WCAG 2.5.2): only a click, or an arrow key, changes Repeat.
+      await repeat.getByRole("radio", { name: "Monthly" }).hover();
+      await page.mouse.down();
+      await scheduleName.hover();
+      await page.mouse.up();
+      await repeat
+        .getByRole("radio", { name: "Weekly", checked: true })
+        .waitFor();
+      assert.equal(
+        await repeat
+          .getByRole("radio", { name: "Monthly" })
+          .getAttribute("aria-checked"),
+        "false",
+        "a cancelled press chose Monthly",
+      );
+      // A chord on Repeat moves nothing and leaves nothing behind for a
+      // later focus to choose.
+      await weekly.focus();
+      await page.keyboard.press("Control+ArrowRight");
+      await repeat.getByRole("radio", { name: "Monthly" }).focus();
+      // An arrow held in another field does not make a cancelled press choose.
+      await scheduleName.focus();
+      await page.keyboard.down("ArrowRight");
+      await repeat.getByRole("radio", { name: "Monthly" }).hover();
+      await page.mouse.down();
+      await scheduleName.hover();
+      await page.mouse.up();
+      await page.keyboard.up("ArrowRight");
+      assert.equal(
+        await repeat
+          .getByRole("radio", { name: "Weekly" })
+          .getAttribute("aria-checked"),
+        "true",
+        "a chord or a held arrow let Monthly be chosen",
+      );
+      await shot("5-new-schedule");
+      await main.getByRole("button", { name: "Cancel" }).focus();
+      await page.keyboard.press("Enter");
+      await newSchedule.waitFor();
+      assert.ok(await focused(newSchedule), "Cancel dropped focus");
+
+      const changeLook = main.getByRole("button", { name: "Change look" });
+      await changeLook.focus();
+      await page.keyboard.press("Enter");
+      const look = page.getByRole("dialog", { name: "Design the look" });
+      await look.waitFor();
+      const animals = look.getByRole("radiogroup", {
+        name: "Animal",
+        exact: true,
+      });
+      const animal = animals.getByRole("radio", { checked: true });
+      const before = await animal.getAttribute("aria-label");
+      await animal.focus();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(
+        (name) =>
+          document.activeElement?.getAttribute("aria-checked") === "true" &&
+          document.activeElement.getAttribute("aria-label") !== name,
+        before,
+      );
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog", { name: "Design the look" }).waitFor({
+        state: "detached",
+      });
+      assert.ok(await focused(changeLook), "Change look dropped focus");
 
       await context.close();
       assert.deepEqual(errors, []);

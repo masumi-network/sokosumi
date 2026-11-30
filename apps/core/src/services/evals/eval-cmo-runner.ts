@@ -7,6 +7,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { cmoMonthAtLevel } from "@sokosumi/utils";
 import { isProjectSocialProvider } from "@/config/social-providers";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import {
   CMO_REPORT_KEY,
   CMO_REPORT_MESSAGE_PREFIX,
@@ -15,7 +16,6 @@ import {
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
-import { EVAL_CONNECTED_ACCOUNT_PREFIX } from "@/lib/evals/eval-guard";
 import {
   cmoPlanLevel,
   grantCmoTesterCredits,
@@ -42,6 +42,7 @@ import {
   linkedInOpeningChecks,
   pictureVarietyChecks,
 } from "@/services/evals/eval-cmo-variety";
+import { connectEvalSocialAccount } from "@/services/evals/eval-social-accounts";
 import {
   approveMarketingStrategy,
   isMarketingFilePiece,
@@ -82,6 +83,7 @@ import { prepareCmoWeeklyReview } from "./eval-cmo-weekly-review";
 import {
   evalInfrastructureFailure,
   infrastructureCaseOutcome,
+  wokenTurnIds,
 } from "./eval-infrastructure";
 import type { EvalLaneRecord } from "./eval-lanes.service";
 import brandBrains from "./fixtures/cmo-brand-brains.json";
@@ -148,19 +150,11 @@ async function connectPlanChannels(
       select: { id: true },
     });
     if (existing) continue;
-    await prisma.projectSocialConnection.create({
-      data: {
-        projectId: lane.cusoProjectId,
-        provider,
-        externalAccountId: key,
-        externalHandle: "evalbrand",
-        displayName: "Eval brand",
-        composioConnectedAccountId: `${EVAL_CONNECTED_ACCOUNT_PREFIX}${key}`,
-        status: "active",
-        activeExternalAccountKey: key,
-        connectorUserId: lane.userId,
-        connectedAt: new Date(),
-      },
+    await connectEvalSocialAccount({
+      projectId: lane.cusoProjectId,
+      connectorUserId: lane.userId,
+      network: provider,
+      key,
     });
   }
 }
@@ -863,9 +857,11 @@ async function cancelMonthPosts(strategyId: string) {
   });
 }
 
-// Scoped by the approval's id prefix and the parent chain, not by time: the
-// turns' createdAt is PostgreSQL time and the case start is the host's.
-async function monthProductionTurns(botId: string, prefix: string) {
+// Scoped by the approval's id prefix, the parent chain and the runs' own
+// waits, not by time: the turns' createdAt is PostgreSQL time and the case
+// start is the host's. A run's wake is its sibling under the chat turn, so it
+// is found through the run's wait_for, and another case's watch never is.
+export async function monthProductionTurns(botId: string, prefix: string) {
   const select = {
     id: true,
     clientTurnId: true,
@@ -890,7 +886,16 @@ async function monthProductionTurns(botId: string, prefix: string) {
       },
       select,
     });
-    frontier = children.filter((turn) => !turns.has(turn.id));
+    const woken = (await wokenTurnIds(frontier.map((turn) => turn.id))).filter(
+      (id) => !turns.has(id),
+    );
+    const wakes = woken.length
+      ? await prisma.sokoBotTurn.findMany({
+          where: { sokoBotId: botId, id: { in: woken } },
+          select,
+        })
+      : [];
+    frontier = [...children, ...wakes].filter((turn) => !turns.has(turn.id));
     for (const turn of frontier) turns.set(turn.id, turn);
   }
   return [...turns.values()];
@@ -1190,13 +1195,6 @@ async function pollMonth(
   if (!reviewed && !timedOut && production.state !== "stuck")
     return { kind: "waiting" };
 
-  const turns = await prisma.sokoBotTurn.findMany({
-    where: {
-      sokoBotId: lane.cusoBotId,
-      createdAt: { gte: context.startedAt },
-    },
-    select: { id: true },
-  });
   const posts = await prisma.socialPost.findMany({
     where: { marketingStrategyId: strategyId, status: { not: "CANCELED" } },
     select: {
@@ -1220,10 +1218,9 @@ async function pollMonth(
         : null;
     }),
   );
-  const written = posts.filter((post) => {
-    const planning = post.planning as { brief?: unknown; title?: unknown };
-    return post.text !== planning?.brief && post.text !== planning?.title;
-  });
+  const written = posts.filter((post) =>
+    postWritten(post, planningMetaOf(post.planning)),
+  );
   const productionTurns = approval.approvedAt
     ? await monthProductionTurns(
         lane.cusoBotId,
@@ -1349,7 +1346,9 @@ async function pollMonth(
         files: files.filter((file) => file !== null),
         production: { pieces, ...metrics },
       },
-      turnIds: turns.map((turn) => turn.id),
+      // The month's own turns and every run or watch follow-up they started;
+      // a watch another case left on the lane is not this month's.
+      turnIds: productionTurns.map((turn) => turn.id),
     },
   };
 }

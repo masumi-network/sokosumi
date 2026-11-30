@@ -1,3 +1,4 @@
+import { createNetworkScope } from "@/lib/db/network-scope";
 /**
  * Real-Postgres proof for the Transactions ledger query.
  *
@@ -19,15 +20,15 @@ import {
   sqlTableLayoutFromEnv,
 } from "@sokosumi/database/sql-tables";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { testSchemaNames } from "@/test/split-layout";
-
+import { mapTransactionHistoryRow } from "@/helpers/transaction-history";
 import {
   type BuildTransactionHistoryParams,
   countTransactionHistory,
+  findTransactionDailySpend,
   findTransactionHistoryPage,
-  mapTransactionHistoryRow,
   sumTransactionHistory,
-} from "./transaction-history";
+} from "@/lib/credits/history";
+import { testSchemaNames } from "@/test/split-layout";
 
 const restoreSqlTables = configureSqlTables(sqlTableLayoutFromEnv(process.env));
 
@@ -71,6 +72,7 @@ const REFUNDED_IMAGE_JOB_ID = "dddddddd-dddd-4ddd-8ddd-ddddddddddd7";
 const CREDIT = 10_000_000_000n;
 
 const personalScope = {
+  billingScope: createNetworkScope("mainnet"),
   scope: "owned",
   userContext: { source: "context", userId: USER_ID, organizationId: null },
   workspaceContext: {
@@ -399,6 +401,34 @@ async function findRefundItem(tx: Tx, refundId: string) {
 }
 
 describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
+  it.each(["UTC", "Europe/Berlin", "America/New_York"])(
+    "groups spending by UTC day in %s",
+    async (zone) => {
+      await withSeededLedger(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('TimeZone', ${zone}, true)`;
+        await tx.$executeRaw`
+          INSERT INTO ${netTable("mainnet", "Transaction")} (id, "createdAt", "updatedAt", amount, "userId")
+          VALUES
+            ('tx-day-before', TIMESTAMP '2026-07-27 23:59:59.999', TIMESTAMP '2026-07-27 23:59:59.999', ${-CREDIT}, ${USER_ID}),
+            ('tx-day-after', TIMESTAMP '2026-07-28 00:00:00.000', TIMESTAMP '2026-07-28 00:00:00.000', ${-2n * CREDIT}, ${USER_ID})
+        `;
+        expect(
+          await findTransactionDailySpend(
+            {
+              ...personalScope,
+              from: new Date("2026-07-27T00:00:00.000Z"),
+              to: new Date("2026-07-29T00:00:00.000Z"),
+            },
+            tx,
+          ),
+        ).toEqual([
+          { date: "2026-07-27", credits: 1 },
+          { date: "2026-07-28", credits: 2 },
+        ]);
+      });
+    },
+  );
+
   it("reads an empty ledger in the configured schemas", async () => {
     if (!db) throw new Error("Missing integration database");
     expect(await countTransactionHistory(personalScope, db)).toBe(0);
@@ -930,6 +960,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
     await withSeededLedger(async (tx) => {
       const task = "txhist-task";
       const organizationParams = {
+        billingScope: createNetworkScope("mainnet"),
         scope: "workspace",
         taskId: task,
         userContext: {
@@ -976,6 +1007,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
   it("scopes an organization workspace to the organization", async () => {
     await withSeededLedger(async (tx) => {
       const organizationParams = {
+        billingScope: createNetworkScope("mainnet"),
         scope: "workspace",
         userContext: {
           source: "context",
@@ -1037,6 +1069,7 @@ describe.skipIf(!enabled)("Transactions ledger against PostgreSQL", () => {
 
       const { rows } = await findTransactionHistoryPage(
         {
+          billingScope: createNetworkScope("mainnet"),
           scope: "workspace",
           userContext: {
             source: "context",

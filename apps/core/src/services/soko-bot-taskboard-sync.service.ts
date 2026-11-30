@@ -514,6 +514,7 @@ export class SokoBotTaskboardSyncService {
       .join("\n")
       .trim();
     const started = await sokoBotControlPlane.startTurn({
+      network: "mainnet",
       ...starter,
       workspaceId: bot.workspaceId,
       sokoBotId: bot.id,

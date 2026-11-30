@@ -55,9 +55,17 @@ export function UnreadThreadsView({
     <div className="flex w-full flex-col gap-4 pb-4">
       <ChatUnreadViewHeader title={t("title")} />
       <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        {/* Caught up, the panel holds the message on its own: the card, its
+            border and the "Unread" rule only frame rows. */}
         <section
           aria-labelledby={unreadHeadingId}
-          className={cn(HOLDER_ITEM_CLASS, "flex flex-col px-2 pb-2")}
+          className={cn(
+            HOLDER_ITEM_CLASS,
+            "flex flex-col px-2 pb-2",
+            "has-[[data-testid=chat-caught-up]]:border-transparent has-[[data-testid=chat-caught-up]]:bg-transparent has-[[data-testid=chat-caught-up]]:[&>h3]:sr-only",
+            // The icon disc is `quinary`, the panel's own colour in dark mode.
+            "[&_[data-testid=chat-caught-up]>span]:bg-background",
+          )}
         >
           <ThreadGroupHeading id={unreadHeadingId} count={threadCount}>
             {tGroups("groupUnread")}

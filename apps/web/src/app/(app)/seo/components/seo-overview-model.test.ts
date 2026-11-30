@@ -315,6 +315,31 @@ describe("SEO overview relevance", () => {
     expect(workspace.actions[0].id).toBe("strategic");
   });
 
+  it("keeps a dismissed action out of the worklist and the recommendations, and its issue planned", () => {
+    const workspace = seoTestWorkspace();
+    workspace.findings = [
+      finding("minor", "minor"),
+      finding("critical", "critical"),
+    ];
+    workspace.actions = [
+      action("critical", ["critical"]),
+      { ...action("minor", ["minor"]), dismissed: true },
+    ];
+    const result = seoOverviewModel(workspace);
+    expect(result.actions.map((item) => item.id)).toEqual(["critical"]);
+    expect(result.dismissedActions.map((item) => item.id)).toEqual(["minor"]);
+    expect(result.recommendedActions.map((item) => item.id)).toEqual([
+      "critical",
+    ]);
+    // The dismissed action still stands for its issue: the issue is not one without an action.
+    expect(result.unplanned).toEqual([]);
+    // An action Core sent without the field counts as active.
+    expect(
+      seoOverviewModel({ ...workspace, actions: [action("a", [])] })
+        .dismissedActions,
+    ).toEqual([]);
+  });
+
   it("distinguishes no checked evidence, limited successful checks and actual failures", () => {
     const workspace = seoTestWorkspace();
     expect(seoOverviewModel(workspace).emptyState).toBe("no_checks");

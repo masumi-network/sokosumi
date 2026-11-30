@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import prisma from "@/lib/db/prisma";
 import { driveOwnerOf } from "@/lib/drive-blob";
+import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { emitCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import { nudgeFileIndexing } from "@/lib/files/in-process-indexer";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
@@ -960,6 +961,9 @@ export async function captureCmoBrandMedia(sokoBotId: string): Promise<void> {
   const cuso = await findCusoForBot(sokoBotId);
   const brain = brandBrainSchema.safeParse(cuso?.brandBrain);
   if (!cuso || !brain.success) return;
+  // An eval lane's Cuso reads its seeded brand files: no headless browser,
+  // robots.txt or logo fetch reaches the brand's real site.
+  if (await isEvalProjectNow(cuso.projectId)) return;
   const recent = await prisma.fileProjectLink.findFirst({
     where: {
       projectId: cuso.projectId,

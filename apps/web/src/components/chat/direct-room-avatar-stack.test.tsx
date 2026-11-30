@@ -190,9 +190,14 @@ describe("DirectRoomAvatarStack", () => {
         />,
       );
 
-      // The words the sidebar row and the bot's page use for ERROR.
+      // The failed tone, and no words: the row says the status after the name.
       const face = screen.getByTestId("dm-sidebar-avatar-bot-1");
-      expect(face).toHaveTextContent("ERROR");
+      expect(screen.getByTestId("dm-sidebar-bot-status")).toHaveClass(
+        "bg-semantic-destructive",
+      );
+      expect(
+        face.querySelector('[data-slot="soko-bot-status-line"]'),
+      ).toBeNull();
       expect(face).not.toHaveTextContent("Online");
     } finally {
       act(() => clearFailed());
@@ -216,13 +221,14 @@ describe("DirectRoomAvatarStack", () => {
         />,
       );
 
-      // The row's words ("Ready"), never the badge's ("Idle").
+      // An idle bot is online (ADR-0003): presence green, no words of its own.
       const face = screen.getByTestId("dm-sidebar-avatar-bot-1");
-      expect(screen.getByTestId("dm-sidebar-bot-status")).not.toHaveAttribute(
-        "title",
-      );
-      expect(face).toHaveTextContent("ready");
-      expect(face).not.toHaveTextContent("IDLE");
+      const dot = screen.getByTestId("dm-sidebar-bot-status");
+      expect(dot).not.toHaveAttribute("title");
+      expect(dot).toHaveClass("bg-semantic-success");
+      expect(
+        face.querySelector('[data-slot="soko-bot-status-line"]'),
+      ).toBeNull();
     } finally {
       act(() => clearIdle());
     }

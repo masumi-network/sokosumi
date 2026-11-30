@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { Suspense } from "react";
 import {
   JobsListHeaderSkeleton,
@@ -13,12 +14,16 @@ import { MarkAgentUnavailable } from "@/app/components/unavailable-agent.client"
 import { getCoreAgentById } from "@/lib/agents/core-loaders";
 import { getSession } from "@/lib/auth/auth.server";
 import { agentService } from "@/lib/services/agent.service";
+import { userService } from "@/lib/services/user.service";
 import { createUnavailableCoreAgent } from "@/lib/types/core-dto";
 import { cn } from "@/lib/utils";
 
 import AgentFullbleedEffect from "../components/agent-fullbleed-effect";
 
-import { getCachedMyJobs } from "./_lib/get-cached-my-jobs";
+import {
+  getCachedMyJobs,
+  getLastKnownAgentName,
+} from "./_lib/get-cached-my-jobs";
 import { JobsHeaderContext } from "./components/jobs-header-context";
 import { JobsList } from "./components/jobs-list";
 import { JobsListHeader } from "./components/jobs-list-header";
@@ -27,10 +32,15 @@ export async function generateMetadata({
   params,
 }: JobLayoutProps): Promise<Metadata> {
   const { agentId } = await params;
-  const agent = await getCoreAgentById(agentId);
+  const [agent, t] = await Promise.all([
+    getCoreAgentById(agentId),
+    getTranslations("App.Agents.Jobs.Header"),
+  ]);
+
+  const lastKnownName = agent ? null : await getLastKnownAgentName(agentId);
 
   return {
-    title: agent?.name ?? agentId,
+    title: agent?.name ?? lastKnownName ?? t("unavailableAgent"),
     description: agent?.description ?? undefined,
   };
 }
@@ -92,18 +102,39 @@ async function JobLayoutInner({
   }
 
   const { agentId } = await params;
-  const coreAgent = await getCoreAgentById(agentId);
+  const [coreAgent, t] = await Promise.all([
+    getCoreAgentById(agentId),
+    getTranslations("App.Agents.Jobs.Header"),
+  ]);
 
-  const agent = coreAgent ?? createUnavailableCoreAgent(agentId);
   const disabled = !coreAgent;
 
-  const [agentJobsPage, canRate, existingRating] = await Promise.all([
-    getCachedMyJobs(agentId),
-    coreAgent ? agentService.canUserRateAgent(agentId) : Promise.resolve(false),
-    coreAgent
-      ? agentService.getUserRatingForAgent(agentId)
-      : Promise.resolve(null),
-  ]);
+  const [agentJobsPage, workspaces, canRate, existingRating, lastKnownName] =
+    await Promise.all([
+      getCachedMyJobs(agentId),
+      // Read once per request, by the app frame too.
+      userService.getMyWorkspaces(),
+      coreAgent
+        ? agentService.canUserRateAgent(agentId)
+        : Promise.resolve(false),
+      coreAgent
+        ? agentService.getUserRatingForAgent(agentId)
+        : Promise.resolve(null),
+      coreAgent ? Promise.resolve(null) : getLastKnownAgentName(agentId),
+    ]);
+  // The Workspace of the rows Core returned. Only an empty list asks the
+  // session, which can name an Organization the user has left until it
+  // refreshes: then the channel is wrong or missing until a row arrives.
+  const activeOrganizationId = session.session.activeOrganizationId ?? null;
+  const workspaceId =
+    agentJobsPage.jobs[0]?.workspace.id ??
+    workspaces?.workspaces.find(
+      (workspace) => workspace.organizationId === activeOrganizationId,
+    )?.id ??
+    null;
+  const agent =
+    coreAgent ??
+    createUnavailableCoreAgent(agentId, lastKnownName ?? t("unavailableAgent"));
 
   return (
     <JobsHeaderContext
@@ -140,11 +171,13 @@ async function JobLayoutInner({
                 jobsNextCursor={agentJobsPage.nextCursor}
                 userId={session.user.id}
                 agentId={agentId}
+                workspaceId={workspaceId}
                 header={
                   <JobsListHeader
                     agent={agent}
                     total={agentJobsPage.total}
                     disabled={disabled}
+                    unlisted={lastKnownName !== null}
                   />
                 }
               />

@@ -10,9 +10,15 @@ import { emitCoreWarning, recordCoreWarning } from "@/lib/evlog";
 import "@/lib/evlog-init";
 import { invalidVariables } from "@/config/invalid-variables";
 import {
+  masumiConfiguration,
+  masumiEnvShape,
+  PREPROD_MASUMI_WARNING,
+} from "@/config/masumi";
+import {
   checkNetworkLayout,
   networkLayoutShape,
 } from "@/config/network-layout";
+import { seoImpactEnvShape } from "@/config/seo-impact-env";
 import { failStartup } from "@/lib/startup-failure";
 
 // Blank means unset, so a copied `KEY=` line does not fail startup.
@@ -69,6 +75,14 @@ const emailAllowlistSchema = z
       .filter(Boolean),
   );
 
+const jobFailureNotificationEmailsSchema = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
+  )
+  .pipe(z.array(z.email()));
+
 const baseEnvSchema = z.object({
   NETWORK: z.enum(["Preprod", "Mainnet"]).default("Preprod"),
 
@@ -102,6 +116,7 @@ const baseEnvSchema = z.object({
   // A shared service requires explicit global mode; Task authority and billing remain per actor.
   // Omit both SEO overrides to use the built-in live Mainnet service. Preview and Preprod stay opt-in.
   SEO_ANALYSIS_EXECUTOR: seoAnalysisExecutorEnvSchema,
+  ...seoImpactEnvShape,
 
   // Native SEO chat allowance per reader and Workspace, reset at 00:00 UTC.
   SEO_CHAT_DAILY_TURN_LIMIT: z.coerce.number().int().positive().default(100),
@@ -219,13 +234,8 @@ const baseEnvSchema = z.object({
     .enum(["development", "staging", "production"])
     .optional(),
 
-  // Payment
-  PAYMENT_API_URL: z.url(),
-  PAYMENT_API_KEY: z.string().min(1),
-
-  // Registry
-  REGISTRY_API_URL: z.url(),
-  REGISTRY_API_KEY: z.string().min(1),
+  // Payment and Registry
+  ...masumiEnvShape,
 
   // OpenRouter
   OPENROUTER_DEFAULT_API_KEY: z.string().startsWith("sk-or-").optional(),
@@ -307,17 +317,23 @@ const baseEnvSchema = z.object({
   /**
    * Who runs the judge. `gateway` calls `SOKO_BOT_JUDGE_MODEL` through the AI
    * Gateway. `claude-code` runs the same prompt through the local `claude`
-   * CLI on the developer's Claude Code subscription, for evals run on a
-   * developer machine. It is refused on Vercel, and it is not pinned to the
-   * EU as the Gateway judge is. The bots under test keep their own models
-   * either way.
+   * CLI on the developer's Claude Code subscription. `chatgpt-plan` runs the
+   * same prompt directly on the developer's local ChatGPT plan session
+   * (`~/.sokosumi/chatgpt-plan.json`), spending neither AI Gateway budget nor
+   * Claude quota. Both local runners are refused on Vercel and are not pinned
+   * to the EU as the Gateway judge is. The bots under test keep their own
+   * models either way.
    */
-  SOKO_BOT_JUDGE_RUNNER: z.enum(["gateway", "claude-code"]).default("gateway"),
+  SOKO_BOT_JUDGE_RUNNER: z
+    .enum(["gateway", "claude-code", "chatgpt-plan"])
+    .default("gateway"),
   /** The `claude --model` value the `claude-code` judge runs on. */
   SOKO_BOT_JUDGE_CLAUDE_CODE_MODEL: z
     .string()
     .min(1)
     .default("claude-opus-5-5"),
+  /** The ChatGPT plan model slug the `chatgpt-plan` judge runs on. */
+  SOKO_BOT_JUDGE_CHATGPT_PLAN_MODEL: z.string().min(1).default("gpt-6.2-astra"),
   /** Immutable operator-issued preview partition; never accepted from API input. */
   SOKO_BOT_EVALUATION_ALLOWANCE: z.string().min(1).optional(),
   /**
@@ -529,6 +545,12 @@ const baseEnvSchema = z.object({
    */
   IMAGE_STUDIO_BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
   /**
+   * Local eval runs only (ignored on Vercel and when the token above is set):
+   * a directory that stands in for the studio's private store, so the owner
+   * benchmark can make and read images on a laptop.
+   */
+  EVAL_LOCAL_STUDIO_STORE_DIR: z.string().min(1).optional(),
+  /**
    * Read-write token for the **private-access** Blob store data rooms keep
    * their files in, for the same reason the image studio has its own: the
    * shared Drive store is public, and only a private store makes taking
@@ -579,14 +601,10 @@ const baseEnvSchema = z.object({
   WEBHOOK_ACCOUNT_CREATED: z.url().optional(),
 
   // Job failure notifications
-  JOB_FAILURE_NOTIFICATION_EMAILS: z
-    .string()
-    .default("")
-    .transform((value: string) =>
-      value.trim() === "" ? [] : value.split(",").map((email) => email.trim()),
-    )
-    .pipe(z.array(z.email())),
+  JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
   JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
+  PREPROD_JOB_FAILURE_NOTIFICATION_EMAILS: jobFailureNotificationEmailsSchema,
+  PREPROD_JOB_FAILURE_WEBHOOK_URL: z.url().optional(),
 });
 
 function isDeployedEnvironment(value: z.infer<typeof baseEnvSchema>): boolean {
@@ -625,6 +643,16 @@ export function isProductionEnvironment(
 
 const envSchema = baseEnvSchema.superRefine((value, context) => {
   checkNetworkLayout(value, context);
+  if (isProductionEnvironment(value)) {
+    for (const name of masumiConfiguration(value, "mainnet").missing ?? []) {
+      context.addIssue({
+        code: "custom",
+        path: [name],
+        message:
+          "Mainnet payment and registry configuration is required in production",
+      });
+    }
+  }
   if (!value.SOKO_BOT_ENABLED) return;
   // A deployed environment needs a runtime that actually runs turns.
   if (!isDeployedEnvironment(value)) return;
@@ -638,7 +666,9 @@ const envSchema = baseEnvSchema.superRefine((value, context) => {
   }
 });
 
-export type EnvConfig = z.infer<typeof envSchema>;
+export type EnvConfig = z.infer<typeof envSchema> & {
+  missingPreprodMasumiVariables?: string[];
+};
 
 let envConfig: EnvConfig | null = null;
 
@@ -722,6 +752,23 @@ export function validateEnv(): EnvConfig {
     );
   }
 
+  const config: EnvConfig = result.data;
+  if (config.NETWORK_PREPROD_ENABLED && isProductionEnvironment(config)) {
+    const { missing } = masumiConfiguration(result.data, "preprod");
+    if (missing) {
+      emitCoreWarning(
+        { operation: "masumi_configuration", missingVariables: missing },
+        {
+          message: PREPROD_MASUMI_WARNING,
+          why: "Preprod was enabled without valid payment and registry settings",
+          fix: "Set the listed Preprod variables and restart Core.",
+        },
+      );
+      config.missingPreprodMasumiVariables = missing;
+      config.NETWORK_PREPROD_ENABLED = false;
+    }
+  }
+
   if (!result.data.TURNSTILE_SECRET_KEY && isDeployedEnvironment(result.data)) {
     emitCoreWarning(
       { operation: "env_validation", envVariable: "TURNSTILE_SECRET_KEY" },
@@ -769,7 +816,7 @@ export function validateEnv(): EnvConfig {
     }
   }
 
-  return result.data;
+  return config;
 }
 
 /**

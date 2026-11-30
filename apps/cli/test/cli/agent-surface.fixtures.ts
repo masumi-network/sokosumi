@@ -4,6 +4,8 @@
  * agent-surface.test.ts runs `argv` against a mocked Core and fails unless the
  * run sends that operation. See docs/agents/agent-surface.md.
  */
+import { fileURLToPath } from "node:url";
+
 export interface CliSurfaceFixture {
   readonly argv: readonly string[];
   /** Core's JSON body by request (`"GET /tasks/task-1"`: no `/v1`, no query). Defaults to `CORE`. */
@@ -42,6 +44,12 @@ const CORE: Record<string, unknown> = {
     data: [{ id: "org-1", name: "Org", role: "member" }],
   },
   "GET /users/me/workspaces": { data: { workspaces: [] } },
+  "POST /users/me/files": {
+    data: {
+      uploadUrl: "https://blob.fixture.invalid/users/user-1/package.json",
+      headers: { "Content-Type": "application/json" },
+    },
+  },
   "POST /users/me/workspaces": { data: { id: PERSONAL } },
   "GET /vendors/me": { data: [{ id: "vendor-1", role: "admin" }] },
   "POST /vendors": {
@@ -139,9 +147,6 @@ const studioStart = (command: string, body: Record<string, unknown>) => ({
     JSON.stringify({ ...body, idempotencyKey: "intent-0001" }),
   ],
 });
-const AGENTS_HIRE = {
-  argv: [...API, "agents", "hire", "agent-1", "--input-json", "{}", "--json"],
-};
 const ADD_MEMBER = {
   argv: [
     ...ADMIN,
@@ -210,8 +215,12 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "POST /admin/evals/runs": EVALS_RUN,
   "POST /admin/evals/tick": EVALS_RUN,
   "GET /agents": { argv: [...API, "agents", "list", "--json"] },
-  "GET /agents/{id}/input-schema": AGENTS_HIRE,
-  "POST /agents/{id}/jobs": AGENTS_HIRE,
+  "GET /agents/{id}/input-schema": {
+    argv: [...API, "agents", "input-schema", "agent-1"],
+  },
+  "POST /agents/{id}/jobs": {
+    argv: [...API, "agents", "hire", "agent-1", "--input-json", "{}", "--json"],
+  },
   "GET /agents/{id}": { argv: [...API, "agents", "get", "agent-1"] },
   "GET /agents/{id}/jobs": {
     argv: [...API, "agents", "jobs", "agent-1", "--query", "scope=workspace"],
@@ -227,7 +236,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   },
   "GET /users/{id}": { argv: [...API, "auth", "whoami", "--json"] },
   "GET /coworkers": { argv: [...API, "coworkers", "list", "--json"] },
-  "GET /coworkers/me": { argv: [...API, "coworkers", "me", "--json"] },
+  "GET /coworkers/me": {
+    argv: ["runtime", "me", "--coworker-id", "cw-1", "--api-key-stdin"],
+    stdin: "coworker_fixture_key",
+  },
   "POST /coworkers": {
     argv: [
       "--preprod",
@@ -242,7 +254,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--json",
     ],
   },
-  "GET /coworkers/{id}": COWORKER_CONNECT,
+  "GET /coworkers/{id}": {
+    argv: [...API, "coworkers", "get", "cw-1", "--json"],
+  },
   "POST /coworkers/{id}/workspace-access": COWORKER_CONNECT,
   "PATCH /coworkers/{id}": {
     argv: [...API, "coworkers", "update", "cw-1", "--name", "Ada", "--json"],
@@ -288,16 +302,13 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "DELETE /jobs/{id}/share": { argv: [...API, "jobs", "unshare", "job-1"] },
   "GET /tasks/{id}/receipt": {
     argv: [
-      "runtime",
+      ...API,
+      "tasks",
       "receipt",
-      "task-1",
-      "--coworker-id",
-      "cw-1",
-      "--api-key-stdin",
+      "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
       "--json",
     ],
     response: () => ({ data: { settled: false, txHash: null } }),
-    stdin: "coworker_fixture_key",
   },
   "GET /tasks": { argv: [...API, "tasks", "list", "--json"] },
   "POST /tasks": {
@@ -333,15 +344,21 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
     ],
   },
   // SOKD-372: coworkers, vendors and developer.
-  "GET /coworkers/me/events": { argv: [...API, "coworkers", "events"] },
+  "GET /coworkers/me/events": {
+    argv: ["runtime", "events", "--coworker-id", "cw-1", "--api-key-stdin"],
+    stdin: "coworker_fixture_key",
+  },
   "POST /coworkers/me/usage": {
     argv: [
-      ...API,
-      "coworkers",
+      "runtime",
       "report-usage",
+      "--coworker-id",
+      "cw-1",
+      "--api-key-stdin",
       "--input-json",
-      '{"userId":"user-1","organizationId":null,"idempotencyKey":"u-1"}',
+      '{"userId":"user-1","organizationId":null,"idempotencyKey":"u-1","credits":1}',
     ],
+    stdin: "coworker_fixture_key",
   },
   "DELETE /coworkers/{id}": { argv: [...API, "coworkers", "archive", "cw-1"] },
   "POST /coworkers/{id}/unarchive": {
@@ -491,10 +508,10 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
     argv: [...API, "developer", "task", "task-1"],
   },
   "GET /users/{id}/organizations": {
-    argv: [...API, "workspaces", "list", "--json"],
+    argv: [...API, "organizations", "list", "me"],
   },
   "GET /users/{id}/workspaces": {
-    argv: [...API, "workspaces", "list", "--personal", "--json"],
+    argv: [...API, "workspaces", "list", "--json"],
   },
   "GET /organizations/{id}/members/me/seat": {
     argv: [...API, "workspaces", "check", "org-1", "--json"],
@@ -676,8 +693,8 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "users",
       "file-upload",
       "me",
-      "--input-json",
-      '{"filename":"a.png","contentType":"image/png","size":10}',
+      "--file",
+      fileURLToPath(new URL("../../package.json", import.meta.url)),
     ],
   },
   "GET /users/{id}/coworker-access": {
@@ -1148,6 +1165,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"copy":{"summary":"Lamps","tone":"Calm","audience":[],"approvedLines":[]},"version":null}',
     ],
   },
+  "PATCH /projects/{id}/image-studio/brand-kit/assets": {
+    argv: [
+      ...API,
+      "projects",
+      "image-studio-brand-assets-update",
+      "p-1",
+      "--input-json",
+      '{"remove":"11111111-1111-4111-8111-111111111111"}',
+    ],
+  },
   "PUT /projects/{id}/image-studio/brand-kit/look": {
     argv: [
       ...API,
@@ -1423,6 +1450,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "--input-json",
       '{"content":"# Design\\n"}',
     ],
+  },
+  "POST /projects/{id}/design-md/from-organization": {
+    argv: [...API, "projects", "copy-organization-design", "p-1"],
   },
   "DELETE /projects/{id}/design-md": {
     argv: [...API, "projects", "clear-design", "p-1"],
@@ -1868,6 +1898,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
     ],
   },
+  "PUT /seo/audits/{id}/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":true}',
+    ],
+  },
   "POST /seo/audits/{id}/actions/reviews": {
     argv: [
       ...API,
@@ -1914,6 +1954,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000a1",
       "--input-json",
       '{"terms": ["acme"]}',
+    ],
+  },
+  "POST /seo/audits/{id}/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "audit-continue-crawl",
+      "00000000-0000-4000-8000-0000000000a1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
     ],
   },
   "GET /seo/audits/{id}/brief": {
@@ -2061,6 +2111,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       '{"operationId": "00000000-0000-4000-8000-0000000000f1", "rule": {"expr": "0 9 * * 1", "timezone": "UTC"}, "analysis": {"kind": "page_check", "pageIds": ["00000000-0000-4000-8000-0000000000e1"], "countryCode": "US", "languageCode": "en", "devices": ["desktop"], "idempotencyKey": "analysis-1"}}',
     ],
   },
+  "PUT /projects/{id}/seo/actions/dismissal": {
+    argv: [
+      ...API,
+      "seo",
+      "project-set-action-dismissed",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"observationId":"00000000-0000-4000-8000-0000000000f1","actionId":"action-1","dismissed":false}',
+    ],
+  },
   "POST /projects/{id}/seo/actions/reviews": {
     argv: [
       ...API,
@@ -2107,6 +2167,16 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "00000000-0000-4000-8000-0000000000b1",
       "--input-json",
       '{"terms": ["acme"]}',
+    ],
+  },
+  "POST /projects/{id}/seo/crawl-continuations": {
+    argv: [
+      ...API,
+      "seo",
+      "project-continue-crawl",
+      "00000000-0000-4000-8000-0000000000b1",
+      "--input-json",
+      '{"continues": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "price": {"kind": "cost_plus", "version": 1, "minimumCredits": 100, "markupPercent": 50}, "idempotencyKey": "crawl-next-1"}',
     ],
   },
   "GET /projects/{id}/seo/brief": {
@@ -2199,6 +2269,24 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
       "delete-folder",
       "--input-json",
       '{"scope":"me","folderPath":"drafts"}',
+    ],
+  },
+  "GET /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcript",
+      "--query",
+      "pathname=drive/users/u/call.m4a",
+    ],
+  },
+  "POST /drive/files/transcript": {
+    argv: [
+      ...API,
+      "drive",
+      "transcribe",
+      "--input-json",
+      '{"pathname":"drive/users/u/call.m4a"}',
     ],
   },
   "PATCH /drive/files/move": {

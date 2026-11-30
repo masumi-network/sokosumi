@@ -23,7 +23,7 @@ import {
   postCreateMany,
   postFindFirst,
   postFindMany,
-  postUpdate,
+  postUpdateMany,
   projectFindFirst,
   projectUpdate,
   referenceFindMany,
@@ -93,7 +93,7 @@ vi.mock(
       .userWorkspaces,
 );
 vi.mock(
-  "@/helpers/subscription",
+  "@/lib/credits/funding",
   async () =>
     (await import("@/test-fixtures/cmo-service")).cmoServiceMocks.subscription,
 );
@@ -125,6 +125,8 @@ import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
   cmoPlanAnswerNote,
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
   fixCmoBrandSection,
   keepCalendarWork,
   pauseCmoCalendarEntry,
@@ -1102,7 +1104,7 @@ describe("saving versions", () => {
         "p1 has a picture and no style",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
     });
 
     it("refuses a reference another piece of the month already uses", async () => {
@@ -1139,7 +1141,7 @@ describe("saving versions", () => {
         "Describe the scene only",
       );
       expect(postCreateMany).not.toHaveBeenCalled();
-      expect(postUpdate).not.toHaveBeenCalled();
+      expect(postUpdateMany).not.toHaveBeenCalled();
       // cmo-v8 saves it as before.
       await expect(save(styledVisual, false)).resolves.toBeDefined();
       await expect(
@@ -1201,6 +1203,9 @@ describe("saving versions", () => {
       {
         id: postId,
         status: "DRAFT",
+        provider: "linkedin",
+        text: "Customer story",
+        revision: 0,
         planning: { id: "a", title: "Customer story", format: "post" },
       },
     ]);
@@ -1242,14 +1247,15 @@ describe("saving versions", () => {
       { turnId: "turn-2", part: "pieces" },
     );
 
-    expect(postUpdate).toHaveBeenCalledWith({
-      where: { id: postId },
+    expect(postUpdateMany).toHaveBeenCalledWith({
+      where: { id: postId, marketingStrategyId: running.id, revision: 0 },
       data: {
         planning: {
           id: "a",
           title: "Customer story",
           format: "post",
           hook: "Ten minutes.",
+          textAuthored: true,
         },
         scheduledAt: new Date("2026-10-20T09:00:00Z"),
         text: "Written.",
@@ -1437,6 +1443,8 @@ describe("saving versions", () => {
       id,
       status: "DRAFT",
       provider,
+      text: video.title,
+      revision: 0,
       planning: { title: video.title, format: video.format, ...planning },
     });
 
@@ -1510,12 +1518,20 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-fb" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: "p-fb",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        }),
         data: expect.objectContaining({ status: "CANCELED" }),
       });
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({ videoOf: "tv", script }),
         }),
@@ -1550,8 +1566,12 @@ describe("saving versions", () => {
         { turnId: "turn-2", part: "pieces" },
       );
 
-      expect(postUpdate).toHaveBeenCalledWith({
-        where: { id: "p-yt" },
+      expect(postUpdateMany).toHaveBeenCalledWith({
+        where: {
+          id: "p-yt",
+          marketingStrategyId: expect.any(String),
+          revision: 0,
+        },
         data: expect.objectContaining({
           planning: expect.objectContaining({
             videoOf: "tv",
@@ -1560,7 +1580,7 @@ describe("saving versions", () => {
           }),
         }),
       });
-      const planning = postUpdate.mock.lastCall?.[0]?.data.planning;
+      const planning = postUpdateMany.mock.lastCall?.[0]?.data.planning;
       expect(planning?.videoOf).toBe("tv");
       expect(planning).not.toHaveProperty("alsoOn");
     });
@@ -3239,5 +3259,103 @@ describe("cmo-v22: the plan and examples before payment", () => {
       }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("cmoStrategyCalendarIncomplete", () => {
+  it("stays true when four weeks meet cadence but a funnel-promised video is still missing", () => {
+    const week = (index: number) =>
+      new Date(Date.UTC(2026, 9, 6 + index * 7)).toISOString().slice(0, 10);
+    const missingVideo = {
+      ...strategy,
+      pace: { level: "all_in" as const, why: "Top volume", perWeek: 2 },
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "1 a week",
+          role: "main" as const,
+          setByOwner: true,
+        },
+        {
+          channel: "instagram",
+          cadence: "1 a week",
+          role: "side" as const,
+          setByOwner: true,
+        },
+      ],
+      funnel: [
+        {
+          stage: "interest" as const,
+          goal: "Show proof",
+          channels: ["instagram"],
+          owner: "cuso" as const,
+          cusoDoes: "Shares weekly video moments",
+          plays: [
+            {
+              channel: "instagram",
+              what: "Moments, including weekly video",
+            },
+          ],
+          metric: "Saves",
+        },
+      ],
+      calendar: [0, 1, 2, 3].flatMap((n) => [
+        {
+          id: `l${n}`,
+          date: week(n),
+          channel: "linkedin",
+          format: "post",
+          title: `Note ${n}`,
+          status: "idea" as const,
+        },
+        {
+          id: `i${n}`,
+          date: week(n),
+          channel: "instagram",
+          format: "image",
+          title: `Picture ${n}`,
+          status: "idea" as const,
+        },
+      ]),
+    };
+
+    // Numeric shortfall is null, yet Core's finish turn still needs to add the promised video.
+    expect(cmoStrategyShortfall("cmo-v10", missingVideo)).toBeNull();
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", missingVideo)).toBe(true);
+
+    // Once a talking video goes out on Instagram (and top-volume/cadence hold), calendar writing finishes.
+    const withVideo = {
+      ...missingVideo,
+      calendar: [
+        ...missingVideo.calendar,
+        {
+          id: "v1",
+          date: week(1),
+          channel: "linkedin",
+          format: "talking_video",
+          alsoOn: ["instagram"],
+          title: "Weekly demo",
+          status: "idea" as const,
+        },
+      ],
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", withVideo)).toBe(false);
+  });
+
+  it("checks the minimum example post count for cmo-v22 example-only versions", () => {
+    const partialExamples = {
+      ...strategy,
+      calendar: strategy.calendar.slice(0, 2),
+      monthWriter: { state: "examples" as const, attempts: 0 },
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v22", partialExamples)).toBe(
+      true,
+    );
+    expect(
+      cmoStrategyCalendarIncomplete("cmo-v22", {
+        ...partialExamples,
+        calendar: strategy.calendar,
+      }),
+    ).toBe(false);
   });
 });

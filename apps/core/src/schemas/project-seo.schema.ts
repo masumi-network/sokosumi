@@ -1,5 +1,9 @@
 import { z } from "@hono/zod-openapi";
-import { SEO_FULL_AUDIT_CREDITS } from "@sokosumi/utils";
+import {
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_FULL_AUDIT_MARKUP_PERCENT,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
+} from "@sokosumi/utils";
 import { dateTimeSchema } from "@/helpers/datetime";
 import {
   seoArticleDates,
@@ -8,6 +12,19 @@ import {
 } from "@/helpers/seo-content-history";
 import { SEO_SHARING_SCOPES } from "@/lib/seo/data-visibility";
 import { SEO_STATS_MAX_DAYS } from "@/lib/seo/native-statistics";
+import {
+  seoJobSchema,
+  seoRunSchema,
+  seoTimelineSchema,
+} from "./project-seo-history.schema";
+import {
+  seoAnalysisKindSchema,
+  seoSeveritySchema,
+} from "./seo-analysis-enums.schema";
+import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
+
+export { seoSeveritySchema } from "./seo-analysis-enums.schema";
+
 import {
   seoDeviceSchema,
   seoObservationSchema,
@@ -22,6 +39,10 @@ export {
 } from "./seo-audit-coverage.schema";
 
 import { seoActionSchema } from "./project-seo-action.schema";
+import {
+  seoConversionSchema,
+  seoKeywordEstimateFields,
+} from "./project-seo-keyword-estimate.schema";
 import {
   seoMonitorChangeSchema,
   seoMonitorLastRunSchema,
@@ -40,8 +61,8 @@ import {
   seoSearchQueryRowSchema,
   seoSearchTypeSchema,
   seoTrafficChannelSchema,
-  seoWorkspaceLandingPagesSchema,
   seoWorkspaceSearchBreakdownSchema,
+  workspaceLandingFields,
 } from "./project-seo-traffic.schema";
 import {
   auditSearchConsoleInputFields,
@@ -62,6 +83,7 @@ import {
   seoUrlSchema,
 } from "./seo-page.schema";
 import { workspaceSiteEvidenceFields } from "./seo-site-evidence.schema";
+import { workspaceSiteSpeedFields } from "./seo-site-speed.schema";
 
 export {
   SEO_SEARCH_QUERY_ROW_LIMIT,
@@ -95,21 +117,6 @@ export const seoDateSchema = z
       date.toISOString().slice(0, 10) === value
     );
   }, "Expected a calendar date");
-export const seoAnalysisKindSchema = z.enum([
-  "page_check",
-  "rankings",
-  "links",
-  "audit_lite",
-  "audit_full",
-]);
-export const seoSeveritySchema = z.enum([
-  "critical",
-  "major",
-  "minor",
-  "note",
-  "test",
-  "measure",
-]);
 export const seoAnalysisModuleSchema = z.enum([
   "page.inspect",
   "keyword.refresh",
@@ -158,6 +165,27 @@ export const importSeoAuditSchema = z
     "Choose one report section to recover",
   )
   .openapi("ImportProjectSeoAuditRequest");
+export const SEO_LIGHT_AUDIT_SCOPE_MESSAGE =
+  "Light audits check owned pages and backlinks, with no keywords or competitors";
+
+export function hasValidSeoLightAuditScope(input: {
+  kind: string;
+  lightAudit?: true;
+  analyses?: string[];
+  keywords: string[];
+  competitorUrls: string[];
+}): boolean {
+  return (
+    !input.lightAudit ||
+    (input.kind === "audit_lite" &&
+      input.analyses?.length === 2 &&
+      input.analyses.includes("page.inspect") &&
+      input.analyses.includes("links.refresh") &&
+      input.keywords.length === 0 &&
+      input.competitorUrls.length === 0)
+  );
+}
+
 export const requestSeoAnalysisSchema = z
   .object({
     kind: seoAnalysisKindSchema,
@@ -202,6 +230,12 @@ export const requestSeoAnalysisSchema = z
       .default(["mobile", "desktop"]),
     competitorUrls: z.array(seoUrlSchema).max(SEO_MAX_COMPETITORS).default([]),
     analyses: z.array(seoAnalysisModuleSchema).min(1).max(3).optional(),
+    lightAudit: z
+      .literal(true)
+      .optional()
+      .openapi({
+        description: `Approve a Light audit from ${SEO_LIGHT_AUDIT_MIN_CREDITS} credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.`,
+      }),
     maxProviderCalls: z
       .number()
       .int()
@@ -209,7 +243,9 @@ export const requestSeoAnalysisSchema = z
       .max(SEO_MAX_PROVIDER_CALLS)
       .default(20),
     fullAuditCredits: z.literal(SEO_FULL_AUDIT_CREDITS).optional(),
-    fullAuditPrice: seoCostPlusPriceSchema.optional(),
+    fullAuditPrice: seoCostPlusPriceSchema.optional().openapi({
+      description: `Required for \`kind: "audit_full"\`: \`{kind: "cost_plus", version: 1, minimumCredits: ${SEO_FULL_AUDIT_CREDITS}, markupPercent: ${SEO_FULL_AUDIT_MARKUP_PERCENT}}\`. The audit costs its provider cost plus ${SEO_FULL_AUDIT_MARKUP_PERCENT}%, at least ${SEO_FULL_AUDIT_CREDITS} credits. It has no credit cap: \`fullAuditLimits.usd\` bounds the provider cost. Leave out \`maxCredits\`. Confirm the price with the person first.`,
+    }),
     ...auditSearchConsoleInputFields,
     ...publicSitemapInputFields,
     setupGoal: z
@@ -230,6 +266,7 @@ export const requestSeoAnalysisSchema = z
     coworkerId: z.string().min(1).max(128).optional(),
   })
   .strict()
+  .refine(hasValidSeoLightAuditScope, SEO_LIGHT_AUDIT_SCOPE_MESSAGE)
   .refine(
     (input) =>
       !input.fullAuditPrice ||
@@ -293,6 +330,11 @@ export const createSeoActionTaskSchema = z
   })
   .strict()
   .openapi("CreateProjectSeoActionTaskRequest");
+
+export const setSeoActionDismissedSchema = createSeoActionTaskSchema
+  .omit({ idempotencyKey: true })
+  .extend({ dismissed: z.boolean() })
+  .openapi("SetProjectSeoActionDismissedRequest");
 
 export const createSeoMonitorSchema = z
   .object({
@@ -365,9 +407,7 @@ export const seoFindingSchema = z
     observedAt: dateTimeSchema,
   })
   .openapi("ProjectSeoFinding");
-/** The SEO bot's estimate of how likely a searcher takes the page's action. It is not a measured rate. */
-export const seoConversionSchema = z.enum(["high", "medium", "low"]);
-export { seoEditorialKeywordSchema };
+export { seoConversionSchema, seoEditorialKeywordSchema };
 export const SEO_AUDIT_IDEA_LIMIT = 50;
 export const seoIdeaRankSchema = z
   .number()
@@ -404,9 +444,7 @@ export const seoKeywordSchema = z
       })
       .nullable(),
     intent: z.string().nullable(),
-    conversion: seoConversionSchema.nullable(),
-    /** The product feature the keyword is about, in the words of the check. */
-    feature: z.string().nullable(),
+    ...seoKeywordEstimateFields,
     device: z.union([seoDeviceSchema, z.null()]),
     position: z.number().nullable(),
     positionStatus: z.enum(["ranked", "not_in_range", "unavailable"]),
@@ -423,6 +461,8 @@ export const seoKeywordSchema = z
       .array(seoPositionPointSchema)
       .max(SEO_RANK_HISTORY_POINTS)
       .optional(),
+    /** True: older reads of the period can exist that `positionHistory` does not hold (a load or point limit). */
+    positionHistoryCut: z.boolean().optional(),
   })
   .openapi("ProjectSeoKeyword");
 export const seoCompetitorSchema = z
@@ -477,8 +517,8 @@ export const seoMetricSchema = z
   })
   .openapi("ProjectSeoMetric");
 export const SEO_KEYWORD_SERIES_ROW_LIMIT = 10_000;
-export const SEO_KEYWORD_SERIES_MAX_KEYWORDS = 25;
-/** One daily read per country; a sync reads at most this many. */
+export const SEO_KEYWORD_SERIES_MAX_KEYWORDS = 50;
+/** A sync reads tracked keyword days for at most this many countries. */
 export const SEO_KEYWORD_SERIES_MAX_COUNTRIES = 3;
 /**
  * Daily Search Console rows for tracked keywords, grouped by normalized query
@@ -498,6 +538,8 @@ export const seoKeywordSeriesSchema = z
             .string()
             .regex(/^[A-Z]{2}$/)
             .optional(),
+          /** First day read, where the workspace added days of earlier syncs. Never stored. */
+          from: seoDateSchema.optional(),
           points: z
             .array(
               z.object({
@@ -588,56 +630,12 @@ export const seoSearchQueriesSchema = z
     rowLimit: z.number().int().positive(),
     truncated: z.boolean(),
     rows: z.array(seoSearchQueryRowSchema.extend({ id: z.string() })),
-    /** Daily positions of tracked keywords from the same observation. Absent when not requested. */
+    /** Daily positions of tracked keywords from the same observation, with older days of earlier syncs. Absent when not requested. */
     keywordSeries: seoKeywordSeriesSchema.optional(),
     /** The Search Console search type of these rows. Absent reads web search. */
     searchType: seoSearchTypeSchema.optional(),
   })
   .openapi("ProjectSeoSearchQueries");
-export const seoTimelineSchema = z
-  .object({
-    id: z.string(),
-    kind: z.enum([
-      "audit",
-      "check",
-      "metrics",
-      "action",
-      "scope",
-      "page_change",
-    ]),
-    title: z.string(),
-    at: dateTimeSchema,
-    pageIds: z.array(seoIdSchema),
-    observationId: z.union([seoIdSchema, z.null()]),
-    taskId: z.string().nullable(),
-    status: z.string(),
-    detail: z.string(),
-  })
-  .openapi("ProjectSeoTimelineItem");
-export const seoRunSchema = z
-  .object({
-    observationId: seoIdSchema,
-    kind: z.string(),
-    observedAt: dateTimeSchema,
-    /** Critical, major and minor findings on the selected pages. Null where the run read only some of them. */
-    issues: z.union([z.number().int().nonnegative(), z.null()]),
-    /** Seconds from the request to the saved result. Null where no request of this workspace started the run. */
-    seconds: z.union([z.number().int().nonnegative(), z.null()]),
-    /** The SEO monitor whose scheduled Run made this result. Null for a one-off check. */
-    monitorId: z.union([seoIdSchema, z.null()]).optional(),
-  })
-  .openapi("ProjectSeoRun");
-export const seoJobSchema = z
-  .object({
-    id: seoIdSchema,
-    kind: seoAnalysisKindSchema,
-    status: z.enum(["requested", "running", "completed", "failed"]),
-    taskId: z.string().nullable(),
-    pageIds: z.array(seoIdSchema),
-    scopeVersion: z.number().int(),
-    createdAt: dateTimeSchema,
-  })
-  .openapi("ProjectSeoAnalysis");
 export const projectSeoWorkspaceSchema = z
   .object({
     searchConsolePropertyId: z.string().nullable().optional(),
@@ -683,10 +681,7 @@ export const projectSeoWorkspaceSchema = z
       .optional(),
     /** Owner-chosen brand terms that split Search Console queries. Absent before any was saved. */
     brandTerms: z.array(z.string()).optional(),
-    /** Organic key events per landing page from the newest Google Analytics sync in view. */
-    landingPages: z
-      .union([seoWorkspaceLandingPagesSchema, z.null()])
-      .optional(),
+    ...workspaceLandingFields,
     /** Google's index verdict per page from the newest Search Console sync that inspected them. */
     indexStatus: z.union([seoIndexStatusSchema, z.null()]).optional(),
     /** Private indexing assessment for the current viewer's audit and selected pages. */
@@ -694,6 +689,7 @@ export const projectSeoWorkspaceSchema = z
     ...workspaceSiteEvidenceFields,
     /** The newest site audit's strategy results in the period: verdict, keyword groups, actions off the site. */
     strategy: z.union([seoStrategySchema, z.null()]).optional(),
+    ...workspaceSiteSpeedFields,
     landingEngagementChange: seoLandingEngagementChange.optional(),
     articleDates: z.array(seoArticleDates).optional(),
     topicLaunches: z.array(seoTopicLaunch).optional(),
@@ -718,6 +714,8 @@ export const projectSeoWorkspaceSchema = z
       canRequestAnalysis: z.boolean(),
       canUsePaidSearchData: z.boolean().optional(),
       canCreateMonitor: z.boolean().optional(),
+      /** The crawl a crawl continuation would go on from, as its `continues`: null when none can start. */
+      continueCrawlFrom: seoSnapshotIdSchema.nullable().optional(),
       canSyncMetrics: z.boolean(),
     }),
   })

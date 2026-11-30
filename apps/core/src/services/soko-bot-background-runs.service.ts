@@ -104,6 +104,7 @@ export async function startBackgroundRun(
     "@/services/soko-bot-control-plane.service"
   );
   const started = await sokoBotControlPlane.startTurn({
+    ...authorized.provenance,
     userId: authorized.turn.actingUserId,
     workspaceId: authorized.turn.workspaceId,
     // Cuso shares a workspace with the owner's own assistant: the run belongs
@@ -212,7 +213,8 @@ export async function listBackgroundRuns(authorized: AuthorizedSokoBotRuntime) {
       errorKind: true,
       _count: { select: { toolCalls: true } },
       toolCalls: {
-        where: { capability: "update_plan" },
+        // A refused update never replaces the plan shown.
+        where: { capability: "update_plan", status: "COMPLETED" },
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { input: true },

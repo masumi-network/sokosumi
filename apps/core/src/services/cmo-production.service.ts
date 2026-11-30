@@ -19,6 +19,7 @@ import {
 } from "@sokosumi/utils";
 import { waitUntil } from "@vercel/functions";
 import { jsonInput } from "@/helpers/prisma-json";
+import { toLocalDateKey } from "@/helpers/task-schedule";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -81,6 +82,8 @@ import {
   listMarketingStrategyPosts,
   type MarketingStrategyPost,
   parseMarketingPlan,
+  planTimeZone,
+  UNPUBLISHED_POST_STATUSES,
   withMarketingFiles,
   withSocialPostCalendar,
 } from "@/services/marketing-strategy.service";
@@ -231,8 +234,9 @@ export function cmoProductionPieces(
   posts: MarketingStrategyPost[],
   now: Date,
   calendar: CmoCalendarEntry[] = [],
+  timeZone = "UTC",
 ): CmoPiece[] {
-  const today = now.toISOString().slice(0, 10);
+  const today = toLocalDateKey(now, timeZone);
   const filePieces = calendar.filter(isMarketingFilePiece).map((entry) => ({
     ...entry,
     media: entryMedia(entry),
@@ -608,11 +612,21 @@ export async function cmoHiredAt(
   return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
+/** Runtime event kind capturing the approved strategy and post revisions a production turn started from. */
+export const CMO_PRODUCTION_SNAPSHOT_EVENT = "cmo.production.snapshot";
+
+export type CmoProductionTurnSnapshot = {
+  versionId: string;
+  approvedAtMs: number;
+  postRevisions: Record<string, number>;
+};
+
 async function startProductionRun(
   cuso: Cuso,
   message: string,
   clientTurnId: string,
   title = `Make ${cuso.businessName}'s month`,
+  snapshot?: CmoProductionTurnSnapshot,
 ): Promise<string> {
   const bot = await prisma.sokoBot.findUniqueOrThrow({
     where: { id: cuso.sokoBotId },
@@ -629,6 +643,7 @@ async function startProductionRun(
     "@/services/soko-bot-control-plane.service"
   );
   const started = await sokoBotControlPlane.startTurn({
+    network: "mainnet",
     userId: runnerId,
     workspaceId: cuso.workspaceId,
     sokoBotId: cuso.sokoBotId,
@@ -648,6 +663,13 @@ async function startProductionRun(
       title,
       destinationRoomId: bot.sharedRoomId,
     },
+    ...(snapshot
+      ? {
+          initialRuntimeEvents: [
+            { type: CMO_PRODUCTION_SNAPSHOT_EVENT, data: snapshot },
+          ],
+        }
+      : {}),
   });
   const { reconciliationLeaseToken } = started;
   if (
@@ -763,6 +785,10 @@ interface ProductionRead {
   pieces: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
   pending: CmoPiece[];
+  /** Post revisions captured from the exact Social rows used to build this read. */
+  postRevisions: ReadonlyMap<string, number>;
+  /** Unpublished (`DRAFT` / `NEEDS_APPROVAL` / `SCHEDULED`) video copy IDs keyed by parent post ID. */
+  unpublishedCopyIdsByParent: ReadonlyMap<string, readonly string[]>;
   /** Pieces whose picture failed twice for their visual. */
   failedMedia: Set<string>;
   /** This approval's runs, newest first. */
@@ -806,15 +832,41 @@ export async function readCmoProduction(
       approvedAt,
       pieces: [],
       pending: [],
+      postRevisions: new Map(),
+      unpublishedCopyIdsByParent: new Map(),
       failedMedia: new Set(),
       runs: [],
       working: false,
       restart: false,
     };
-  const [posts, files] = await Promise.all([
+  const [posts, files, timeZone] = await Promise.all([
     listMarketingStrategyPosts(approved),
     listMarketingStrategyFiles(approved),
+    typeof prisma.sokoBotSchedule?.findMany === "function"
+      ? planTimeZone(cuso.projectId)
+      : Promise.resolve("UTC"),
   ]);
+  const postRevisions = new Map<string, number>();
+  const unpublishedCopyIdsByParent = new Map<string, string[]>();
+  for (const post of posts) {
+    postRevisions.set(post.entry.id, post.revision);
+    if (
+      post.entryId &&
+      !post.entry.videoOf &&
+      (!postRevisions.has(post.entryId) || post.entry.status !== "skipped")
+    ) {
+      postRevisions.set(post.entryId, post.revision);
+    }
+    if (
+      post.entry.videoOf &&
+      post.status &&
+      (UNPUBLISHED_POST_STATUSES as readonly string[]).includes(post.status)
+    ) {
+      const existing = unpublishedCopyIdsByParent.get(post.entry.videoOf);
+      if (existing) existing.push(post.entry.id);
+      else unpublishedCopyIdsByParent.set(post.entry.videoOf, [post.entry.id]);
+    }
+  }
   const strategy = withMarketingFiles(
     withSocialPostCalendar(plan, posts),
     files,
@@ -837,9 +889,12 @@ export async function readCmoProduction(
         entry.status !== "published",
     )
     .map((entry) => entry.id);
-  const pieces = cmoProductionPieces(posts, now, strategy.calendar).filter(
-    (piece) => inPlan.made.has(piece.id),
-  );
+  const pieces = cmoProductionPieces(
+    posts,
+    now,
+    strategy.calendar,
+    timeZone,
+  ).filter((piece) => inPlan.made.has(piece.id));
   const ready = cmoReadyPieceIds(pieces, connected);
   const unready = pieces.filter((piece) => !ready.has(piece.id));
   const jobs: CmoMediaJob[] = await listCmoMediaJobs(
@@ -937,6 +992,8 @@ export async function readCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
+    unpublishedCopyIdsByParent,
     failedMedia,
     runs,
     working,
@@ -1029,6 +1086,7 @@ export async function advanceCmoProduction(
     approvedAt,
     pieces,
     pending,
+    postRevisions,
     failedMedia,
     runs,
     working,
@@ -1071,6 +1129,14 @@ export async function advanceCmoProduction(
       );
     });
   if (!strategy || !approvedAt || working) return current;
+  const turnSnapshot: CmoProductionTurnSnapshot | undefined =
+    version && approvedAt
+      ? {
+          versionId: version.id,
+          approvedAtMs: approvedAt.getTime(),
+          postRevisions: Object.fromEntries(postRevisions),
+        }
+      : undefined;
   // A made month is reviewed for its pillars, skills and voice, and the
   // pieces that miss are rewritten once.
   if (current.state === "ready" && version) {
@@ -1093,6 +1159,7 @@ export async function advanceCmoProduction(
           message,
           clientTurnId,
           `Rewrite pieces that miss the strategy for ${cuso.businessName}`,
+          turnSnapshot,
         ),
     });
     return current;
@@ -1118,7 +1185,13 @@ export async function advanceCmoProduction(
     coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
-    startProductionRun(cuso, message, `${runId}${current.ready}`),
+    startProductionRun(
+      cuso,
+      message,
+      `${runId}${current.ready}`,
+      undefined,
+      turnSnapshot,
+    ),
   );
   if (started && restart)
     recordCoreError(
@@ -1359,6 +1432,10 @@ export async function syncCmoProduction(
   await import("@/services/cmo-strategy.service")
     .then(({ resumeCmoMonthFinishes }) => resumeCmoMonthFinishes(now))
     .catch(syncStepFailed(undefined, "resume_month_finishes"));
+  // An owner's change that crashed mid-apply is undone, so the next applies.
+  await import("@/services/cmo-apply-changes.service")
+    .then(({ recoverStaleCmoApplies }) => recoverStaleCmoApplies(now))
+    .catch(syncStepFailed(undefined, "stale_applies"));
   const hires = cmoSyncOrder(await listCusosWithApprovedStrategy(), now);
   // In the background from the start, so it has the whole run; one browser
   // a sync, so the site's pages wait for a sync without a brand capture.

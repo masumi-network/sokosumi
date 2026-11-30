@@ -107,10 +107,12 @@ function SeoArchiveAuditDialog({
 }
 
 export function SeoWorkspaceMenu({
+  listProjectId = null,
   model,
   unavailable,
   versions,
 }: {
+  listProjectId?: string | null;
   versions: SeoReportFileProps["versions"];
   model: SeoReportFileProps["model"] & Pick<SeoWorkspaceModel, "setDialog">;
   unavailable: boolean;
@@ -126,7 +128,7 @@ export function SeoWorkspaceMenu({
   if (showResults && !consoleVersions.length) setShowResults(false);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
   const manageTrigger = useRef<HTMLButtonElement>(null);
-  const { auditId, auditName, projectId } = model.data;
+  const { auditId, auditName } = model.data;
   return (
     <>
       <DropdownMenu>
@@ -273,7 +275,7 @@ export function SeoWorkspaceMenu({
         <SeoArchiveAuditDialog
           auditId={auditId}
           name={auditName ?? ""}
-          projectId={projectId ?? null}
+          projectId={listProjectId}
           onClose={() => setConfirmingArchive(false)}
           onReturnFocus={() => manageTrigger.current?.focus()}
         />

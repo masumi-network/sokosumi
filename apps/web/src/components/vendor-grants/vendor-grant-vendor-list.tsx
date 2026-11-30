@@ -98,14 +98,22 @@ function VendorCard({
       : t(workspaceApprovalStatusMessageKey(status));
   }
 
-  // Only facts the grant records: when access began, and whether the partner
-  // asked for it. The grant does not record why it was given.
+  // Only facts the grant records: when access began, whether the partner
+  // asked for it, and whether Sokosumi added it when the workspace was
+  // created. Never inferred from which vendor it is.
   const since = grant ? (grant.resolvedAt ?? grant.createdAt) : null;
   const grantedDetail =
     isGranted && grant && since
-      ? t(grant.requestedByUserId ? "grantedOnRequest" : "grantedSince", {
-          date: format.dateTime(new Date(since), { dateStyle: "medium" }),
-        })
+      ? t(
+          grant.grantedOnWorkspaceCreate
+            ? "grantedOnWorkspaceCreate"
+            : grant.requestedByUserId
+              ? "grantedOnRequest"
+              : "grantedSince",
+          {
+            date: format.dateTime(new Date(since), { dateStyle: "medium" }),
+          },
+        )
       : null;
 
   return (
@@ -120,11 +128,7 @@ function VendorCard({
             }}
             className="text-sm font-medium"
           />
-          {status ? (
-            <Badge variant="secondary" className="h-5 px-1.5 text-xs">
-              {statusLabel()}
-            </Badge>
-          ) : null}
+          {status ? <Badge variant="muted">{statusLabel()}</Badge> : null}
         </div>
         {grantedDetail ? (
           <p className="text-muted-foreground text-sm">{grantedDetail}</p>

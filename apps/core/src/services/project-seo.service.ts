@@ -32,14 +32,16 @@ import {
   privateLandingSourceSchema,
 } from "@/schemas/seo-landing-outcomes.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
+import { withSeoActionImpact } from "./project-seo-action-impact";
 import { listProjectSeoMonitors } from "./project-seo-monitor.service";
 import { seoMonitorOfTasks } from "./project-seo-monitor-runs";
 import { projectSeoProjection } from "./project-seo-projection";
 import {
-  SEO_RANK_HISTORY_KINDS,
-  SEO_RANK_HISTORY_OBSERVATIONS,
-  withSeoRankings,
-} from "./project-seo-rankings";
+  loadSeoRankPoints,
+  loadSeoRankSources,
+} from "./project-seo-rank-sources";
+import { seoRankKeys, withSeoRankings } from "./project-seo-rankings";
+import { loadSeoRunDiffBaselines } from "./project-seo-run-diff-baselines";
 import { loadSeoBrandTerms } from "./project-seo-settings.service";
 import {
   canConfirmSeoCompetitor,
@@ -50,6 +52,8 @@ import {
   requireSeoOwner,
   requireSeoPages,
   resolveSeoScope,
+  SEO_EVIDENCE_ORDER,
+  SEO_WORKSPACE_EVIDENCE_LIMIT,
   type SeoMutationHooks,
   seoLinkedTaskWhere,
   seoOwnerData,
@@ -57,9 +61,10 @@ import {
   seoOwnerWhere,
   sha256,
 } from "./project-seo-store";
-import { pendingSeoActionReviews } from "./seo-action-review-store";
+import { readSeoActionState } from "./seo-action-review-store";
 import { readAuditPerformanceSummaries } from "./seo-audit-performance-summary";
 import { SEO_LANDING_OUTCOMES_KIND } from "./seo-brief-landing-outcomes";
+import { seoDispatchInputs } from "./seo-crawl-next.service";
 import { projectLegacyIndexingProvenance } from "./seo-indexing-provenance";
 import { loadPrivateRecommendationReviews } from "./seo-private-recommendation-reviews";
 import { privateTopicQueries } from "./seo-private-topic-queries";
@@ -416,8 +421,6 @@ export async function recordNativeSeoMetrics(
       );
 }
 
-/** Audit evidence and page changes: the newest rows the workspace shows. */
-const SEO_WORKSPACE_EVIDENCE_LIMIT = 100;
 /** Native metric snapshots: the newest syncs the workspace shows. */
 const SEO_WORKSPACE_METRICS_LIMIT = 100;
 
@@ -437,8 +440,7 @@ async function loadSeoWorkspaceObservations(
   const [evidence, metrics] = await Promise.all([
     prisma.projectSeoObservation.findMany({
       where: { ...where, ownerId: null },
-      // A page and a site artifact may share a capture time. Resolve the tie consistently.
-      orderBy: [{ observedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      orderBy: SEO_EVIDENCE_ORDER,
       take: SEO_WORKSPACE_EVIDENCE_LIMIT,
     }),
     privateMetricsAllowed
@@ -456,6 +458,11 @@ async function loadSeoWorkspaceObservations(
         })
       : [],
   ]);
+  const diffBaselines = await loadSeoRunDiffBaselines(
+    where,
+    evidence,
+    SEO_WORKSPACE_EVIDENCE_LIMIT,
+  );
   const taskIds = evidence.flatMap((row) =>
     row.kind === "audit_full" && row.sourceTaskId ? [row.sourceTaskId] : [],
   );
@@ -489,6 +496,7 @@ async function loadSeoWorkspaceObservations(
       evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT ||
       metrics.length >= SEO_WORKSPACE_METRICS_LIMIT,
     evidenceLimited: evidence.length >= SEO_WORKSPACE_EVIDENCE_LIMIT,
+    diffBaselines,
   };
 }
 
@@ -499,6 +507,8 @@ export async function getProjectSeoWorkspace(
     includePrivateIndexing?: boolean;
     includePrivateReviews?: boolean;
     includeAuditPerformance?: boolean;
+    /** The caller's window length. The audit performance read brings the default one. */
+    actionImpact?: { days?: number; ownerId?: string };
   } = {},
 ) {
   await requireSeoOwner(actor);
@@ -508,7 +518,7 @@ export async function getProjectSeoWorkspace(
   const [
     pages,
     scopes,
-    { observations, historyLimited, evidenceLimited },
+    { observations, historyLimited, evidenceLimited, diffBaselines },
     keywords,
     competitors,
     analyses,
@@ -552,17 +562,7 @@ export async function getProjectSeoWorkspace(
     }),
     listProjectSeoMonitors(actor),
     // Rank history has its own bound: metric syncs share the load above.
-    prisma.projectSeoObservation.findMany({
-      where: {
-        ...seoOwnerWhere(actor),
-        pageIds: { hasSome: scope.pageIds },
-        ownerId: null,
-        kind: { in: SEO_RANK_HISTORY_KINDS },
-      },
-      select: { id: true, observedAt: true, payload: true },
-      orderBy: { observedAt: "desc" },
-      take: SEO_RANK_HISTORY_OBSERVATIONS,
-    }),
+    loadSeoRankSources(actor, scope.pageIds, query),
     loadSeoBrandTerms(actor),
   ]);
   const taskIds = [
@@ -655,6 +655,7 @@ export async function getProjectSeoWorkspace(
     observations,
     historyLimited,
     evidenceLimited,
+    diffBaselines,
     reviewHistory,
     privateReviews,
     keywords,
@@ -680,16 +681,17 @@ export async function getProjectSeoWorkspace(
         .map((task) => task.id),
     ),
     privateMetricsAllowed,
-    analysisDispatchEnabled: executor !== null,
-    canUsePaidSearchData: executor?.canUsePaidSearchData === true,
-    canSchedule: executor?.canSchedule === true,
+    ...(await seoDispatchInputs(actor, executor, { query, scope, pages })),
     monitors,
   });
-  const actions = await pendingSeoActionReviews(
-    actor,
-    workspace,
-    privateReviews,
-  );
+  const reviewed = await readSeoActionState(actor, workspace, privateReviews);
+  const impact =
+    options.actionImpact ??
+    (options.includeAuditPerformance && !actor.sokoBotId ? {} : null);
+  const actions =
+    impact && privateMetricsAllowed
+      ? await withSeoActionImpact(actor, reviewed, impact)
+      : reviewed;
   const sourceTask = new Map(
     observations.map((row) => [row.id, row.sourceTaskId]),
   );
@@ -706,9 +708,8 @@ export async function getProjectSeoWorkspace(
         actor,
         analyses.flatMap((a) =>
           a.kind === "audit_full" &&
-          a.requestedBy === actor.userId &&
           a.taskId &&
-          visibleTasks.has(a.taskId)
+          taskRows.some((task) => task.id === a.taskId && !task.archivedAt)
             ? [a.taskId]
             : [],
         ),
@@ -716,8 +717,11 @@ export async function getProjectSeoWorkspace(
           a.kind === "audit_full" &&
           a.requestedBy === actor.userId &&
           a.taskId &&
-          tasks.some(
-            (task) => task.id === a.taskId && task.status === "COMPLETED",
+          taskRows.some(
+            (task) =>
+              task.id === a.taskId &&
+              task.status === "COMPLETED" &&
+              !task.archivedAt,
           ) &&
           storedSeoAuditSearchConsoleSchema.safeParse(a.request).data
             ?.searchConsoleAccess
@@ -734,6 +738,10 @@ export async function getProjectSeoWorkspace(
         monitorOfTask.get(sourceTask.get(run.observationId) ?? "") ?? null,
     })),
   };
-  const ranked = withSeoRankings(monitored, rankSources);
+  const ranked = withSeoRankings(
+    monitored,
+    rankSources,
+    await loadSeoRankPoints(actor, seoRankKeys(monitored), query),
+  );
   return brandTerms ? { ...ranked, brandTerms } : ranked;
 }

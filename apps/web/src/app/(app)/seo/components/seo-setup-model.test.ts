@@ -25,12 +25,96 @@ describe("SEO header run action", () => {
     // A page outside the selection does not count.
     expect(seoRunAction(workspace)?.kind).toBe("audit_full");
     workspace.scope.pageIds.push(other);
+    // Pages on several hosts with paid data: the Light audit is the run.
+    expect(seoRunAction(workspace)).toMatchObject({
+      kind: "audit_light",
+      label: "runLightAudit",
+    });
+    workspace.availableActions.canUsePaidSearchData = false;
     expect(seoRunAction(workspace)).toMatchObject({
       kind: "page_check",
       label: "runPageCheck",
     });
     workspace.scope.pageIds = [];
     expect(seoRunAction(workspace)).toBeNull();
+  });
+
+  it("offers only the checks the run is not: the Light audit and the custom check with paid data", () => {
+    // Beside the full audit: the Light audit and the custom check.
+    expect(seoRunAction(seoTestWorkspace())?.kinds).toEqual([
+      "audit_light",
+      "audit_lite",
+    ]);
+    // Pages on several hosts: the run is the Light audit itself, so the menu holds the custom check.
+    const hosts = seoTestWorkspace();
+    const other = "0c9c0f5e-2f0b-4d0e-9a57-3a4b1f6d2c11";
+    hosts.pages.push({
+      ...hosts.pages[0],
+      id: other,
+      url: "https://shop.example.com/",
+    });
+    hosts.scope.pageIds.push(other);
+    expect(seoRunAction(hosts)).toMatchObject({
+      kind: "audit_light",
+      kinds: ["audit_lite"],
+    });
+    // Without paid search data the custom check has no keyword or backlink to choose: it would repeat the run.
+    const free = seoTestWorkspace();
+    free.availableActions.canUsePaidSearchData = false;
+    expect(seoRunAction(free)).toMatchObject({
+      kind: "page_check",
+      kinds: [],
+    });
+  });
+});
+
+describe("SEO run action after a failed free first check", () => {
+  const failedFirst = (kind: "page_check" | "audit_full") => ({
+    id: "a1",
+    kind,
+    status: "failed" as const,
+    taskId: null,
+    pageIds: [] as string[],
+    scopeVersion: 2,
+    createdAt: new Date("2026-01-02T12:00:00Z"),
+  });
+
+  it("keeps the full audit as the primary action and offers a free retry", () => {
+    const workspace = seoTestWorkspace();
+    expect(seoRunAction(workspace)?.kind).toBe("audit_full");
+    workspace.analyses = [failedFirst("page_check")];
+    expect(seoRunAction(workspace)).toMatchObject({
+      kind: "audit_full",
+      label: "runFullAudit",
+      retriesFreeFirstCheck: true,
+      kinds: ["audit_light", "audit_lite"],
+    });
+  });
+
+  it("keeps the full audit after the free retry failed too", () => {
+    const workspace = seoTestWorkspace();
+    workspace.analyses = [
+      failedFirst("page_check"),
+      {
+        ...failedFirst("page_check"),
+        id: "a2",
+        createdAt: new Date("2026-01-02T13:00:00Z"),
+      },
+    ];
+    expect(seoRunAction(workspace)).toMatchObject({
+      kind: "audit_full",
+      label: "runFullAudit",
+      retriesFreeFirstCheck: false,
+    });
+  });
+
+  it("keeps the full audit after a failed full audit, and once a check saved a result", () => {
+    const workspace = seoTestWorkspace();
+    workspace.analyses = [failedFirst("audit_full")];
+    expect(seoRunAction(workspace)?.kind).toBe("audit_full");
+    workspace.analyses = [failedFirst("page_check")];
+    workspace.runs = [{ kind: "page_check", seconds: 30 } as never];
+    expect(seoRunAction(workspace)?.kind).toBe("audit_full");
   });
 });
 
@@ -134,6 +218,7 @@ describe("SEO first-run setup", () => {
     // Runs of another kind and runs without a request say nothing about this check.
     workspace.runs = [run("audit_full", 3000), run("page_check", null)];
     expect(seoRunProgress(workspace, now)).toEqual({
+      queued: false,
       share: null,
       minutesLeft: null,
       late: false,
@@ -145,6 +230,7 @@ describe("SEO first-run setup", () => {
       run("page_check", 9000),
     );
     expect(seoRunProgress(workspace, now)).toEqual({
+      queued: false,
       share: 0.5,
       minutesLeft: 10,
       late: false,
@@ -153,6 +239,14 @@ describe("SEO first-run setup", () => {
     expect(
       seoRunProgress(workspace, new Date("2026-01-02T11:59:00Z")),
     ).toMatchObject({ share: 0, minutesLeft: 20 });
+    // A check whose Task has not started is queued: the time until its start is unknown, so it has no estimate.
+    workspace.analyses[0].status = "requested";
+    expect(seoRunProgress(workspace, now)).toEqual({
+      queued: true,
+      share: null,
+      minutesLeft: null,
+      late: false,
+    });
   });
 
   it("estimates a full audit from its selected pages and the pages it adds, also after shorter earlier audits", () => {
@@ -177,7 +271,7 @@ describe("SEO first-run setup", () => {
       seconds,
     });
     // One selected page and four added pages: 50 minutes. 10 minutes are gone.
-    const first = { share: 0.2, minutesLeft: 40, late: false };
+    const first = { queued: false, share: 0.2, minutesLeft: 40, late: false };
     expect(seoRunProgress(workspace, now)).toEqual(first);
     // An audit from before the added pages was shorter. It does not shorten the estimate.
     workspace.runs = [run(300), run(400), run(2900)];

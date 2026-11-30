@@ -27,6 +27,7 @@ import {
   type SeoActor,
 } from "@/schemas/project-seo.schema";
 import { AUDIT_PERFORMANCE_KIND } from "@/schemas/seo-audit-performance.schema";
+import { SEO_LIGHT_AUDIT_PRICE } from "@/schemas/seo-audit-price.schema";
 import { testSchemaNames } from "@/test/split-layout";
 import { drainWaitUntil } from "@/test/wait-until";
 import { testNetworkScope } from "@/test-fixtures/network-scope";
@@ -40,14 +41,12 @@ import {
   addProjectSeoPage,
   getProjectSeoWorkspace,
 } from "./project-seo.service";
+import { seoTaskPacket } from "./project-seo-analysis-request";
 import {
   createProjectSeoMonitor,
   releaseSeoMonitorRun,
 } from "./project-seo-monitor.service";
-import {
-  requestProjectSeoAnalysis,
-  seoTaskPacket,
-} from "./project-seo-operations.service";
+import { requestProjectSeoAnalysis } from "./project-seo-operations.service";
 import { createSeoAudit } from "./seo-audit.service";
 import { getSeoBrief, saveSeoBrief } from "./seo-audit-brief.service";
 import {
@@ -131,6 +130,17 @@ const rankings = () =>
     languageCode: "en",
     devices: ["desktop"],
     maxProviderCalls: 20,
+    idempotencyKey: randomUUID(),
+  });
+const lightAudit = () =>
+  requestSeoAnalysisSchema.parse({
+    kind: "audit_lite",
+    lightAudit: true,
+    analyses: ["page.inspect", "links.refresh"],
+    pageIds: [pageId],
+    countryCode: "US",
+    languageCode: "en",
+    maxProviderCalls: 1,
     idempotencyKey: randomUUID(),
   });
 const fullAudit = (limited = true) =>
@@ -725,6 +735,225 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     ).not.toBeNull();
   });
 
+  it.each([
+    { cost: 333_333, credits: 150 },
+    { cost: 1_000_000, credits: 150 },
+    { cost: 1_000_001, credits: 151 },
+  ])(
+    "settles an explicit Light audit with $cost micro-USD at $credits credits",
+    async ({ cost, credits }) => {
+      const input = lightAudit();
+      await setBalance(149n);
+      await expect(
+        requestProjectSeoAnalysis(actor, input),
+      ).rejects.toMatchObject({ status: 422 });
+      await setBalance(150n);
+      const analysis = await requestProjectSeoAnalysis(actor, input);
+      expect(analysis.request).toMatchObject({
+        lightAudit: true,
+        price: SEO_LIGHT_AUDIT_PRICE,
+      });
+      const taskId = analysis.taskId!;
+      const app = createTaskScheduleTestApp(
+        mountTaskEvents,
+        { actor: "coworker", coworkerId, vendorId },
+        null,
+      );
+      const expectedContext = {
+        ownerId: userId,
+        organizationId: null,
+        workspaceId,
+      };
+      const post = (path: string, body: Record<string, unknown>) =>
+        app.request(
+          `http://localhost/${taskId}/events${path}`,
+          jsonRequest("POST", { expectedContext, ...body }),
+        );
+      const fullAuditCost = {
+        version: 1,
+        gatewayMicroUsd: 0,
+        directModelMicroUsd: 0,
+        dataForSeoMicroUsd: cost,
+        otherApiMicroUsd: 0,
+      };
+      const settlement = { status: "COMPLETED", credits, fullAuditCost };
+      const readRequest = async () =>
+        (
+          await prisma.projectSeoAnalysis.findUniqueOrThrow({
+            where: { taskId },
+          })
+        ).request;
+      const debits = () =>
+        networkDatabase().transaction.count({
+          where: { userId, amount: { lt: 0 } },
+        });
+      const before = await debits();
+      expect((await post("/seo-settlement-v1", settlement)).status).toBe(422);
+      await setBalance(149n);
+      expect((await requestProjectSeoAnalysis(actor, input)).taskId).toBe(
+        taskId,
+      );
+      expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(
+        422,
+      );
+      await setBalance(150n);
+      expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(
+        201,
+      );
+      expect((await post("/context-v1", { status: "COMPLETED" })).status).toBe(
+        422,
+      );
+      expect(
+        (
+          await post("/seo-settlement-v1", {
+            status: "COMPLETED",
+            credits,
+            fullAuditCost: { version: 1 },
+          })
+        ).status,
+      ).toBe(422);
+      expect(
+        (await post("/context-v1", { status: "FAILED", credits: 150 })).status,
+      ).toBe(422);
+      expect(
+        (
+          await post("/seo-settlement-v1", {
+            ...settlement,
+            credits: credits + 150,
+          })
+        ).status,
+      ).toBe(422);
+      expect(await debits()).toBe(before);
+
+      expect(
+        (
+          await post("/seo-settlement-v1", {
+            ...settlement,
+            expectedContext: { ...expectedContext, ownerId: randomUUID() },
+          })
+        ).status,
+      ).toBe(409);
+      if (cost < 1_000_000) {
+        expect((await post("/context-v1", { status: "FAILED" })).status).toBe(
+          201,
+        );
+        expect((await post("/seo-settlement-v1", settlement)).status).toBe(422);
+        expect(await debits()).toBe(before);
+        expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(
+          201,
+        );
+      }
+
+      if (credits > 150) {
+        expect((await post("/seo-settlement-v1", settlement)).status).toBe(422);
+        expect(await readRequest()).toHaveProperty(
+          "pendingFullAuditCost",
+          fullAuditCost,
+        );
+        expect(await debits()).toBe(before);
+        await setBalance(200n);
+        await prisma.task.update({
+          where: { id: taskId },
+          data: { status: "CREDITS_TOPPED_UP" },
+        });
+        expect(
+          (
+            await post("/seo-settlement-v1", {
+              ...settlement,
+              fullAuditCost: { ...fullAuditCost, dataForSeoMicroUsd: cost + 1 },
+            })
+          ).status,
+        ).toBe(409);
+      }
+      const responses = await Promise.all([
+        post("/seo-settlement-v1", settlement),
+        post("/seo-settlement-v1", settlement),
+      ]);
+      expect(responses.filter(({ status }) => status === 201)).toHaveLength(1);
+      expect(await debits()).toBe(before + 1);
+      expect(await readRequest()).toHaveProperty(
+        "fullAuditCost",
+        fullAuditCost,
+      );
+      expect(await readRequest()).not.toHaveProperty("pendingFullAuditCost");
+      expect((await post("/context-v1", { status: "RUNNING" })).status).toBe(
+        409,
+      );
+      expect(
+        (
+          await networkDatabase().transaction.findFirstOrThrow({
+            where: { userId, amount: { lt: 0 } },
+            orderBy: { createdAt: "desc" },
+          })
+        ).amount,
+      ).toBe(-BigInt(credits) * CREDIT);
+    },
+  );
+
+  it("refuses to start a Light packet with no saved approval", async () => {
+    await setBalance(150n);
+    const approval = await requestProjectSeoAnalysis(actor, lightAudit());
+    const source = await prisma.task.findUniqueOrThrow({
+      where: { id: approval.taskId! },
+    });
+    const task = await prisma.task.create({
+      data: {
+        name: "Copied Light request",
+        description: source.description,
+        workspaceId,
+        ownerId: userId,
+        assigneeId: coworkerId,
+        status: "READY",
+      },
+    });
+    const app = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    expect(
+      (
+        await app.request(
+          `http://localhost/${task.id}/events/context-v1`,
+          jsonRequest("POST", {
+            status: "RUNNING",
+            expectedContext: {
+              ownerId: userId,
+              organizationId: null,
+              workspaceId,
+            },
+          }),
+        )
+      ).status,
+    ).toBe(409);
+  });
+
+  it("leaves the same custom modules on the original focused terms", async () => {
+    const { lightAudit: _, ...input } = lightAudit();
+    await setBalance(8n);
+    const analysis = await requestProjectSeoAnalysis(actor, input);
+    expect(analysis.request).not.toHaveProperty("price");
+    const app = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    const post = (body: Record<string, unknown>) =>
+      app.request(
+        `http://localhost/${analysis.taskId}/events/context-v1`,
+        jsonRequest("POST", {
+          expectedContext: {
+            ownerId: userId,
+            organizationId: null,
+            workspaceId,
+          },
+          ...body,
+        }),
+      );
+    expect((await post({ status: "RUNNING" })).status).toBe(201);
+    expect((await post({ status: "COMPLETED", credits: 4 })).status).toBe(201);
+  });
+
   it("keeps an approved legacy Task on its quoted terms after the price changes", async () => {
     await setBalance(750n);
     const created = await requestProjectSeoAnalysis(actor, fullAudit());
@@ -875,6 +1104,249 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
     expect(await debits()).toBe(before + 1);
   });
 
+  it("stores the first valid cost detail beside the receipt, drops an invalid one, and never changes the charge", async () => {
+    const expectedContext = {
+      ownerId: userId,
+      organizationId: null,
+      workspaceId,
+    };
+    const fullAuditCost = {
+      version: 1,
+      gatewayMicroUsd: 4_000_000,
+      directModelMicroUsd: 500_000,
+      dataForSeoMicroUsd: 1_499_999,
+      otherApiMicroUsd: 2,
+    };
+    const detail = {
+      version: 1,
+      models: [
+        {
+          model: "openai/gpt-5",
+          provider: "openai",
+          calls: 3,
+          microUsd: 4_000_000,
+        },
+        // A surrogate pair is storable text and must not drop the detail.
+        {
+          model: `local-${String.fromCodePoint(0x1f50d)}`,
+          provider: null,
+          calls: 1,
+          microUsd: null,
+        },
+      ],
+      dataForSeo: [
+        {
+          endpoint: "/v3/serp/google/organic/task_post",
+          reads: 2,
+          microUsd: 1_499_999,
+        },
+      ],
+      steps: [
+        {
+          step: "other",
+          modelMicroUsd: 4_500_000,
+          dataForSeoMicroUsd: 1_499_999,
+          otherApiMicroUsd: 2,
+        },
+      ],
+    };
+    const settlement = {
+      status: "COMPLETED",
+      expectedContext,
+      credits: 901,
+      fullAuditCost,
+    };
+    const charges = async (taskId: string) => {
+      const events = await prisma.taskEvent.findMany({
+        where: { taskId, transactionId: { not: null } },
+        select: { transactionId: true },
+      });
+      return networkDatabase().transaction.findMany({
+        where: { id: { in: events.map((event) => event.transactionId!) } },
+        select: { amount: true },
+      });
+    };
+    const oneCharge = [{ amount: -901n * CREDIT }];
+    const storedRequest = async (taskId: string) =>
+      (await prisma.projectSeoAnalysis.findUniqueOrThrow({ where: { taskId } }))
+        .request as Record<string, unknown>;
+    async function runningAudit() {
+      await setBalance(1500n);
+      const taskId = (await requestProjectSeoAnalysis(actor, fullAudit()))
+        .taskId!;
+      const app = createTaskScheduleTestApp(
+        mountTaskEvents,
+        { actor: "coworker", coworkerId, vendorId },
+        null,
+      );
+      const post = (body: Record<string, unknown>) =>
+        app.request(
+          `http://localhost/${taskId}/events/seo-settlement-v1`,
+          jsonRequest("POST", body),
+        );
+      expect(
+        (
+          await app.request(
+            `http://localhost/${taskId}/events/context-v1`,
+            jsonRequest("POST", { status: "RUNNING", expectedContext }),
+          )
+        ).status,
+      ).toBe(201);
+      return { taskId, post };
+    }
+    const readBilling = async () => {
+      const response = await createTaskScheduleTestApp(
+        mountAdminSeoAlerts,
+        { ...vars.authContext, role: "admin" },
+        vars.workspaceContext,
+      ).request("http://localhost/seo-alerts?view=billing");
+      expect(response.status).toBe(200);
+      return (await response.json()).data.billing as Record<string, unknown>[];
+    };
+
+    // A detail sent while credits are short is kept, and a later different detail does not replace it.
+    const first = await runningAudit();
+    await setBalance(750n);
+    expect(
+      (await first.post({ ...settlement, fullAuditCostDetail: detail })).status,
+    ).toBe(422);
+    expect(await storedRequest(first.taskId)).toMatchObject({
+      pendingFullAuditCost: fullAuditCost,
+      fullAuditCostDetail: detail,
+    });
+    await setBalance(1500n);
+    await prisma.task.update({
+      where: { id: first.taskId },
+      data: { status: "CREDITS_TOPPED_UP" },
+    });
+    const later = { ...detail, models: [] };
+    expect(
+      (await first.post({ ...settlement, fullAuditCostDetail: later })).status,
+    ).toBe(201);
+    expect(await charges(first.taskId)).toEqual(oneCharge);
+    const settled = await storedRequest(first.taskId);
+    expect(settled).toMatchObject({
+      fullAuditCost,
+      fullAuditCostDetail: detail,
+    });
+    expect(settled).not.toHaveProperty("pendingFullAuditCost");
+    expect(await readBilling()).toContainEqual(
+      expect.objectContaining({
+        taskId: first.taskId,
+        status: "settled",
+        cost: fullAuditCost,
+        costDetail: detail,
+      }),
+    );
+
+    // A stored detail that no longer parses reads as absent.
+    await prisma.projectSeoAnalysis.update({
+      where: { taskId: first.taskId },
+      data: { request: { ...settled, fullAuditCostDetail: { version: 2 } } },
+    });
+    expect(await readBilling()).toContainEqual(
+      expect.objectContaining({
+        taskId: first.taskId,
+        status: "settled",
+        costDetail: null,
+      }),
+    );
+
+    // An unverified row withholds the detail with its cost.
+    await prisma.projectSeoAnalysis.update({
+      where: { taskId: first.taskId },
+      data: {
+        request: {
+          ...settled,
+          fullAuditCost: { ...fullAuditCost, gatewayMicroUsd: 9_000_000 },
+        },
+      },
+    });
+    expect(await readBilling()).toContainEqual(
+      expect.objectContaining({
+        taskId: first.taskId,
+        status: "unverified",
+        cost: null,
+        costDetail: null,
+      }),
+    );
+
+    const invalid = [
+      { ...detail, note: "extra key" },
+      {
+        ...detail,
+        dataForSeo: Array.from({ length: 201 }, () => detail.dataForSeo[0]),
+      },
+      // PostgreSQL jsonb rejects NUL and an unpaired surrogate, which would roll back the charge.
+      {
+        ...detail,
+        models: [
+          { ...detail.models[0], provider: `a${String.fromCharCode(0)}b` },
+        ],
+      },
+      {
+        ...detail,
+        steps: [{ ...detail.steps[0], step: String.fromCharCode(0xd800) }],
+      },
+      {
+        ...detail,
+        dataForSeo: [{ ...detail.dataForSeo[0], microUsd: 1_000_000_000_001 }],
+      },
+    ];
+    for (const fullAuditCostDetail of invalid) {
+      const audit = await runningAudit();
+      expect(
+        (await audit.post({ ...settlement, fullAuditCostDetail })).status,
+      ).toBe(201);
+      expect(await charges(audit.taskId)).toEqual(oneCharge);
+      const stored = await storedRequest(audit.taskId);
+      expect(stored).toHaveProperty("fullAuditCost", fullAuditCost);
+      expect(stored).not.toHaveProperty("fullAuditCostDetail");
+      expect(await readBilling()).toContainEqual(
+        expect.objectContaining({
+          taskId: audit.taskId,
+          status: "settled",
+          costDetail: null,
+        }),
+      );
+    }
+  });
+
+  it("refuses a charge on a free page check", async () => {
+    await setBalance(100n);
+    const created = await requestProjectSeoAnalysis(
+      actor,
+      requestSeoAnalysisSchema.parse({
+        kind: "page_check",
+        pageIds: [pageId],
+        countryCode: "US",
+        languageCode: "en",
+        maxProviderCalls: 0,
+        idempotencyKey: randomUUID(),
+      }),
+    );
+    const app = createTaskScheduleTestApp(
+      mountTaskEvents,
+      { actor: "coworker", coworkerId, vendorId },
+      null,
+    );
+    const post = (body: Record<string, unknown>) =>
+      app.request(
+        `http://localhost/${created.taskId}/events`,
+        jsonRequest("POST", body),
+      );
+    const debits = () =>
+      networkDatabase().transaction.count({
+        where: { userId, amount: { lt: 0 } },
+      });
+    const before = await debits();
+    const charged = await post({ credits: 5 });
+    expect(charged.status).toBe(422);
+    expect(await debits()).toBe(before);
+    // The free check still finishes without a charge.
+    expect((await post({ status: "COMPLETED" })).status).toBe(201);
+  });
+
   it("checks the frozen 750-credit price again before provider work", async () => {
     await setBalance(750n);
     const created = await requestProjectSeoAnalysis(actor, fullAudit());
@@ -909,6 +1381,61 @@ describe.skipIf(!enabled)("SEO credit ceiling at dispatch", () => {
       { status: 409 },
     );
     expect(await counts()).toEqual(before);
+  });
+
+  it("requires recurring Light consent and uses its frozen terms on release", async () => {
+    const input = {
+      operationId: randomUUID(),
+      rule: {
+        expr: "0 9 * * *",
+        timezone: "UTC",
+        endsMode: "AFTER" as const,
+        targetRunCount: 4,
+      },
+      analysis: lightAudit(),
+    };
+    await setBalance(149n);
+    await expect(
+      createProjectSeoMonitor(vars, actor, input),
+    ).rejects.toMatchObject({ status: 422 });
+    await setBalance(150n);
+    const monitor = await createProjectSeoMonitor(vars, actor, input);
+    const schedule = await prisma.taskSchedule.findUniqueOrThrow({
+      where: { id: monitor.id },
+    });
+    expect(schedule.description).toContain('"lightAudit":true');
+    expect(schedule.description).toContain(
+      `"lightAuditPrice":${JSON.stringify(SEO_LIGHT_AUDIT_PRICE)}`,
+    );
+    await expect(
+      createTaskSchedule(vars, {
+        operationId: randomUUID(),
+        name: "Copied Light terms",
+        description: schedule.description!,
+        visibility: "PUBLIC",
+        assigneeId: coworkerId,
+        rule: input.rule,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await setBalance(149n);
+    expect((await createProjectSeoMonitor(vars, actor, input)).id).toBe(
+      schedule.id,
+    );
+    const run = await prisma.taskScheduleRun.findFirstOrThrow({
+      where: { scheduleId: schedule.id, state: "PLANNED" },
+    });
+    const release = () =>
+      prisma.$transaction((tx) => releaseSeoMonitorRun(tx, schedule, run.id));
+    await expect(release()).rejects.toMatchObject({ status: 422 });
+    await setBalance(150n);
+    const task = await release();
+    const analysis = await prisma.projectSeoAnalysis.findUniqueOrThrow({
+      where: { taskId: task!.id },
+    });
+    expect(analysis.request).toMatchObject({
+      lightAudit: true,
+      price: SEO_LIGHT_AUDIT_PRICE,
+    });
   });
 
   it("keeps legacy monitor pricing on both scheduled release and Run now", async () => {

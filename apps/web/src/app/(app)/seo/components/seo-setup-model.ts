@@ -1,8 +1,11 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoFullAuditAutoPages } from "@sokosumi/utils";
 import {
+  allowedSeoChecks,
   defaultFullAuditSeconds,
-  type SeoAnalysisKind,
+  SEO_LIGHT_AUDIT_KIND,
+  type SeoCheckKind,
+  seoPrimaryCheck,
 } from "./seo-form-model";
 
 /**
@@ -72,10 +75,13 @@ const MINUTE_MS = 60_000;
  * is the middle time of the earlier runs of the same kind. A full audit takes at least the time of its pages: the
  * selected pages and the pages it adds. An earlier full audit can be shorter, because it added no page. A first
  * check of another kind has no usual time: no share and no time left.
+ * A check whose Task has not started yet is queued: it has no estimate, because the time until the start is unknown.
  */
 export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   const check = seoRunningCheck(workspace, now);
   if (!check) return null;
+  if (check.status === "requested")
+    return { queued: true, share: null, minutesLeft: null, late: false };
   const earlier = (workspace.runs ?? [])
     .flatMap((run) =>
       run.kind === check.kind && run.seconds ? [run.seconds] : [],
@@ -91,7 +97,8 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
         SEO_AFTER_PAGES_SECONDS
       : 0;
   const usualSeconds = Math.max(middle, pagesSeconds);
-  if (!usualSeconds) return { share: null, minutesLeft: null, late: false };
+  if (!usualSeconds)
+    return { queued: false, share: null, minutesLeft: null, late: false };
   const usual = usualSeconds * 1000;
   // A clock that runs behind Core's gives a time before the start.
   const elapsed = Math.max(
@@ -100,6 +107,7 @@ export function seoRunProgress(workspace: ProjectSeoWorkspace, now: Date) {
   );
   const late = elapsed >= usual;
   return {
+    queued: false,
     share: Math.min(SEO_RUN_SHARE_MAX, elapsed / usual),
     // To the nearest minute, like the start time beside it, and never "0 minutes".
     minutesLeft: late
@@ -122,32 +130,62 @@ function seoRunReady(workspace: ProjectSeoWorkspace) {
 }
 
 /**
- * The run of the checks card: the widest check this workspace can run on its pages.
- * A full audit needs paid search data and pages on one host. Null where the reader can run no check at all.
+ * A full audit is the primary run for eligible pages, else the Light audit where paid search data allows it, else
+ * the free HTML page check. After an automatic page check fails, setup also offers a free retry. The menu beside the
+ * run holds the other one-off checks: the Light audit, the custom check where paid search data gives it keywords and
+ * backlinks, and the free page check. None shows where the run already is that check. A reader without permission to
+ * run a check sees no run control.
  */
 export function seoRunAction(workspace: ProjectSeoWorkspace) {
   const { canEdit, canUsePaidSearchData, canRequestAnalysis } =
     workspace.availableActions;
-  const running = seoCheckRunning(workspace);
+  const check = seoRunningCheck(workspace);
+  const running = check !== null;
+  // Accepted, and its Task has not started.
+  const queued = check?.status === "requested";
   const pageIds = new Set(workspace.scope.pageIds);
   if (!canEdit || !pageIds.size || (!canRequestAnalysis && !running))
     return null;
-  const hosts = new Set(
-    workspace.pages
-      .filter((page) => pageIds.has(page.id))
-      .map((page) => new URL(page.url).host),
+  // Keep a free retry available after the automatic first check fails.
+  const newest = newestAnalysis(workspace.analyses);
+  const retriesFreeFirstCheck =
+    !workspace.observations.length &&
+    !workspace.runs?.length &&
+    newest?.status === "failed" &&
+    newest.kind === "page_check" &&
+    workspace.analyses.filter((analysis) => analysis.kind === "page_check")
+      .length === 1;
+  const checks = allowedSeoChecks(canUsePaidSearchData === true, workspace);
+  const kind = seoPrimaryCheck(checks);
+  const full = kind === "audit_full";
+  // Without paid search data the custom check has no keyword or backlink to choose: it would be the same HTML
+  // check under another name, so the menu holds the paid checks only where they run.
+  const menu = ([SEO_LIGHT_AUDIT_KIND, "audit_lite"] as const).filter(
+    (check) => checks.includes(check) && check !== kind,
   );
-  const full = canUsePaidSearchData === true && hosts.size === 1;
   return {
-    kind: full ? "audit_full" : "page_check",
-    label: running
-      ? "setup.checkRunningBadge"
-      : full
-        ? "runFullAudit"
-        : "runPageCheck",
+    kind,
+    label: queued
+      ? "runs.queued"
+      : running
+        ? "setup.checkRunningBadge"
+        : full
+          ? "runFullAudit"
+          : kind === SEO_LIGHT_AUDIT_KIND
+            ? "runLightAudit"
+            : "runPageCheck",
     running,
+    queued,
     ready: seoRunReady(workspace),
-  } as const satisfies { kind: SeoAnalysisKind; [key: string]: unknown };
+    /** The other one-off checks for the menu beside the run: the Light audit and the custom check. The first automatic page check and a fix can be retried in context. */
+    kinds: menu,
+    /** The free first check failed and nothing ran since: its free retry is offered once more. */
+    retriesFreeFirstCheck: full && retriesFreeFirstCheck,
+  } as const satisfies {
+    kind: SeoCheckKind;
+    kinds: readonly SeoCheckKind[];
+    [key: string]: unknown;
+  };
 }
 
 /** The filters that narrow the page or the period. Setup speaks for the whole Audit. */

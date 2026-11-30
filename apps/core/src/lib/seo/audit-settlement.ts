@@ -1,9 +1,13 @@
 import type { Prisma, Task, TaskStatus } from "@sokosumi/database";
+import { seoMaxCredits } from "@sokosumi/utils";
 import { z } from "zod";
 import { conflict, unprocessableEntity } from "@/helpers/error";
 import {
   seoCostPlusPriceSchema,
+  seoCrawlNextPriceSchema,
+  seoFullAuditCostDetailSchema,
   seoFullAuditCostSchema,
+  seoLightAuditPriceSchema,
 } from "@/schemas/seo-audit-price.schema";
 import { storedSeoAuditSearchConsoleSchema } from "@/schemas/seo-task-indexing.schema";
 
@@ -12,7 +16,26 @@ const CREDITS_PER_USD = 100n;
 const PERCENT = 100n;
 
 type Receipt = z.infer<typeof seoFullAuditCostSchema>;
-type Price = z.infer<typeof seoCostPlusPriceSchema>;
+type Price = {
+  minimumCredits: number;
+  markupPercent: number;
+  maxCredits?: number;
+};
+
+/**
+ * The analysis kinds that charge their costs plus a markup at completion, each with its own terms: a crawl
+ * continuation cannot settle on a full audit's terms, nor the reverse.
+ */
+const COST_PLUS_TERMS: Partial<Record<string, z.ZodType<Price>>> = {
+  audit_full: seoCostPlusPriceSchema,
+  crawl_next: seoCrawlNextPriceSchema,
+};
+
+function costPlusTerms(kind: string, packet: ReturnType<typeof asPacket>) {
+  if (kind === "audit_lite" && packet?.lightAudit === true)
+    return seoLightAuditPriceSchema;
+  return COST_PLUS_TERMS[kind];
+}
 
 /** Round once after adding all receipt categories and applying the markup. */
 export function fullAuditCharge(cost: Receipt, terms: Price): number {
@@ -62,12 +85,52 @@ interface AuditPayment {
   credits?: number | null;
   masumiPayment?: unknown;
   fullAuditCost?: Receipt;
+  fullAuditCostDetail?: unknown;
+}
+
+function asPacket(request: Prisma.JsonValue | undefined) {
+  return request && typeof request === "object" && !Array.isArray(request)
+    ? request
+    : null;
+}
+
+export function requireFullAuditBillingContext(
+  task: BillingTask,
+  request: Prisma.JsonValue | undefined,
+) {
+  const approved = asPacket(request)?.fullAuditBillingContext;
+  if (
+    !approved ||
+    typeof approved !== "object" ||
+    Array.isArray(approved) ||
+    Object.entries(fullAuditBillingContext(task)).some(
+      ([key, value]) => approved[key] !== value,
+    )
+  )
+    throw conflict(
+      "The Task no longer has its approved billing owner, workspace, project or coworker",
+    );
+}
+
+/** A focused check frozen with zero provider calls is free: Core approved no spend for it. */
+function hasNoProviderBudget(packet: object | null): boolean {
+  const budget = packet && "budget" in packet ? packet.budget : null;
+  return (
+    typeof budget === "object" &&
+    budget !== null &&
+    "maxProviderCalls" in budget &&
+    typeof budget.maxProviderCalls === "number" &&
+    seoMaxCredits({
+      kind: "focused",
+      providerCalls: budget.maxProviderCalls,
+    }) === 0
+  );
 }
 
 /** Validate the worker's event against the original approval before any ledger mutation. */
 export async function prepareAuditSettlement(
   tx: Prisma.TransactionClient,
-  task: BillingTask,
+  task: BillingTask & Pick<Task, "status">,
   body: AuditPayment,
   boundWorker: boolean,
   onApprovedCompletion?: () => void,
@@ -91,13 +154,27 @@ export async function prepareAuditSettlement(
       ?.searchConsoleAccess
   )
     onApprovedCompletion?.();
-  const packet =
-    request && typeof request === "object" && !Array.isArray(request)
-      ? request
-      : null;
+  const packet = asPacket(request);
   const price = packet?.price;
+  const termsSchema = analysis
+    ? costPlusTerms(analysis.kind, packet)
+    : undefined;
   if (
-    analysis?.kind !== "audit_full" ||
+    packet?.lightAudit === true &&
+    (analysis?.kind !== "audit_lite" ||
+      !seoLightAuditPriceSchema.safeParse(price).success)
+  )
+    throw unprocessableEntity("The Light audit has no approved price");
+  if (
+    analysis &&
+    !termsSchema &&
+    (body.credits || body.masumiPayment) &&
+    hasNoProviderBudget(packet)
+  )
+    throw unprocessableEntity("A check with no provider budget cannot charge");
+  if (
+    !analysis ||
+    !termsSchema ||
     !price ||
     typeof price !== "object" ||
     Array.isArray(price) ||
@@ -115,21 +192,23 @@ export async function prepareAuditSettlement(
       !body.fullAuditCost
     )
       return;
-    throw conflict("This full audit has already been charged");
+    throw conflict(
+      packet.lightAudit === true
+        ? "This Light audit has already been charged"
+        : "This full audit has already been charged",
+    );
   }
-  const approved = packet?.fullAuditBillingContext;
   if (
-    !approved ||
-    typeof approved !== "object" ||
-    Array.isArray(approved) ||
-    Object.entries(fullAuditBillingContext(task)).some(
-      ([key, value]) => approved[key] !== value,
+    packet.lightAudit === true &&
+    task.status !== "RUNNING" &&
+    !(
+      task.status === "CREDITS_TOPPED_UP" &&
+      packet.pendingFullAuditCost !== undefined
     )
   )
-    throw conflict(
-      "The Task no longer has its approved billing owner, workspace, project or coworker",
-    );
-  const terms = seoCostPlusPriceSchema.safeParse(price);
+    throw unprocessableEntity("Only an active Light audit can be charged");
+  requireFullAuditBillingContext(task, request);
+  const terms = termsSchema.safeParse(price);
   if (
     !terms.success ||
     !boundWorker ||
@@ -138,11 +217,15 @@ export async function prepareAuditSettlement(
     !body.fullAuditCost
   )
     throw unprocessableEntity(
-      "The assigned worker must settle a completed full audit with its cost receipts",
+      packet.lightAudit === true
+        ? "The assigned worker must settle a completed Light audit with its cost receipts"
+        : "The assigned worker must settle a completed full audit with its cost receipts",
     );
   if (body.credits !== fullAuditCharge(body.fullAuditCost, terms.data))
     throw unprocessableEntity(
-      "The full-audit charge does not match the cost receipts and approved terms",
+      packet.lightAudit === true
+        ? "The Light audit charge does not match the cost receipts and approved terms"
+        : "The full-audit charge does not match the cost receipts and approved terms",
     );
   const receipt = body.fullAuditCost;
   if (packet.pendingFullAuditCost !== undefined) {
@@ -162,30 +245,54 @@ export async function prepareAuditSettlement(
     const { pendingFullAuditCost: _pending, ...original } = packet;
     const field =
       status === "COMPLETED" ? "fullAuditCost" : "pendingFullAuditCost";
+    // Display only: the first valid detail wins, and an invalid one is dropped.
+    const detail =
+      original.fullAuditCostDetail === undefined
+        ? seoFullAuditCostDetailSchema.safeParse(body.fullAuditCostDetail).data
+        : undefined;
     return tx.projectSeoAnalysis.update({
       where: { id: analysis.id },
       data: {
-        request: { ...original, [field]: receipt } as Prisma.InputJsonObject,
+        request: {
+          ...original,
+          [field]: receipt,
+          ...(detail && { fullAuditCostDetail: detail }),
+        } as Prisma.InputJsonObject,
       },
     });
   };
 }
 
-/** A full audit already accounts for all attributable vendor costs at completion. */
+/**
+ * A full audit already accounts for all attributable vendor costs at completion,
+ * and a focused check frozen with no provider budget may not spend at all.
+ */
 export async function requireSeparateAuditPurchaseAllowed(
   tx: Prisma.TransactionClient,
   taskId: string,
 ) {
-  const audit = await tx.projectSeoAnalysis.findFirst({
-    where: {
-      taskId,
-      kind: "audit_full",
-      request: { path: ["price", "kind"], equals: "cost_plus" },
-    },
-    select: { id: true },
+  const analysis = await tx.projectSeoAnalysis.findUnique({
+    where: { taskId },
+    select: { kind: true, request: true },
   });
-  if (audit)
+  if (!analysis) return;
+  const packet = asPacket(analysis.request);
+  const price = packet?.price;
+  if (
+    packet?.lightAudit === true ||
+    (costPlusTerms(analysis.kind, packet) &&
+      price &&
+      typeof price === "object" &&
+      !Array.isArray(price) &&
+      price.kind === "cost_plus")
+  )
     throw unprocessableEntity(
-      "A full audit charges once at completion and cannot make a separate Task purchase",
+      packet?.lightAudit === true
+        ? "A Light audit charges once at completion and cannot make a separate Task purchase"
+        : "A full audit charges once at completion and cannot make a separate Task purchase",
+    );
+  if (!costPlusTerms(analysis.kind, packet) && hasNoProviderBudget(packet))
+    throw unprocessableEntity(
+      "A check with no provider budget cannot make a Task purchase",
     );
 }

@@ -1,3 +1,4 @@
+import type { SokoBotSchedule } from "@sokosumi/database";
 import {
   sokoBotCreateScheduleInputSchema as createScheduleInputSchema,
   getSokoBotVersion,
@@ -27,6 +28,7 @@ import {
   requireOwnScheduleScope,
   requireScheduledRunMayEnd,
   resolveBotScheduleAuthority,
+  resolveRequestedScheduleCapabilities,
   runScheduleTool,
 } from "./schedule-scope";
 export async function dispatchSchedulesTools(
@@ -138,32 +140,67 @@ export async function dispatchSchedulesTools(
           } = authorized.turn;
           const scope = { userId, workspaceId, sokoBotId };
           let schedule:
-            | Awaited<ReturnType<typeof createSokoBotSchedule>>
-            | Awaited<ReturnType<typeof updateSokoBotSchedule>>
+            | Omit<SokoBotSchedule, "network" | "preprodGeneration">
             | Awaited<ReturnType<typeof deleteSokoBotSchedule>>;
           if (input.capability === "create_schedule") {
-            const { stopRule, allowScheduledPosts, ...scheduleInput } =
-              createScheduleInputSchema.parse(input.input);
-            schedule = await createSokoBotSchedule(
+            const {
+              stopRule,
+              allowScheduledPosts,
+              capabilities,
+              ...scheduleInput
+            } = createScheduleInputSchema.parse(input.input);
+            const capabilityNames = resolveRequestedScheduleCapabilities(
+              capabilities,
+              authorized.grant.capabilities,
+            );
+            const row = await createSokoBotSchedule(
               {
                 ...scope,
                 ...scheduleInput,
-                capabilityNames: authorized.grant.capabilities,
+                ...authorized.provenance,
+                capabilityNames,
+                explicitCapabilities: capabilities !== undefined,
                 resolveAuthority: resolveBotScheduleAuthority(
                   authorized,
-                  { stopRule, allowScheduledPosts },
+                  {
+                    stopRule,
+                    allowScheduledPosts,
+                    capabilities: capabilityNames,
+                  },
                   { isUpdate: false },
                 ),
               },
               tx,
             );
+            const {
+              network: _network,
+              preprodGeneration: _generation,
+              ...created
+            } = row;
+            schedule = created;
           } else if (input.capability === "update_schedule") {
-            const { stopRule, allowScheduledPosts, ...scheduleInput } =
-              updateScheduleInputSchema.parse(input.input);
-            schedule = await updateSokoBotSchedule(
+            const {
+              stopRule,
+              allowScheduledPosts,
+              capabilities,
+              keepCapabilities: _keepCapabilities,
+              ...scheduleInput
+            } = updateScheduleInputSchema.parse(input.input);
+            const capabilityNames =
+              capabilities !== undefined
+                ? resolveRequestedScheduleCapabilities(
+                    capabilities,
+                    authorized.grant.capabilities,
+                  )
+                : undefined;
+            const row = await updateSokoBotSchedule(
               {
                 ...scope,
                 ...scheduleInput,
+                ...(capabilityNames !== undefined
+                  ? { capabilityNames, explicitCapabilities: true }
+                  : {}),
+                editorCapabilities: authorized.grant.capabilities,
                 // Cuso's rhythms are the work he was hired for: what
                 // the owner asks for becomes a schedule of its own.
                 keepBuiltInRhythms:
@@ -171,12 +208,22 @@ export async function dispatchSchedulesTools(
                   "cmo",
                 resolveAuthority: resolveBotScheduleAuthority(
                   authorized,
-                  { stopRule, allowScheduledPosts },
+                  {
+                    stopRule,
+                    allowScheduledPosts,
+                    capabilities: capabilityNames,
+                  },
                   { isUpdate: true },
                 ),
               },
               tx,
             );
+            const {
+              network: _network,
+              preprodGeneration: _generation,
+              ...updated
+            } = row;
+            schedule = updated;
           } else {
             schedule = await deleteSokoBotSchedule(
               scope.userId,

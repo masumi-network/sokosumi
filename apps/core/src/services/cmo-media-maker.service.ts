@@ -28,8 +28,10 @@ import { HTTPException } from "hono/http-exception";
 import sharp from "sharp";
 
 import { LIMITS } from "@/config/constants";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { parseSocialPostMedia } from "@/helpers/social-post-media";
 import prisma from "@/lib/db/prisma";
+import { isEvalProjectNow } from "@/lib/evals/eval-lane-lookup";
 import { recordCoreWarning } from "@/lib/evlog";
 import { renderStudioPng } from "@/lib/image-studio/brand-overlay";
 import { imageModel } from "@/lib/image-studio/catalog";
@@ -1444,7 +1446,9 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
   const visual = project ? await cmoBrandVisual(project, []) : null;
   const saved = await readCmoBrandLogo(projectId);
   let logo = saved.logo;
-  if (!logo && project?.logo) {
+  // An eval lane uses only its saved brand logo file: the logo URL is never
+  // fetched.
+  if (!logo && project?.logo && !(await isEvalProjectNow(projectId))) {
     const response = await fetch(project.logo, {
       signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
@@ -2585,11 +2589,7 @@ async function schedule(
     planning: unknown;
   },
 ): Promise<void> {
-  const planning = post.planning as { brief?: unknown; title?: unknown };
-  const written =
-    post.text.trim() !== "" &&
-    post.text !== planning?.brief &&
-    post.text !== planning?.title;
+  const written = postWritten(post, planningMetaOf(post.planning));
   if (!written || !context.connected.has(post.provider)) return;
   // TikTok asks the creator to confirm each video, so a made post waits for
   // the owner's tap instead of a schedule.

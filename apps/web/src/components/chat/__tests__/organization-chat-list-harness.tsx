@@ -71,6 +71,8 @@ export {
 
 vi.mock("@/app/chat/components/room-cache-provider", () => ({
   useRoomSelection: () => harnessSelection.current,
+  // For a test that renders the real row from the props the list built.
+  useRoomIntentPrefetch: () => undefined,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -80,6 +82,7 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
   usePathname: () => harnessPathname.current,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("next/link", () => ({
@@ -154,23 +157,32 @@ vi.mock("@/components/chat/chat-room-sidebar-row", () => ({
     subtitle,
     status,
     reorderHandle,
+    trailingLink,
     itemProps,
     ...props
   }: {
     room: ChatRoom;
     label: string;
-    subtitle?: string;
+    subtitle?: ReactNode;
     status?: ReactNode;
     reorderHandle?: ReactNode;
+    trailingLink?: ReactNode;
     itemProps?: ComponentProps<"li">;
   }) => {
-    harnessRowProps.set(props.room.id, props);
+    harnessRowProps.set(props.room.id, {
+      ...props,
+      label,
+      subtitle,
+      status,
+      trailingLink,
+    });
     return (
       <li {...itemProps} data-testid="room-row">
         <span>{label}</span>
         {subtitle ? <span>{subtitle}</span> : null}
         {status}
         {reorderHandle}
+        {trailingLink}
       </li>
     );
   },
@@ -413,6 +425,8 @@ export interface OrganizationChatListHarnessOptions {
   paintOnly?: boolean;
   /** As the sidebar mounts it; the phone's Chats page leaves it out. */
   withChatsHeading?: boolean;
+  /** As the sidebar mounts it: your Soko Bot's row under Direct messages. */
+  directFooter?: ReactNode;
 }
 
 export function emptyListResult(rooms: ChatRoom[] = []) {
@@ -509,6 +523,7 @@ export function createOrganizationChatList({
   organizationId = "org-1",
   paintOnly = false,
   withChatsHeading = false,
+  directFooter,
 }: OrganizationChatListHarnessOptions = {}): ReactElement {
   return (
     <QueryClientProvider client={harnessQueryClient}>
@@ -523,6 +538,7 @@ export function createOrganizationChatList({
         dismissSheetOnNavigate={false}
         paintOnly={paintOnly}
         withChatsHeading={withChatsHeading}
+        directFooter={directFooter}
       />
     </QueryClientProvider>
   );

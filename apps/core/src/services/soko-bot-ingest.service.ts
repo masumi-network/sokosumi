@@ -566,6 +566,7 @@ export class SokoBotIngestSyncService {
     let started: Awaited<ReturnType<typeof sokoBotControlPlane.startTurn>>;
     try {
       started = await sokoBotControlPlane.startTurn({
+        network: "mainnet",
         ...starter,
         workspaceId: bot.workspaceId,
         sokoBotId: bot.id,

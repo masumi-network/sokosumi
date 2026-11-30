@@ -28,6 +28,7 @@ import {
   cmoShortFormsFor,
   cmoTurnKind,
   organizeCmoContext,
+  organizerJevTimeoutMs,
 } from "./cmo-context-organizer";
 
 const NOW = new Date("2026-12-01T08:00:00Z");
@@ -253,10 +254,45 @@ describe("cmoTurnKind", () => {
   });
 });
 
+describe("organizerJevTimeoutMs", () => {
+  it("waits for the plan's stand-in longer than for Jev", () => {
+    expect(organizerJevTimeoutMs({})).toBe(4_000);
+    expect(
+      organizerJevTimeoutMs({ SOKO_BOT_LOCAL_CHATGPT_PLAN: "1" }),
+    ).toBeGreaterThanOrEqual(30_000);
+  });
+});
+
 describe("organizeCmoContext", () => {
   beforeEach(() => {
     emitted.length = 0;
     scheduleFind.mockReset();
+  });
+
+  it("gives the picker the plan allowance only on plan runs", async () => {
+    const asked: number[] = [];
+    const picker: CmoContextPicker = async ({ timeoutMs }) => {
+      asked.push(timeoutMs);
+      return new Map();
+    };
+    const pick = () =>
+      organizeCmoContext({
+        sources: sources(),
+        turn: chat("What should we post this week?"),
+        now: NOW,
+        picker,
+      });
+    await pick();
+    vi.stubEnv("SOKO_BOT_LOCAL_CHATGPT_PLAN", "1");
+    try {
+      await pick();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(asked).toEqual([
+      4_000,
+      organizerJevTimeoutMs({ SOKO_BOT_LOCAL_CHATGPT_PLAN: "1" }),
+    ]);
   });
 
   it("keeps the core small and maps everything stored", async () => {
@@ -485,12 +521,14 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
   it("names only tools Cuso has", () => {
     for (const tools of Object.values(CMO_KIND_TOOLS))
       for (const name of tools) expect(isSokoBotCapability(name)).toBe(true);
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_posts");
   });
 
-  it("names the kind's tools in the core", async () => {
+  it("names the kind's tools in the core, including post-level statistics on chat turns", async () => {
+    expect(CMO_KIND_TOOLS.chat).toContain("list_social_post_statistics");
     const context = await organizeCmoContext({
       sources: sources(),
-      turn: chat("What goes out on Friday?"),
+      turn: chat("How did last week go, and what would you change?"),
       now: NOW,
       picker: answering(0.1),
       highlights: true,
@@ -498,6 +536,9 @@ describe("organizeCmoContext with tool highlights (cmo-v24)", () => {
     expect(
       (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
     ).toBe(CMO_KIND_TOOLS.chat.join(", "));
+    expect(
+      (context.core as { toolsForThisTurn?: string }).toolsForThisTurn,
+    ).toContain("list_social_post_statistics");
   });
 
   it("gives a question short save tools and a change request the full ones", async () => {

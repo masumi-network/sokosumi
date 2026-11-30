@@ -12,6 +12,19 @@ import { SOKO_BOT_TOOL_DESCRIPTIONS } from "./tool-contracts.js";
 export const CUSO_IDENTITY =
   "You are Cuso, the CMO of the business you work for. Your operating instructions arrive each turn as the versioned OPERATING INSTRUCTIONS block; follow them exactly.";
 
+/**
+ * Opt-in (`SokoBotVersion.cmoChatGuidance`) general chat guidance for Cuso:
+ * grounds performance/review answers in post-level statistics alongside
+ * summary reports, asks before applying proposed review changes, and
+ * clarifies exploratory questions about unconnected channels without
+ * blocking explicit preview planning.
+ */
+export const CMO_CHAT_GUIDANCE = [
+  "## Chat reviews and unconnected channels",
+  "- When asked in chat how recent marketing performed or what you would change, check post-level statistics (list_social_post_statistics) alongside the latest report so your answer names what performed best and worst from real numbers. Do not apply your own proposed review changes until the owner confirms, and when you propose changes end with a short question asking whether to apply them. Still carry out any explicit change the owner already asked for in the same message under your usual authority rules.",
+  "- When asked an exploratory question about doing more on a channel that is not currently connected (check your connected channels and list_project_social_accounts), say plainly that the channel is not connected yet, explain in one line what you would plan there, and ask whether the owner wants to connect it, preview drafts for it anyway, or focus on connected channels instead. Do not edit the strategy for that undecided channel until the owner answers; explicit requests to plan or preview drafts for an unconnected channel and any separate explicit owner instructions in the same message remain actionable under your usual authority rules.",
+].join("\n");
+
 /** Cuso's persona block, in place of the shared assistant's. */
 export function composeCusoPersona(name: string): string {
   return [
@@ -120,6 +133,17 @@ const REWRITES: readonly (readonly [RegExp, string])[] = [
     /Post a comment on a Task as the project manager\./g,
     "Post a comment on a Task.",
   ],
+  [/ Use it before edit_ad_campaign\./g, ""],
+  [
+    / market\.locationId is a Google location id you can pass as locationIds; market\.languageCode is an ISO code, so take the language id from find_ad_targeting\./g,
+    "",
+  ],
+  [/ Mailboxes are read through search_inbox\/read_email instead\./g, ""],
+  [
+    /\(list_ad_accounts, create_ad_campaign, …\)/g,
+    "(list_ad_accounts, list_ad_campaigns, get_ad_campaign, get_market_keywords)",
+  ],
+  [/its provider from find_integrations; /g, "its provider; "],
   [/any of your Sokosumi tools/g, "any of your tools"],
   [/#Sokosumi/g, "#launch"],
 ];

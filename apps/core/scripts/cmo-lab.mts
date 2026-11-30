@@ -20,6 +20,7 @@
 
 import { writeFile } from "node:fs/promises";
 import type { SokoBotTurnStatus } from "@sokosumi/database";
+import { planningMetaOf, postWritten } from "@/helpers/cmo-post-plan";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import {
@@ -223,12 +224,11 @@ async function makeMonth(
     if (done || Date.now() > deadline) {
       const posts = await prisma.socialPost.findMany({
         where: { marketingStrategyId: strategyId, status: { not: "CANCELED" } },
-        select: { text: true, planning: true },
+        select: { provider: true, text: true, planning: true },
       });
-      const written = posts.filter((post) => {
-        const planning = post.planning as { brief?: unknown; title?: unknown };
-        return post.text !== planning?.brief && post.text !== planning?.title;
-      });
+      const written = posts.filter((post) =>
+        postWritten(post, planningMetaOf(post.planning)),
+      );
       return {
         finished: Boolean(done),
         posts: `${written.length} of ${posts.length} written`,

@@ -15,7 +15,8 @@ export type TurnModelReason =
   | "background_run"
   | "orchestration"
   | "complex"
-  | "complex_thread";
+  | "complex_thread"
+  | "owner_chat";
 
 const STRONG_REASONS: ReadonlySet<string> = new Set<TurnModelReason>([
   "orchestration",
@@ -38,12 +39,20 @@ export const COMPLEX_THREAD_WINDOW_MS = 30 * 60_000;
 export const MIN_REFERS_TO_EARLIER = 0.7;
 
 export interface TurnModelInput {
-  version: Pick<SokoBotVersion, "model" | "strongModel">;
+  version: Pick<
+    SokoBotVersion,
+    "model" | "strongModel" | "profile" | "strongOwnerChat"
+  >;
   clientTurnId: string;
   /** Core wrote the turn's route itself: a rhythm, a sync or a CMO step. */
   preset: boolean;
   /** Set for a run another turn started (`start_background_run`, CMO production). */
   background: boolean;
+  /**
+   * Direct top-level human CHAT turn (not preset, background, schedule/event/
+   * ingest, bot-to-bot, or a teammate on a personal bot).
+   */
+  ownerChat?: boolean;
   classification: Pick<TurnClassification, "route" | "complexity" | "signals">;
   /** The bot's last foreground chat turn for the same person, if any. */
   previous: { modelReason: string | null; createdAt: Date } | null;
@@ -99,6 +108,13 @@ function strongReason(input: TurnModelInput): TurnModelReason | null {
       COMPLEX_THREAD_WINDOW_MS
   )
     return "complex_thread";
+  if (
+    input.version.profile === "cmo" &&
+    input.version.strongOwnerChat === true &&
+    input.ownerChat === true &&
+    !input.background
+  )
+    return "owner_chat";
   return null;
 }
 

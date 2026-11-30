@@ -2,9 +2,10 @@ export {
   CALENDAR_ACCESS_REVOKED_EVENT_NAME,
   CALENDAR_INVALIDATED_EVENT_NAME,
   makeAgentJobsCapabilityResourceName,
-  makeAgentJobsChannelName,
   makeChatRoomChannelName,
   makeChatTypingChannelName,
+  makeJobStatusChannelName,
+  makeMainnetJobsCapabilityResourceName,
   makeOrgPresenceChannelName,
   makeUserCalendarControlChannelName,
   makeUserChatControlChannelName,
@@ -17,7 +18,6 @@ export {
 } from "./ably-channel.js";
 export {
   AD_CAMPAIGN_SETTABLE_STATUSES,
-  type AdCampaignSettableStatus,
   GOOGLE_DISPLAY_IMAGE_ROLES,
   GOOGLE_KEYWORD_MATCH_TYPES,
   type GoogleDisplayImageRole,
@@ -59,7 +59,6 @@ export {
   brandColors,
   brandFonts,
   type DesignMdBrandLook,
-  type DesignMdLogo,
   designMdBrandLook,
   designMdLogo,
   designMdPalette,
@@ -167,7 +166,6 @@ export {
   CMO_SHORT_VIDEO_FORMATS,
   CMO_VIDEO_SHAPES_SKILL,
   type CmoChannelKey,
-  type CmoShapedVideoTarget,
   cmoOfferedFormats,
   cmoShapedVideoTarget,
   cmoShortVideoFormat,
@@ -189,8 +187,6 @@ export {
 export { withoutSokosumiLinks } from "./cmo-links.js";
 export {
   CMO_PIECE_CREDITS,
-  CMO_PLAN_CREDITS,
-  CMO_PLAN_CREDITS_KEPT,
   cmoMonthPieceBudget,
   cmoPieceCredits,
 } from "./cmo-month-credits.js";
@@ -203,14 +199,9 @@ export {
   CMO_NETWORK_VOLUME,
   CMO_SHORT_VIDEOS_PER_WEEK,
   CMO_VOLUME_LEVELS,
-  type CmoMonthTargets,
-  type CmoMonthVolume,
   type CmoNetworkRate,
-  type CmoNetworkTarget,
-  type CmoTargetChannel,
   type CmoVolumeLevel,
   type CmoVolumeNetwork,
-  cmoCadencePerWeek,
   cmoMonthAtLevel,
   cmoMonthFloor,
   cmoMonthTargets,
@@ -407,6 +398,7 @@ export {
   type MetadataRecord,
   serializeMetadataRecord,
 } from "./metadata-record.js";
+export { NETWORK_QUERY_PARAM, withNetworkQuery } from "./network-link.js";
 export {
   NEWSLETTER_SOCIAL_NETWORKS,
   type NewsletterBlock,
@@ -421,8 +413,6 @@ export {
 } from "./newsletter.js";
 export {
   buildNoticeTemplate,
-  type NoticeTemplateHeader,
-  type ParsedNoticeTemplate,
   parseNoticeTemplate,
 } from "./notice-template.js";
 export {
@@ -435,6 +425,7 @@ export {
   JOB_INPUT_REQUIRED_MESSAGE_KEY,
   MENTION_MESSAGE_KEYS,
   NEEDS_ACTION_MESSAGE_KEYS,
+  SEO_ADMIN_CRITICAL_MESSAGE_KEY,
   TASK_INPUT_REQUIRED_MESSAGE_KEY,
   VENDOR_GRANT_PENDING_MESSAGE_KEY,
 } from "./notification-feed-kinds.js";
@@ -522,97 +513,7 @@ export {
   isOwnedProjectLogoUrl,
   isProjectLogoBlobUrl,
 } from "./project-logo-path.js";
-export {
-  SEO_CAPABILITIES,
-  SEO_CAPABILITY_GROUPS,
-  type SeoCapability,
-  type SeoCapabilityGroup,
-  type SeoCapabilityId,
-  type SeoCapabilityStatus,
-  type SeoCapabilityUnlock,
-} from "./seo-capabilities.js";
-export {
-  allowsSeoCompletionEvent,
-  seoCompletionEvent,
-} from "./seo-completion-event.js";
-export {
-  PAID_DATA_MARKUP_PERCENT,
-  SEO_DEFAULT_FULL_AUDIT_USD,
-  SEO_FULL_AUDIT_CREDITS,
-  SEO_FULL_AUDIT_MARKUP_PERCENT,
-  SEO_FULL_AUDIT_MAX_PROVIDER_USD,
-  SEO_FULL_AUDIT_MAX_SECONDS,
-  SEO_MIN_AUDIT_USD,
-  SEO_PAGE_CEILING_CENTS,
-  type SeoCreditCeilingInput,
-  seoCreditsForCents,
-  seoFullAuditAutoPages,
-  seoFullAuditPrice,
-  seoMaxCredits,
-} from "./seo-credits.js";
-export {
-  GOOGLE_EVENTS,
-  GOOGLE_EVENTS_AS_OF,
-  type GoogleEvent,
-  type GoogleEventKind,
-} from "./seo-google-events.js";
-export {
-  newerSeoAuditVerdict,
-  seoIndexReviewState,
-  seoInspectionCrawlTime,
-  seoInspectionEvidence,
-} from "./seo-index-verdict.js";
-export { seoIssueKey } from "./seo-issue-key.js";
-export {
-  isPublicSeoSitemapPage,
-  isSeoUtilityOrFilePath,
-  publicExplorationText,
-  publicExplorationUrl,
-} from "./seo-public-evidence-url.js";
-export { normalizeSeoQuery } from "./seo-query.js";
-export { seoReportFileFormat } from "./seo-report-file.js";
-export {
-  hasSeasonalDemandRise,
-  seasonalUpdateHasPassed,
-  seoSeasonalTiming,
-} from "./seo-seasonal-timing.js";
-export {
-  readSeoStatisticsNote,
-  SEO_STATISTICS_ANALYTICS_LANDING_PAGES_UNAVAILABLE_NOTE,
-  SEO_STATISTICS_ANALYTICS_NO_AGGREGATE_NOTE,
-  SEO_STATISTICS_ANALYTICS_SAMPLING_NOTE,
-  SEO_STATISTICS_ANALYTICS_SHARED_LANDING_PATH_NOTE,
-  SEO_STATISTICS_ANALYTICS_THRESHOLDING_NOTE,
-  SEO_STATISTICS_ANALYTICS_TIME_ZONE_NOTE,
-  SEO_STATISTICS_ANALYTICS_TRUNCATED_NOTE,
-  SEO_STATISTICS_BREAKDOWN_UNAVAILABLE_NOTE,
-  SEO_STATISTICS_INDEX_STATUS_UNAVAILABLE_NOTE,
-  SEO_STATISTICS_KEYWORD_SERIES_UNAVAILABLE_NOTE,
-  SEO_STATISTICS_NO_AGGREGATE_NOTE,
-  SEO_STATISTICS_QUERY_FAILED_NOTE,
-  SEO_STATISTICS_QUERY_ROWS_ANONYMIZED_NOTE,
-  SEO_STATISTICS_QUERY_ROWS_UNAVAILABLE_NOTE,
-  SEO_STATISTICS_SEARCH_CONSOLE_FINAL_DATA_NOTE,
-  type SeoStatisticsNoteGap,
-  type SeoStatisticsNoteReading,
-  seoStatisticsKeywordRowsCutNote,
-  seoStatisticsKeywordsLeftOutNote,
-  seoStatisticsLostData,
-  seoStatisticsQueryRowsCutNote,
-} from "./seo-statistics-notes.js";
-export {
-  hideSeoAuditRequest,
-  removeSeoTaskRequest,
-  type SeoTaskMarker,
-  seoTaskDescription,
-  seoTaskRequestPacket,
-} from "./seo-task-request.js";
-export {
-  SEO_SEARCH_TYPES,
-  SEO_TRAFFIC_CHANNELS,
-  seoSearchSiteHost,
-  seoSearchUrlPrefixCovers,
-} from "./seo-traffic.js";
+export * from "./seo-exports.js";
 export {
   buildSocialAccountAvatarPathname,
   isOwnedSocialAccountAvatarUrl,
@@ -621,6 +522,8 @@ export {
 } from "./social-account-avatar.js";
 export { SOCIAL_BETA_ORGANIZATION_SLUG } from "./social-beta.js";
 export {
+  clipSocialPostText,
+  isSocialPostWritten,
   isSocialProviderEnabled,
   isXLongPostSubscription,
   SOCIAL_POST_FIRST_COMMENT_MAX,
@@ -636,30 +539,34 @@ export {
   type SocialPostMediaKind,
   type SocialPostMediaRef,
   type SocialPostMediaValidationReason,
+  type SocialPostPlanningTextMeta,
   type SocialPostProvider,
   type SocialProviderWorkspace,
+  socialPostAcceptedFormats,
   socialPostFirstCommentLimit,
   socialPostMaxBytesForKind,
   socialPostMediaKindForMime,
   socialPostMediaRequirementMessage,
   socialPostMeetsMediaRequirement,
   socialPostMimeForFileName,
+  socialPostPlaceholderText,
   socialPostProviderLabel,
   socialPostSupportsFirstComment,
   socialPostTextLength,
   socialPostTextLimit,
+  socialPostVideoOnlyProviders,
   socialProvidersForWorkspace,
   socialProviderUnavailableMessage,
   splitYouTubePostText,
   validateSocialPostMedia,
   X_PREMIUM_TEXT_LIMIT,
-  type XLongPostSubscriptionType,
 } from "./social-post.js";
 export {
   isStaleSokoBotReply,
   readSokoBotAttemptAt,
 } from "./soko-bot-reply-order.js";
 export { SokosumiJobStatus } from "./sokosumi-job-status.js";
+export { strictBody } from "./strict-body.js";
 export { hasStripeBillingAddressWithCountry } from "./stripe-billing-address.js";
 export {
   studioAdBrief,
@@ -678,10 +585,12 @@ export { productBrief } from "./studio-product-brief.js";
 export { encodeTableCsv, parseTableCsv, readCsvRows } from "./table-csv.js";
 export { validateTableValues } from "./table-value-validation.js";
 export {
+  CMO_WRITTEN_SHORT_VIDEO_FORMATS,
   creditsPerShortVideoCents,
   creditsPerTalkingVideoCents,
   SHORT_VIDEO_FORMAT_GUIDE,
   SHORT_VIDEO_FORMATS,
+  SHORT_VIDEO_LAUNCH_DATE_MAX_LENGTH,
   SHORT_VIDEO_MAX_PICTURES,
   SHORT_VIDEO_TEXT_FORMATS,
   type ShortVideoFormat,
@@ -709,8 +618,6 @@ export {
   formatTaskAttachmentMarkdown,
 } from "./task-attachments.js";
 export {
-  type TaskChatMessageTask,
-  type TaskChatRoomAudience,
   type TaskChatRoomRefusal,
   taskChatMessage,
   taskChatRoomRefusal,
@@ -779,25 +686,23 @@ export {
   buildVendorLogoPathname,
   isOwnedVendorLogoUrl,
 } from "./vendor-logo-path.js";
-export {
-  creditsPerVideoCents,
-  type VideoLength,
-  type VideoPriceFigures,
-} from "./video-credits.js";
+export { creditsPerVideoCents } from "./video-credits.js";
 export {
   DEFAULT_VIDEO_SHAPE,
-  VIDEO_KINDS,
   VIDEO_RECIPES,
   VIDEO_SHAPE_FRAMES,
-  VIDEO_SHAPE_LABELS,
   VIDEO_SHAPES,
   type VideoKind,
-  type VideoRecipe,
-  type VideoRecipeNeeds,
   type VideoShape,
   videoRecipeFor,
   videoShapesFor,
 } from "./video-recipes.js";
+export {
+  isTranscribableRecording,
+  TRANSCRIBABLE_RECORDING_CONTENT_TYPES,
+  transcriptName,
+  VOICE_TRANSCRIPTION_MAX_BYTES,
+} from "./voice-transcription.js";
 export {
   isEmptyOrValidWebsiteUrl,
   isValidHttpUrl,

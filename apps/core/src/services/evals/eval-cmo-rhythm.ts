@@ -35,6 +35,7 @@ export async function startCusoRhythmTurn(
   const beat = await buildScheduledSystemBeat(bot, key, now, schedule.prompt);
   if (beat.skip) throw new Error(`The ${key} rhythm had nothing to do`);
   const started = await sokoBotControlPlane.startTurn({
+    network: "mainnet",
     userId: lane.userId,
     workspaceId: lane.workspaceId,
     sokoBotId: lane.cusoBotId,

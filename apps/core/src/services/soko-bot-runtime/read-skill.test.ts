@@ -60,11 +60,60 @@ describe("read_skill", () => {
     expect(isSkillRead("read_calendar")).toBe(false);
   });
 
+  it("answers an unknown id with the closest ids and every id it can read", async () => {
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v24"));
+    const unknown = readSkill(authorized("cmo-v24"), {
+      skill: "cmo-launch-plan",
+    });
+    await expect(unknown).rejects.toThrow(
+      /^No skill "cmo-launch-plan"\. Closest: [^.]*\blaunch-plan\b.*Your skills: .*cmo-strategy-v22.*Writing skills, read the same way:/,
+    );
+    await expect(
+      readSkill(authorized("cmo-v24"), { skill: "cmo-seo" }),
+    ).rejects.toThrow(/Closest: [^.]*\bcmo-seo-reports/);
+  });
+
   it("refuses a skill of another version", async () => {
     resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v36"));
     await expect(
       readSkill(authorized("v36"), { skill: "cmo-strategy-v22" }),
     ).rejects.toThrow(/No skill/);
+  });
+
+  it("applies autoResultCards skill rewrites when the version enables the flag and keeps flag-off raw", async () => {
+    const v36 = getSokoBotVersion("v36");
+    resolveSokoBotVersion.mockResolvedValue(v36);
+    const flagOff = await readSkill(authorized("v36"), {
+      skill: "result-cards-messaging",
+    });
+    expect(flagOff.content).toBe(
+      SOKO_BOT_SKILLS.find((skill) => skill.id === "result-cards-messaging")
+        ?.content,
+    );
+
+    resolveSokoBotVersion.mockResolvedValue({ ...v36, autoResultCards: true });
+    const flagOn = await readSkill(authorized("v36"), {
+      skill: "result-cards-messaging",
+    });
+    expect(flagOn.content).toContain(
+      "Core attaches result cards automatically from your committed writes",
+    );
+    expect(flagOn.content).toContain(
+      "pass `resultReferences` to `send_message`.",
+    );
+    expect(flagOn.content).not.toContain(
+      "After each successful action below, call `preview_result`",
+    );
+
+    const socialOn = await readSkill(authorized("v36"), {
+      skill: "social-posting-instructions",
+    });
+    expect(socialOn.content).toContain(
+      "Core attaches its approval card automatically",
+    );
+    expect(socialOn.content).not.toContain(
+      'then call `preview_result` with `{kind:"social_post",id,projectId}`',
+    );
   });
 });
 

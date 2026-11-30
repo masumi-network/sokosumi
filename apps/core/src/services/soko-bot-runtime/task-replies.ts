@@ -11,6 +11,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { v5 as uuidv5 } from "uuid";
 import { z } from "zod";
+import { networkStamp } from "@/helpers/preprod-control";
 import { applyGuardedTaskStatusUpdate } from "@/helpers/task-event-charge";
 import { mapTaskLinkRelationToWriteData } from "@/helpers/task-link";
 import { buildSokoBotReaderTaskWhere } from "@/helpers/task-visibility";
@@ -136,6 +137,7 @@ export async function updateAssignedTask(
     });
     await tx.sokoBotDelegation.create({
       data: {
+        ...(await networkStamp(authorized.provenance, tx)),
         turnId: authorized.turn.id,
         toolCallId,
         kind: "TASK",
@@ -325,6 +327,7 @@ export async function replyToTask(
     const status = nextStatus ?? task.status;
     await tx.sokoBotDelegation.create({
       data: {
+        ...(await networkStamp(authorized.provenance, tx)),
         turnId: authorized.turn.id,
         toolCallId,
         kind: "TASK",

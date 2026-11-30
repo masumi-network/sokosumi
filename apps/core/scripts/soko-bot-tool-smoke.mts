@@ -21,6 +21,7 @@ import {
 
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
 import { SokoBotRuntimeService } from "@/services/soko-bot-runtime.service";
 
 function flag(name: string): string | undefined {
@@ -109,6 +110,7 @@ await prisma.sokoBotContextSnapshot.create({
     packet: { memory: { version: memoryVersion } },
     turn: {
       create: {
+        network: "mainnet" satisfies Network,
         id: turnId,
         sokoBotId: bot.id,
         requestedByUserId: bot.userId,

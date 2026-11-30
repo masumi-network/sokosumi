@@ -803,7 +803,7 @@ describe("TaskScheduleDialog", () => {
       const user = userEvent.setup();
       renderDialog({ schedule: EVERY_THREE_DAYS });
 
-      const time = screen.getByRole("button", { name: "time" });
+      const time = screen.getByRole("button", { name: /^time / });
       expect(time).toHaveTextContent("10:00");
       await user.click(time);
       await user.click(screen.getByRole("option", { name: "07:15" }));
@@ -827,7 +827,7 @@ describe("TaskScheduleDialog", () => {
     const user = userEvent.setup();
     renderDialog({ schedule: SCHEDULE });
 
-    await user.click(screen.getByRole("button", { name: "time" }));
+    await user.click(screen.getByRole("button", { name: /^time / }));
     await user.type(screen.getByPlaceholderText("timeSearch"), "10:40");
     await user.click(screen.getByRole("option", { name: "useTime" }));
     await user.click(screen.getByRole("button", { name: "save" }));
@@ -842,9 +842,7 @@ describe("TaskScheduleDialog", () => {
     const user = userEvent.setup();
     renderDialog({ schedule: SCHEDULE });
 
-    expect(
-      screen.getByRole("button", { name: "repeats.weekly" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "repeats.weekly" })).toBeChecked();
     // Monday is on; add Wednesday.
     const wednesday = document.querySelector('[data-weekday="WED"]');
     if (!(wednesday instanceof HTMLElement)) throw new Error("no Wednesday");
@@ -880,7 +878,7 @@ describe("TaskScheduleDialog", () => {
     });
 
     // It opens as Custom; picking Custom again changes nothing.
-    await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => expect(updateTaskScheduleMock).toHaveBeenCalledOnce());
@@ -901,7 +899,7 @@ describe("TaskScheduleDialog", () => {
         schedule: { ...SCHEDULE, rule: { ...SCHEDULE.rule, expr } },
       });
       await user.click(
-        screen.getByRole("button", { name: `repeats.${repeat}` }),
+        screen.getByRole("radio", { name: `repeats.${repeat}` }),
       );
       await user.click(screen.getByRole("button", { name: "save" }));
       await waitFor(() =>
@@ -957,7 +955,7 @@ describe("TaskScheduleDialog", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "time" })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^time / })).toHaveTextContent(
       "10:00",
     );
     await user.type(screen.getByLabelText("name"), " updated");
@@ -1002,11 +1000,11 @@ describe("TaskScheduleDialog", () => {
       },
     });
 
-    await user.click(screen.getByRole("button", { name: "repeats.weekly" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.weekly" }));
     const wednesday = document.querySelector('[data-weekday="WED"]');
     if (!(wednesday instanceof HTMLElement)) throw new Error("no Wednesday");
     await user.click(wednesday);
-    await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+    await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "save" }));
 
@@ -1044,7 +1042,7 @@ describe("TaskScheduleDialog", () => {
       const user = userEvent.setup();
       renderDialog({ schedule: SCHEDULE });
 
-      await user.click(screen.getByRole("button", { name: "repeats.custom" }));
+      await user.click(screen.getByRole("radio", { name: "repeats.custom" }));
       const cron = screen.getByLabelText("cron");
       await user.clear(cron);
       await user.type(cron, expr);

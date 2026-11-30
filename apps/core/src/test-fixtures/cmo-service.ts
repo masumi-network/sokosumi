@@ -37,6 +37,7 @@ export const workspaceFindUnique = vi.fn();
 /** Other Projects of the organization (another Cuso for the same site). */
 export const projectFindMany = vi.fn(async (): Promise<unknown[]> => []);
 export const postFindFirst = vi.fn();
+export const postFindUnique = vi.fn();
 export const postFindMany = vi.fn();
 /** Reference library rows a save's style ids are looked up in. */
 export const referenceFindMany = vi.fn();
@@ -131,6 +132,9 @@ function matchesStrategy(row: MarketingStrategy, where: StrategyWhere = {}) {
     if (value && typeof value === "object" && "not" in value) {
       return actual !== (value as { not: unknown }).not;
     }
+    if (value && typeof value === "object" && "in" in value) {
+      return (value as { in: unknown[] }).in.includes(actual);
+    }
     return actual === value;
   });
 }
@@ -215,6 +219,10 @@ const client = {
   // Runs the callback against this same mock, as one transaction would.
   $transaction: (callback: (tx: unknown) => unknown) => callback(client),
   $executeRaw: vi.fn(async () => 1),
+  $queryRaw: async (...args: unknown[]) => {
+    const project = await projectFindFirst(...args);
+    return project ? [project] : [];
+  },
   brandBrain: {
     findUnique: brainFindUnique,
     upsert: brainUpsert,
@@ -282,6 +290,7 @@ const client = {
   projectSocialConnection: { findMany: connectionFindMany },
   socialPost: {
     findFirst: postFindFirst,
+    findUnique: postFindUnique,
     findMany: postFindMany,
     update: postUpdate,
     createMany: postCreateMany,
@@ -318,7 +327,7 @@ export const funding = {
 
 /** The module mocks, keyed by what they stand for. */
 export const cmoServiceMocks = {
-  prisma: { default: client },
+  prisma: { default: client, networkPrisma: () => client },
   env: (actual: typeof import("@/config/env")) => ({
     ...actual,
     getEnv: () => ({ ...actual.getEnv(), ...envOverrides }),
@@ -433,6 +442,7 @@ export function resetCmoServiceMocks(): void {
   fileLinkFindMany.mockResolvedValue([]);
   // No Social posts or connections unless a test seeds them.
   postFindMany.mockResolvedValue([]);
+  postUpdateMany.mockResolvedValue({ count: 1 });
   referenceFindMany.mockResolvedValue([]);
   connectionFindMany.mockResolvedValue([]);
   // The Cuso a member works with is the one `cusoFind` stands for here, in

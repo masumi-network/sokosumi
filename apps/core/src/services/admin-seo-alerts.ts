@@ -20,7 +20,12 @@ import {
   SEO_PAGE_FAILURE_PERCENT,
   SEO_WORKER_DEADLINE_MINUTES,
 } from "@/schemas/admin-seo-alerts.schema";
+import {
+  SEO_LIGHT_AUDIT_PRICE,
+  seoFullAuditCostDetailSchema,
+} from "@/schemas/seo-audit-price.schema";
 
+// Full audits and explicitly approved paid Light audits are billed runs, each on its own stored terms; custom checks stay out.
 /** Project-only analyses predate named audits. Each is a distinct run. */
 export async function listAdminSeoAlerts(
   { period, page, view }: z.output<typeof adminSeoAlertQuery>,
@@ -28,6 +33,7 @@ export async function listAdminSeoAlerts(
 ) {
   const newPrice = JSON.stringify(seoFullAuditPrice());
   const cappedPrice = JSON.stringify(seoFullAuditPrice(SEO_FULL_AUDIT_CREDITS));
+  const lightPrice = JSON.stringify(SEO_LIGHT_AUDIT_PRICE);
   const periodFilter =
     period === "all"
       ? PrismaRaw.empty
@@ -40,11 +46,12 @@ export async function listAdminSeoAlerts(
       FROM ${sharedTable("workspace")} w LEFT JOIN ${sharedTable("organization")} org ON org.id = w."organizationId"
     ), runs AS (
       SELECT coalesce(a."auditId", a.id) AS id, a.id AS run, a."createdAt", a."taskId", a."auditId", a."projectId",
-        a."requestedBy", a.request, a.status, a."failureReason" = ${SEO_REPORT_IMPORT_REJECTED} AS rejected,
+        a."requestedBy", a.request, a.status, a.kind, a."failureReason" = ${SEO_REPORT_IMPORT_REJECTED} AS rejected,
         t.status AS task_status, a.request #>> '{fullAuditBillingContext,coworkerId}' AS approved_worker, coalesce(au."workspaceId", p."workspaceId") AS workspace, w."workspaceOrganizationSlug", w."workspaceUserId",
         terminal."coworkerId" = t."assigneeId" AS worker_failed,
         terminal."coworkerId" AS event_coworker,
-        coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb), false) AS metered,
+        coalesce((a.request -> 'price') IN (${newPrice}::jsonb, ${cappedPrice}::jsonb, ${lightPrice}::jsonb), false) AS metered,
+        a.kind = 'audit_lite' AND a.request -> 'lightAudit' = 'true'::jsonb AS light_audit,
         marker."createdAt" IS NOT NULL AND marker.status IS NULL AND t.status NOT IN ('COMPLETED','FAILED','CANCELED') AS price_pending,
         marker.status = 'OUT_OF_CREDITS' AND t.status NOT IN ('OUT_OF_CREDITS','COMPLETED','FAILED','CANCELED') AS balance_retry,
         terminal.cents AS attempted_charge,
@@ -67,7 +74,7 @@ export async function listAdminSeoAlerts(
           AND NOT EXISTS(SELECT 1 FROM ${sharedTable("taskEvent")} closed WHERE closed."taskId"=t.id
             AND closed.status IN ('FAILED','COMPLETED','CANCELED') AND closed."createdAt" >= e."createdAt")
         ORDER BY e."createdAt" DESC, e.id DESC LIMIT 1) marker ON true
-      WHERE a.kind = 'audit_full' AND au."deletedAt" IS NULL AND au."archivedAt" IS NULL
+      WHERE (a.kind = 'audit_full' OR (a.kind = 'audit_lite' AND a.request -> 'lightAudit' = 'true'::jsonb)) AND au."deletedAt" IS NULL AND au."archivedAt" IS NULL
     ), progress AS (
       SELECT *, (metered AND balance_retry) IS TRUE AS retrying, (metered AND task_status = 'OUT_OF_CREDITS' AND event_coworker=approved_worker AND attempted_charge > 0) IS TRUE AS needs_credits,
         (status NOT IN ('completed','failed') AND task_status = 'RUNNING' AND worker_failed
@@ -86,13 +93,13 @@ export async function listAdminSeoAlerts(
       WHERE recency = 1 OR billing_attention OR (metered AND price_pending) OR needs_credits OR retrying
     ), billing_runs AS (
       SELECT run AS id,"taskId","auditId","projectId",workspace AS "workspaceId",at,"approvedMaxCredits",
-        billing_status AS status,cost,attempted_credits AS "attemptedCredits",charged_credits AS "chargedCredits",data_budget AS "dataBudgetUsd",billing_attention
+        billing_status AS status,cost,CASE WHEN cost IS NOT NULL THEN request -> 'fullAuditCostDetail' END AS "costDetail",attempted_credits AS "attemptedCredits",charged_credits AS "chargedCredits",data_budget AS "dataBudgetUsd",billing_attention
       FROM priced_runs WHERE metered ${periodFilter}
     ), current_connections AS (
       SELECT c.id,c."userId",c.provider,c.status,c."updatedAt",c."workspaceId",w."workspaceOrganizationSlug",w."workspaceUserId"
       FROM ${sharedTable("seo_connection")} c LEFT JOIN workspaces w ON w.id=c."workspaceId"
       WHERE c.provider IN ('ga4','search_console') AND c.status IN ('NEEDS_RECONNECT','DISCONNECTED')
-        AND EXISTS(SELECT 1 FROM runs r WHERE r.workspace = c."workspaceId" AND r."requestedBy" = c."userId")
+        AND EXISTS(SELECT 1 FROM runs r WHERE NOT r.light_audit AND r.workspace = c."workspaceId" AND r."requestedBy" = c."userId")
     ), evidence AS (
       SELECT l.*, jsonb_typeof(l.request -> 'searchConsoleAccess') AS consent,
         receipt.not_connected, receipt.needs_property, receipt.unavailable, report."pageIds" IS NOT NULL AS imported,
@@ -106,7 +113,7 @@ export async function listAdminSeoAlerts(
       LEFT JOIN LATERAL (
         SELECT o."pageIds", o.payload
         FROM ${sharedTable("project_seo_observation")} o
-        WHERE o."sourceTaskId" = l."taskId" AND o.kind = 'audit_full' AND o.source = 'seo_coworker'
+        WHERE o."sourceTaskId" = l."taskId" AND o.kind = l.kind AND o.source = 'seo_coworker'
           AND o."auditId" IS NOT DISTINCT FROM l."auditId" AND o."projectId" IS NOT DISTINCT FROM l."projectId"
         ORDER BY o."createdAt" DESC, o.id DESC LIMIT 1
       ) report ON true
@@ -156,10 +163,11 @@ export async function listAdminSeoAlerts(
           CASE WHEN sources ? 'webRiskNotRun' THEN 'webRiskNotRun' END,
           CASE WHEN sources ? 'webRiskFailed' THEN 'webRiskFailed' END,
           CASE WHEN sources ? 'lighthouseFailed' THEN 'lighthouseFailed' END,
-          CASE WHEN consent = 'null' THEN 'gscSkipped' END,
-          CASE WHEN consent IS DISTINCT FROM 'null' AND not_connected THEN 'gscDisconnected' END,
-          CASE WHEN consent IS DISTINCT FROM 'null' AND needs_property THEN 'gscProperty' END,
-          CASE WHEN consent IS DISTINCT FROM 'null' AND unavailable THEN 'gscUnavailable' END
+          -- A Light audit has no Search Console step, so its absent consent is not a skipped one.
+          CASE WHEN NOT light_audit AND consent = 'null' THEN 'gscSkipped' END,
+          CASE WHEN NOT light_audit AND consent IS DISTINCT FROM 'null' AND not_connected THEN 'gscDisconnected' END,
+          CASE WHEN NOT light_audit AND consent IS DISTINCT FROM 'null' AND needs_property THEN 'gscProperty' END,
+          CASE WHEN NOT light_audit AND consent IS DISTINCT FROM 'null' AND unavailable THEN 'gscUnavailable' END
         ], NULL) AS reasons
       FROM evidence
     ), alerts AS (
@@ -173,7 +181,7 @@ export async function listAdminSeoAlerts(
       (SELECT count(*)::int FROM billing_runs) AS "billingTotal",
       (SELECT count(*)::int FROM billing_runs WHERE billing_attention OR status IN ('receiptsPending','needsCredits','retrying')) AS "pricingAttention",
       coalesce((SELECT jsonb_agg(to_jsonb(b) ORDER BY b.at DESC,b.id) FROM (
-        SELECT id,"taskId","auditId","projectId","workspaceId","approvedMaxCredits",status,cost,"attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at FROM billing_runs
+        SELECT id,"taskId","auditId","projectId","workspaceId","approvedMaxCredits",status,cost,"costDetail","attemptedCredits","chargedCredits","dataBudgetUsd",to_char(at,'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS at FROM billing_runs
         ORDER BY billing_runs.at DESC,id LIMIT ${view === "billing" ? SEO_ALERTS_PAGE_SIZE : 0} OFFSET ${(page - 1) * SEO_ALERTS_PAGE_SIZE}) b), '[]'::jsonb) AS billing,
       (SELECT count(*)::int FROM current_connections) AS "connectionTotal",
       (SELECT count(*)::int FROM current_connections WHERE status = 'NEEDS_RECONNECT') AS reconnect,
@@ -189,6 +197,15 @@ export async function listAdminSeoAlerts(
   `);
   return adminSeoAlerts.parse({
     ...result,
+    // Stored worker JSON: a detail that no longer parses reads as absent.
+    billing: Array.isArray(result?.billing)
+      ? result.billing.map((row) => ({
+          ...row,
+          costDetail:
+            seoFullAuditCostDetailSchema.safeParse(row?.costDetail).data ??
+            null,
+        }))
+      : result?.billing,
     pageSize: SEO_ALERTS_PAGE_SIZE,
     failurePercent: SEO_PAGE_FAILURE_PERCENT,
     importGraceMinutes: SEO_IMPORT_GRACE_MINUTES,

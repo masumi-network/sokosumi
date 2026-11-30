@@ -1,3 +1,5 @@
+import { SEO_COMMAND_CATALOG } from "./seo-catalog.js";
+
 export type CoreMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface CliCommandCatalogEntry {
@@ -33,7 +35,16 @@ export const CLI_COMMAND_CATALOG = [
   { command: "evals list", usage: "[--limit N]" },
   { command: "evals cases", usage: "" },
   { command: "agents list", usage: "" },
-  { command: "agents hire", usage: "AGENT_ID" },
+  {
+    command: "agents input-schema",
+    usage: "AGENT_ID",
+    operation: "GET /agents/{id}/input-schema",
+  },
+  {
+    command: "agents hire",
+    usage:
+      "AGENT_ID --input-json JSON|--input-file FILE [--max-credits N] [--name NAME]",
+  },
   { command: "agents get", usage: "AGENT_ID", operation: "GET /agents/{id}" },
   {
     command: "agents jobs",
@@ -55,12 +66,24 @@ export const CLI_COMMAND_CATALOG = [
     usage: "AGENT_ID",
     operation: "GET /agents/{id}/ratings/eligibility",
   },
-  { command: "coworkers list", usage: "" },
+  {
+    command: "coworkers list",
+    usage:
+      "[--scope whitelisted|owned|all|archived|available] [--capability C] [--search TEXT] [--limit N]",
+  },
+  {
+    command: "coworkers get",
+    usage: "COWORKER_ID",
+    operation: "GET /coworkers/{id}",
+  },
   { command: "coworkers register", usage: "[--personal] [options]" },
   { command: "coworkers provision", usage: "[options]" },
   { command: "coworkers connect", usage: "COWORKER_ID [--personal] [options]" },
   { command: "coworkers update", usage: "COWORKER_ID [options]" },
-  { command: "coworkers api-key", usage: "COWORKER_ID [options]" },
+  {
+    command: "coworkers api-key",
+    usage: "COWORKER_ID [--api-key-name NAME] [--api-key-expires-at ISO_DATE]",
+  },
   {
     command: "coworkers list-api-keys",
     usage: "COWORKER_ID",
@@ -71,20 +94,9 @@ export const CLI_COMMAND_CATALOG = [
     usage: "COWORKER_ID KEY_ID",
     operation: "DELETE /coworkers/{id}/api-keys/{keyId}",
   },
-  { command: "coworkers me", usage: "" },
   { command: "vendors me", usage: "" },
   { command: "vendors create", usage: "--name NAME --slug SLUG" },
   // SOKD-372: coworkers, vendors and developer.
-  {
-    command: "coworkers events",
-    usage: "",
-    operation: "GET /coworkers/me/events",
-  },
-  {
-    command: "coworkers report-usage",
-    usage: "--input-json JSON",
-    operation: "POST /coworkers/me/usage",
-  },
   {
     command: "coworkers archive",
     usage: "COWORKER_ID",
@@ -218,6 +230,12 @@ export const CLI_COMMAND_CATALOG = [
   { command: "runtime complete", usage: "TASK_ID [options]" },
   { command: "runtime run", usage: "TASK_ID [options]" },
   { command: "runtime receipt", usage: "TASK_ID [options]" },
+  { command: "runtime me", usage: "--coworker-id ID" },
+  { command: "runtime events", usage: "--coworker-id ID" },
+  {
+    command: "runtime report-usage",
+    usage: "--coworker-id ID --input-json JSON",
+  },
   { command: "tasks list", usage: "[options]" },
   {
     command: "tasks create",
@@ -230,6 +248,11 @@ export const CLI_COMMAND_CATALOG = [
   {
     command: "tasks events",
     usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+  },
+  {
+    command: "tasks receipt",
+    usage: "TASK_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "GET /tasks/{id}/receipt",
   },
   {
     command: "tasks jobs",
@@ -644,7 +667,7 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "users file-upload",
-    usage: "me --input-json JSON",
+    usage: "me --file PATH",
     operation: "POST /users/{id}/files",
   },
   {
@@ -719,13 +742,19 @@ export const CLI_COMMAND_CATALOG = [
   },
   {
     command: "workspaces calendar-labels",
-    usage: "WORKSPACE_ID --input-json JSON",
+    usage:
+      "WORKSPACE_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
     operation: "POST /workspaces/{id}/calendar/identity-labels",
   },
   {
     command: "workspaces adhoc-design-md",
     usage: "--input-json JSON",
     operation: "POST /workspaces/design-md/adhoc",
+  },
+  {
+    command: "organizations list",
+    usage: "me",
+    operation: "GET /users/{id}/organizations",
   },
   {
     command: "organizations memberships",
@@ -947,6 +976,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "PUT /projects/{id}/image-studio/brand-kit",
   },
   {
+    command: "projects image-studio-brand-assets-update",
+    usage: `PROJECT_ID --input-json '{"add":{"id":"FILE_ID","name":"mascot.png"}}'`,
+    operation: "PATCH /projects/{id}/image-studio/brand-kit/assets",
+  },
+  {
     command: "projects image-studio-brand-look-update",
     usage: `PROJECT_ID --input-json '{"look":{...},"lookRevision":0}'`,
     operation: "PUT /projects/{id}/image-studio/brand-kit/look",
@@ -1158,6 +1192,12 @@ export const CLI_COMMAND_CATALOG = [
     command: "projects set-design",
     usage: "PROJECT_ID --input-json JSON [--organization-slug WORKSPACE_SLUG]",
     operation: "PUT /projects/{id}/design-md",
+  },
+  {
+    command: "projects copy-organization-design",
+    usage: "PROJECT_ID [--organization-slug WORKSPACE_SLUG]",
+    operation: "POST /projects/{id}/design-md/from-organization",
+    noBody: true,
   },
   {
     command: "projects clear-design",
@@ -1396,229 +1436,7 @@ export const CLI_COMMAND_CATALOG = [
     operation:
       "PUT /projects/{id}/ads/accounts/{accountId}/campaigns/{campaignId}",
   },
-  // SOKD-374: SEO audits and Project SEO, in the `seo` MCP toolset
-  { command: "seo list-audits", usage: "", operation: "GET /seo/audits" },
-  { command: "seo create-audit", usage: "", operation: "POST /seo/audits" },
-  {
-    command: "seo audit-workspace",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}/workspace",
-  },
-  {
-    command: "seo audit-archive",
-    usage: "AUDIT_ID",
-    operation: "PATCH /seo/audits/{id}",
-  },
-  {
-    command: "seo audit-chat",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}/chat",
-  },
-  {
-    command: "seo audit-ask",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/chat",
-  },
-  {
-    command: "seo audit-get",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}",
-  },
-  {
-    command: "seo audit-add-page",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/pages",
-  },
-  {
-    command: "seo audit-create-scope",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/scopes",
-  },
-  {
-    command: "seo audit-update-scope",
-    usage: "AUDIT_ID SCOPE_ID",
-    operation: "PUT /seo/audits/{id}/scopes/{scopeId}",
-  },
-  {
-    command: "seo audit-import-report",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/imports",
-  },
-  {
-    command: "seo audit-analyze",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/analyses",
-  },
-  {
-    command: "seo audit-save-keyword",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/keywords",
-  },
-  {
-    command: "seo audit-save-competitor",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/competitors",
-  },
-  {
-    command: "seo audit-create-task",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/actions",
-  },
-  {
-    command: "seo audit-create-monitor",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/monitors",
-  },
-  {
-    command: "seo audit-review-action",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/actions/reviews",
-  },
-  {
-    command: "seo audit-properties",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}/statistics/properties",
-  },
-  {
-    command: "seo audit-sync-statistics",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/statistics/sync",
-  },
-  {
-    command: "seo audit-record-change",
-    usage: "AUDIT_ID",
-    operation: "POST /seo/audits/{id}/page-changes",
-  },
-  {
-    command: "seo audit-set-brand-terms",
-    usage: "AUDIT_ID",
-    operation: "PUT /seo/audits/{id}/brand-terms",
-  },
-  {
-    command: "seo audit-brief",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}/brief",
-  },
-  {
-    command: "seo audit-save-brief",
-    usage: "AUDIT_ID",
-    operation: "PUT /seo/audits/{id}/brief",
-  },
-  {
-    command: "seo audit-suggest-brief",
-    usage: "AUDIT_ID",
-    operation: "GET /seo/audits/{id}/brief/suggestion",
-  },
-  {
-    command: "seo audit-console-exports",
-    usage: "AUDIT_ID TASK_ID",
-    operation: "GET /seo/audits/{id}/console-exports/{taskId}",
-  },
-  {
-    command: "seo audit-import-console-export",
-    usage: "AUDIT_ID TASK_ID",
-    operation: "POST /seo/audits/{id}/console-exports/{taskId}",
-  },
-  {
-    command: "seo project-get",
-    usage: "PROJECT_ID",
-    operation: "GET /projects/{id}/seo",
-  },
-  {
-    command: "seo project-add-page",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/pages",
-  },
-  {
-    command: "seo project-create-scope",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/scopes",
-  },
-  {
-    command: "seo project-update-scope",
-    usage: "PROJECT_ID SCOPE_ID",
-    operation: "PUT /projects/{id}/seo/scopes/{scopeId}",
-  },
-  {
-    command: "seo project-import-report",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/imports",
-  },
-  {
-    command: "seo project-analyze",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/analyses",
-  },
-  {
-    command: "seo project-save-keyword",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/keywords",
-  },
-  {
-    command: "seo project-save-competitor",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/competitors",
-  },
-  {
-    command: "seo project-create-task",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/actions",
-  },
-  {
-    command: "seo project-create-monitor",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/monitors",
-  },
-  {
-    command: "seo project-review-action",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/actions/reviews",
-  },
-  {
-    command: "seo project-properties",
-    usage: "PROJECT_ID",
-    operation: "GET /projects/{id}/seo/statistics/properties",
-  },
-  {
-    command: "seo project-sync-statistics",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/statistics/sync",
-  },
-  {
-    command: "seo project-record-change",
-    usage: "PROJECT_ID",
-    operation: "POST /projects/{id}/seo/page-changes",
-  },
-  {
-    command: "seo project-set-brand-terms",
-    usage: "PROJECT_ID",
-    operation: "PUT /projects/{id}/seo/brand-terms",
-  },
-  {
-    command: "seo project-brief",
-    usage: "PROJECT_ID",
-    operation: "GET /projects/{id}/seo/brief",
-  },
-  {
-    command: "seo project-save-brief",
-    usage: "PROJECT_ID",
-    operation: "PUT /projects/{id}/seo/brief",
-  },
-  {
-    command: "seo project-suggest-brief",
-    usage: "PROJECT_ID",
-    operation: "GET /projects/{id}/seo/brief/suggestion",
-  },
-  {
-    command: "seo project-console-exports",
-    usage: "PROJECT_ID TASK_ID",
-    operation: "GET /projects/{id}/seo/console-exports/{taskId}",
-  },
-  {
-    command: "seo project-import-console-export",
-    usage: "PROJECT_ID TASK_ID",
-    operation: "POST /projects/{id}/seo/console-exports/{taskId}",
-  },
+  ...SEO_COMMAND_CATALOG,
   // SOKD-375: Drive. Most commands pick the Drive with --query scope=me, or
   // scope=org plus organizationId; tables take --organization-slug.
   {
@@ -1668,6 +1486,16 @@ export const CLI_COMMAND_CATALOG = [
     usage: "--input-json JSON",
     operation: "DELETE /drive/folders/delete",
     body: true,
+  },
+  {
+    command: "drive transcript",
+    usage: "--query pathname=DRIVE_PATHNAME",
+    operation: "GET /drive/files/transcript",
+  },
+  {
+    command: "drive transcribe",
+    usage: "--input-json JSON",
+    operation: "POST /drive/files/transcript",
   },
   {
     command: "drive move",

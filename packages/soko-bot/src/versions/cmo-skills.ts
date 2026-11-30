@@ -9,8 +9,10 @@ import {
 import { CMO_BRAND_SECTIONS, CMO_RESEARCH_GROUPS } from "../cmo.js";
 import { CMO_BRAND_SECTION_KEYS } from "../project-marketing.js";
 import { SOKO_BOT_TOOL_DESCRIPTIONS } from "../tool-contracts.js";
+import { CMO_APPLY_CHANGES } from "./cmo-apply-changes-skill.js";
 import { CMO_PLAYBOOKS } from "./cmo-playbooks-skill.js";
 import { productionWithStyles } from "./cmo-production-styles.js";
+import { CMO_READ_LINKS } from "./cmo-read-links-skill.js";
 import {
   EVERY_NETWORK_STRATEGY_SKILL,
   everyNetworkStrategy,
@@ -672,7 +674,7 @@ ffmpeg -i out/final.mp4 -af ebur128 -f null - 2>&1 | grep -E "^\\s+I:" | tail -1
 The second line must say between -16 and -12 LUFS. Then \`ffprobe\` the length and pull three frames with ffmpeg: each must show a real picture, not blank and not a text slide. Keep it under 50 MB.
 
 ## 6. Deliver
-upload_file with workspacePath "video/out/final.mp4" and a clear filename, then create_social_post with that fileId as the video, the post text and scheduledAt when the owner gave a time, all in one call. Show its preview card: the owner approves it. Say what you made, how long it is and where it goes.
+upload_file with workspacePath "video/out/final.mp4" and a clear filename, then create_social_post with that fileId as the video, the post text and scheduledAt when the owner gave a time, all in one call. Tell the owner it is waiting for their approval: their chat and Calendar show it. Say what you made, how long it is and where it goes.
 
 Make one, get the owner's yes on the style, and only then make more in the same style.`,
   },
@@ -770,6 +772,8 @@ export const CMO_SKILLS: readonly SokoBotSkill[] = [
   CMO_INDUSTRY,
   CMO_CONTEXT_ON_DEMAND,
   CMO_STRATEGY_STEP,
+  CMO_APPLY_CHANGES,
+  CMO_READ_LINKS,
   CMO_PLAYBOOKS,
   CMO_TOOL_HIGHLIGHTS,
   CMO_VIDEO_SHAPES,

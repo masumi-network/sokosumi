@@ -85,6 +85,7 @@ export async function startTaskSummaryTurn(input: {
 
   try {
     const started = await sokoBotControlPlane.startTurn({
+      network: "mainnet",
       userId: input.userId,
       sokoBotId: input.sokoBotId,
       workspaceId: input.task.workspaceId,

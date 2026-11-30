@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   CMO_SOKO_BOT_VERSION_ID,
   CMO_SOKO_BOT_VERSION_IDS,
+  getSokoBotVersion,
   isSokoBotAnnouncementCapability,
   isSokoBotNewsletterCapability,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
@@ -12,16 +13,23 @@ import {
   type SokoBotRuntime,
 } from "@sokosumi/soko-bot";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  PREPROD_GENERATION_KEY,
+  PREPROD_PAUSE_KEY,
+} from "@/helpers/preprod-control";
 import { sokoBotTurnReader } from "@/helpers/task-visibility";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import { recordCoreError } from "@/lib/evlog";
 import { buildActionResponse } from "@/lib/soko-bot/action-response";
 import { loadClassificationContext } from "@/lib/soko-bot/classification-context";
+import { CMO_CLASSIFIER_VERSION } from "@/lib/soko-bot/classifier";
 import {
   deliverSokoBotTurnOutbox,
   enqueueSokoBotDelivery,
 } from "@/services/soko-bot-delivery.service";
 import { assessSokoBotIntentOutcome } from "@/services/soko-bot-outcome.service";
 import * as proactive from "@/services/soko-bot-proactive.service";
+import * as versionService from "@/services/soko-bot-version.service";
 import { prepareTurnActionResultPreviews } from "@/services/turn-action-result-previews.service";
 import { expectCoreLog } from "@/test/core-log";
 import { inRequest } from "@/test/in-request";
@@ -96,6 +104,7 @@ const {
   turnCountMock,
   turnUpdateManyMock,
   turnUpdateMock,
+  runtimeEventCreateMock,
   workspaceFindFirstMock,
   availabilityMock,
 } = vi.hoisted(() => ({
@@ -127,6 +136,7 @@ const {
       SOKO_BOT_PROACTIVE_PAUSED: boolean;
       SOKO_BOT_ENABLED?: boolean;
       EXA_API_KEY?: string;
+      NETWORK_PREPROD_ENABLED?: boolean;
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: string[];
     }
   >(() => ({
@@ -162,6 +172,7 @@ const {
   turnCountMock: vi.fn(),
   turnUpdateManyMock: vi.fn(),
   turnUpdateMock: vi.fn().mockResolvedValue({}),
+  runtimeEventCreateMock: vi.fn().mockResolvedValue({}),
   workspaceFindFirstMock: vi.fn(),
   availabilityMock: vi.fn(),
 }));
@@ -201,7 +212,7 @@ vi.mock("@/services/soko-bot-outcome.service", async (importOriginal) => ({
   assessSokoBotIntentOutcome: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/soko-bot/action-response", () => ({
-  buildActionResponse: vi.fn(async (_tx, _turnId, answerText) => ({
+  buildActionResponse: vi.fn(async (_scope, _tx, _turnId, answerText) => ({
     answerText,
     appliedReceiptIds: [],
     observations: [],
@@ -251,6 +262,10 @@ vi.mock("@/lib/db/database-now", () => ({
   databaseNow: async () => new Date(),
 }));
 vi.mock("@/lib/db/prisma", () => ({
+  networkPrisma: () => ({
+    agent: { findMany: agentFindManyMock },
+    job: { findMany: jobFindManyMock },
+  }),
   default: {
     $transaction: transactionMock,
     // The only raw read here is the fleet move's selection; it returns the
@@ -269,7 +284,6 @@ vi.mock("@/lib/db/prisma", () => ({
         sokoBotMembers: [],
       }),
     },
-    agent: { findMany: agentFindManyMock },
     // Creation resolves the promoted default version before its transaction.
     sokoBotSetting: { findUnique: settingFindUniqueMock },
     sokoBotAuthoredVersion: { findFirst: authoredVersionFindFirstMock },
@@ -288,11 +302,22 @@ vi.mock("@/lib/db/prisma", () => ({
     sokoBotPendingDecision: {
       count: vi.fn().mockResolvedValue(4),
     },
+    // No account question is open on these turns.
+    sokoBotAccountQuestion: { findFirst: vi.fn().mockResolvedValue(null) },
+    sokoBotRuntimeEvent: {
+      create: runtimeEventCreateMock,
+    },
     sokoBotTurn: {
       count: turnCountMock,
-      findFirst: turnFindFirstMock,
+      findFirst: async (...args: unknown[]) => {
+        const row = await turnFindFirstMock(...args);
+        return row && { network: "mainnet", preprodGeneration: null, ...row };
+      },
       findMany: turnFindManyMock,
-      findUnique: turnFindUniqueMock,
+      findUnique: async (...args: unknown[]) => {
+        const row = await turnFindUniqueMock(...args);
+        return row && { network: "mainnet", preprodGeneration: null, ...row };
+      },
       updateMany: turnUpdateManyMock,
     },
     sokoBotContextSnapshot: { findUnique: contextSnapshotFindUniqueMock },
@@ -409,6 +434,12 @@ function runtimeWithReset(
 function transactionClient() {
   return {
     $queryRaw: transactionQueryRawMock,
+    syncMetadata: {
+      findMany: vi.fn().mockResolvedValue([
+        { key: PREPROD_PAUSE_KEY, cursorId: "open" },
+        { key: PREPROD_GENERATION_KEY, cursorId: "7" },
+      ]),
+    },
     $executeRaw: vi.fn().mockResolvedValue(1),
     member: { findFirst: memberFindFirstMock },
     sokoBotIntent: {
@@ -446,18 +477,26 @@ function transactionClient() {
     sokoBotSchedule: {
       count: scheduleCountMock,
       update: scheduleUpdateMock,
+      // A built-in rhythm insert runs in its own retried transaction.
+      create: vi.fn().mockResolvedValue({}),
     },
     sokoBotScheduleRun: {
       findUnique: scheduleRunFindUniqueMock,
       update: scheduleRunUpdateMock,
       updateMany: scheduleRunUpdateManyMock,
     },
+    sokoBotRuntimeEvent: {
+      create: runtimeEventCreateMock,
+    },
     sokoBotTurn: {
       count: turnCountMock,
       create: turnCreateMock,
       update: turnUpdateMock,
       findFirst: turnFindFirstMock,
-      findUnique: turnFindUniqueMock,
+      findUnique: async (...args: unknown[]) => {
+        const row = await turnFindUniqueMock(...args);
+        return row && { network: "mainnet", preprodGeneration: null, ...row };
+      },
       updateMany: turnUpdateManyMock,
     },
   };
@@ -522,6 +561,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       SOKO_BOT_ANNOUNCEMENT_BOT_IDS: [],
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindManyMock.mockResolvedValue([]);
     tokenSignMock.mockResolvedValue("signed-request-token");
@@ -579,6 +619,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "newsletter-client",
@@ -624,6 +665,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "competitor-client",
@@ -672,6 +714,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "announcement-client",
@@ -723,6 +766,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "cuso-client",
@@ -879,6 +923,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         status: "COMPLETED",
       });
       expect(buildActionResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
         expect.anything(),
         "turn_1",
         "Unsupported success claim",
@@ -1000,6 +1045,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       for (const [call] of turnUpdateMock.mock.calls)
         expect(call.data).not.toHaveProperty("finalAnswer");
       expect(buildActionResponse).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
         expect.anything(),
         "turn_1",
         finalAnswer,
@@ -1102,7 +1148,13 @@ describe("SokoBotControlPlane lifecycle", () => {
   );
 
   it("persists the assessed outcome before receipt lines and before delivery is enqueued", async () => {
+    getEnvMock.mockReturnValue({
+      ...getEnvMock(),
+      NETWORK_PREPROD_ENABLED: true,
+    });
     turnFindUniqueMock.mockResolvedValueOnce({
+      network: "preprod",
+      preprodGeneration: 7,
       sokoBotId: BOT_ID,
       requestedByUserId: "user_1",
       eveSessionId: "session_1",
@@ -1128,6 +1180,12 @@ describe("SokoBotControlPlane lifecycle", () => {
       verifierVersion: "test-verifier",
       assessedAt: new Date(),
     });
+    // The settlement's one read of the admitted Preprod turn's control: its
+    // generation current (a pause would pass).
+    transactionQueryRawMock.mockResolvedValueOnce([
+      { key: "network-pause:preprod", cursorId: "open", admitted: true },
+      { key: "network-generation:preprod", cursorId: "7", admitted: true },
+    ]);
     await new SokoBotControlPlane()["settleTurn"]({
       turnId: "turn_1",
       status: "COMPLETED",
@@ -1146,7 +1204,11 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(prepareTurnActionResultPreviews).toHaveBeenCalledWith(
       "turn_1",
       expect.objectContaining({ requestedByUserId: "user_1" }),
+      expect.objectContaining({ network: "preprod" }),
       expect.anything(),
+    );
+    expect(vi.mocked(buildActionResponse).mock.lastCall?.[0]).toBe(
+      vi.mocked(prepareTurnActionResultPreviews).mock.lastCall?.[2],
     );
     expect(
       vi.mocked(prepareTurnActionResultPreviews).mock.invocationCallOrder[0],
@@ -1230,6 +1292,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         builder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "scope-client",
@@ -1275,6 +1338,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       new JevTurnClassifier(),
     );
     await plane.startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "personal",
@@ -1286,6 +1350,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
     botFindFirstMock.mockClear();
     await plane.startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       sokoBotId: BOT_ID,
@@ -1322,6 +1387,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "cmo-client",
@@ -1336,6 +1402,175 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(capabilities).toContain("run_integration_tool");
     expect(capabilities).not.toContain("search_inbox");
     expect(capabilities).not.toContain("send_email_draft");
+  });
+
+  it("enables CMO-aware Jev routing only when version.cmoRouting is true and preserves CLARIFY telemetry on SokoBotTurn", async () => {
+    jevEvaluate.mockClear();
+    jevEvaluate.mockResolvedValue(jevRoute("CLARIFY"));
+    const cmoRoutingVersion = {
+      ...getSokoBotVersion("cmo-v25"),
+      id: "cmo-v25-r11a-test",
+      cmoRouting: true as const,
+    };
+    const spy = vi
+      .spyOn(versionService, "resolveRunnableSokoBotVersion")
+      .mockResolvedValue(cmoRoutingVersion);
+    onTestFinished(() => spy.mockRestore());
+
+    botFindFirstMock.mockResolvedValue(
+      adminBot({ versionId: cmoRoutingVersion.id }),
+    );
+    botFindUniqueMock.mockResolvedValue(
+      adminBot({ versionId: cmoRoutingVersion.id }),
+    );
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "cmo-r11a-turn",
+      leaseToken: "cmo-r11a-lease",
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "cmo-r11a-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    await new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    ).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo-r11a-client",
+      message: "What if we tried short videos next month?",
+    });
+
+    const jevCall = jevEvaluate.mock.calls.at(-1)?.[0] as {
+      questions?: { route?: { instructions?: string } };
+    };
+    expect(jevCall?.questions?.route?.instructions).toContain(
+      "Chief Marketing Officer",
+    );
+    const createdData = turnCreateMock.mock.calls.at(-1)?.[0]?.data;
+    expect(createdData?.route).toBe("CLARIFY");
+    expect(createdData?.classifierVersion).toBe(CMO_CLASSIFIER_VERSION);
+    expect(createdData?.classification).toMatchObject({ route: "CLARIFY" });
+  });
+
+  it("runs direct Cuso owner chat turns on strongModel only when strongOwnerChat is enabled", async () => {
+    const baseCmo = getSokoBotVersion("cmo-v25");
+    const flaggedCmo = { ...baseCmo, strongOwnerChat: true as const };
+    const startWith = async (
+      version: typeof baseCmo,
+      overrides: Partial<Parameters<SokoBotControlPlane["startTurn"]>[0]> = {},
+      botOverrides: Record<string, unknown> = {},
+    ) => {
+      turnCreateMock.mockClear();
+      jevEvaluate.mockResolvedValue(jevRoute("CLARIFY"));
+      const bot = adminBot({ versionId: version.id, ...botOverrides });
+      botFindFirstMock.mockResolvedValue(bot);
+      botFindUniqueMock.mockResolvedValue(bot);
+      botFindUniqueOrThrowMock.mockResolvedValue(bot);
+      turnFindUniqueMock.mockResolvedValue(null);
+      turnFindFirstMock.mockResolvedValue(null);
+      turnCreateMock.mockResolvedValue({
+        id: "cmo-strong-turn",
+        leaseToken: "cmo-strong-lease",
+      });
+      const runtime = runtimeWithReset(vi.fn());
+      runtime.createSession = vi.fn().mockResolvedValue({
+        sessionId: "cmo-session",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      });
+      const builder = {
+        build: vi.fn().mockResolvedValue(builtContext()),
+      } as ContextPacketBuilder;
+      const versionSpy = vi
+        .spyOn(versionService, "resolveRunnableSokoBotVersion")
+        .mockResolvedValue(version);
+      const proactiveSpy = vi
+        .spyOn(proactive, "proactiveGate")
+        .mockResolvedValue({ ok: true, usedToday: 0, limit: 10 });
+      try {
+        await new SokoBotControlPlane(
+          runtime,
+          builder,
+          new JevTurnClassifier(),
+        ).startTurn({
+          network: "mainnet",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          clientTurnId: "cmo-strong-client",
+          message: "Use this link in our upcoming posts",
+          ...overrides,
+        });
+      } finally {
+        proactiveSpy.mockRestore();
+        versionSpy.mockRestore();
+      }
+      return turnCreateMock.mock.calls[0]?.[0]?.data;
+    };
+
+    // Flagged CMO direct owner CHAT -> promoted to strongModel with owner_chat reason.
+    expect(await startWith(flaggedCmo)).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Shared Cuso direct member CHAT (userId === askedByUserId) -> promoted too.
+    expect(
+      await startWith(
+        flaggedCmo,
+        { sokoBotId: BOT_ID, chat: { askedByUserId: "user_1" } },
+        {
+          userId: null,
+          projectId: "project_1",
+          workspace: { organizationId: "org_1" },
+        },
+      ),
+    ).toMatchObject({
+      modelId: flaggedCmo.strongModel,
+      modelReason: "owner_chat",
+    });
+
+    // Unflagged live CMO version stays untouched on its default model.
+    expect(await startWith(baseCmo)).toMatchObject({
+      modelId: baseCmo.model,
+      modelReason: "default",
+    });
+
+    // Assistant hops, teammate asks on a personal bot, and non-CHAT turns stay default.
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByBot: true, chainDepth: 1 },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        chat: { askedByUserId: "teammate_2" },
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
+    expect(
+      await startWith(flaggedCmo, {
+        source: "SCHEDULE",
+      }),
+    ).toMatchObject({
+      modelId: flaggedCmo.model,
+      modelReason: "default",
+    });
   });
 
   it("reserves a meeting brief without adding the CMO profile's tools", async () => {
@@ -1358,6 +1593,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       build: vi.fn().mockResolvedValue(builtContext()),
     } as ContextPacketBuilder;
     await new SokoBotControlPlane(runtime, builder).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "meeting",
@@ -1369,6 +1605,95 @@ describe("SokoBotControlPlane lifecycle", () => {
       capabilityNames: [],
       classification: { systemKey: "meeting-prep" },
     });
+  });
+
+  it("persists initialRuntimeEvents inside turn creation before runtime dispatch and aborts without dispatching on DB failure", async () => {
+    const order: string[] = [];
+    const bot = adminBot({ versionId: "cmo-v28-apply" });
+    botFindFirstMock.mockResolvedValue(bot);
+    botFindUniqueMock.mockResolvedValue(bot);
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "prod-turn-1",
+      leaseToken: "lease-1",
+    });
+    runtimeEventCreateMock.mockImplementationOnce(async () => {
+      order.push("snapshot.create");
+      return { id: "evt-row-1" };
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    const runtimeCreateSession = vi.fn(async () => {
+      order.push("runtime.createSession");
+      return {
+        sessionId: "sess-prod-1",
+        runtimeVersion: "test",
+        acceptedAt: new Date().toISOString(),
+      };
+    });
+    runtime.createSession = runtimeCreateSession;
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+
+    const snapshot = {
+      versionId: "v-approved",
+      approvedAtMs: 1_764_400_000_000,
+      postRevisions: { "post-1": 0 },
+    };
+    await new SokoBotControlPlane(runtime, builder).startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "cmo:production:bot-1:1764400000000:1:0",
+      message: "Make the month's pieces.",
+      source: "EVENT",
+      presetRoute: {
+        route: "MANAGE_WORK",
+        writeScope: "WORK",
+        reason: "CMO production",
+        sandbox: false,
+      },
+      initialRuntimeEvents: [
+        { type: "cmo.production.snapshot", data: snapshot },
+      ],
+    });
+    expect(order).toEqual(["snapshot.create", "runtime.createSession"]);
+    expect(runtimeEventCreateMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        turnId: "prod-turn-1",
+        sessionId: "init:prod-turn-1",
+        startIndex: 0,
+        type: "cmo.production.snapshot",
+        data: snapshot,
+      }),
+    });
+
+    // Simulated DB failure during snapshot persistence MUST fail startTurn and NEVER dispatch runtime.
+    const runtimeOnError = runtimeWithReset(vi.fn());
+    const createSessionOnError = vi.fn();
+    runtimeOnError.createSession = createSessionOnError;
+    runtimeEventCreateMock.mockRejectedValueOnce(new Error("db write failed"));
+    await expect(
+      new SokoBotControlPlane(runtimeOnError, builder).startTurn({
+        network: "mainnet",
+        userId: "user_1",
+        workspaceId: "workspace_1",
+        clientTurnId: "cmo:production:bot-1:1764400000000:2:0",
+        message: "Make the month's pieces.",
+        source: "EVENT",
+        presetRoute: {
+          route: "MANAGE_WORK",
+          writeScope: "WORK",
+          reason: "CMO production",
+          sandbox: false,
+        },
+        initialRuntimeEvents: [
+          { type: "cmo.production.snapshot", data: snapshot },
+        ],
+      }),
+    ).rejects.toThrow(/db write failed/);
+    expect(createSessionOnError).not.toHaveBeenCalled();
   });
 
   it("keeps every tool and saves the preference when Jev only guesses the route", async () => {
@@ -1402,6 +1727,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "pref-client",
@@ -1462,6 +1788,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "archive-all-client",
@@ -1512,6 +1839,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "yes-client",
@@ -1569,6 +1897,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       { build } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "teammate-yes-client",
@@ -1636,6 +1965,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "member_1",
       sokoBotId: BOT_ID,
       workspaceId: "workspace_1",
@@ -1678,6 +2008,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         { build: vi.fn() } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "member_1",
         sokoBotId: BOT_ID,
         workspaceId: "workspace_1",
@@ -1717,6 +2048,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "stale-yes",
@@ -1772,6 +2104,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         builder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "scope-client",
@@ -1801,6 +2134,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     } as ContextPacketBuilder;
     await expect(
       new SokoBotControlPlane(runtime, builder, classifier).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "unsupported-pin",
@@ -1826,6 +2160,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       },
     ]);
     const context = await loadClassificationContext(
+      createNetworkScope("mainnet"),
       sokoBotTurnReader("user_1", "OWNER", null),
       "workspace_1",
       'What is the status of "Apollo launch"?',
@@ -1854,6 +2189,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       { id: "apollo-two", name: "Apollo launch engineering" },
     ]);
     const context = await loadClassificationContext(
+      createNetworkScope("mainnet"),
       sokoBotTurnReader("user_1", "OWNER", null),
       "workspace_1",
       "What is the status of Apollo launch?",
@@ -1864,6 +2200,7 @@ describe("SokoBotControlPlane lifecycle", () => {
   it("does not expand a teammate request through owner-only descriptive search", async () => {
     taskFindManyMock.mockResolvedValue([]);
     const context = await loadClassificationContext(
+      createNetworkScope("mainnet"),
       sokoBotTurnReader("user_1", "TEAMMATE", null),
       "workspace_1",
       'Find "Apollo launch"',
@@ -2257,6 +2594,7 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     await expect(
       new SokoBotControlPlane().startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "turn-request-1",
@@ -2289,6 +2627,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const result = await new SokoBotControlPlane().startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-1",
@@ -2334,6 +2673,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       },
     });
     const result = await new SokoBotControlPlane().startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: retry.workspaceId,
       source: "ADMIN_RETRY",
@@ -2376,6 +2716,7 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     await expect(
       new SokoBotControlPlane().startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "client-turn-1",
@@ -2429,6 +2770,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     runtime.createSession = createSession;
 
     const result = await new SokoBotControlPlane(runtime).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-1",
@@ -2489,6 +2831,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     await new SokoBotControlPlane(runtime).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-1",
@@ -2553,6 +2896,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-1",
@@ -2630,6 +2974,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-1",
@@ -2671,6 +3016,7 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     await expect(
       new SokoBotControlPlane().startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "client-turn-off",
@@ -2679,6 +3025,38 @@ describe("SokoBotControlPlane lifecycle", () => {
     ).rejects.toThrow(/investigate/i);
 
     expect(turnCreateMock).not.toHaveBeenCalled();
+  });
+
+  // Astra, PR 2 round 3 (5): a Mainnet start is origin/main's body, with no
+  // wrapper's await, so its caller settles on the same microtask as there.
+  it("settles a Mainnet start's caller on origin/main's microtask", async () => {
+    let answer!: (availability: unknown) => void;
+    availabilityMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const trace: string[] = [];
+    const started = new SokoBotControlPlane()
+      .startTurn({
+        network: "mainnet",
+        userId: "user_1",
+        workspaceId: "workspace_1",
+        clientTurnId: "client-turn-ticks",
+        message: "Hello",
+      })
+      .catch(() => {
+        trace.push("caller settled");
+      });
+    answer({ disabled: true, disabledReason: "Fixture" });
+    const tick = (n: number) => {
+      trace.push(`tick ${n}`);
+      if (n < 3) queueMicrotask(() => tick(n + 1));
+    };
+    queueMicrotask(() => tick(1));
+    await started;
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(trace).toEqual(["tick 1", "caller settled", "tick 2", "tick 3"]);
   });
 
   it("grants a teammate mention the route's tools, not a read-only ceiling", async () => {
@@ -2707,6 +3085,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-teammate",
@@ -2757,6 +3136,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "preset-client",
@@ -2798,6 +3178,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "follow-client",
@@ -2843,6 +3224,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "cmo:onboarding:research",
@@ -2879,6 +3261,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       builder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "background:parent:key",
@@ -2927,6 +3310,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         builder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "background:parent:other",
@@ -2971,6 +3355,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-first-standup",
@@ -3006,6 +3391,7 @@ describe("SokoBotControlPlane lifecycle", () => {
           } as ContextPacketBuilder,
           new JevTurnClassifier(),
         ).startTurn({
+          network: "mainnet",
           userId: "user_1",
           workspaceId: "workspace_1",
           clientTurnId: `client-turn-out-of-credits-${source}`,
@@ -3015,6 +3401,65 @@ describe("SokoBotControlPlane lifecycle", () => {
       ).rejects.toThrow("Insufficient organization credits");
       expect(notifyOutOfCreditsMock).toHaveBeenCalledTimes(notices);
       expect(turnCreateMock).not.toHaveBeenCalled();
+    },
+  );
+
+  // Astra, PR 2 round 3 (3, 5): Mainnet's wallet check stays origin/main's,
+  // so its refusal reaches the caller on the same microtask as there.
+  it.each([
+    ["CHAT", 1],
+    ["SCHEDULE", 3],
+  ] as const)(
+    "settles a Mainnet %s start's credits refusal on origin/main's microtask",
+    async (source, ticksBefore) => {
+      botFindFirstMock.mockResolvedValue(adminBot());
+      botFindUniqueMock.mockResolvedValue(adminBot());
+      turnFindUniqueMock.mockResolvedValue(null);
+      const { SokoBotBillingAccessError } = await import(
+        "@/services/soko-bot-billing.service"
+      );
+      let refuse!: (error: unknown) => void;
+      let checking!: () => void;
+      const inFunding = new Promise<void>((resolve) => {
+        checking = resolve;
+      });
+      requireFundingMock.mockImplementationOnce(() => {
+        checking();
+        return new Promise((_, reject) => {
+          refuse = reject;
+        });
+      });
+      const trace: string[] = [];
+      const started = new SokoBotControlPlane(
+        runtimeWithReset(vi.fn()),
+        {
+          build: vi.fn().mockResolvedValue(builtContext()),
+        } as ContextPacketBuilder,
+        new JevTurnClassifier(),
+      )
+        .startTurn({
+          network: "mainnet",
+          userId: "user_1",
+          workspaceId: "workspace_1",
+          clientTurnId: `client-turn-credit-ticks-${source}`,
+          message: "Daily stand-up.",
+          source,
+        })
+        .catch(() => {
+          trace.push("caller settled");
+        });
+      await inFunding;
+      refuse(
+        new SokoBotBillingAccessError("Insufficient organization credits"),
+      );
+      const tick = (n: number) => {
+        trace.push(`tick ${n}`);
+        if (n < 5) queueMicrotask(() => tick(n + 1));
+      };
+      queueMicrotask(() => tick(1));
+      await started;
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(trace.indexOf("caller settled")).toBe(ticksBefore);
     },
   );
 
@@ -3036,6 +3481,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "client-turn-archived",
@@ -3075,6 +3521,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-scheduled",
@@ -3122,6 +3569,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         } as ContextPacketBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "client-turn-bot-asked",
@@ -3169,6 +3617,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       } as ContextPacketBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-bot-asked-2",
@@ -3215,6 +3664,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "client-turn-owner",
@@ -3261,6 +3711,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "schedule:schedule_1:2026-08-18T12:00:00.000Z",
@@ -3319,6 +3770,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         contextBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "schedule:schedule_1:2026-08-18T12:00:00.000Z",
@@ -3361,6 +3813,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       contextBuilder,
       new JevTurnClassifier(),
     ).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "admin-schedule-retry:run_1:operation_1",
@@ -3424,6 +3877,7 @@ describe("SokoBotControlPlane lifecycle", () => {
         contextBuilder,
         new JevTurnClassifier(),
       ).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "admin-schedule-retry:run_1:loser",
@@ -3474,6 +3928,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     });
 
     const result = await new SokoBotControlPlane(runtime).startTurn({
+      network: "mainnet",
       userId: "user_1",
       workspaceId: "workspace_1",
       clientTurnId: "admin-schedule-retry:run_1:operation_1",
@@ -3717,6 +4172,7 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     await expect(
       new SokoBotControlPlane(runtime).startTurn({
+        network: "mainnet",
         userId: "user_1",
         workspaceId: "workspace_1",
         clientTurnId: "client-turn-1",
@@ -4757,6 +5213,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       return state;
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindUniqueMock.mockResolvedValue(existingIntent);
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindManyMock.mockResolvedValue([
@@ -5338,6 +5795,115 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(scheduleRunUpdateMock).not.toHaveBeenCalled();
   });
 
+  it("intersects persisted schedule OwnerAuthority on RETRY_SCHEDULE_RUN for schedule_posts and expired grants", async () => {
+    const scheduleId = "01960000-0000-7000-8000-000000000701";
+    const projectA = "01960000-0000-7000-8000-000000000702";
+    const storedCaps = [
+      "list_social_posts",
+      "create_task",
+      "create_social_post",
+      "update_social_post",
+      "schedule_social_post",
+      "publish_social_post",
+      "cancel_social_post",
+    ];
+    const baseAuthority = {
+      version: 1,
+      grantId: "grant-retry-1",
+      origin: "owner_chat",
+      sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
+      ownerUserId: "user_1",
+      rootTurnId: "turn-root-retry",
+      targetScope: { kind: "project", projectId: projectA },
+      scheduleId,
+      scope: "owner_writes",
+      socialMode: "schedule_posts",
+      stopRule: { mode: "never" },
+    };
+
+    const runRetryWithAuthority = async (
+      operationId: string,
+      authority: unknown,
+    ) => {
+      const controlPlane = new SokoBotControlPlane();
+      const startTurn = vi.spyOn(controlPlane, "startTurn").mockResolvedValue({
+        turnId: `turn_${operationId}`,
+        sokoBotId: BOT_ID,
+        sessionId: `session_${operationId}`,
+        status: "COMPLETED",
+        route: "DELEGATE_TASK",
+        capabilities: [],
+        duplicate: false,
+      });
+      botFindUniqueMock.mockResolvedValue({
+        ...adminBot(),
+        userId: "user_1",
+        projectId: null,
+        versionId: "v36",
+      });
+      adminActionFindUniqueMock.mockResolvedValue(null);
+      adminActionFindFirstMock.mockResolvedValue(null);
+      turnFindUniqueMock.mockResolvedValue(null);
+      scheduleRunFindFirstMock.mockResolvedValue({
+        id: "run_auth_1",
+        status: "FAILED",
+        attempt: 1,
+        turnId: "turn_failed_1",
+        prompt: "Schedule the daily Project A post.",
+        schedule: {
+          id: scheduleId,
+          sokoBotId: BOT_ID,
+          requestedByUserId: "user_1",
+          workspaceId: "workspace_1",
+          systemKey: null,
+          prompt: "Schedule the daily Project A post.",
+          capabilityNames: storedCaps,
+          authority,
+        },
+        turn: {
+          id: "turn_failed_1",
+          source: "SCHEDULE",
+          clientTurnId: `schedule:${scheduleId}:2026-11-26T12:00:00.000Z`,
+          status: "FAILED",
+        },
+      });
+      await controlPlane.performAdminAction({
+        sokoBotId: BOT_ID,
+        operatorId: "admin_1",
+        action: "RETRY_SCHEDULE_RUN",
+        targetId: "run_auth_1",
+        reason: "Retry scheduled posting run",
+        operationId,
+      });
+      return startTurn.mock.calls[0]?.[0]?.presetRoute as {
+        capabilities?: string[];
+        sandbox?: boolean;
+      };
+    };
+
+    const allowedRoute = await runRetryWithAuthority(
+      "op_sched_ok",
+      baseAuthority,
+    );
+    expect(allowedRoute.capabilities).toEqual([
+      "list_social_posts",
+      "create_task",
+      "create_social_post",
+      "update_social_post",
+      "schedule_social_post",
+    ]);
+    expect(allowedRoute.capabilities).not.toContain("publish_social_post");
+    expect(allowedRoute.capabilities).not.toContain("cancel_social_post");
+
+    const expiredRoute = await runRetryWithAuthority("op_sched_expired", {
+      ...baseAuthority,
+      expiresAt: "2020-01-01T00:00:00.000Z",
+    });
+    expect(expiredRoute.capabilities).toEqual(["list_social_posts"]);
+    expect(expiredRoute.sandbox).toBe(false);
+  });
+
   it("resumes the same admin operation after its retry turn was atomically bound", async () => {
     const operationId = "operation_replay";
     const clientTurnId = `admin-schedule-retry:run_1:${adminRetryOperationKey(operationId)}`;
@@ -5765,10 +6331,13 @@ describe("SokoBotControlPlane lifecycle", () => {
     expect(settled).toBe(true);
     // After the transaction, on the wallet the turn was charged to.
     expect(notifiedInsideTransaction).toBe(false);
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: "user_1",
-      organizationId: null,
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: "user_1",
+        organizationId: null,
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("checks the wallet for a charge that committed even when settlement lost its lease", async () => {
@@ -5794,10 +6363,13 @@ describe("SokoBotControlPlane lifecycle", () => {
     const settled = await new SokoBotControlPlane().expireTurn("turn_1");
 
     expect(settled).toBe(false);
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: "user_1",
-      organizationId: null,
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: "user_1",
+        organizationId: null,
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
   });
 
   it("checks the Organization wallet a turn in an Organization workspace drew on", async () => {
@@ -5825,10 +6397,13 @@ describe("SokoBotControlPlane lifecycle", () => {
 
     // Not the member's personal wallet: a new Organization owner has none,
     // and was told "0 left" while the Organization held 249 credits.
-    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith({
-      userId: "user_1",
-      organizationId: "org_1",
-    });
+    expect(notifyLowBalanceAfterChargeMock).toHaveBeenCalledWith(
+      {
+        userId: "user_1",
+        organizationId: "org_1",
+      },
+      expect.objectContaining({ network: "mainnet" }),
+    );
     expect(notifyCusoLowCreditsAfterChargeMock).not.toHaveBeenCalled();
   });
 
@@ -5866,6 +6441,7 @@ describe("SokoBotControlPlane lifecycle", () => {
       // His own notice instead, on his Project, after the charge committed.
       expect(notifyCusoLowCreditsAfterChargeMock).toHaveBeenCalledWith(
         "01960001-0001-7001-8001-0000000000aa",
+        expect.objectContaining({ network: "mainnet" }),
       );
     },
   );
@@ -5898,6 +6474,9 @@ describe("SokoBotControlPlane lifecycle", () => {
   });
 
   it("claims a fresh lease to settle a no-session cancellation", async () => {
+    transactionQueryRawMock.mockResolvedValueOnce([
+      { network: "mainnet", preprodGeneration: null },
+    ]);
     turnFindUniqueMock.mockImplementation(async () => ({
       sokoBotId: BOT_ID,
       requestedByUserId: "user_1",
@@ -6035,6 +6614,7 @@ describe("SET_VERSION and fleet migration", () => {
       SOKO_BOT_ENABLED: true,
     });
     adminActionCreateMock.mockResolvedValue({});
+    runtimeEventCreateMock.mockReset().mockResolvedValue({});
     adminActionFindFirstMock.mockResolvedValue(null);
     adminActionFindUniqueMock.mockResolvedValue(null);
     transactionQueryRawMock.mockResolvedValue([{ id: BOT_ID }]);

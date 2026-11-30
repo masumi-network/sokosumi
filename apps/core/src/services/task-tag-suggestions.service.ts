@@ -5,6 +5,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "@hono/zod-openapi";
+import { hideSeoAuditRequest } from "@sokosumi/utils";
 import pTimeout from "p-timeout";
 import {
   classifyTaskTags,
@@ -54,10 +55,17 @@ const receiptSchema = z.object({
 function normalize(value?: string | null) {
   return (value ?? "").trim().replace(/\s+/gu, " ");
 }
+/**
+ * The description the classifier reads. Redact first: the request line is
+ * found by its line start, which normalize flattens.
+ */
+function suggestionDescription(input: SuggestionInput) {
+  return normalize(hideSeoAuditRequest(input.description));
+}
 function inputHash(input: SuggestionInput) {
   return createHash("sha256")
     .update(
-      JSON.stringify([normalize(input.name), normalize(input.description)]),
+      JSON.stringify([normalize(input.name), suggestionDescription(input)]),
     )
     .digest("hex");
 }
@@ -66,7 +74,7 @@ function signature(payload: string) {
     .update(DOMAIN + payload)
     .digest();
 }
-function issueEvaluationReceipt(
+export function issueEvaluationReceipt(
   scope: SuggestionScope,
   input: SuggestionInput,
   evaluation: TaskTagEvaluation,
@@ -130,29 +138,6 @@ export function verifyTaskTagEvaluationReceipt(
   } catch {
     return null;
   }
-}
-
-export function issueTaskTagReceipt(
-  scope: SuggestionScope,
-  input: SuggestionInput,
-  tags: TaskTagEvaluation["tags"],
-) {
-  return issueEvaluationReceipt(
-    scope,
-    input,
-    { tags, workspaceSuggestions: [] },
-    [],
-  );
-}
-
-export function verifyTaskTagReceipt(
-  receipt: string | undefined,
-  scope: SuggestionScope,
-  input: SuggestionInput,
-) {
-  return (
-    verifyTaskTagEvaluationReceipt(receipt, scope, input, [])?.tags ?? null
-  );
 }
 
 // One atomic admission: content lease, user cooldown, and rolling user/workspace
@@ -238,13 +223,6 @@ export async function readCachedTaskTagEvaluation(
   } catch {
     return null;
   }
-}
-
-export async function readCachedTaskTagSuggestions(
-  scope: SuggestionScope,
-  input: SuggestionInput,
-) {
-  return (await readCachedTaskTagEvaluation(scope, input, []))?.tags ?? null;
 }
 
 function draftResponse(evaluation: TaskTagEvaluation, receipt: string) {
@@ -346,7 +324,7 @@ export async function suggestTaskTags(
     const result = await pTimeout(
       classifyTaskTags(
         normalize(input.name),
-        normalize(input.description) || null,
+        suggestionDescription(input) || null,
         signal,
         catalog,
       ),

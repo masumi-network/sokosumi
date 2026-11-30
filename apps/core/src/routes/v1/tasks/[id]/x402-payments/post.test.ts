@@ -8,14 +8,16 @@ import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { privateKeyToAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { forbidden, unprocessableEntity } from "@/helpers/error";
 import { errorHandler } from "@/helpers/error-handler";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
+import prisma from "@/lib/db/prisma";
 import { OpenAPIHonoWithAuth } from "@/lib/hono";
+import type { Network } from "@/lib/network";
 import type { AuthenticationContext } from "@/middleware/auth";
 import { TASK_X402_MAX_SIGN_DISPATCH_DELAY_MS } from "@/services/task-x402-payment.replay";
 import { createX402DemandFingerprint } from "@/services/task-x402-payment.replay-demand";
+import { testNetworkScope } from "@/test-fixtures/network-scope";
 
 import mountPostTaskX402Payment, { X402_PAY_MAX_BODY_BYTES } from "./post";
 
@@ -32,8 +34,8 @@ const {
   captureMessageMock,
   createNotificationMock,
   createTaskEventTransactionMock,
-  getCreditCostsOrThrowMock,
-  getX402ReadySourcesMock,
+  requireRatesMock,
+  x402ReadySourcesMock,
   outerPaymentFindUniqueMock,
   outerPaymentUpdateMock,
   outerPaymentUpdateManyMock,
@@ -49,8 +51,8 @@ const {
   captureMessageMock: vi.fn(),
   createNotificationMock: vi.fn(),
   createTaskEventTransactionMock: vi.fn(),
-  getCreditCostsOrThrowMock: vi.fn(),
-  getX402ReadySourcesMock: vi.fn(),
+  requireRatesMock: vi.fn(),
+  x402ReadySourcesMock: vi.fn(),
   outerPaymentFindUniqueMock: vi.fn(),
   outerPaymentUpdateMock: vi.fn(),
   outerPaymentUpdateManyMock: vi.fn(),
@@ -62,6 +64,8 @@ const {
   requireTaskCollaborationMock: vi.fn(),
   waitUntilCapturedPromises: [] as Promise<unknown>[],
 }));
+/** Whether this test's deployment has Preprod on. */
+const preprod = vi.hoisted(() => ({ on: false, disabledByMasumi: false }));
 
 vi.mock("@sentry/node", () => ({
   captureException: captureExceptionMock,
@@ -78,6 +82,10 @@ vi.mock("@/config/env", async (importOriginal) => {
     getEnv: () => ({
       ...actual.getEnv(),
       NETWORK: "Preprod" as const,
+      NETWORK_PREPROD_ENABLED: preprod.on,
+      missingPreprodMasumiVariables: preprod.disabledByMasumi
+        ? ["PREPROD_REGISTRY_API_URL"]
+        : undefined,
     }),
   };
 });
@@ -99,25 +107,14 @@ vi.mock("@/helpers/task-credits", async (importOriginal) => {
   };
 });
 
-vi.mock("@/helpers/agent", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/helpers/agent")>();
-  return {
-    ...actual,
-    getCreditCostsOrThrow: getCreditCostsOrThrowMock,
-  };
-});
+vi.mock("@/lib/agent-catalog/availability", async (original) => ({
+  ...(await original<typeof import("@/lib/agent-catalog/availability")>()),
+  requireRates: requireRatesMock,
+  x402ReadySources: x402ReadySourcesMock,
+}));
 
-vi.mock("@/helpers/x402-readiness", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/helpers/x402-readiness")>();
-  return {
-    ...actual,
-    getX402ReadySources: getX402ReadySourcesMock,
-  };
-});
-
-vi.mock("@/clients/masumi-payment.client", () => ({
-  paymentClient: () => ({ payX402: payX402Mock }),
+vi.mock("@/clients/masumi", () => ({
+  masumiClients: () => ({ payment: { payX402: payX402Mock } }),
 }));
 
 vi.mock("@/helpers/notifications", () => ({
@@ -164,9 +161,9 @@ const AGENT_ID = "agent_x402_1";
 const PAYMENT_ID = "pay_1";
 const IDEMPOTENCY_KEY = "intent-1";
 
-const BASE_SEPOLIA = "eip155:84532";
 const BASE_MAINNET = "eip155:8453";
-const USDC_ADDRESS = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+const BASE_SEPOLIA = "eip155:84532";
+const USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 /** A second registered asset on the same chain, priced far above USDC. */
 const EXPENSIVE_ASSET = "0x8888888888888888888888888888888888888888";
 const PAY_TO = "0x1111111111111111111111111111111111111111";
@@ -196,7 +193,7 @@ const SOKO_BOT_CONTEXT: AuthenticationContext = {
 };
 
 interface TxMock {
-  projectSeoAnalysis: { findFirst: ReturnType<typeof vi.fn> };
+  projectSeoAnalysis: { findUnique: ReturnType<typeof vi.fn> };
   $queryRaw: ReturnType<typeof vi.fn>;
   taskX402Payment: {
     findUnique: ReturnType<typeof vi.fn>;
@@ -238,7 +235,7 @@ function createAgentRow(overrides: Partial<Record<string, unknown>> = {}) {
     paymentSources: [
       {
         sourceIndex: 0,
-        network: BASE_SEPOLIA,
+        network: BASE_MAINNET,
         payTo: PAY_TO,
         scheme: "exact",
         pricingType: "FIXED",
@@ -266,12 +263,12 @@ function create402(overrides: Partial<Record<string, unknown>> = {}) {
     accepts: [
       {
         scheme: "exact",
-        network: BASE_SEPOLIA,
+        network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        extra: { name: "USDC", version: "2" },
+        extra: { name: "USD Coin", version: "2" },
       },
     ],
     extensions: { "payment-identifier": {} },
@@ -303,7 +300,7 @@ function createPaymentRecord(overrides: Partial<Record<string, unknown>> = {}) {
     updatedAt: now,
     idempotencyKey: IDEMPOTENCY_KEY,
     status: "PENDING",
-    caip2Network: BASE_SEPOLIA,
+    caip2Network: BASE_MAINNET,
     asset: USDC_ADDRESS,
     amount: "250000",
     payTo: PAY_TO,
@@ -352,14 +349,14 @@ async function signAuthorization(
   nonce: `0x${string}`,
   validBefore: number,
   validAfter = 0,
-  domainName = "USDC",
+  domainName = "USD Coin",
   domainVersion = "2",
 ) {
   return await PAYER_ACCOUNT.signTypedData({
     domain: {
       name: domainName,
       version: domainVersion,
-      chainId: 84532,
+      chainId: 8453,
       verifyingContract: USDC_ADDRESS,
     },
     types: EIP_3009_TYPES,
@@ -410,12 +407,12 @@ function xPaymentHeader(
       x402Version: 2,
       accepted: {
         scheme: "exact",
-        network: BASE_SEPOLIA,
+        network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        extra: { name: "USDC", version: "2" },
+        extra: { name: "USD Coin", version: "2" },
         ...acceptedOverrides,
       },
       payload: {
@@ -449,7 +446,7 @@ function xPaymentHeaderV1() {
     JSON.stringify({
       x402Version: 1,
       scheme: "exact",
-      network: "base-sepolia",
+      network: "base",
       payload: {
         signature: V1_SIGNATURE,
         authorization: {
@@ -470,7 +467,7 @@ function signedNodePayment(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     attemptId: "attempt_1",
     payer: PAYER,
-    caip2Network: BASE_SEPOLIA,
+    caip2Network: BASE_MAINNET,
     asset: USDC_ADDRESS,
     amount: "250000",
     payTo: PAY_TO,
@@ -493,7 +490,7 @@ function createTxMock(): TxMock {
   return {
     // VERIFIED replay takes FOR UPDATE before returning the stored header.
     $queryRaw: vi.fn().mockResolvedValue([{ "?column?": 1 }]),
-    projectSeoAnalysis: { findFirst: vi.fn().mockResolvedValue(null) },
+    projectSeoAnalysis: { findUnique: vi.fn().mockResolvedValue(null) },
     taskX402Payment: {
       findUnique: vi
         .fn()
@@ -526,7 +523,7 @@ function createTxMock(): TxMock {
   };
 }
 
-function createApp(authContext: AuthenticationContext) {
+function createApp(authContext: AuthenticationContext, network?: Network) {
   const app = new OpenAPIHonoWithAuth();
 
   // The real app serializes HTTPExceptions to the JSON error envelope in its
@@ -537,6 +534,12 @@ function createApp(authContext: AuthenticationContext) {
     c.set("requestId", "test-req-id");
     c.set("isAuthenticated", true);
     c.set("authContext", authContext);
+    // A scope the middleware keeps: Preprod itself is off on this layout.
+    if (network)
+      c.set(
+        "networkScope",
+        Object.create(testNetworkScope(), { network: { value: network } }),
+      );
     return await next();
   });
 
@@ -570,6 +573,8 @@ describe("POST /{id}/x402-payments", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     waitUntilCapturedPromises.length = 0;
+    preprod.on = false;
+    preprod.disabledByMasumi = false;
 
     tx = createTxMock();
     prismaTransactionMock.mockImplementation(
@@ -578,15 +583,15 @@ describe("POST /{id}/x402-payments", () => {
 
     requireTaskCollaborationMock.mockResolvedValue(createTask());
     createTaskEventTransactionMock.mockResolvedValue("txn_1");
-    getCreditCostsOrThrowMock.mockResolvedValue([
+    requireRatesMock.mockResolvedValue([
       createCreditCostRow(
-        `${BASE_SEPOLIA}/erc20:${USDC_ADDRESS}`,
+        `${BASE_MAINNET}/erc20:${USDC_ADDRESS}`,
         2n * 10n ** 10n,
       ),
     ]);
-    getX402ReadySourcesMock.mockResolvedValue([
+    x402ReadySourcesMock.mockResolvedValue([
       {
-        caip2Network: BASE_SEPOLIA,
+        caip2Network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         evmWalletId: "wallet-1",
         evmWalletAddress: PAYER,
@@ -645,6 +650,7 @@ describe("POST /{id}/x402-payments", () => {
           taskId: TASK_ID,
           cents: CENTS_FOR_DEMAND,
           transactionId: "txn_1",
+          network: "mainnet",
           sokoBotId: SOKO_BOT_CONTEXT.sokoBotId,
         },
       });
@@ -666,8 +672,8 @@ describe("POST /{id}/x402-payments", () => {
         TASK_ID,
       );
       expect(prismaTransactionMock).not.toHaveBeenCalled();
-      expect(getCreditCostsOrThrowMock).not.toHaveBeenCalled();
-      expect(getX402ReadySourcesMock).not.toHaveBeenCalled();
+      expect(requireRatesMock).not.toHaveBeenCalled();
+      expect(x402ReadySourcesMock).not.toHaveBeenCalled();
       expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       expect(payX402Mock).not.toHaveBeenCalled();
     });
@@ -698,8 +704,8 @@ describe("POST /{id}/x402-payments", () => {
         kind: "task_parked",
       });
       expect(prismaTransactionMock).not.toHaveBeenCalled();
-      expect(getCreditCostsOrThrowMock).not.toHaveBeenCalled();
-      expect(getX402ReadySourcesMock).not.toHaveBeenCalled();
+      expect(requireRatesMock).not.toHaveBeenCalled();
+      expect(x402ReadySourcesMock).not.toHaveBeenCalled();
       expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       expect(payX402Mock).not.toHaveBeenCalled();
     });
@@ -869,8 +875,10 @@ describe("POST /{id}/x402-payments", () => {
       await postPayment(app, validBody());
 
       // No transaction client argument: the read does not join the snapshot.
-      expect(getX402ReadySourcesMock).toHaveBeenCalledWith();
-      expect(getX402ReadySourcesMock).not.toHaveBeenCalledWith(tx);
+      expect(x402ReadySourcesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
+      );
+      expect(x402ReadySourcesMock).not.toHaveBeenCalledWith(tx);
     });
 
     it("reads credit costs outside the charge transaction", async () => {
@@ -878,8 +886,10 @@ describe("POST /{id}/x402-payments", () => {
 
       await postPayment(app, validBody());
 
-      expect(getCreditCostsOrThrowMock).toHaveBeenCalledWith();
-      expect(getCreditCostsOrThrowMock).not.toHaveBeenCalledWith(tx);
+      expect(requireRatesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ network: "mainnet" }),
+      );
+      expect(requireRatesMock).not.toHaveBeenCalledWith(tx);
     });
   });
 
@@ -910,7 +920,7 @@ describe("POST /{id}/x402-payments", () => {
           name: "PAYMENT-SIGNATURE",
           value: normalizedPaymentHeader(),
         },
-        caip2Network: BASE_SEPOLIA,
+        caip2Network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
@@ -918,8 +928,8 @@ describe("POST /{id}/x402-payments", () => {
       expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       expect(tx.taskX402Payment.create).not.toHaveBeenCalled();
       expect(payX402Mock).not.toHaveBeenCalled();
-      expect(getCreditCostsOrThrowMock).not.toHaveBeenCalled();
-      expect(getX402ReadySourcesMock).not.toHaveBeenCalled();
+      expect(requireRatesMock).not.toHaveBeenCalled();
+      expect(x402ReadySourcesMock).not.toHaveBeenCalled();
       expect(tx.agent.findFirst).not.toHaveBeenCalled();
     });
 
@@ -971,18 +981,18 @@ describe("POST /{id}/x402-payments", () => {
       expect(payX402Mock).toHaveBeenCalledWith(
         expect.objectContaining({
           evmWalletId: "wallet-1",
-          preferredNetwork: BASE_SEPOLIA,
+          preferredNetwork: BASE_MAINNET,
           preferredAsset: USDC_ADDRESS,
           paymentRequired: expect.objectContaining({
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "250000",
                 payTo: PAY_TO,
                 maxTimeoutSeconds: 60,
-                extra: { name: "USDC", version: "2" },
+                extra: { name: "USD Coin", version: "2" },
               },
             ],
           }),
@@ -1006,12 +1016,12 @@ describe("POST /{id}/x402-payments", () => {
       tx.taskX402Payment.findUnique.mockResolvedValue(createPaymentRecord());
       const verified = {
         scheme: "exact",
-        network: BASE_SEPOLIA,
+        network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        extra: { name: "USDC", version: "2" },
+        extra: { name: "USD Coin", version: "2" },
       };
       const app = createApp(COWORKER_AGENT_CONTEXT);
 
@@ -1023,7 +1033,7 @@ describe("POST /{id}/x402-payments", () => {
               verified,
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: "0x9999999999999999999999999999999999999999",
                 amount: "999999999",
                 payTo: OTHER_PAY_TO,
@@ -1057,7 +1067,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "250000",
                 payTo: PAY_TO,
@@ -1065,7 +1075,7 @@ describe("POST /{id}/x402-payments", () => {
               },
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "999999999",
                 payTo: OTHER_PAY_TO,
@@ -1127,7 +1137,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "1",
                 payTo: OTHER_PAY_TO,
@@ -1147,7 +1157,7 @@ describe("POST /{id}/x402-payments", () => {
         "differing payTo",
         {
           scheme: "exact",
-          network: BASE_SEPOLIA,
+          network: BASE_MAINNET,
           asset: USDC_ADDRESS,
           amount: "250000",
           payTo: OTHER_PAY_TO,
@@ -1158,7 +1168,7 @@ describe("POST /{id}/x402-payments", () => {
         "differing network",
         {
           scheme: "exact",
-          network: BASE_MAINNET,
+          network: BASE_SEPOLIA,
           asset: USDC_ADDRESS,
           amount: "250000",
           payTo: PAY_TO,
@@ -1169,7 +1179,7 @@ describe("POST /{id}/x402-payments", () => {
         "differing asset",
         {
           scheme: "exact",
-          network: BASE_SEPOLIA,
+          network: BASE_MAINNET,
           asset: "0x9999999999999999999999999999999999999999",
           amount: "250000",
           payTo: PAY_TO,
@@ -1203,7 +1213,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "999999",
                 payTo: PAY_TO,
@@ -1235,7 +1245,7 @@ describe("POST /{id}/x402-payments", () => {
       // The charge stays PENDING and nothing auto-refunds it yet, so the
       // message must not promise a refund and ops must be paged now.
       tx.taskX402Payment.findUnique.mockResolvedValue(createPaymentRecord());
-      getX402ReadySourcesMock.mockResolvedValue([]);
+      x402ReadySourcesMock.mockResolvedValue([]);
       const app = createApp(COWORKER_AGENT_CONTEXT);
 
       const response = await postPayment(app, validBody());
@@ -1354,7 +1364,7 @@ describe("POST /{id}/x402-payments", () => {
           agentId: AGENT_ID,
           amount: "250000",
           asset: USDC_ADDRESS,
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           transaction: {
             amount: CENTS_FOR_DEMAND * -1n,
             userId: USER_ID,
@@ -1456,7 +1466,7 @@ describe("POST /{id}/x402-payments", () => {
       expect(payX402Mock).not.toHaveBeenCalled();
     }
 
-    it("answers 404 for an unavailable Preprod agent using the catalog gates", async () => {
+    it("answers 404 for an unavailable Mainnet agent using the catalog gates", async () => {
       tx.agent.findFirst.mockResolvedValue(null);
       const app = createApp(COWORKER_AGENT_CONTEXT);
 
@@ -1479,6 +1489,7 @@ describe("POST /{id}/x402-payments", () => {
               },
             ],
             status: "ONLINE",
+            isShown: true,
           },
         }),
       );
@@ -1494,7 +1505,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "250000",
                 payTo: OTHER_PAY_TO,
@@ -1515,7 +1526,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_MAINNET,
+              network: BASE_SEPOLIA,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "FIXED",
@@ -1533,7 +1544,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_MAINNET,
+                network: BASE_SEPOLIA,
                 asset: USDC_ADDRESS,
                 amount: "250000",
                 payTo: PAY_TO,
@@ -1557,7 +1568,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "250001",
                 payTo: PAY_TO,
@@ -1572,7 +1583,7 @@ describe("POST /{id}/x402-payments", () => {
     });
 
     it("rejects when the (network, asset) pair is not buy-side ready", async () => {
-      getX402ReadySourcesMock.mockResolvedValue([]);
+      x402ReadySourcesMock.mockResolvedValue([]);
       const app = createApp(COWORKER_AGENT_CONTEXT);
 
       const response = await postPayment(app, validBody());
@@ -1586,7 +1597,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1594,7 +1605,7 @@ describe("POST /{id}/x402-payments", () => {
             },
             {
               sourceIndex: 1,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: "not-an-address",
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1617,7 +1628,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1625,7 +1636,7 @@ describe("POST /{id}/x402-payments", () => {
             },
             {
               sourceIndex: 1,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "FIXED",
@@ -1655,7 +1666,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "FIXED",
@@ -1663,7 +1674,7 @@ describe("POST /{id}/x402-payments", () => {
             },
             {
               sourceIndex: 1,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: OTHER_PAY_TO,
               scheme: "exact",
               pricingType: "FIXED",
@@ -1674,26 +1685,26 @@ describe("POST /{id}/x402-payments", () => {
           ],
         }),
       );
-      getCreditCostsOrThrowMock.mockResolvedValue([
+      requireRatesMock.mockResolvedValue([
         createCreditCostRow(
-          `${BASE_SEPOLIA}/erc20:${USDC_ADDRESS}`,
+          `${BASE_MAINNET}/erc20:${USDC_ADDRESS}`,
           2n * 10n ** 10n,
         ),
         createCreditCostRow(
-          `${BASE_SEPOLIA}/erc20:${EXPENSIVE_ASSET}`,
+          `${BASE_MAINNET}/erc20:${EXPENSIVE_ASSET}`,
           2n * 10n ** 10n,
         ),
       ]);
-      getX402ReadySourcesMock.mockResolvedValue([
+      x402ReadySourcesMock.mockResolvedValue([
         {
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           asset: USDC_ADDRESS,
           evmWalletId: "wallet-1",
           evmWalletAddress: PAYER,
           decimals: 6,
         },
         {
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           asset: EXPENSIVE_ASSET,
           evmWalletId: "wallet-1",
           evmWalletAddress: PAYER,
@@ -1710,7 +1721,7 @@ describe("POST /{id}/x402-payments", () => {
             accepts: [
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: EXPENSIVE_ASSET,
                 amount: "999999999",
                 payTo: OTHER_PAY_TO,
@@ -1719,12 +1730,12 @@ describe("POST /{id}/x402-payments", () => {
               },
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: USDC_ADDRESS,
                 amount: "250000",
                 payTo: PAY_TO,
                 maxTimeoutSeconds: 60,
-                extra: { name: "USDC", version: "2" },
+                extra: { name: "USD Coin", version: "2" },
               },
             ],
           }),
@@ -1737,7 +1748,10 @@ describe("POST /{id}/x402-payments", () => {
     });
 
     it("rejects a separate x402 purchase on a full audit that pays only at completion", async () => {
-      tx.projectSeoAnalysis.findFirst.mockResolvedValue({ id: TASK_ID });
+      tx.projectSeoAnalysis.findUnique.mockResolvedValue({
+        kind: "audit_full",
+        request: { price: { kind: "cost_plus" } },
+      });
       const response = await postPayment(
         createApp(COWORKER_AGENT_CONTEXT),
         validBody(),
@@ -1745,6 +1759,34 @@ describe("POST /{id}/x402-payments", () => {
       expect(response.status).toBe(422);
       expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
       expect(payX402Mock).not.toHaveBeenCalled();
+    });
+
+    it("rejects an x402 purchase on a focused check frozen with no provider budget", async () => {
+      tx.projectSeoAnalysis.findUnique.mockResolvedValue({
+        kind: "page_check",
+        request: { budget: { maxProviderCalls: 0 } },
+      });
+      const response = await postPayment(
+        createApp(COWORKER_AGENT_CONTEXT),
+        validBody(),
+      );
+      await expectRejectedBeforeCharge(response, 422);
+      expect((await response.json()) as { message: string }).toMatchObject({
+        message: expect.stringContaining("no provider budget"),
+      });
+    });
+
+    it("still charges a focused check that has a provider budget", async () => {
+      tx.projectSeoAnalysis.findUnique.mockResolvedValue({
+        kind: "rankings",
+        request: { budget: { maxProviderCalls: 20 } },
+      });
+      const response = await postPayment(
+        createApp(COWORKER_AGENT_CONTEXT),
+        validBody(),
+      );
+      expect(response.status, await response.clone().text()).toBe(200);
+      expect(createTaskEventTransactionMock).toHaveBeenCalledOnce();
     });
 
     it("charges a demand priced exactly at maxCredits", async () => {
@@ -1766,7 +1808,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1792,7 +1834,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1816,7 +1858,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "DYNAMIC",
@@ -1880,7 +1922,7 @@ describe("POST /{id}/x402-payments", () => {
           paymentSources: [
             {
               sourceIndex: 0,
-              network: BASE_SEPOLIA,
+              network: BASE_MAINNET,
               payTo: PAY_TO,
               scheme: "exact",
               pricingType: "FIXED",
@@ -1900,7 +1942,7 @@ describe("POST /{id}/x402-payments", () => {
     });
 
     it("rejects when the asset has no CreditCost row (fail closed)", async () => {
-      getCreditCostsOrThrowMock.mockResolvedValue([
+      requireRatesMock.mockResolvedValue([
         createCreditCostRow("some-other-unit", 10n ** 10n),
       ]);
       const app = createApp(COWORKER_AGENT_CONTEXT);
@@ -1922,12 +1964,12 @@ describe("POST /{id}/x402-payments", () => {
         accepts: [
           {
             scheme: "exact",
-            network: "base-sepolia",
+            network: "base",
             asset: USDC_ADDRESS,
             maxAmountRequired: "250000",
             payTo: PAY_TO,
             maxTimeoutSeconds: 60,
-            extra: { name: "USDC", version: "2" },
+            extra: { name: "USD Coin", version: "2" },
           },
         ],
       };
@@ -1954,13 +1996,245 @@ describe("POST /{id}/x402-payments", () => {
             x402Version: 1,
             accepts: [
               expect.objectContaining({
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 amount: "250000",
               }),
             ],
           }),
         }),
         expect.anything(),
+      );
+    });
+
+    it("tags the charge event with the Network of the request's scope", async () => {
+      const app = createApp(COWORKER_AGENT_CONTEXT, "preprod");
+
+      expect((await postPayment(app, validBody())).status).toBe(200);
+      expect(tx.taskEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ network: "preprod" }),
+      });
+    });
+
+    describe("with Preprod on, where the 402's chain names the payment's Network", () => {
+      /** The read of the billed party's Preprod flag, on the open transaction. */
+      let billedUser: ReturnType<typeof vi.fn>;
+
+      beforeEach(() => {
+        preprod.on = true;
+        billedUser = vi.fn().mockResolvedValue({ preprodEnabled: true });
+        Object.assign(tx, { user: { findUnique: billedUser } });
+        Object.assign(prisma, { user: { findUnique: billedUser } });
+      });
+
+      const pay = (
+        authContext: AuthenticationContext,
+        headers: Record<string, string> = {},
+      ) =>
+        createApp(authContext).request(
+          `http://localhost/${TASK_ID}/x402-payments`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...headers },
+            // Base Sepolia: Preprod's chain.
+            body: JSON.stringify(
+              validBody({
+                paymentRequired: create402({
+                  accepts: [
+                    {
+                      scheme: "exact",
+                      network: BASE_SEPOLIA,
+                      asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+                      amount: "250000",
+                      payTo: PAY_TO,
+                      maxTimeoutSeconds: 60,
+                    },
+                  ],
+                }),
+              }),
+            ),
+          },
+        );
+
+      function expectNothingCharged() {
+        expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+        expect(tx.taskEvent.create).not.toHaveBeenCalled();
+        expect(tx.taskX402Payment.create).not.toHaveBeenCalled();
+        expect(payX402Mock).not.toHaveBeenCalled();
+      }
+
+      it("refuses a Preprod payment before reading the billed party when Masumi configuration disabled Preprod", async () => {
+        preprod.on = false;
+        preprod.disabledByMasumi = true;
+
+        const response = await pay(COWORKER_AGENT_CONTEXT);
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          kind: CORE_API_ERROR_KINDS.PREPROD_OFF,
+        });
+        expect(billedUser).not.toHaveBeenCalled();
+        expectNothingCharged();
+      });
+
+      it("refuses a mixed offer replay whose stored chain is Preprod", async () => {
+        const mainnet = create402().accepts[0];
+        const preprodEntry = {
+          ...mainnet,
+          network: BASE_SEPOLIA,
+          asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+        };
+        const mixed = create402({ accepts: [preprodEntry, mainnet] });
+        preflightPaymentFindUniqueMock.mockResolvedValue(
+          createPaymentRecord({
+            status: "VERIFIED",
+            attemptId: "attempt_stored",
+            caip2Network: BASE_SEPOLIA,
+            asset: preprodEntry.asset,
+            demandFingerprint: paymentDemandFingerprint(mixed),
+            xPaymentHeader: normalizedPaymentHeader(),
+            validBefore: new Date(VALID_BEFORE_SECONDS * 1000),
+          }),
+        );
+
+        const response = await postPayment(
+          createApp(COWORKER_AGENT_CONTEXT),
+          validBody({ paymentRequired: mixed }),
+        );
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+        });
+        expect(billedUser).toHaveBeenCalledTimes(1);
+        expectNothingCharged();
+      });
+
+      it("refuses a header that names the other Network, before the charge", async () => {
+        const response = await pay(COWORKER_AGENT_CONTEXT, {
+          "X-Sokosumi-Network": "mainnet",
+        });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+          kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+        });
+        expectNothingCharged();
+      });
+
+      it("refuses a billed party without Preprod access, before the charge", async () => {
+        billedUser.mockResolvedValue({ preprodEnabled: false });
+
+        const response = await pay(COWORKER_AGENT_CONTEXT);
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+        });
+        expectNothingCharged();
+      });
+
+      it("refuses a Soko Bot, whose payments stay on Mainnet", async () => {
+        const response = await pay(SOKO_BOT_CONTEXT);
+
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+        });
+        expectNothingCharged();
+      });
+
+      describe.each([
+        [
+          "a PENDING retry",
+          () =>
+            tx.taskX402Payment.findUnique.mockResolvedValue(
+              createPaymentRecord(),
+            ),
+        ],
+        [
+          "a VERIFIED replay",
+          () =>
+            preflightPaymentFindUniqueMock.mockResolvedValue(
+              createPaymentRecord({
+                status: "VERIFIED",
+                attemptId: "attempt_stored",
+                xPaymentHeader: normalizedPaymentHeader(),
+                validBefore: new Date(VALID_BEFORE_SECONDS * 1000),
+              }),
+            ),
+        ],
+      ])("%s of a payment on Preprod's chain", (_name, store) => {
+        beforeEach(store);
+
+        /** No lease, no sign attempt, no signer call, no row, no stored authorization. */
+        async function expectNothingReplayed(response: Response) {
+          expect(await response.json()).not.toHaveProperty("data");
+          expect(tx.taskX402Payment.update).not.toHaveBeenCalled();
+          expect(tx.taskX402Payment.updateMany).not.toHaveBeenCalled();
+          expect(outerPaymentUpdateMock).not.toHaveBeenCalled();
+          expectNothingCharged();
+        }
+
+        it("is refused with a header that names the other Network", async () => {
+          const response = await pay(COWORKER_AGENT_CONTEXT, {
+            "X-Sokosumi-Network": "mainnet",
+          });
+
+          expect(response.status).toBe(400);
+          expect(await response.clone().json()).toMatchObject({
+            kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+          });
+          await expectNothingReplayed(response);
+        });
+
+        it("is refused once the billed party lost Preprod access", async () => {
+          billedUser.mockResolvedValue({ preprodEnabled: false });
+
+          const response = await pay(COWORKER_AGENT_CONTEXT, {
+            "X-Sokosumi-Network": "preprod",
+          });
+
+          expect(response.status).toBe(403);
+          expect(await response.clone().json()).toMatchObject({
+            kind: CORE_API_ERROR_KINDS.PREPROD_ACCESS_REQUIRED,
+          });
+          await expectNothingReplayed(response);
+        });
+
+        it("refuses Preprod settlement for a billed party with access", async () => {
+          const response = await pay(COWORKER_AGENT_CONTEXT);
+
+          expect(response.status).toBe(403);
+          expect(await response.json()).toMatchObject({
+            kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+          });
+          expect(billedUser).toHaveBeenCalledWith({
+            where: { id: USER_ID },
+            select: { preprodEnabled: true },
+          });
+          expect(createTaskEventTransactionMock).not.toHaveBeenCalled();
+        });
+      });
+
+      it.each([
+        ["without the header", {}],
+        ["with the header that names it", { "X-Sokosumi-Network": "preprod" }],
+      ])(
+        "refuses to charge Preprod for a billed party with access, %s",
+        async (_name, headers) => {
+          const response = await pay(COWORKER_AGENT_CONTEXT, headers);
+
+          expect(response.status).toBe(403);
+          expect(await response.json()).toMatchObject({
+            kind: CORE_API_ERROR_KINDS.NETWORK_MISMATCH,
+          });
+          // The Task's Owner is asked, not the Coworker that calls.
+          expect(billedUser).toHaveBeenCalledWith({
+            where: { id: USER_ID },
+            select: { preprodEnabled: true },
+          });
+          expectNothingCharged();
+        },
       );
     });
 
@@ -1979,7 +2253,7 @@ describe("POST /{id}/x402-payments", () => {
           name: "PAYMENT-SIGNATURE",
           value: normalizedPaymentHeader(),
         },
-        caip2Network: BASE_SEPOLIA,
+        caip2Network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
@@ -2001,6 +2275,7 @@ describe("POST /{id}/x402-payments", () => {
           taskId: TASK_ID,
           cents: CENTS_FOR_DEMAND,
           transactionId: "txn_1",
+          network: "mainnet",
           coworkerId: COWORKER_ID,
         },
       });
@@ -2011,7 +2286,7 @@ describe("POST /{id}/x402-payments", () => {
           idempotencyKey: IDEMPOTENCY_KEY,
           taskId: TASK_ID,
           agentId: AGENT_ID,
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           asset: USDC_ADDRESS,
           amount: "250000",
           payTo: PAY_TO,
@@ -2037,7 +2312,7 @@ describe("POST /{id}/x402-payments", () => {
         {
           evmWalletId: "wallet-1",
           paymentRequired: expect.objectContaining({ x402Version: 2 }),
-          preferredNetwork: BASE_SEPOLIA,
+          preferredNetwork: BASE_MAINNET,
           preferredAsset: USDC_ADDRESS,
           paymentIdentifier: `${TASK_ID}_${PAYMENT_ID}`,
         },
@@ -2059,7 +2334,7 @@ describe("POST /{id}/x402-payments", () => {
           status: "VERIFIED",
           attemptId: "attempt_1",
           xPaymentHeader: normalizedPaymentHeader(),
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           asset: USDC_ADDRESS,
           amount: "250000",
           payTo: PAY_TO,
@@ -2284,12 +2559,12 @@ describe("POST /{id}/x402-payments", () => {
         accepts: [
           {
             scheme: "exact",
-            network: BASE_SEPOLIA,
+            network: BASE_MAINNET,
             asset: USDC_ADDRESS,
             amount: "0250000",
             payTo: PAY_TO,
             maxTimeoutSeconds: 60,
-            extra: { name: "USDC", version: "2" },
+            extra: { name: "USD Coin", version: "2" },
           },
         ],
       });
@@ -2342,12 +2617,12 @@ describe("POST /{id}/x402-payments", () => {
       // node's selection rule irrelevant.
       const verified = {
         scheme: "exact",
-        network: BASE_SEPOLIA,
+        network: BASE_MAINNET,
         asset: USDC_ADDRESS,
         amount: "250000",
         payTo: PAY_TO,
         maxTimeoutSeconds: 60,
-        extra: { name: "USDC", version: "2" },
+        extra: { name: "USD Coin", version: "2" },
       };
       const app = createApp(COWORKER_AGENT_CONTEXT);
 
@@ -2359,7 +2634,7 @@ describe("POST /{id}/x402-payments", () => {
               verified,
               {
                 scheme: "exact",
-                network: BASE_SEPOLIA,
+                network: BASE_MAINNET,
                 asset: "0x9999999999999999999999999999999999999999",
                 amount: "999999999",
                 payTo: OTHER_PAY_TO,
@@ -2784,9 +3059,9 @@ describe("POST /{id}/x402-payments", () => {
     });
 
     it("binds the signed payer to the managed wallet selected before charging", async () => {
-      getX402ReadySourcesMock.mockResolvedValue([
+      x402ReadySourcesMock.mockResolvedValue([
         {
-          caip2Network: BASE_SEPOLIA,
+          caip2Network: BASE_MAINNET,
           asset: USDC_ADDRESS,
           evmWalletId: "wallet-1",
           evmWalletAddress: "0x4444444444444444444444444444444444444444",
@@ -2844,7 +3119,7 @@ describe("POST /{id}/x402-payments", () => {
         accepts: [
           {
             ...base.accepts[0],
-            extra: { name: "USDC", version: "2" },
+            extra: { name: "USD Coin", version: "2" },
           },
         ],
       };
@@ -2929,7 +3204,7 @@ describe("POST /{id}/x402-payments", () => {
               {},
               {
                 extra: {
-                  name: "USDC",
+                  name: "USD Coin",
                   version: "2",
                   assetTransferMethod: "permit2",
                 },
@@ -3277,7 +3552,7 @@ describe("POST /{id}/x402-payments", () => {
       payX402Mock.mockResolvedValue(
         ok(
           signedNodePayment({
-            xPaymentHeader: xPaymentHeader({}, { network: BASE_MAINNET }),
+            xPaymentHeader: xPaymentHeader({}, { network: BASE_SEPOLIA }),
           }),
         ),
       );
@@ -3337,7 +3612,7 @@ describe("POST /{id}/x402-payments", () => {
       payX402Mock.mockResolvedValue(
         ok(
           signedNodePayment({
-            xPaymentHeader: xPaymentHeader({}, { network: "base-sepolia" }),
+            xPaymentHeader: xPaymentHeader({}, { network: "base" }),
           }),
         ),
       );

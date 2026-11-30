@@ -24,6 +24,7 @@
       "import": "./src/sql-tables.ts",
       "default": "./src/sql-tables.ts"
     },
+    "./network-rehearsal": "./scripts/network-rehearsal/runner.ts",
     "./repositories": {
       "types": "./src/repositories/index.ts",
       "import": "./src/repositories/index.ts",
@@ -64,6 +65,7 @@
     "data-migration:task-work-type-presets": "tsx scripts/backfill-task-work-type-presets.ts",
     "data-migration:requeue-empty-company-lookups": "tsx scripts/requeue-empty-company-lookups.ts",
     "data-migration:cmo-clear-first-competitor-week": "tsx scripts/cmo-clear-first-competitor-week.ts",
+    "count-soko-bot-network-catch-up": "tsx scripts/count-soko-bot-network-catch-up.ts",
     "test": "vitest run",
     "test:ci": "vitest run",
     "test:watch": "vitest"
@@ -72,7 +74,8 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@sokosumi/utils": "workspace:*",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "uuid": "14.0.3"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

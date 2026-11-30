@@ -1,12 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  issueTaskTagReceipt,
+  issueEvaluationReceipt,
   readCachedTaskTagEvaluation,
-  readCachedTaskTagSuggestions,
   suggestTaskTags,
   verifyTaskTagEvaluationReceipt,
-  verifyTaskTagReceipt,
 } from "./task-tag-suggestions.service";
+
+const verifyTaskTagReceipt = (
+  ...args: [
+    Parameters<typeof verifyTaskTagEvaluationReceipt>[0],
+    Parameters<typeof verifyTaskTagEvaluationReceipt>[1],
+    Parameters<typeof verifyTaskTagEvaluationReceipt>[2],
+  ]
+) => verifyTaskTagEvaluationReceipt(...args, [])?.tags ?? null;
+const readCachedTaskTagSuggestions = async (
+  ...args: [
+    Parameters<typeof readCachedTaskTagEvaluation>[0],
+    Parameters<typeof readCachedTaskTagEvaluation>[1],
+  ]
+) => (await readCachedTaskTagEvaluation(...args, []))?.tags ?? null;
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -53,7 +65,12 @@ beforeEach(() => {
 });
 describe("signed task tag receipts", () => {
   it("binds input, owner, workspace and accepts an empty complete result", () => {
-    const receipt = issueTaskTagReceipt(scope, input, []);
+    const receipt = issueEvaluationReceipt(
+      scope,
+      input,
+      { tags: [], workspaceSuggestions: [] },
+      [],
+    );
     expect(verifyTaskTagReceipt(receipt, scope, input)).toEqual([]);
     expect(
       verifyTaskTagReceipt(receipt, { ...scope, userId: "other" }, input),
@@ -68,7 +85,12 @@ describe("signed task tag receipts", () => {
   });
   it("expires after fifteen minutes and tolerates whitespace only changes", () => {
     vi.useFakeTimers();
-    const receipt = issueTaskTagReceipt(scope, input, ["research"]);
+    const receipt = issueEvaluationReceipt(
+      scope,
+      input,
+      { tags: ["research"], workspaceSuggestions: [] },
+      [],
+    );
     expect(
       verifyTaskTagReceipt(receipt, scope, {
         ...input,
@@ -95,7 +117,12 @@ describe("suggestion spend protection", () => {
     expect(mocks.available).not.toHaveBeenCalled();
   });
   it("reuses a validated scoped cache result without budget or provider work", async () => {
-    const receipt = issueTaskTagReceipt(scope, input, []);
+    const receipt = issueEvaluationReceipt(
+      scope,
+      input,
+      { tags: [], workspaceSuggestions: [] },
+      [],
+    );
     mocks.get.mockResolvedValue(receipt);
     expect(await suggestTaskTags(scope, input)).toEqual({ tags: [], receipt });
     expect(mocks.eval).not.toHaveBeenCalled();
@@ -131,7 +158,12 @@ describe("suggestion spend protection", () => {
     expect(mocks.classify).not.toHaveBeenCalled();
   });
   it("reuses a result completed between cache read and admission", async () => {
-    const receipt = issueTaskTagReceipt(scope, input, ["research"]);
+    const receipt = issueEvaluationReceipt(
+      scope,
+      input,
+      { tags: ["research"], workspaceSuggestions: [] },
+      [],
+    );
     mocks.get.mockResolvedValueOnce(null).mockResolvedValueOnce(receipt);
     mocks.eval.mockResolvedValueOnce(-1);
     expect(await suggestTaskTags(scope, input)).toEqual({
@@ -187,13 +219,35 @@ describe("suggestion spend protection", () => {
       message: "Tag suggestions are temporarily unavailable",
     });
   });
+  it("sends the classifier no full audit request line", async () => {
+    const withLine = {
+      ...input,
+      description: `${input.description}\nseo_audit: {"markupBps":2000}`,
+    };
+    const { receipt } = await suggestTaskTags(scope, withLine);
+    expect(mocks.classify).toHaveBeenCalledWith(
+      input.name,
+      input.description,
+      expect.anything(),
+      expect.anything(),
+    );
+    // The Web composer sends the redacted text; the created Task keeps the line.
+    expect(verifyTaskTagReceipt(receipt, scope, input)).toEqual(["research"]);
+  });
 });
 
 describe("create-time cached suggestions", () => {
   it.each([{ tags: [] }, { tags: ["research"] }] as const)(
     "reuses signed cached result $tags without provider work",
     async ({ tags }) => {
-      mocks.get.mockResolvedValue(issueTaskTagReceipt(scope, input, [...tags]));
+      mocks.get.mockResolvedValue(
+        issueEvaluationReceipt(
+          scope,
+          input,
+          { tags: [...tags], workspaceSuggestions: [] },
+          [],
+        ),
+      );
       expect(await readCachedTaskTagSuggestions(scope, input)).toEqual(tags);
       expect(mocks.available).not.toHaveBeenCalled();
       expect(mocks.classify).not.toHaveBeenCalled();
@@ -202,7 +256,12 @@ describe("create-time cached suggestions", () => {
   );
   it("ignores receipts for other input or workspace", async () => {
     mocks.get.mockResolvedValue(
-      issueTaskTagReceipt(scope, input, ["research"]),
+      issueEvaluationReceipt(
+        scope,
+        input,
+        { tags: ["research"], workspaceSuggestions: [] },
+        [],
+      ),
     );
     expect(
       await readCachedTaskTagSuggestions(scope, { ...input, name: "Other" }),

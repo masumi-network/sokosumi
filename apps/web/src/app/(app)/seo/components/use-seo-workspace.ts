@@ -9,12 +9,6 @@ import type {
 import { CORE_API_ERROR_KINDS } from "@sokosumi/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import {
-  createParser,
-  parseAsString,
-  parseAsStringLiteral,
-  useQueryStates,
-} from "nuqs";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -23,8 +17,8 @@ import {
   seoLoadRecovery,
   shouldRetrySeoLoad,
 } from "@/app/seo/seo-load-error-model";
-import { type SeoTab, seoTab } from "@/app/seo/seo-query";
 import { useLatestRef } from "@/hooks/effects/use-latest-ref";
+import { useSeoFixCheckResults } from "@/hooks/effects/use-seo-fix-check-results";
 import { useSeoWorkspaceSessionGuard } from "@/hooks/effects/use-seo-workspace-session-guard";
 import { CommonErrorCode } from "@/lib/actions/errors/error-codes/common";
 import { mutateSeo } from "@/lib/actions/seo/action";
@@ -37,24 +31,18 @@ import {
 } from "@/lib/seo/owner";
 import { seoSearchConsoleWarning } from "@/lib/seo/search-console-warning";
 import { canSetBriefPage, type SeoSetupGoalChoice } from "./seo-brief-model";
-import { type SeoAnalysisKind, seoKeywordTargetPageId } from "./seo-form-model";
+import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
-import { SEO_SEARCH_TYPES, SEO_TRAFFIC_CHANNELS } from "./seo-traffic-model";
-import { seoFilterDayValid, seoSameSelection } from "./seo-workspace-selection";
+import { seoSameSelection } from "./seo-workspace-selection";
 import { useSeoAutopilot } from "./use-seo-autopilot";
 import { useSeoBrief, useSeoGoalSuggestion } from "./use-seo-brief";
 import { useSeoConnectionStatus } from "./use-seo-connection";
+import { useSeoFilters } from "./use-seo-filters";
 
 export { seoSameSelection } from "./seo-workspace-selection";
 
 const SEO_RUNNING_REFRESH_MS = 15_000;
-
-// Old tab names in saved links open the tab that now holds their content.
-const parseAsSeoTab = createParser<SeoTab>({
-  parse: seoTab,
-  serialize: (tab) => tab,
-});
 
 export type SeoDialog =
   | "brief"
@@ -83,51 +71,9 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     identity: string;
   } | null>(null);
   const nextChatDraftId = useRef(0);
-  const [urlFilters, setUrlFilters] = useQueryStates({
-    tab: parseAsSeoTab.withDefault("agent"),
-    pageId: parseAsString,
-    scopeId: parseAsString,
-    from: parseAsString,
-    to: parseAsString,
-    channel: parseAsStringLiteral(SEO_TRAFFIC_CHANNELS),
-    searchType: parseAsStringLiteral(SEO_SEARCH_TYPES),
-  });
-  // The search type and the channel are Traffic controls: every other tab reads web search in every
-  // channel, and leaving Traffic clears both. A channel kept there hid organic Search Console data.
-  const filters =
-    urlFilters.tab === "traffic"
-      ? urlFilters
-      : { ...urlFilters, searchType: null, channel: null };
-  const setFilters: typeof setUrlFilters = (values, options) => {
-    if (
-      typeof values !== "function" &&
-      values?.tab &&
-      values.tab !== "actions"
-    ) {
-      setShownAction(null);
-    }
-    return setUrlFilters(
-      typeof values !== "function" && values?.tab && values.tab !== "traffic"
-        ? { ...values, searchType: null, channel: null }
-        : values,
-      options,
-    );
-  };
-  const query = new URLSearchParams();
-  for (const key of [
-    "pageId",
-    "scopeId",
-    "from",
-    "to",
-    "channel",
-    "searchType",
-  ] as const) {
-    if (filters[key]) query.set(key, filters[key]);
-  }
-  // A day in another form, or an end before the start: Core refuses both, so the page reads nothing and says why.
-  const invalidDates =
-    [filters.from, filters.to].some((day) => day && !seoFilterDayValid(day)) ||
-    Boolean(filters.from && filters.to && filters.from > filters.to);
+  const { filters, setFilters, query, invalidDates } = useSeoFilters(() =>
+    setShownAction(null),
+  );
   const initialQuery = useRef(query.toString());
   const identity = JSON.stringify([
     session?.session.activeOrganizationId,
@@ -204,6 +150,11 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   const data = result.data ?? initialData;
   const google = useSeoConnectionStatus("search_console").status;
   const setupIdentity = JSON.stringify([identity, owner.kind, owner.id]);
+  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
+  const trackFixCheck = useSeoFixCheckResults(
+    result.isPlaceholderData ? undefined : result.data,
+    sessionKey,
+  );
   const [googleSkippedFor, setGoogleSkippedFor] = useState<string | null>(null);
   const accountChosen =
     google.data?.status === "connected" || googleSkippedFor === setupIdentity;
@@ -264,9 +215,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     keyword: string;
     pageId: string | null;
   } | null>(null);
-  const [analysisKind, setAnalysisKind] = useState<SeoAnalysisKind | null>(
-    null,
-  );
+  const [analysisKind, setAnalysisKind] = useState<SeoCheckKind | null>(null);
   const setupScopeKey = JSON.stringify([
     setupIdentity,
     session?.session.id,
@@ -300,12 +249,12 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setReviewGoal(null);
     setDialogState(value);
   }
-  /** Opens the schedule form on the run button's check: the full audit where these pages allow one. */
+  /** Opens the schedule form on the schedule's default check: the Light audit where paid search data allows it. */
   function openMonitor() {
     setDialog("monitor");
   }
-  /** Opens the check form on one check type; the form falls back to a page check where that type cannot run. */
-  function openAnalysis(kind: SeoAnalysisKind, choice?: SeoSetupGoalChoice) {
+  /** Opens the check form on one check; the form keeps it and refuses it where it cannot run. */
+  function openAnalysis(kind: SeoCheckKind, choice?: SeoSetupGoalChoice) {
     if (requireGoogleSetup() || checkInFlight()) return;
     setReviewGoal(choice ? { ...choice, scopeKey: setupScopeKey } : null);
     setAnalysisKind(kind);
@@ -329,7 +278,6 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     }
     return value;
   }
-  const sessionKey = JSON.stringify([setupIdentity, session?.session.id]);
   const activeSessionKey = useRef<string | null>(sessionKey);
   const unconfirmed = useRef<{
     toastId: string;
@@ -342,6 +290,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     command: SeoCommand,
     success = t("saved"),
     handleRefusal?: (kind: string | undefined) => boolean,
+    onAnalysisAccepted?: (analyses: ProjectSeoWorkspace["analyses"]) => void,
   ) {
     if (pendingRef.current || activeSessionKey.current !== sessionKey)
       return false;
@@ -370,14 +319,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       command = previous.command;
       success = previous.success;
     }
-    const checkedLaunch =
-      command.kind === "monitor_run_now" ||
-      (command.kind === "request_analysis" &&
-        command.body.kind === "audit_full") ||
-      (command.kind === "create_monitor" &&
-        command.body.analysis.kind === "audit_full");
     function rememberLaunch() {
-      if (!key || !checkedLaunch) return false;
+      if (!key || seoReviewIdentity(command) !== "session") return false;
       const attempt = {
         toastId: previous?.toastId ?? crypto.randomUUID(),
         key,
@@ -465,6 +408,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       )
         await brief.invalidate();
       toast.success(success);
+      if (response.value) onAnalysisAccepted?.(response.value);
       setDialog(null);
       await refetchForViewer();
       return true;
@@ -591,6 +535,23 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       },
     });
   }
+  /** Dismissed hides an action from the worklists; its findings, evidence and verifications stay. */
+  function setActionDismissed(
+    action: Pick<ProjectSeoAction, "observationId" | "id">,
+    dismissed: boolean,
+  ) {
+    return execute(
+      {
+        kind: "set_action_dismissed",
+        observationId: action.observationId,
+        actionId: action.id,
+        dismissed,
+      },
+      dismissed
+        ? t("actions.dismissed.saved")
+        : t("actions.dismissed.restored"),
+    );
+  }
   function createActionTask(action: ProjectSeoAction) {
     return execute({
       kind: "create_action_task",
@@ -673,6 +634,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     setupHistoryError:
       needsSetupHistory && setupHistory.isError && !setupHistory.data,
     retrySetupHistory: () => setupHistory.refetch(),
+    refresh: refetchForViewer,
     skipGoogleSetup,
     viewerKey: identity,
     openChat,
@@ -695,6 +657,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     openAnalysis,
     openMonitor,
     checkInFlight,
+    trackFixCheck,
     filteredCompetitors,
     toggleKeyword,
     openKeywordEdit,
@@ -702,6 +665,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     toggleCompetitor,
     createActionTask,
     acknowledgeReview,
+    setActionDismissed,
     loadingScope: !result.data && !waitingForSession,
     /** The page shows the read of other dates while the read of the picked ones loads. */
     updating: result.isPlaceholderData,
@@ -739,5 +703,6 @@ function seoLaunchKey(command: SeoCommand) {
   if (command.kind === "create_monitor") return command.body.operationId;
   if (command.kind === "monitor_run_now")
     return `run:${command.monitorId}:${command.expectedRevision}`;
+  if (command.kind === "continue_crawl") return command.idempotencyKey;
   return null;
 }

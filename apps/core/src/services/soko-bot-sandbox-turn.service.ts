@@ -24,7 +24,13 @@ import { loadSokoBotTurnPurpose } from "@/lib/ai-gateway-turn-purpose";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
 import { actionInputHash } from "@/lib/soko-bot/action-receipts";
-import { gatewayCallUsage, gatewayRanTool } from "@/lib/soko-bot/gateway-cost";
+import type { PreparedDeferredTools } from "@/lib/soko-bot/deferred-tools";
+import { DetachedNetworkRefusal } from "@/lib/soko-bot/detached-network";
+import {
+  gatewayAgentToolCallCount,
+  gatewayCallUsage,
+  gatewayRanTool,
+} from "@/lib/soko-bot/gateway-cost";
 import { recordModelCall } from "@/lib/soko-bot/model-calls";
 import {
   assertSokoBotInferenceRegion,
@@ -50,6 +56,7 @@ import {
 } from "@/lib/soko-bot/stream-model-call";
 import {
   announceTurn,
+  changeTools,
   closeTurn,
   failTurn,
   finishTurn,
@@ -153,6 +160,7 @@ function logFor(claims: TurnTokenClaims): RuntimeEventLog {
  * call's failure.
  */
 function turnInactive(error: unknown) {
+  if (error instanceof DetachedNetworkRefusal) return error;
   return conflict(
     error instanceof Error ? error.message : "Turn is not active",
     {
@@ -175,8 +183,32 @@ async function authorizeTurn(claims: TurnTokenClaims) {
   }
 }
 
+/**
+ * A Preprod turn's grant holds no sandbox tool, so its file reads and
+ * uploads are refused before anything is written. Mainnet keeps its checks.
+ */
+function requirePreprodSandboxTool(
+  authorized: Awaited<ReturnType<typeof authorizeTurn>>,
+  capability: string,
+) {
+  if (
+    authorized.scope.network === "preprod" &&
+    !(authorized.grant.capabilities as readonly string[]).includes(capability)
+  )
+    throw forbidden("Tool is not granted");
+}
+
 export interface SandboxTurnStart
-  extends Omit<PreparedTurn, "inferenceRegion" | "meetingPrep" | "granted"> {
+  extends Omit<
+    PreparedTurn,
+    | "inferenceRegion"
+    | "meetingPrep"
+    | "granted"
+    | "requestPlan"
+    | "scope"
+    | "partSystem"
+    | "deferredTools"
+  > {
   message: string;
   deadlineAt: string;
   budgetMs: number;
@@ -185,6 +217,12 @@ export interface SandboxTurnStart
   background: boolean;
   /** The owner's setup commands and allowed keys, when this turn has a shell. */
   shell?: SokoBotSandboxShell;
+  /** Tools whose completed call Core records as a change (planLoop). */
+  changeTools?: string[];
+  /** System prompt without `# Deferred tools` for direct-tool `TurnPart`s. */
+  partSystem?: string;
+  /** Core vs deferred tool split when `version.deferredTools` is active. */
+  deferredTools?: PreparedDeferredTools | null;
 }
 
 /** What the runner needs to run the loop; records the turn as started once. */
@@ -221,7 +259,12 @@ export async function startSandboxTurn(
   await announceTurn(logFor(claims), stored.userMessage);
   const {
     inferenceRegion: _region,
+    scope: _scope,
     meetingPrep: _meetingPrep,
+    // Already in the message below; the runner needs only planInherited.
+    requestPlan: _requestPlan,
+    partSystem,
+    deferredTools,
     granted,
     ...turn
   } = prepared;
@@ -236,6 +279,10 @@ export async function startSandboxTurn(
     ...turn,
     message: shellNote ? `${message}\n\n${shellNote}` : message,
     ...(shell ? { shell } : {}),
+    ...(turn.planLoop || turn.completionDecider
+      ? { changeTools: [...changeTools()] }
+      : {}),
+    ...(deferredTools ? { partSystem, deferredTools } : {}),
     deadlineAt: stored.deadlineAt.toISOString(),
     budgetMs: Math.max(
       30_000,
@@ -274,9 +321,10 @@ export async function runSandboxTool(
       toolInput: input.toolInput,
     });
   }
+  // A planLoop version's plan is Core's; Core refuses it on any other.
   if (
     !isSokoBotCapability(capability) ||
-    isSokoBotSandboxCapability(capability)
+    (isSokoBotSandboxCapability(capability) && capability !== "update_plan")
   )
     throw badRequest("Unknown Sokosumi tool");
   return runTurnTool({
@@ -288,6 +336,27 @@ export async function runSandboxTool(
   });
 }
 
+/**
+ * The runner asks about the turn's plan (planLoop): with a draft answer, the
+ * done check; without one, the open steps for a nudge or the time-up report.
+ */
+export async function sandboxPlanNote(
+  claims: TurnTokenClaims,
+  input: { draft?: string },
+): Promise<string | null> {
+  await authorizeTurn(claims);
+  const { evaluateTurnDoneCheck, openStepsNote } = await import(
+    "@/lib/soko-bot/done-check"
+  );
+  return input.draft === undefined
+    ? openStepsNote(claims.turnId)
+    : evaluateTurnDoneCheck({
+        turnId: claims.turnId,
+        sessionId: claims.sessionId,
+        draft: input.draft,
+      });
+}
+
 const MAX_UPLOADS_PER_TURN = 20;
 const UPLOAD_RESERVED_EVENT = "sandbox.upload_reserved";
 
@@ -297,6 +366,7 @@ export async function sandboxFileSource(
   fileId: string,
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "workspace_import_file");
   const { sokoBotRuntimeService } = await import(
     "@/services/soko-bot-runtime.service"
   );
@@ -323,6 +393,7 @@ export async function grantSandboxUpload(
   },
 ) {
   const authorized = await authorizeTurn(claims);
+  requirePreprodSandboxTool(authorized, "upload_file");
   const { sokoBotRuntimeService, WORKSPACE_UPLOAD_GRANTED_EVENT } =
     await import("@/services/soko-bot-runtime.service");
   // The same gates upload_file has: refused after taint where it would be,
@@ -456,12 +527,20 @@ export async function recordSandboxActionResult(
     status?: "completed" | "failed";
     output?: string;
     sources?: string[];
+    truncated?: boolean;
   },
 ): Promise<void> {
   await authorizeTurn(claims);
   if (!isSokoBotSandboxCapability(input.name))
     throw forbidden("Not a sandbox tool");
   const failed = input.status === "failed";
+  const clippedOutput =
+    input.output === undefined
+      ? null
+      : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES);
+  const outputTruncated =
+    input.truncated === true ||
+    (input.output !== undefined && clippedOutput !== input.output);
   await prisma.sokoBotToolCall.updateMany({
     where: {
       turnId: claims.turnId,
@@ -477,11 +556,9 @@ export async function recordSandboxActionResult(
       // out the sources the answer's citations are checked against.
       result: jsonInput(
         sanitizePersistedValue({
-          output:
-            input.output === undefined
-              ? null
-              : truncateUtf8(input.output, SANDBOX_OUTPUT_MAX_BYTES),
+          output: clippedOutput,
           sources: input.sources ?? [],
+          ...(outputTruncated ? { truncated: true } : {}),
         }),
       ),
       // Redacted as Core's own tool errors are: a failed fetch can echo a URL
@@ -623,11 +700,16 @@ export async function proxySandboxModelCall(
     model,
     complexity: authorized.complexity,
   });
+  const openaiOptions = {
+    ...summary.openai,
+    ...effort.openai,
+    ...(version.parallelReads && model.startsWith("openai/")
+      ? { parallelToolCalls: true }
+      : {}),
+  };
   const reasoning = {
     ...summary,
-    ...(effort.openai
-      ? { openai: { ...summary.openai, ...effort.openai } }
-      : {}),
+    ...(Object.keys(openaiOptions).length > 0 ? { openai: openaiOptions } : {}),
   };
   payload.providerOptions = {
     // The runner may only ask for a reasoning summary and a well-formed
@@ -691,20 +773,23 @@ export async function proxySandboxModelCall(
   // partial tool calls must not reach the runner.
   const finish = parts.findLast((part) => part.type === "finish");
   if (!finish) throw badGateway("Model stream ended without finishing");
+  const toolCallCount = gatewayAgentToolCallCount(parts);
   const ranSearch =
     gatewayRanTool(parts, "web_search") ||
     gatewayRanTool(parts, "perplexity_search");
+  const searchOnlyStep = ranSearch && toolCallCount === 0;
   await log.append(
     runtimeEvent("step.completed", {
       // A search runs in its own model call; its spend shows as search.
-      modelId: ranSearch ? "web_search" : model,
+      modelId: searchOnlyStep ? "web_search" : model,
+      ...(searchOnlyStep ? {} : { toolCallCount }),
       inference: sokoBotInferenceEvidence(finish.providerMetadata),
       usage: gatewayCallUsage(finish),
     }),
   );
   await recordModelCall({
     turnId: claims.turnId,
-    role: ranSearch ? "search" : "agent",
+    role: searchOnlyStep ? "search" : "agent",
     requestedModel: model,
     providerMetadata: finish.providerMetadata,
     usage: gatewayCallUsage(finish),
@@ -763,6 +848,7 @@ export async function completeSandboxTurn(
   const log = logFor(claims);
   try {
     await finishTurn({
+      scope: authorized.scope,
       log,
       turnId: claims.turnId,
       text: input.text,

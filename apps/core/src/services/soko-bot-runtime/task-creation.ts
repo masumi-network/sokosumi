@@ -4,6 +4,7 @@ import {
   type SokoBotDecisionTarget,
   sokoBotCreateTaskInputSchema as taskCreateInputSchema,
 } from "@sokosumi/soko-bot";
+import { networkStamp } from "@/helpers/preprod-control";
 import { jsonInput } from "@/helpers/prisma-json";
 import {
   buildSokoBotReaderTaskWhere,
@@ -21,6 +22,7 @@ import {
   describeDecision,
   parseDecisionProposal,
 } from "@/lib/soko-bot/decision-proposal";
+import { deriveDelegationAuthority } from "@/lib/soko-bot/owner-authority";
 import { persistedToolResult } from "@/lib/soko-bot/persisted-value";
 import { claimTaskEventAction } from "@/services/soko-bot-event-action.service";
 import { createTaskForActor } from "@/services/task-domain.service";
@@ -94,14 +96,18 @@ export async function expireDecision(
 
 export async function createDecision(
   runtime: RuntimeOperations,
-  authorized: SokoBotActionContext,
+  authorized: AuthorizedSokoBotRuntime,
   toolName: SokoBotDecisionTarget,
   proposal: unknown,
   toolCallId: string,
 ) {
   const parsedProposal = parseDecisionProposal(toolName, proposal);
   const proposalJson = jsonInput(parsedProposal);
-  const reason = await describeDecision(toolName, parsedProposal);
+  const reason = await describeDecision(
+    authorized.scope,
+    toolName,
+    parsedProposal,
+  );
   return serializableTransaction(async (tx) => {
     await runtime.requireMutationAuthority(
       tx,
@@ -285,8 +291,29 @@ export async function createTask(
       status: task.status,
       assigneeId: task.assigneeId,
     };
+    const delegationAuthority =
+      input.followUp !== undefined || input.followUpAllows
+        ? await deriveDelegationAuthority(
+            {
+              id: authorized.turn.id,
+              sokoBotId: authorized.turn.sokoBotId,
+              workspaceId: authorized.turn.workspaceId,
+              versionId: authorized.turn.versionId,
+              source: authorized.turn.source,
+              parentTurnId: authorized.turn.parentTurnId ?? null,
+              askedByUserId: authorized.turn.askedByUserId ?? null,
+              requestedByUserId: authorized.turn.requestedByUserId,
+              actingUserId: authorized.turn.actingUserId,
+              chainDepth: authorized.turn.chainDepth,
+              botProjectId: authorized.turn.botProjectId ?? null,
+            },
+            { followUpAllows: input.followUpAllows },
+            tx,
+          )
+        : undefined;
     await tx.sokoBotDelegation.create({
       data: {
+        ...(await networkStamp(authorized.provenance, tx)),
         turnId: authorized.turn.id,
         toolCallId,
         kind: "TASK",
@@ -297,6 +324,9 @@ export async function createTask(
         ...(input.followUp !== undefined ? { followUp: input.followUp } : {}),
         ...(input.followUpAllows
           ? { followUpAllows: input.followUpAllows }
+          : {}),
+        ...(delegationAuthority
+          ? { authority: jsonInput(delegationAuthority) }
           : {}),
       },
     });

@@ -2,8 +2,11 @@ import { Rest } from "ably";
 
 import { getEnv } from "@/config/env";
 import { serviceUnavailable } from "@/helpers/error";
+import { evalAblyStandIn, evalAblyStandInOn } from "@/lib/evals/ably-stand-in";
 
-function createRest(key: string) {
+function createRest(key: string): Rest {
+  // A local eval run with the stand-in on never reaches the real Ably app.
+  if (evalAblyStandInOn()) return evalAblyStandIn();
   return new Rest({
     key,
     // Node defaults to msgpack. A JSON or padded REST body then throws

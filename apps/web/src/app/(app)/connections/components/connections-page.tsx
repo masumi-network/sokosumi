@@ -6,7 +6,6 @@ import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { getSession, listUserAccounts } from "@/lib/auth/auth.server";
 import { cn } from "@/lib/utils";
 
-import { OAuthAuthorizedClients } from "./authorized-clients";
 import { ConnectionsTabs } from "./connections-tabs";
 import { McpActiveKeyView } from "./mcp-active-key-view";
 import { SocialAccounts } from "./social-accounts";
@@ -59,7 +58,6 @@ export async function ConnectionsPage() {
                 {socialAccountsSection}
               </section>
               <ConnectionsTabs
-                connectedAppsContent={<OAuthAuthorizedClients />}
                 mcpContent={
                   <Suspense fallback={null}>
                     <McpActiveKeyView />

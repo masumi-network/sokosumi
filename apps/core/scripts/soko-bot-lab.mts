@@ -224,6 +224,7 @@ for (const versionId of versionIds) {
           await resetLabState(owner);
           for (const schedule of scenario.setup.schedules ?? [])
             await createSokoBotSchedule({
+              network: "mainnet",
               userId: owner.bot.userId,
               workspaceId: owner.workspaceId,
               timezone: "Europe/Berlin",

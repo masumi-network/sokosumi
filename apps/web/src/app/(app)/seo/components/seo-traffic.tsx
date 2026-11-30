@@ -5,6 +5,7 @@ import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -110,14 +111,23 @@ function SeoTrafficContent({
     (live.totals !== null ||
       live.pages.length > 0 ||
       Boolean(live.daily?.length));
+  // The first read of a selection: nothing of it is in view yet, so its report is loading, not missing.
+  const loading =
+    canChooseScope && !tooMany && !live && !retry && (pending || available);
   // Nothing measured yet: one card says what to connect. A second empty card would ask for the same account.
   const hasSaved = Boolean(
     model.data.metrics.length ||
       model.data.searchQueries ||
       model.data.landingEngagementChange ||
       model.data.searchBreakdown ||
-      model.data.landingPages,
+      model.data.landingPages ||
+      model.data.aiAssistantPages,
   );
+  const waitingForConnection =
+    !hasSaved &&
+    !canChooseScope &&
+    pending &&
+    model.data.availableActions.canSyncMetrics;
   const saved = (
     <>
       <SeoMeasurements model={model} />
@@ -138,7 +148,14 @@ function SeoTrafficContent({
             onApply={applyPages}
           />
           {hasReport ? (
-            <SeoSiteTrafficReportView key={scope + live.site} report={live} />
+            <SeoSiteTrafficReportView
+              key={scope + live.site}
+              report={live}
+              model={model}
+              brandLoading={query.isPlaceholderData}
+            />
+          ) : loading ? (
+            <SeoSiteTrafficSkeleton />
           ) : live ? (
             <p role="status" className="text-muted-foreground text-sm">
               {t("siteTraffic.noRows")}
@@ -154,15 +171,12 @@ function SeoTrafficContent({
             <p role="status">
               {tooMany
                 ? t("selectPagesLimit", { count: SEO_MAX_PAGES })
-                : t(
-                    pending || available
-                      ? "siteTraffic.loading"
-                      : "siteTraffic.unavailable",
-                  )}
+                : t("siteTraffic.unavailable")}
             </p>
           )}
         </>
       )}
+      {/* While the first read runs, the setup card would ask for what is already on its way. */}
       {hasSaved ? (
         <details className="space-y-3" open={canChooseScope ? undefined : true}>
           <SeoFoldSummary
@@ -172,9 +186,38 @@ function SeoTrafficContent({
           </SeoFoldSummary>
           {saved}
         </details>
-      ) : hasReport ? null : (
+      ) : waitingForConnection ? (
+        <SeoSiteTrafficSkeleton />
+      ) : hasReport || loading ? null : (
         saved
       )}
+    </div>
+  );
+}
+
+/** The report's shape while its first read runs: the two sections of the report, as bones. The Skeleton pulse
+ * stops under reduced motion; the status text is for a screen reader. */
+function SeoSiteTrafficSkeleton() {
+  const t = useTranslations("App.Seo");
+  return (
+    <div
+      role="status"
+      data-testid="seo-site-traffic-loading"
+      className="space-y-5"
+    >
+      <p className="sr-only">{t("siteTraffic.loading")}</p>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-40" />
+        <Skeleton className="h-48 w-full rounded-lg" />
+      </div>
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-28" />
+        <div className="space-y-2">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <Skeleton key={row} className="h-8 w-full" />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -203,9 +246,11 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
   const source = model.data.searchQueries;
   const rows = source ? topPages(source.rows) : [];
   const keyEvents = seoKeyEvents(model.data.landingPages);
-  const keyEventsLabel = keyEvents?.label ?? "traffic.keyEvents";
   // One page's totals are on the Performance card; its listed-query sums would only disagree with them.
   if (!source || rows.length < MIN_PAGES_FOR_SELECTIONS) return null;
+  const keyEventsText = (
+    value: ReturnType<NonNullable<typeof keyEvents>["cell"]>,
+  ) => (typeof value === "number" ? format.number(value) : t(value));
   const rate = (value: number | null, percent = false) =>
     value === null
       ? t("none")
@@ -234,7 +279,7 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
           {keyEvents ? (
             <>
               {" · "}
-              {t(keyEventsLabel)} <SeoPeriod {...keyEvents.period} />
+              {t("traffic.keyEvents")} <SeoPeriod {...keyEvents.period} />
             </>
           ) : null}
           {keyEvents?.none ? ` · ${t("traffic.noKeyEvents")}` : null}
@@ -261,7 +306,7 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
               </TableHead>
               {keyEvents ? (
                 <TableHead className="text-right">
-                  {t(keyEventsLabel)}
+                  {t("traffic.keyEvents")}
                 </TableHead>
               ) : null}
               <TableHead>{t("pages.topQuery")}</TableHead>
@@ -306,11 +351,9 @@ export function SeoTopPages({ model }: { model: SeoWorkspaceModel }) {
                 {keyEvents ? (
                   <TableCell
                     className="text-right tabular-nums"
-                    data-label={t(keyEventsLabel)}
+                    data-label={t("traffic.keyEvents")}
                   >
-                    {keyEvents.skipped.has(row.pageUrl)
-                      ? t("traffic.keyEventsNotRead")
-                      : rate(keyEvents.byPage.get(row.pageUrl) ?? null)}
+                    {keyEventsText(keyEvents.cell(row.pageUrl))}
                   </TableCell>
                 ) : null}
                 <TableCell

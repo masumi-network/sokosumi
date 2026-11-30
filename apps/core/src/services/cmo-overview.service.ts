@@ -6,7 +6,9 @@ import {
 import { waitUntil } from "@vercel/functions";
 import { getWebAppBaseUrl } from "@/config/env";
 import { socialProviderWorkspace } from "@/config/social-providers";
-import { buildCreditsPayload } from "@/helpers/subscription";
+import { cmoReportForOwner } from "@/helpers/cmo-report-card";
+import { buildCreditsPayload } from "@/lib/credits/funding";
+import { createNetworkScope } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
 import { recordCoreWarning, runAsBackgroundWork } from "@/lib/evlog";
 import type { CmoBrandMedia } from "@/schemas/cmo.schema";
@@ -57,7 +59,10 @@ import {
   type CmoUpdateRecord,
   listCmoReports,
 } from "@/services/cmo-reports.service";
-import { cmoStrategyShortfall } from "@/services/cmo-strategy.service";
+import {
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
+} from "@/services/cmo-strategy.service";
 import { type CmoUpgrade, cmoUpgradeFor } from "@/services/cmo-upgrade.service";
 import { contactListNameKey } from "@/services/contact-lists.service";
 import {
@@ -167,6 +172,12 @@ export interface CmoOverview {
   strategy: MarketingStrategyPlan | null;
   /** A draft short of the volume it promises: Core refuses to approve it. */
   strategyShort: { planned: number; promised: number } | null;
+  /**
+   * Whether the newest unapproved strategy draft still has remaining calendar
+   * writing work (missing weeks, shortfalls, funnel-promised videos, or fewer
+   * than the minimum example posts).
+   */
+  strategyCalendarIncomplete?: boolean;
   /**
    * The approved version's plan as Cuso carries it out, with the pieces he
    * made. Differs from `strategy` while a change waits for approval.
@@ -356,7 +367,7 @@ export async function getCmoOverview(
         organizationId: payer.organizationId,
         referenceId: payer.referenceId,
         projectId: cuso.projectId,
-        tx: prisma,
+        scope: createNetworkScope("mainnet"),
       }),
       mayApproveMarketingStrategy(
         userId,
@@ -506,12 +517,15 @@ export async function getCmoOverview(
     strategyShort: newest?.approvedAt
       ? null
       : cmoStrategyShortfall(bot.versionId, newest?.plan),
+    strategyCalendarIncomplete: newest?.approvedAt
+      ? false
+      : cmoStrategyCalendarIncomplete(bot.versionId, newest?.plan),
     approvedStrategy: approved ? running : null,
     strategyVersions,
     hiredAt,
     botStatus: bot.status,
     updates: updates.map((update) => ({
-      ...update,
+      ...cmoReportForOwner(update),
       posts: attachments.get(update.id)?.posts ?? [],
       media: attachments.get(update.id)?.media ?? [],
     })),

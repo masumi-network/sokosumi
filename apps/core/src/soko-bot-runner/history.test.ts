@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import type { ModelMessage, ToolResultPart } from "ai";
 import { describe, expect, it } from "vitest";
 import { compactHistory } from "./history";
 
@@ -53,6 +53,112 @@ describe("compactHistory", () => {
     expect(JSON.stringify(compacted).length).toBeLessThan(
       JSON.stringify(messages).length,
     );
+  });
+
+  it("keeps the latest plan whole on a planLoop turn, and only the latest", () => {
+    const big = "x".repeat(5_000);
+    const plan = (id: string): ModelMessage[] =>
+      toolRound(id, big).map((message) =>
+        message.role === "tool"
+          ? {
+              ...message,
+              content: message.content.map((part) => ({
+                ...part,
+                toolName: "update_plan",
+              })),
+            }
+          : message,
+      );
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Do the three things" },
+      ...plan("p1"),
+      ...plan("p2"),
+      ...Array.from({ length: 8 }, (_, i) => toolRound(`c${i}`, big)).flat(),
+    ];
+    const kept = (compacted: ModelMessage[] | null) =>
+      compacted?.flatMap((message) =>
+        message.role === "tool"
+          ? message.content.flatMap((part) =>
+              part.type === "tool-result" &&
+              part.toolName === "update_plan" &&
+              part.output.type === "json"
+                ? [part.toolCallId]
+                : [],
+            )
+          : [],
+      );
+    expect(
+      kept(compactHistory(messages, 20_000, { keepLatestPlan: true })),
+    ).toEqual(["p2"]);
+    expect(kept(compactHistory(messages, 20_000))).toEqual([]);
+  });
+
+  it("keeps the accepted plan whole after a refused one, and nothing beside it", () => {
+    const big = "x".repeat(5_000);
+    const result = (
+      id: string,
+      toolName: string,
+      output: ToolResultPart["output"],
+    ): ToolResultPart => ({
+      type: "tool-result",
+      toolCallId: id,
+      toolName,
+      output,
+    });
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Do the three things" },
+      {
+        role: "tool",
+        content: [
+          result("plan-ok", "update_plan", {
+            type: "json",
+            value: { plan: big },
+          }),
+          result("read", "search_inbox", {
+            type: "json",
+            value: { messages: big },
+          }),
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          result("plan-refused", "update_plan", {
+            type: "error-text",
+            value: `The plan is at revision 2 ${big}`,
+          }),
+        ],
+      },
+      ...Array.from({ length: 8 }, (_, i) => toolRound(`c${i}`, big)).flat(),
+    ];
+    const compacted = compactHistory(messages, 20_000, {
+      keepLatestPlan: true,
+    });
+    const outputs = Object.fromEntries(
+      (compacted ?? []).flatMap((message) =>
+        message.role === "tool"
+          ? message.content.flatMap((part) =>
+              part.type === "tool-result"
+                ? [[part.toolCallId, part.output.type]]
+                : [],
+            )
+          : [],
+      ),
+    );
+    expect(outputs["plan-ok"]).toBe("json");
+    expect(outputs.read).toBe("text");
+    // Shortened, the refusal is still an error, so compacting again keeps
+    // the accepted plan, not the refusal, as the plan.
+    expect(outputs["plan-refused"]).toBe("error-text");
+    const again = compactHistory(compacted ?? [], 20_000, {
+      keepLatestPlan: true,
+    });
+    const kept = (again ?? compacted ?? [])
+      .flatMap((message) => (message.role === "tool" ? message.content : []))
+      .find(
+        (part) => part.type === "tool-result" && part.toolCallId === "plan-ok",
+      );
+    expect(kept?.type === "tool-result" && kept.output.type).toBe("json");
   });
 
   it("counts only what the turn added after its first message", () => {
@@ -151,6 +257,61 @@ describe("compactHistory", () => {
     ).toEqual(["tool-call"]);
     expect(JSON.stringify(first).length).toBeLessThan(1_000);
     expect(compacted.at(-2)).toEqual(messages.at(-2));
+  });
+
+  it("shortens old find_tool schema payloads while keeping wrapped read_skill results whole", () => {
+    const schema = "s".repeat(5_000);
+    const skill = `# Skill\n${"rule ".repeat(2_000)}END`;
+    const messages: ModelMessage[] = [
+      { role: "user", content: "Do work." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "f1",
+            toolName: "find_tool",
+            input: { names: ["save_brand_brain"] },
+          },
+          {
+            type: "tool-call",
+            toolCallId: "s1",
+            toolName: "call_tool",
+            input: { name: "read_skill", input: { skill: "cmo-strategy-v22" } },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "f1",
+            toolName: "find_tool",
+            output: { type: "json", value: { matches: [{ schema }] } },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "s1",
+            toolName: "call_tool",
+            output: { type: "json", value: { content: skill } },
+          },
+        ],
+      },
+      ...Array.from({ length: 16 }, (_, i) =>
+        toolRound(`c${i}`, "x".repeat(5_000)),
+      ).flat(),
+    ];
+    const compacted = compactHistory(messages, 20_000);
+    const toolMsg = compacted?.[2];
+    expect(toolMsg?.role).toBe("tool");
+    if (toolMsg?.role === "tool") {
+      expect(
+        toolMsg.content[0]?.type === "tool-result" &&
+          toolMsg.content[0].output.type,
+      ).toBe("text");
+      expect(JSON.stringify(toolMsg.content[1])).toContain("END");
+    }
   });
 
   it("keeps the shortened prefix identical while the next few steps add messages", () => {

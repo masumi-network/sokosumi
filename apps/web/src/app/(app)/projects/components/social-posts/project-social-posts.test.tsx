@@ -2942,9 +2942,11 @@ describe("ProjectSocialPosts", () => {
         expect.objectContaining({
           postId: draft.id,
           socialConnectionId: "connection-1",
-          text: draft.text,
         }),
       ),
+    );
+    expect(updateProjectSocialPost).toHaveBeenCalledWith(
+      expect.not.objectContaining({ text: expect.anything() }),
     );
   });
 
@@ -3062,10 +3064,12 @@ describe("ProjectSocialPosts", () => {
         expect.objectContaining({
           postId: failed.id,
           socialConnectionId: "connection-1",
-          text: failed.text,
           revision: 5,
         }),
       ),
+    );
+    expect(updateProjectSocialPost).toHaveBeenCalledWith(
+      expect.not.objectContaining({ text: expect.anything() }),
     );
     expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
     expect(publishProjectSocialPost).not.toHaveBeenCalled();
@@ -5854,7 +5858,6 @@ describe("ProjectSocialPosts", () => {
         text: "Edited",
         firstComment: "",
         media: [],
-        socialConnectionId: "connection-1",
         revision: 4,
       });
     });
@@ -6471,10 +6474,13 @@ describe("ProjectSocialPosts", () => {
     );
     expect(updateProjectSocialPost).toHaveBeenCalledWith(
       expect.objectContaining({
-        socialConnectionId: connection.id,
+        text: "Fixed copy",
         revision: 5,
       }),
     );
+    expect(
+      vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0],
+    ).not.toHaveProperty("socialConnectionId");
     expect(scheduleProjectSocialPost).not.toHaveBeenCalled();
     expect(publishProjectSocialPost).not.toHaveBeenCalled();
     expect(getTab("Needs attention")).toHaveAttribute("aria-selected", "true");
@@ -9105,6 +9111,7 @@ describe("ProjectSocialPosts", () => {
       const post = buildThread({
         status,
         scheduledAt: status === "SCHEDULED" ? IN_AN_HOUR : null,
+        socialConnection: status === "SCHEDULED" ? buildConnection() : null,
       });
       render(
         <ProjectSocialPosts
@@ -9963,5 +9970,597 @@ describe("ProjectSocialPosts", () => {
         reason,
       ),
     ).toBeVisible();
+  });
+
+  it("omits unchanged caption text on comment-only draft saves while sending intentional verbatim caption edits", async () => {
+    const user = userEvent.setup();
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const briefPlaceholder =
+      "Highlight Starter at $29/mo with zero setup fees.";
+    const draft = buildPost({
+      id: "post-li-planned",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: briefPlaceholder,
+      firstComment: "",
+      socialConnection: linkedIn,
+      revision: 2,
+      canEdit: true,
+    });
+    vi.mocked(updateProjectSocialPost)
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...draft,
+          firstComment: "Read the breakdown in comments.",
+          revision: 3,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          ...draft,
+          firstComment: "Read the breakdown in comments.",
+          revision: 4,
+        },
+      });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // 1. Comment-only save omits unchanged `text` so Core keeps placeholder status intact.
+    await openTab(user, "Drafts");
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog1 = screen.getByRole("dialog");
+    fireEvent.change(within(dialog1).getByLabelText("First comment"), {
+      target: { value: "Read the breakdown in comments." },
+    });
+    await user.click(
+      within(dialog1).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const firstPayload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(firstPayload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: draft.id,
+      firstComment: "Read the breakdown in comments.",
+      revision: 2,
+    });
+    expect(firstPayload).not.toHaveProperty("text");
+
+    // 2. Intentional caption edit returning to the exact verbatim text sends `text`.
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog2 = screen.getByRole("dialog");
+    const textarea = within(dialog2).getByLabelText("Text");
+    fireEvent.change(textarea, {
+      target: { value: `${briefPlaceholder} ` },
+    });
+    fireEvent.change(textarea, {
+      target: { value: briefPlaceholder },
+    });
+    await user.click(
+      within(dialog2).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(2),
+    );
+    expect(vi.mocked(updateProjectSocialPost).mock.calls[1]?.[0]).toMatchObject(
+      {
+        projectId: PROJECT_ID,
+        postId: draft.id,
+        text: briefPlaceholder,
+        firstComment: "Read the breakdown in comments.",
+        revision: 3,
+      },
+    );
+  });
+
+  it("omits untouched caption text when reordering carousel images in the composer", async () => {
+    const user = userEvent.setup();
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const slideOne = {
+      pathname: drivePickerFile.pathname,
+      fileUrl: drivePickerFile.fileUrl,
+      name: drivePickerFile.name,
+      size: drivePickerFile.size,
+      mimeType: "image/png",
+      kind: "image" as const,
+    };
+    const slideTwo = {
+      pathname: "drive/users/user-1/slide-2.png",
+      fileUrl: "https://store.public.blob.vercel-storage.com/slide-2.png",
+      name: "slide-2.png",
+      size: 2048,
+      mimeType: "image/png",
+      kind: "image" as const,
+    };
+    const draft = buildPost({
+      id: "post-li-carousel",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: "Untouched carousel planning placeholder.",
+      media: [slideOne, slideTwo],
+      revision: 4,
+      socialConnection: linkedIn,
+      canEdit: true,
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: { ...draft, media: [slideTwo, slideOne], revision: 5 },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn]}
+        posts={[draft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, draft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: `Remove ${drivePickerFile.name}`,
+      }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Add from Drive" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: `pick ${drivePickerFile.name}` }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: draft.id,
+      media: [slideTwo, slideOne],
+      revision: 4,
+    });
+    expect(payload).not.toHaveProperty("text");
+  });
+
+  it("keeps Save draft enabled when moving an untouched 141-Han LinkedIn placeholder to Basic X, but blocks authored text over the X limit", async () => {
+    const user = userEvent.setup();
+    const han141 = "汉".repeat(141);
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const placeholderDraft = buildPost({
+      id: "post-li-han-placeholder",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-placeholder",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    const authoredDraft = buildPost({
+      id: "post-li-han-authored",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-authored",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+        textAuthored: true,
+      },
+    });
+    const touchedDraft = buildPost({
+      id: "post-li-han-touched",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 1,
+      socialConnection: linkedIn,
+      canEdit: true,
+      planning: {
+        id: "entry-han-touched",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...placeholderDraft,
+        provider: "x",
+        text: "汉".repeat(140),
+        socialConnection: basicX,
+        revision: 2,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[linkedIn, basicX]}
+        posts={[placeholderDraft, authoredDraft, touchedDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // 1. Untouched LinkedIn placeholder moved to Basic X keeps Save draft enabled, shows 140 Han + 280 / 280 in editor/counter/preview, and omits `text`.
+    await openRowMenu(user, placeholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog1 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog1).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    const han140 = "汉".repeat(140);
+    expect(within(dialog1).getByLabelText("Text")).toHaveValue(han140);
+    expect(
+      within(dialog1).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("280 / 280");
+    expect(
+      within(dialog1).queryByText("Text length is over the limit."),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog1).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han140);
+    const saveButton1 = within(dialog1).getByRole("button", {
+      name: "Save draft",
+    });
+    expect(saveButton1).toBeEnabled();
+    await user.click(saveButton1);
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: placeholderDraft.id,
+      socialConnectionId: basicX.id,
+      revision: 1,
+    });
+    expect(payload).not.toHaveProperty("text");
+
+    // 2. Authored 141-Han LinkedIn copy moved to Basic X keeps the strict Basic X limit.
+    await openRowMenu(user, authoredDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog2 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog2).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    expect(
+      within(dialog2).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+    await user.click(within(dialog2).getByRole("button", { name: "Cancel" }));
+    await user
+      .click(screen.getByRole("button", { name: "Discard" }))
+      .catch(() => undefined);
+
+    // 3. Touching the placeholder caption re-enforces the strict Basic X limit.
+    await openRowMenu(user, touchedDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog3 = screen.getByRole("dialog");
+    await user.click(
+      within(dialog3).getByRole("button", { name: "X @sokosumi_x" }),
+    );
+    expect(
+      within(dialog3).getByRole("button", { name: "Save draft" }),
+    ).toBeEnabled();
+    const textarea3 = within(dialog3).getByLabelText("Text");
+    fireEvent.change(textarea3, { target: { value: `${han141} ` } });
+    fireEvent.change(textarea3, { target: { value: han141 } });
+    expect(
+      within(dialog3).getByRole("button", { name: "Save draft" }),
+    ).toBeDisabled();
+  });
+
+  it("shows the full destination placeholder in editor, counter, and preview when switching an unwritten Basic X draft to LinkedIn", async () => {
+    const user = userEvent.setup();
+    const han140 = "汉".repeat(140);
+    const han141 = `${han140}尾`;
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const xPlaceholderDraft = buildPost({
+      id: "post-x-han-placeholder",
+      provider: "x",
+      status: "DRAFT",
+      text: han140,
+      revision: 1,
+      socialConnection: basicX,
+      canEdit: true,
+      planning: {
+        id: "entry-x-han-placeholder",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...xPlaceholderDraft,
+        provider: "linkedin",
+        text: han141,
+        socialConnection: linkedIn,
+        revision: 2,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX, linkedIn]}
+        posts={[xPlaceholderDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    // Edit dialog: switching X -> LinkedIn shows the full 141-char LinkedIn placeholder
+    // in textarea, counter, and preview (including the trailing suffix) while omitting `text`.
+    await openRowMenu(user, xPlaceholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const editDialog = screen.getByRole("dialog");
+    expect(within(editDialog).getByLabelText("Text")).toHaveValue(han140);
+    await user.click(
+      within(editDialog).getByRole("button", { name: "LinkedIn Sokosumi" }),
+    );
+    expect(within(editDialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(editDialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+    expect(
+      within(editDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han141);
+
+    await user.click(
+      within(editDialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: xPlaceholderDraft.id,
+      socialConnectionId: linkedIn.id,
+      revision: 1,
+    });
+    expect(payload).not.toHaveProperty("text");
+  });
+
+  it("shows the full destination placeholder in schedule-only preview when switching an unwritten Basic X draft to LinkedIn", async () => {
+    const user = userEvent.setup();
+    const han140 = "汉".repeat(140);
+    const han141 = `${han140}尾`;
+    const linkedIn = buildConnection({
+      id: "connection-li",
+      provider: "linkedin",
+      externalHandle: "sokosumi",
+      displayName: "Sokosumi",
+    });
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const xPlaceholderDraft = buildPost({
+      id: "post-x-han-sched-only",
+      provider: "x",
+      status: "DRAFT",
+      text: han140,
+      revision: 1,
+      socialConnection: basicX,
+      canEdit: true,
+      planning: {
+        id: "entry-x-han-sched-only",
+        title: "Launch note",
+        format: "post",
+        brief: han141,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX, linkedIn]}
+        posts={[xPlaceholderDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, xPlaceholderDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Schedule" }));
+    const scheduleDialog = screen.getByRole("dialog");
+    expect(
+      within(scheduleDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han140);
+    await user.click(
+      within(scheduleDialog).getByRole("button", {
+        name: "LinkedIn Sokosumi",
+      }),
+    );
+    expect(
+      within(scheduleDialog).getByRole("complementary", { name: "Preview" }),
+    ).toHaveTextContent(han141);
+  });
+
+  it("omits unchanged socialConnectionId when saving an accountless LinkedIn draft", async () => {
+    const user = userEvent.setup();
+    const han141 = `${"汉".repeat(140)}尾`;
+    const accountlessLinkedInDraft = buildPost({
+      id: "post-li-accountless",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 2,
+      socialConnection: null,
+      canEdit: true,
+      planning: {
+        id: "entry-li-accountless",
+        title: "Accountless LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...accountlessLinkedInDraft,
+        revision: 3,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[]}
+        posts={[accountlessLinkedInDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, accountlessLinkedInDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: accountlessLinkedInDraft.id,
+      revision: 2,
+    });
+    expect(payload).not.toHaveProperty("socialConnectionId");
+    expect(payload).not.toHaveProperty("text");
+  });
+
+  it("keeps an unassigned LinkedIn draft unassigned during a comment-only edit even when X is connected", async () => {
+    const user = userEvent.setup();
+    const han141 = `${"汉".repeat(140)}尾`;
+    const basicX = buildConnection({
+      id: "connection-x-basic",
+      provider: "x",
+      externalHandle: "sokosumi_x",
+      subscriptionType: "None",
+    });
+    const unassignedLinkedInDraft = buildPost({
+      id: "post-li-unassigned-with-x",
+      provider: "linkedin",
+      status: "DRAFT",
+      text: han141,
+      revision: 3,
+      socialConnection: null,
+      canEdit: true,
+      planning: {
+        id: "entry-li-unassigned-with-x",
+        title: "Unassigned LinkedIn",
+        format: "post",
+        brief: han141,
+      },
+    });
+    vi.mocked(updateProjectSocialPost).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...unassignedLinkedInDraft,
+        firstComment: "Link in comments.",
+        revision: 4,
+      },
+    });
+
+    render(
+      <ProjectSocialPosts
+        connections={[basicX]}
+        posts={[unassignedLinkedInDraft]}
+        projectId={PROJECT_ID}
+      />,
+    );
+
+    await openRowMenu(user, unassignedLinkedInDraft.id);
+    await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "X @sokosumi_x" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).getByLabelText("Text")).toHaveValue(han141);
+    expect(
+      within(dialog).getByTestId("social-post-character-count"),
+    ).toHaveTextContent("141 / 3000");
+
+    fireEvent.change(within(dialog).getByLabelText("First comment"), {
+      target: { value: "Link in comments." },
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save draft" }),
+    );
+    await waitFor(() =>
+      expect(updateProjectSocialPost).toHaveBeenCalledTimes(1),
+    );
+    const payload = vi.mocked(updateProjectSocialPost).mock.calls[0]?.[0];
+    expect(payload).toMatchObject({
+      projectId: PROJECT_ID,
+      postId: unassignedLinkedInDraft.id,
+      firstComment: "Link in comments.",
+      revision: 3,
+    });
+    expect(payload).not.toHaveProperty("socialConnectionId");
+    expect(payload).not.toHaveProperty("text");
   });
 });

@@ -1,12 +1,8 @@
 import { z } from "@hono/zod-openapi";
 import { badRequest } from "@/helpers/error";
 import {
-  seoConversionSchema,
   seoDeviceSchema,
-  seoEditorialKeywordSchema,
-  seoIdeaRankSchema,
   seoModuleCoverageSchema,
-  seoSeveritySchema,
   seoUrlSchema,
 } from "@/schemas/project-seo.schema";
 import {
@@ -22,9 +18,11 @@ import {
   seoResearchCoverage,
   storedSeoChecklist,
 } from "@/schemas/seo-audit-coverage.schema";
-import { seoAuditFinalUrls } from "@/schemas/seo-page.schema";
 import { seoPageSpeed } from "@/schemas/seo-page-speed.schema";
+import { seoSiteCrawlSchema } from "@/schemas/seo-site-crawl.schema";
+import { storedSiteSpeed } from "@/schemas/seo-site-speed.schema";
 import * as seoDecisions from "./project-seo-decisions";
+import { legacySeoReportSchema } from "./project-seo-legacy-report";
 import { assertValidPartialSeoActions } from "./project-seo-partial-actions";
 import {
   finiteReportNumber as numberAt,
@@ -34,11 +32,17 @@ import {
   skippedPages,
 } from "./project-seo-public-report";
 import {
-  difficulty,
-  estimate,
-  FEATURE_CHARS,
+  ESTIMATE_KEYS,
   legacyReportKeywords,
 } from "./project-seo-report-keywords";
+import {
+  action,
+  competitor,
+  finding,
+  keyword,
+  observedAt,
+  text,
+} from "./project-seo-report-rows";
 import { seoReportPageScope } from "./project-seo-report-scope";
 import {
   focusedSerpFields,
@@ -59,8 +63,9 @@ import {
   seoArticleDates,
   seoTopicLaunch,
 } from "./seo-content-history";
+import { parseCrawlNextArtifact } from "./seo-crawl-next-report";
 import { readPageMarketEvidence } from "./seo-page-market-evidence";
-import { readPageSpeed } from "./seo-page-speed";
+import { readableStoredPageSpeed, readPageSpeed } from "./seo-page-speed";
 import { publicSitemapList, workerSitemaps } from "./seo-public-sitemaps";
 import {
   readReviewSources,
@@ -70,60 +75,13 @@ import {
   pageResearchCoverage,
   siteResearchCoverage,
 } from "./seo-research-coverage";
+import { readSiteCrawl } from "./seo-site-crawl";
+import { readableStoredSiteSpeed, readSiteSpeed } from "./seo-site-speed";
 
-const text = z.string().max(20_000);
-const nullableNumber = z.number().finite().nullable();
-const observedAt = z.string().datetime();
-const source = z.object({ sourceRef: text, observedAt });
-const finding = source.extend({
-  id: text,
-  pageUrl: seoUrlSchema,
-  device: seoDeviceSchema.nullable(),
-  rowId: text,
-  title: text,
-  severity: seoSeveritySchema,
-  evidence: z.array(text).max(100),
-});
-const keyword = source.extend({
-  keyword: text,
-  pageUrl: seoUrlSchema,
-  device: seoDeviceSchema.nullable(),
-  position: nullableNumber,
-  positionStatus: z.enum(["ranked", "not_in_range", "unavailable"]),
-  checkedResults: z.number().int().nullable(),
-  volume: nullableNumber.optional(),
-  difficulty,
-  intent: text.nullable().optional(),
-  editorial: seoEditorialKeywordSchema.optional(),
-  ideaRank: seoIdeaRankSchema,
-  conversion: seoConversionSchema.nullable().optional(),
-  feature: z.string().max(FEATURE_CHARS).nullable().optional(),
-  source: text.optional(),
-});
-const competitor = source.extend({
-  pageUrl: seoUrlSchema,
-  scopePageUrls: z.array(seoUrlSchema).max(10).optional(),
-  role: z.enum(["page", "competitor"]),
-  backlinks: nullableNumber,
-  referringDomains: nullableNumber,
-  rank: nullableNumber.optional(),
-  source: text.optional(),
-});
-const action = z.object({
-  id: text,
-  pageUrl: seoUrlSchema,
-  findingIds: z.array(text),
-  title: text,
-  why: text,
-  effort: z.enum(["low", "medium", "high"]),
-  expectedEffect: text,
-  edit: z
-    .object({ target: text, before: text.nullable(), after: text })
-    .nullable(),
-});
 const publicSeoPayload = z.object({
   version: z.literal(1),
   kind: z.string().max(100),
+  lightAudit: z.literal(true).optional(),
   requestId: z.string().uuid().nullable(),
   pageUrls: z.array(seoUrlSchema).min(1).max(10),
   observedAt,
@@ -133,7 +91,14 @@ const publicSeoPayload = z.object({
   researchCoverage: z.array(seoResearchCoverage).max(11).optional(),
   pageMarketEvidence: seoPageMarketEvidence.optional(),
   publicSitemaps: publicSitemapList.optional().catch(undefined),
-  pageSpeed: seoPageSpeed.optional(),
+  pageSpeed: z.preprocess(readableStoredPageSpeed, seoPageSpeed.optional()),
+  /** A site audit's speed table. A stored row Core cannot read is dropped and counted; an unreadable table goes, not the audit. */
+  siteSpeed: z.preprocess(
+    readableStoredSiteSpeed,
+    storedSiteSpeed.optional().catch(undefined),
+  ),
+  /** A site audit's crawl of the rest of the site. Older rows and focused checks have none. */
+  siteCrawl: seoSiteCrawlSchema.optional().catch(undefined),
   checks: storedSeoChecklist,
   keywords: z.array(keyword).max(5000),
   competitors: z.array(competitor).max(1000),
@@ -170,6 +135,7 @@ export const publicSeoPayloadSchema = publicSeoPayload.transform(
 export type PublicSeoPayload = z.infer<typeof publicSeoPayloadSchema>;
 
 const frozenRequest = z.object({
+  lightAudit: z.literal(true).optional(),
   pageUrls: z.array(seoUrlSchema).min(1),
   autoPages: z.number().int().min(1).optional(),
   countryCode: text,
@@ -197,6 +163,7 @@ export function assertSeoArtifactMatchesRequest(
   const request = parsed.data;
   if (
     payload.kind !== expected.kind ||
+    payload.lightAudit !== request.lightAudit ||
     payload.countryCode !== request.countryCode ||
     payload.languageCode !== request.languageCode
   )
@@ -274,6 +241,7 @@ const partial = z
     schema: z.literal("sokosumi.seo-result/1"),
     requestId: z.string().uuid(),
     kind: z.enum(["page_check", "rankings", "links", "audit_lite"]),
+    lightAudit: z.literal(true).optional(),
     scope: z.object({
       pageUrls: z.array(seoUrlSchema).min(1).max(10),
       keywords: z.array(text).max(50),
@@ -292,15 +260,24 @@ const partial = z
             device: seoDeviceSchema,
             result: z.enum(["pass", "fired", "blocked", "not_checked"]),
           })
-          .passthrough(),
+          .passthrough()
+          // Only a full audit's row can close an action: a focused row keeps no rule key, page-only mark or final address.
+          .transform(
+            ({
+              ruleKey: _r,
+              pageOnly: _p,
+              finalUrl: _f,
+              outsideSiteMarket: _m,
+              ...row
+            }) => row,
+          ),
       )
       .max(10000),
     // A focused result carries no estimate: only a page Report does. One sent all the same is not read.
     keywords: z
       .array(
         keyword.omit({
-          conversion: true,
-          feature: true,
+          ...ESTIMATE_KEYS,
           editorial: true,
           ideaRank: true,
         }),
@@ -318,167 +295,13 @@ const partial = z
     gaps: z.array(z.object({ reason: text }).passthrough()).max(500),
   })
   .passthrough();
-// Two seasonal reviewers can each propose five searches. History can supply three further terms.
-const MAX_SEASONAL_IDEAS = 13;
-const legacy = z.object({
-  seasonalReview: z
-    .object({ insights: z.array(z.unknown()).max(MAX_SEASONAL_IDEAS) })
-    .optional()
-    .catch(undefined),
-  request: z.object({ url: seoUrlSchema }),
-  snapshotId: text,
-  rulebookVersion: text,
-  header: z.object({
-    capturedAt: observedAt,
-    finalUrl: seoAuditFinalUrls,
-    market: z.object({ country: text, language: text }).nullable(),
-    focusKeywords: z
-      .array(
-        z.object({
-          keyword: text,
-          volume: nullableNumber,
-          intent: text.nullable(),
-          position: z.object({
-            mobile: nullableNumber,
-            desktop: nullableNumber,
-          }),
-          positionNote: z.object({
-            mobile: text.nullable(),
-            desktop: text.nullable(),
-          }),
-          ...estimate,
-        }),
-      )
-      .max(500),
-  }),
-  findings: z
-    .array(
-      z.object({
-        id: text,
-        row: text,
-        name: text,
-        level: seoSeveritySchema,
-        devices: z.array(seoDeviceSchema),
-        evidence: z.array(text),
-      }),
-    )
-    .max(5000),
-  actions: z
-    .array(
-      z.object({
-        n: z.number().int(),
-        title: text,
-        why: text,
-        effort: z.enum(["low", "medium", "high"]),
-        whatToExpect: text,
-        findings: z.array(text),
-        edit: z
-          .object({ target: text, before: text.optional(), after: text })
-          .optional(),
-      }),
-    )
-    .max(100),
-  rankingData: z
-    .object({
-      competitors: z.array(
-        z
-          .object({
-            url: seoUrlSchema,
-            source: text,
-            rank: nullableNumber,
-            referringDomains: nullableNumber.optional(),
-          })
-          .passthrough(),
-      ),
-      page: z
-        .object({
-          ranked: z
-            .object({
-              rows: z.array(
-                z.object({
-                  keyword: text.nullable(),
-                  position: nullableNumber,
-                  volume: nullableNumber,
-                  difficulty,
-                  intent: text.nullable(),
-                }),
-              ),
-            })
-            .passthrough()
-            .nullable(),
-          summary: z
-            .object({
-              backlinks: nullableNumber,
-              referring_domains: nullableNumber,
-            })
-            .passthrough()
-            .nullable(),
-          referringDomains: nullableNumber,
-        })
-        .passthrough()
-        .optional(),
-      gaps: z
-        .array(z.object({ keyword: text, bestVolume: nullableNumber }))
-        .nullable()
-        .optional(),
-    })
-    .passthrough()
-    .nullable(),
-  // The Target keyword's own facts: its difficulty when no ranked or idea row holds the keyword.
-  keywordData: z
-    .object({
-      facts: z.object({
-        keyword: text.nullable(),
-        keyword_difficulty: difficulty,
-      }),
-    })
-    .nullable()
-    .optional()
-    .catch(null),
-  keywordOpportunities: z
-    .object({
-      editorialResearch: z
-        .object({
-          status: z.enum(["complete", "partial", "skipped"]),
-          proposed: z.number().int().nonnegative(),
-          checked: z.number().int().nonnegative(),
-          qualified: z.number().int().nonnegative(),
-        })
-        .optional()
-        .catch(undefined),
-      list: z.array(
-        z.object({
-          keyword: text,
-          volume: z.number().finite(),
-          difficulty,
-          position: nullableNumber,
-          intent: text.nullable(),
-          editorial: seoEditorialKeywordSchema.optional().catch(undefined),
-          ...estimate,
-        }),
-      ),
-    })
-    .passthrough()
-    .nullable()
-    .optional(),
-  checklist: z
-    .array(
-      z.object({
-        row: text,
-        device: seoDeviceSchema,
-        result: z.enum(["pass", "fired", "blocked", "not checked"]),
-        sourceReason: z.string().optional().catch(undefined),
-        detail: z.string().optional().catch(undefined),
-      }),
-    )
-    .max(10000),
-  couldNotSee: z.array(z.object({ item: text, reason: text })).max(1000),
-});
-/** The SEO bot's own Report JSON, as far as Core reads it. */
-export type LegacySeoReport = z.infer<typeof legacy>;
 /** Parse trusted artifact bytes, keeping an explicit projection rather than arbitrary report fields. */
 export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
   refusePrivateReport(raw);
+  if (object(raw)?.kind === "crawl_next")
+    return publicSeoPayloadSchema.parse(
+      parseCrawlNextArtifact(raw, parsePublicSeoArtifact),
+    );
   if (object(raw)?.kind === "site") {
     const site = z
       .object({
@@ -497,13 +320,11 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       pageUrls = pages.flatMap((page) => page.pageUrls),
       { strategy, note } = publicSeoStrategy(raw, pageUrls),
       siteFindings = publicSiteFindings(raw, pageUrls, first.observedAt);
+    const sameMarket = (page: PublicSeoPayload) =>
+      page.countryCode === first.countryCode &&
+      page.languageCode === first.languageCode;
     const eligible = pages.flatMap((page, i) => {
-      if (
-        page.kind !== "audit_full" ||
-        page.countryCode !== first.countryCode ||
-        page.languageCode !== first.languageCode
-      )
-        return [];
+      if (page.kind !== "audit_full" || !sameMarket(page)) return [];
       const child = object(site.data.pages[i]);
       const sourceUrl = child?.kind !== "site" && object(child?.request)?.url;
       return page.pageUrls.map((url) => ({
@@ -520,6 +341,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       }),
     );
     const ranks = pages.flatMap((p) => p.reviewSources ?? []);
+    const pageSpeed = pages.flatMap((page) => page.pageSpeed ?? []);
     const decisions = seoDecisions.readWorkerDecisions(
       raw,
       eligible.map((page) => page.url),
@@ -530,7 +352,9 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       ...first,
       kind: "audit_full",
       pageUrls,
-      pageSpeed: pages.flatMap((page) => page.pageSpeed ?? []),
+      pageSpeed,
+      siteSpeed: readSiteSpeed(raw, pageUrls, pageSpeed),
+      siteCrawl: readSiteCrawl(raw),
       strategyDecisions: decisions,
       decisionSources: decisions?.some((d) => d.kind === OPEN_STRATEGY)
         ? sources
@@ -547,7 +371,16 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         first.pageUrls[0]!,
         pages.flatMap((p) => p.researchCoverage ?? []),
       ),
-      checks: pages.flatMap((page) => page.checks),
+      // The site inherits its first page's market. Rows in other markets
+      // remain visible, but do not enter recheck comparisons for that market.
+      checks: pages.flatMap((page) =>
+        sameMarket(page)
+          ? page.checks
+          : page.checks.map((check) => ({
+              ...check,
+              outsideSiteMarket: true as const,
+            })),
+      ),
       keywords: pages.flatMap((page) => page.keywords),
       competitors: pages.flatMap((page) => page.competitors),
       ...(pages.some((page) => page.seasonalIdeas) && {
@@ -599,6 +432,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
     return publicSeoPayloadSchema.parse({
       version: 1,
       kind: result.kind,
+      lightAudit: result.lightAudit,
       requestId: result.requestId,
       pageUrls: result.scope.pageUrls,
       observedAt: result.observedAt,
@@ -623,7 +457,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       ...serpFields,
     });
   }
-  const parsed = legacy.safeParse(raw);
+  const parsed = legacySeoReportSchema.safeParse(raw);
   if (!parsed.success)
     throw badRequest("The SEO report does not match its supported format");
   const result = parsed.data,
@@ -717,7 +551,12 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
         }),
       },
     ],
-    checks: readChecklist(result.checklist, result.couldNotSee, pageUrl),
+    checks: readChecklist(
+      result.checklist,
+      result.couldNotSee,
+      pageUrl,
+      result.header.finalUrl,
+    ),
     keywords,
     competitors,
     findings,
@@ -734,6 +573,7 @@ export function parsePublicSeoArtifact(raw: unknown): PublicSeoPayload {
       effort: row.effort,
       expectedEffect: row.whatToExpect,
       edit: row.edit ? { ...row.edit, before: row.edit.before ?? null } : null,
+      ...(row.bodyDraft && { bodyDraft: row.bodyDraft }),
     })),
     coverage: {
       checked: result.checklist.filter(

@@ -1,4 +1,7 @@
-import { CMO_VOLUME_LEVELS, SHORT_VIDEO_FORMATS } from "@sokosumi/utils";
+import {
+  CMO_VOLUME_LEVELS,
+  CMO_WRITTEN_SHORT_VIDEO_FORMATS,
+} from "@sokosumi/utils";
 import { z } from "zod";
 
 /**
@@ -497,7 +500,7 @@ export const cmoCalendarEntrySchema = z.object({
    * A short video's kind (cmo-v20): Core cuts it from the brand's pictures
    * and website to its script. Left out, a short animates its picture.
    */
-  shortFormat: z.enum(SHORT_VIDEO_FORMATS).optional(),
+  shortFormat: z.enum(CMO_WRITTEN_SHORT_VIDEO_FORMATS).optional(),
   /** A short video's words on screen over its first seconds. */
   hookLine: z.string().trim().min(1).max(48).optional(),
   /** ISO 639-1 language of the script, e.g. "de". */
@@ -567,36 +570,45 @@ export type CmoCalendarEntry = z.infer<typeof cmoCalendarEntrySchema>;
  * 0062): the entry's id and its planning fields. The post itself holds the
  * words, media, network and time.
  */
-export const socialPostPlanningSchema = cmoCalendarEntrySchema.pick({
-  id: true,
-  title: true,
-  format: true,
-  hook: true,
-  brief: true,
-  why: true,
-  approach: true,
-  pillar: true,
-  stage: true,
-  campaignId: true,
-  visual: true,
-  visualFileIds: true,
-  styleReferenceId: true,
-  pictureKind: true,
-  headline: true,
-  slides: true,
-  slideHeadlines: true,
-  script: true,
-  presenter: true,
-  voice: true,
-  shortFormat: true,
-  hookLine: true,
-  languageCode: true,
-  alsoOn: true,
-  videoOf: true,
-  videoOfTalking: true,
-  story: true,
-  claim: true,
-});
+export const socialPostPlanningSchema = cmoCalendarEntrySchema
+  .pick({
+    id: true,
+    title: true,
+    format: true,
+    hook: true,
+    brief: true,
+    why: true,
+    approach: true,
+    pillar: true,
+    stage: true,
+    campaignId: true,
+    visual: true,
+    visualFileIds: true,
+    styleReferenceId: true,
+    pictureKind: true,
+    headline: true,
+    slides: true,
+    slideHeadlines: true,
+    script: true,
+    presenter: true,
+    voice: true,
+    shortFormat: true,
+    hookLine: true,
+    languageCode: true,
+    alsoOn: true,
+    videoOf: true,
+    videoOfTalking: true,
+    story: true,
+    claim: true,
+  })
+  .extend({
+    /** The owner's change op that last wrote it (design v5): recovery finds it by this. */
+    applyOpId: z.string().optional(),
+    /** The owner's change op that made it; later writes keep it, so a replayed create finds it. */
+    applyCreateOpId: z.string().optional(),
+    /** True when the post text is an explicit approved/authored caption rather than a placeholder brief/title. */
+    textAuthored: z.boolean().optional(),
+  });
 export type SocialPostPlanning = z.infer<typeof socialPostPlanningSchema>;
 
 /** The kinds of print in the reference library. */
@@ -1056,6 +1068,207 @@ export const cmoMonthWriterSchema = z.object({
 });
 export type CmoMonthWriter = z.infer<typeof cmoMonthWriterSchema>;
 
+/**
+ * Where an owner's change to the running month stands (cmo-v25): applying
+ * its post changes, applied (this version approved), being undone, undone,
+ * or left as a proposal because the month changed meanwhile.
+ */
+export const CMO_APPLY_STATES = [
+  "applying",
+  "applied",
+  "undoing",
+  "undone",
+  "left",
+] as const;
+export const CMO_APPLY_OP_KINDS = [
+  "move",
+  "update",
+  "cancel",
+  "create",
+  "swap",
+] as const;
+/** intent: written before Social is called; done/refused: after. */
+export const CMO_APPLY_OP_STATES = ["intent", "done", "refused"] as const;
+
+/** A post as it was before an op, so undo can restore it. */
+const cmoApplyPostStateSchema = z.object({
+  status: z.string().max(40),
+  scheduledAt: z.string().max(40).nullable(),
+  timezone: z.string().max(80).nullable().optional(),
+  text: z.string().max(10_000),
+  /** The post's media attachments as JSON text, so talking-video undo restores recordings. */
+  media: z.string().max(40_000).optional(),
+  /** The post's planning as JSON text, so the plan stays plain JSON. */
+  planning: z.string().max(20_000).nullable(),
+  socialConnectionId: z.string().max(64).nullable(),
+  scheduledByUserId: z.string().max(64).nullable().optional(),
+  scheduledByCoworkerId: z.string().max(64).nullable().optional(),
+  nextAttemptAt: z.string().max(40).nullable().optional(),
+  revision: z.number().int(),
+});
+
+/** A video copy as it was before a talking-video rewrite touched it. */
+const cmoApplyCopyPriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  media: z.string().max(40_000),
+  planning: z.string().max(20_000).nullable(),
+  scheduledByUserId: z.string().max(64).nullable(),
+  scheduledByCoworkerId: z.string().max(64).nullable(),
+  nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable().optional(),
+  needsAttentionReason: z.string().max(400).nullable().optional(),
+  revision: z.number().int(),
+});
+
+/** A video copy modified by a talking-video rewrite, with its post-write revision. */
+const cmoApplyCopyAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyCopyPriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** A dependent quoting post moved when its quoted post shifted later. */
+const cmoApplyQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  scheduledAt: z.string().max(40).nullable(),
+  targetScheduledAt: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyQuotePriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** A dependent quoting post flagged or failed when its quoted post was canceled. */
+const cmoApplyFlaggedQuotePriorSchema = z.object({
+  postId: z.string().max(64),
+  status: z.string().max(40),
+  nextAttemptAt: z.string().max(40).nullable(),
+  lastError: z.string().max(4_000).nullable(),
+  needsAttentionReason: z.string().max(400).nullable(),
+  revision: z.number().int(),
+});
+
+const cmoApplyFlaggedQuoteAfterSchema = z.object({
+  postId: z.string().max(64),
+  prior: cmoApplyFlaggedQuotePriorSchema.omit({ postId: true }),
+  revision: z.number().int(),
+});
+
+/** Max persisted linked records per apply op and ops per apply log. */
+export const CMO_APPLY_MAX_COPIES = 20;
+export const CMO_APPLY_MAX_QUOTES = 50;
+export const CMO_APPLY_MAX_OPS = 2_000;
+
+/** Durable record of what rollback wrote for an op, so sequential/resumed undos chain revisions safely. */
+const cmoApplyUndoneSchema = z.object({
+  revision: z.number().int().nullable(),
+  copies: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_COPIES)
+    .optional(),
+  quotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  flaggedQuotes: z
+    .array(
+      z.object({
+        postId: z.string().max(64),
+        revision: z.number().int(),
+      }),
+    )
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+});
+
+/** One post change of an owner's change, durable before and after it runs. */
+export const cmoApplyOpSchema = z.object({
+  /** Durable id, written before Social is called; a created post carries it. */
+  opId: z.string().max(64),
+  entryId: z.string().max(64),
+  kind: z.enum(CMO_APPLY_OP_KINDS),
+  /** The existing post it changes (null for a create). */
+  postId: z.string().max(64).nullable(),
+  prior: cmoApplyPostStateSchema.nullable(),
+  /** For move ops: the intended scheduledAt ISO time, so intent crash recovery proves ownership. */
+  targetScheduledAt: z.string().max(40).nullable().optional(),
+  /** For update ops: snapshots of videoOf copies before planSocialPost runs (crash-recovery safe). */
+  copyPriors: z
+    .array(cmoApplyCopyPriorSchema)
+    .max(CMO_APPLY_MAX_COPIES)
+    .optional(),
+  /** For move ops: snapshots of dependent quoting posts that cascade-move with this post. */
+  quotePriors: z
+    .array(cmoApplyQuotePriorSchema)
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  /** For cancel/swap ops: snapshots of dependent quoting posts flagged or failed when this post is canceled. */
+  flaggedQuotePriors: z
+    .array(cmoApplyFlaggedQuotePriorSchema)
+    .max(CMO_APPLY_MAX_QUOTES)
+    .optional(),
+  state: z.enum(CMO_APPLY_OP_STATES),
+  reason: z.string().max(400).optional(),
+  after: z
+    .object({
+      /** The changed post's revision, which undo must still find. */
+      revision: z.number().int().nullable(),
+      /** The post a create or swap made. */
+      postId: z.string().max(64).nullable(),
+      /** Initial revision of the created post so undo never cancels a later owner edit. */
+      createdRevision: z.number().int().nullable().optional(),
+      /** Video copies planSocialPost modified, with their exact prior state and post-write revision. */
+      copies: z
+        .array(cmoApplyCopyAfterSchema)
+        .max(CMO_APPLY_MAX_COPIES)
+        .optional(),
+      /** Dependent quoting posts cascade-moved with this post, with prior state and post-write revision. */
+      quotes: z
+        .array(cmoApplyQuoteAfterSchema)
+        .max(CMO_APPLY_MAX_QUOTES)
+        .optional(),
+      /** Dependent quoting posts flagged/failed when this post was canceled, with prior state and post-write revision. */
+      flaggedQuotes: z
+        .array(cmoApplyFlaggedQuoteAfterSchema)
+        .max(CMO_APPLY_MAX_QUOTES)
+        .optional(),
+    })
+    .optional(),
+  undone: cmoApplyUndoneSchema.optional(),
+});
+export type CmoApplyOp = z.infer<typeof cmoApplyOpSchema>;
+
+export const cmoApplyLogSchema = z.object({
+  baseVersionId: z.string().max(64),
+  baseUpdatedAt: z.string().max(40),
+  /** SHA-256 of the candidate plan (excluding applyLog) authorized to apply; checked at commit. */
+  candidateDigest: z.string().max(64).optional(),
+  /** User who started the apply, so stale recovery never depends solely on base.approvedByUserId. */
+  actorUserId: z.string().max(64).optional(),
+  state: z.enum(CMO_APPLY_STATES),
+  startedAt: z.string().max(40),
+  /** Refreshed on every write: a live apply keeps it recent, a crashed one doesn't. */
+  updatedAt: z.string().max(40),
+  endedAt: z.string().max(40).optional(),
+  ops: z.array(cmoApplyOpSchema).max(CMO_APPLY_MAX_OPS).default([]),
+});
+export type CmoApplyLog = z.infer<typeof cmoApplyLogSchema>;
+
 /** Whether Core writes this strategy's calendar after payment (cmo-v22). */
 export function cmoCalendarAfterPayment(
   plan: { monthWriter?: unknown } | null | undefined,
@@ -1115,6 +1328,12 @@ export const marketingStrategyPlanSchema = z.object({
    * Set by Core; Cuso never sends it.
    */
   monthWriter: cmoMonthWriterSchema.optional(),
+  /**
+   * cmo-v25: an owner's change applied to the running month, op by op, so
+   * a crash is resumed or undone and Go back undoes exactly it. Set by Core;
+   * Cuso never sends it.
+   */
+  applyLog: cmoApplyLogSchema.optional(),
   /**
    * What the last patch changed: each entry it touched, with the entry as it
    * was before (null when the patch added it), so CMO can strike it through.

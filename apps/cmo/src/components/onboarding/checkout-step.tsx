@@ -14,6 +14,7 @@ import { channelLabel } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { postsGoingOut } from "../../lib/strategy";
 import { ChannelIcon } from "../channel-icon";
+import { CusoAvatar } from "../cuso";
 import { ShortLegalNotice } from "../legal-notice";
 import { money } from "../strategy-core";
 import { type SkipSubscription, SkipSubscriptionButton } from "../top-up";
@@ -232,7 +233,7 @@ export function CheckoutStep({
 
   if (phase === "confirming") {
     return (
-      <section className="ob-checkout">
+      <section className="ob-checkout ob-checkout-confirming">
         <div className="ob-lead">
           <CusoScene scene="subscribe" now="Confirming your payment" />
           <h1 className="ob-h1">Almost there.</h1>
@@ -305,7 +306,7 @@ export function CheckoutStep({
   return (
     <section className="ob-checkout">
       <div className="ob-lead">
-        <CusoScene scene="subscribe" />
+        <CusoAvatar pose="done" size={72} />
         <h1 className="ob-h1">Your strategy is ready.</h1>
         <p className="muted">Pick a plan and I start right away.</p>
         <ul
@@ -381,91 +382,87 @@ export function CheckoutStep({
                   {plan.tier === whole && offered.length > 1 && !floors ? (
                     <span className="ob-plan-fit">Makes all of it</span>
                   ) : null}
-                  <span className="ob-plan-name">{tierName(plan.tier)}</span>
-                  {framed ? (
-                    frame ? (
-                      <span
-                        className={
-                          top
-                            ? "ob-plan-frame ob-plan-frame-top"
-                            : "ob-plan-frame"
-                        }
-                      >
-                        {frame}
-                      </span>
+                  <span className="ob-plan-head">
+                    <span className="ob-plan-name">{tierName(plan.tier)}</span>
+                    {framed ? (
+                      frame ? (
+                        <span
+                          className={
+                            top
+                              ? "ob-plan-frame ob-plan-frame-top"
+                              : "ob-plan-frame"
+                          }
+                        >
+                          {frame}
+                        </span>
+                      ) : (
+                        <span
+                          className="ob-plan-frame-room"
+                          aria-hidden="true"
+                        />
+                      )
+                    ) : null}
+                  </span>
+                  <span className="ob-plan-price">
+                    {/* Both intervals fill the same lines, so switching never moves the cards. */}
+                    {interval === "year" && monthly ? (
+                      <s className="ob-small muted ob-swap">
+                        {price(monthly)} a month
+                      </s>
                     ) : (
-                      <span className="ob-plan-frame-room" aria-hidden="true" />
-                    )
-                  ) : null}
-                  {/* Both intervals fill the same lines, so switching never moves the cards. */}
-                  {interval === "year" && monthly ? (
-                    <s className="ob-small muted ob-swap">
-                      {price(monthly)} a month
-                    </s>
-                  ) : (
-                    <span className="ob-small" aria-hidden="true">
-                      {"\u00a0"}
+                      <span className="ob-small" aria-hidden="true">
+                        {"\u00a0"}
+                      </span>
+                    )}
+                    <span key={interval} className="ob-value ob-swap">
+                      {price(plan, months)}{" "}
+                      <span className="ob-small muted">a month</span>
                     </span>
-                  )}
-                  <span key={interval} className="ob-value ob-swap">
-                    {price(plan, months)}{" "}
-                    <span className="ob-small muted">a month</span>
+                    <span className="ob-plan-billing">
+                      <span
+                        key={`${interval}-billed`}
+                        className="ob-small muted ob-swap"
+                      >
+                        {interval === "year"
+                          ? `${price(plan)} billed yearly`
+                          : "Billed monthly"}
+                      </span>
+                      {saved > 0 ? (
+                        <span
+                          key={`${interval}-saved`}
+                          className={
+                            interval === "year"
+                              ? "ob-small ob-plan-saving ob-swap"
+                              : "ob-small muted ob-swap"
+                          }
+                        >
+                          {interval === "year"
+                            ? `You save ${money(saved / 100, plan.currency.toUpperCase())} a year`
+                            : `Yearly saves ${money(saved / 100, plan.currency.toUpperCase())}`}
+                        </span>
+                      ) : null}
+                    </span>
                   </span>
-                  <span
-                    key={`${interval}-billed`}
-                    className="ob-small muted ob-swap"
-                  >
-                    {interval === "year"
-                      ? `${price(plan)} billed yearly`
-                      : "Billed monthly"}
+                  <span className="ob-plan-includes">
+                    <span className="ob-plan-posts">
+                      {posts !== undefined
+                        ? postsLine(posts, most, floors)
+                        : planLine(plan.tier)}
+                    </span>
+                    <span className="ob-small muted">
+                      {creditsLine(plan.credits)}
+                    </span>
+                    {top ? (
+                      <span className="ob-small ob-plan-extra">
+                        <Check size={14} aria-hidden="true" />
+                        {TEAM_CHECK}
+                      </span>
+                    ) : null}
                   </span>
-                  {posts !== undefined ? (
-                    <span className="ob-small">
-                      {postsLine(posts, most, floors)}
-                    </span>
-                  ) : (
-                    <span className="ob-small">{planLine(plan.tier)}</span>
-                  )}
-                  <span className="ob-small">{creditsLine(plan.credits)}</span>
-                  {saved > 0 ? (
-                    <span
-                      key={`${interval}-saved`}
-                      className="ob-small ob-swap"
-                    >
-                      {interval === "year"
-                        ? `You save ${money(saved / 100, plan.currency.toUpperCase())} a year`
-                        : `Yearly saves ${money(saved / 100, plan.currency.toUpperCase())}`}
-                    </span>
-                  ) : null}
-                  {top ? (
-                    <span className="ob-small ob-plan-extra">
-                      <Check size={14} aria-hidden="true" />
-                      {TEAM_CHECK}
-                    </span>
-                  ) : null}
                 </button>
               );
             })}
           </div>
-
-          <p className="ob-small muted ob-credits-buy">{CREDITS_BUY}</p>
-
-          <figure className="ob-quote">
-            <blockquote>“{QUOTE.text}”</blockquote>
-            <figcaption>
-              <img
-                className="ob-quote-avatar"
-                src={QUOTE.photo}
-                alt={QUOTE.name}
-                width={40}
-                height={40}
-              />
-              <span>
-                <span className="ob-quote-name">{QUOTE.name}</span>
-                <span className="muted">{QUOTE.role}</span>
-              </span>
-            </figcaption>
-          </figure>
 
           {error ? (
             <p className="alert" role="alert">
@@ -489,18 +486,40 @@ export function CheckoutStep({
               {opening ? null : <ArrowRight size={16} aria-hidden="true" />}
             </button>
           </div>
-          <ul className="ob-assure">
-            <li>
-              <Check size={14} aria-hidden="true" />
-              Cancel any time.
-            </li>
-            <li>
-              <Check size={14} aria-hidden="true" />
-              {REFUND}
-            </li>
-          </ul>
-          <ShortLegalNotice />
-          {skip ? <SkipSubscriptionButton skip={skip} /> : null}
+          <div className="ob-checkout-trust">
+            <ul className="ob-assure">
+              <li>
+                <Check size={14} aria-hidden="true" />
+                Cancel any time.
+              </li>
+              <li>
+                <Check size={14} aria-hidden="true" />
+                {REFUND}
+              </li>
+            </ul>
+            <ShortLegalNotice />
+            {skip ? <SkipSubscriptionButton skip={skip} /> : null}
+          </div>
+
+          <div className="ob-checkout-foot">
+            <figure className="ob-quote">
+              <blockquote>“{QUOTE.text}”</blockquote>
+              <figcaption>
+                <img
+                  className="ob-quote-avatar"
+                  src={QUOTE.photo}
+                  alt={QUOTE.name}
+                  width={40}
+                  height={40}
+                />
+                <span>
+                  <span className="ob-quote-name">{QUOTE.name}</span>
+                  <span className="muted">{QUOTE.role}</span>
+                </span>
+              </figcaption>
+            </figure>
+            <p className="ob-small muted ob-credits-buy">{CREDITS_BUY}</p>
+          </div>
         </>
       )}
     </section>

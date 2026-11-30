@@ -54,15 +54,20 @@ const UNSUPPORTED_FIELDS = [
   "user",
 ] as const;
 
+export function assertLocalChatGptPlanAllowed(
+  env: NodeJS.ProcessEnv = process.env,
+  setting = "SOKO_BOT_LOCAL_CHATGPT_PLAN",
+): void {
+  if (env.VERCEL || env.VERCEL_ENV || env.NODE_ENV === "production")
+    throw new Error(`${setting} is local only; unset it on deployments.`);
+}
+
 export function localChatGptPlanEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   const flag = env.SOKO_BOT_LOCAL_CHATGPT_PLAN;
   if (flag !== "1" && flag !== "true") return false;
-  if (env.VERCEL || env.NODE_ENV === "production")
-    throw new Error(
-      "SOKO_BOT_LOCAL_CHATGPT_PLAN is local only; unset it on deployments.",
-    );
+  assertLocalChatGptPlanAllowed(env, "SOKO_BOT_LOCAL_CHATGPT_PLAN");
   // However plan mode was entered (CLI flag or env), the guard is on.
   if (env === process.env) guardGateway();
   return true;
@@ -102,10 +107,41 @@ function guardGateway(): void {
     const url = new URL(
       typeof input === "string" || input instanceof URL ? input : input.url,
     );
-    if (url.hostname === GATEWAY_HOST)
+    if (url.hostname === GATEWAY_HOST && !allowedRealJev(url, input, init))
       return Promise.reject(new ChatGptPlanGatewayCallError(url.pathname));
     return send(input, init);
   };
+}
+
+/** Jev's Gateway model id; the only model `SOKO_BOT_PLAN_REAL_JEV` lets out. */
+const REAL_JEV_MODEL = "typesafe-ai/jev";
+
+/**
+ * Plan runs that call real Jev (`typesafe-ai/jev`) through the Gateway, as
+ * production routes with it; every other model stays on the plan. Opt-in:
+ * `SOKO_BOT_PLAN_REAL_JEV=1` (`evals:local --plan` turns it on).
+ */
+export function planRealJevEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    localChatGptPlanEnabled(env) &&
+    ["1", "true"].includes(env.SOKO_BOT_PLAN_REAL_JEV ?? "")
+  );
+}
+
+/** A Gateway request the guard lets through: Jev's decision model only. */
+function allowedRealJev(
+  url: URL,
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+): boolean {
+  if (!planRealJevEnabled() || !url.pathname.endsWith("/decision-model"))
+    return false;
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+  return headers.get("ai-model-id") === REAL_JEV_MODEL;
 }
 
 localChatGptPlanEnabled();
@@ -122,24 +158,39 @@ export function chatGptPlanEffectiveModel(model: string): string | null {
   return `chatgpt-plan:${planModel.slice("openai/".length)}`;
 }
 
+/** Installs the Gateway fetch guard directly (used by local `--rejudge` on `chatgpt-plan`). */
+export function installChatGptPlanGatewayGuard(): void {
+  guardGateway();
+}
+
 /**
- * The plan model for a Gateway id, or null to keep the Gateway (plan off).
- * `openai/<slug>` runs as `<slug>`; any other model runs as the stand-in.
+ * Wraps one OpenAI Responses model slug on the developer's local ChatGPT plan
+ * without requiring global `SOKO_BOT_LOCAL_CHATGPT_PLAN=1` (shared by plan
+ * runs and the local `chatgpt-plan` judge runner).
  */
-export function localChatGptPlanModel(
+export function createChatGptPlanLanguageModel(
   model: string,
-): ReturnType<typeof wrapLanguageModel> | null {
-  if (!localChatGptPlanEnabled()) return null;
-  const planModel = model.startsWith("openai/")
-    ? model
-    : CHATGPT_PLAN_STANDIN_MODEL;
+  options?: {
+    reasoningEffort?: "low" | "medium" | "high";
+    setting?: string;
+  },
+): ReturnType<typeof wrapLanguageModel> {
+  assertLocalChatGptPlanAllowed(
+    process.env,
+    options?.setting ?? "SOKO_BOT_LOCAL_CHATGPT_PLAN",
+  );
+  const trimmed = model.trim();
+  const slug = trimmed.startsWith("openai/")
+    ? trimmed.slice("openai/".length).trim()
+    : trimmed;
+  if (!slug) throw new Error("ChatGPT plan model slug must not be empty.");
   const provider = createOpenAI({
     apiKey: "chatgpt-plan",
     baseURL: CHATGPT_PLAN_API_URL,
     fetch: chatGptPlanFetch,
   });
   return wrapLanguageModel({
-    model: provider.responses(planModel.slice("openai/".length)),
+    model: provider.responses(slug),
     middleware: {
       transformParams: async ({ params }) => ({
         ...params,
@@ -148,7 +199,7 @@ export function localChatGptPlanModel(
           openai: {
             // Unset, the plan reasons less than the API: Cuso turns ran a
             // third shorter and skipped work the Gateway did (2026-11-25).
-            reasoningEffort: "medium",
+            reasoningEffort: options?.reasoningEffort ?? "medium",
             ...params.providerOptions?.openai,
             store: false,
             forceReasoning: true,
@@ -175,6 +226,20 @@ export function localChatGptPlanModel(
       },
     },
   });
+}
+
+/**
+ * The plan model for a Gateway id, or null to keep the Gateway (plan off).
+ * `openai/<slug>` runs as `<slug>`; any other model runs as the stand-in.
+ */
+export function localChatGptPlanModel(
+  model: string,
+): ReturnType<typeof wrapLanguageModel> | null {
+  if (!localChatGptPlanEnabled()) return null;
+  const planModel = model.startsWith("openai/")
+    ? model
+    : CHATGPT_PLAN_STANDIN_MODEL;
+  return createChatGptPlanLanguageModel(planModel);
 }
 
 export async function readChatGptPlanSession(): Promise<ChatGptPlanSession | null> {

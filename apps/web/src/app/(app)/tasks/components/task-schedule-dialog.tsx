@@ -571,7 +571,11 @@ function TaskScheduleDialogForm({
                 </button>
               </PopoverTrigger>
               {summary.runs.length > 0 ? (
-                <PopoverContent align="start" className="w-64">
+                <PopoverContent
+                  align="start"
+                  className="w-64"
+                  aria-label={tWhen("nextRuns")}
+                >
                   <p className="text-muted-foreground mb-2 text-xs font-medium">
                     {tWhen("nextRuns")}
                   </p>

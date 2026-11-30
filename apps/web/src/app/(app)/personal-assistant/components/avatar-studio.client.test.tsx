@@ -51,6 +51,13 @@ function withIntl(node: React.ReactNode) {
   );
 }
 
+/** Tab stops in a radio group: Radix's roving root takes Tab and hands it to the checked item. */
+function tabStops(group: HTMLElement): HTMLElement[] {
+  return [group, ...within(group).getAllByRole("radio")].filter(
+    (element) => element.tabIndex >= 0,
+  );
+}
+
 function lastCode(onChange: ReturnType<typeof vi.fn>): string {
   return onChange.mock.calls.at(-1)?.[0] as string;
 }
@@ -75,6 +82,16 @@ function ControlledStudio({
       }}
     />
   );
+}
+
+/**
+ * Presses and releases ArrowRight at once, then lets Radix move focus a tick
+ * later. A release before that tick (scripted input, some assistive tech)
+ * must still choose the radio that takes focus.
+ */
+async function pressArrowRight(user: ReturnType<typeof userEvent.setup>) {
+  await user.keyboard("{ArrowRight}");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
 describe("AvatarStudio", () => {
@@ -133,7 +150,7 @@ describe("AvatarStudio", () => {
     expect(plain).toBeTruthy();
     render(withIntl(<ControlledStudio initialCode={formatAvatarCode(fox)} />));
     await user.click(
-      screen.getByRole("button", {
+      screen.getByRole("radio", {
         name: en.App.SokoBot.AvatarStudio.animals[
           plain as keyof typeof en.App.SokoBot.AvatarStudio.animals
         ],
@@ -142,6 +159,202 @@ describe("AvatarStudio", () => {
     const mouth = within(screen.getByRole("group", { name: "Mouth" }));
     expect(mouth.getByRole("radio", { name: "Smile" })).toBeDisabled();
     expect(mouth.getByRole("radio", { name: "Original" })).toBeEnabled();
+  });
+
+  it("takes one Tab stop for the animals and moves the choice with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Animal" });
+    const animals = within(group);
+    const radios = animals.getAllByRole("radio");
+    expect(radios).toHaveLength(AVATAR_ANIMALS.length);
+    const at = AVATAR_ANIMALS.indexOf("fox");
+    expect(radios[at]).toBeChecked();
+    expect(tabStops(group)).toHaveLength(1);
+
+    act(() => radios[at].focus());
+    await pressArrowRight(user);
+    const next = AVATAR_ANIMALS[(at + 1) % AVATAR_ANIMALS.length];
+    const moved = animals.getByRole("radio", {
+      name: en.App.SokoBot.AvatarStudio.animals[
+        next as keyof typeof en.App.SokoBot.AvatarStudio.animals
+      ],
+    });
+    expect(moved).toHaveFocus();
+    expect(moved).toBeChecked();
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe(next);
+  });
+
+  it("moves a colour row's choice with the arrow keys past the unreadable ones", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const group = screen.getByRole("radiogroup", { name: "Background" });
+    const row = within(group);
+    const current = row.getByRole("radio", { checked: true });
+    expect(tabStops(group)).toHaveLength(1);
+    act(() => current.focus());
+    await pressArrowRight(user);
+    const bg = parseAvatarCode(lastCode(onChange))?.bg;
+    expect(bg).toBeDefined();
+    expect(bg).not.toBe(fox.bg);
+    expect(isReadable(bg as typeof fox.bg, fox.body, fox.mark)).toBe(true);
+    expect(
+      row.getByRole("radio", { name: colours[bg as keyof typeof colours] }),
+    ).toHaveFocus();
+  });
+
+  it("keeps the look when a press on an animal or a colour is cancelled", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const owl = animals.getByRole("radio", { name: "Owl" });
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    const swatch = background
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    const away = screen.getByRole("button", { name: "Shuffle" });
+    // Press, slide off and release elsewhere: no click (WCAG 2.5.2).
+    for (const target of [owl, swatch]) {
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: away },
+        { keys: "[/MouseLeft]" },
+      ]);
+    }
+    expect(onChange).not.toHaveBeenCalled();
+    expect(owl).not.toBeChecked();
+    expect(swatch).not.toBeChecked();
+
+    await user.click(owl);
+    expect(parseAvatarCode(lastCode(onChange))?.animal).toBe("owl");
+  });
+
+  it("keeps the look when focus alone lands on an animal or a colour", () => {
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    act(() => owl.focus());
+    act(() => swatch.focus());
+    expect(swatch).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("leaves no choice behind after a modified arrow on the animals or colours", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const animals = within(screen.getByRole("radiogroup", { name: "Animal" }));
+    const background = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    );
+    for (const row of [animals, background]) {
+      const current = row.getByRole("radio", { checked: true });
+      const other = row
+        .getAllByRole("radio")
+        .find(
+          (radio) =>
+            radio !== current && !(radio as HTMLButtonElement).disabled,
+        );
+      if (!other) throw new Error("no other choice");
+      act(() => current.focus());
+      // Radix moves focus only for a plain arrow; a chord does nothing.
+      await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      expect(current).toHaveFocus();
+      act(() => other.focus());
+    }
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the look when a cancelled press comes while an arrow is held elsewhere", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      withIntl(
+        <ControlledStudio
+          initialCode={formatAvatarCode(fox)}
+          onChange={onChange}
+        />,
+      ),
+    );
+    const shuffle = screen.getByRole("button", { name: "Shuffle" });
+    const owl = screen.getByRole("radio", { name: "Owl" });
+    const swatch = within(
+      screen.getByRole("radiogroup", { name: "Background" }),
+    )
+      .getAllByRole("radio")
+      .find(
+        (radio) =>
+          !(radio as HTMLButtonElement).disabled &&
+          radio.getAttribute("aria-checked") === "false",
+      );
+    if (!swatch) throw new Error("no other readable background");
+    for (const target of [owl, swatch]) {
+      act(() => shuffle.focus());
+      await user.keyboard("{ArrowRight>}");
+      await user.pointer([
+        { keys: "[MouseLeft>]", target },
+        { target: shuffle },
+        { keys: "[/MouseLeft]" },
+      ]);
+      await user.keyboard("{/ArrowRight}");
+    }
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("shuffles to another valid look", async () => {
@@ -178,7 +391,7 @@ describe("AvatarStudio", () => {
     );
     expect(screen.getByTestId("preview")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shuffle" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Owl" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Owl" })).toBeTruthy();
     // Preview states belong to the Change-look dialog, not setup.
     expect(
       screen.queryByRole("radiogroup", { name: "Preview state" }),
