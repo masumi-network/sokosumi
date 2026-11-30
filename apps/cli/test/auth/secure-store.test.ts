@@ -355,3 +355,74 @@ test("uses the native Windows credential entry", () => {
   assert.deepEqual(calls, ["set", "delete"]);
   assert.equal(store.read(), null);
 });
+
+// The vault names `origin/main` (654f40c0e6) uses: one service, and per target
+// scope an OAuth account and an API-key account.
+const CUSTOM_API_URL = "https://core.example.test";
+const BASE_VAULT_NAMES = [
+  {
+    target: "mainnet",
+    apiUrl: "https://api.sokosumi.com",
+    oauth: "mainnet:oauth:cli-client",
+    apiKey: "mainnet:user-api-key",
+  },
+  {
+    target: "preprod",
+    apiUrl: "https://api.preprod.sokosumi.com",
+    oauth: "preprod:oauth:cli-client",
+    apiKey: "preprod:user-api-key",
+  },
+  {
+    target: "custom",
+    apiUrl: CUSTOM_API_URL,
+    oauth: "custom-68747470733a2f2f636f72652e6578616d706c652e74657374:oauth",
+    apiKey:
+      "custom-68747470733a2f2f636f72652e6578616d706c652e74657374:user-api-key",
+  },
+] as const;
+
+function vaultEntries(entries: Map<string, string>) {
+  return (serviceName: string, accountName: string) => {
+    const key = `${serviceName}\0${accountName}`;
+    return {
+      getPassword: () => entries.get(key) || null,
+      setPassword: (value: string) => {
+        entries.set(key, value);
+      },
+      deletePassword: () => entries.delete(key),
+    };
+  };
+}
+
+for (const names of BASE_VAULT_NAMES) {
+  test(`a ${names.target} login stored under the old names is read by this build`, () => {
+    const entries = new Map([
+      [`sokosumi-cli\0${names.oauth}`, '{"authToken":"old-token"}'],
+      [`sokosumi-cli\0${names.apiKey}`, '{"apiKey":"old-key"}'],
+    ]);
+    const stores = createAuthCredentialStores({
+      targetScope: resolveTargetScope(names.target, names.apiUrl),
+      clientId: "cli-client",
+      platform: "darwin",
+      entryFactory: vaultEntries(entries),
+    });
+    assert.deepEqual(stores.oauth.read(), { authToken: "old-token" });
+    assert.deepEqual(stores.apiKey.read(), { apiKey: "old-key" });
+  });
+
+  test(`a ${names.target} login stored by this build is stored under the old names`, () => {
+    const entries = new Map<string, string>();
+    const stores = createAuthCredentialStores({
+      targetScope: resolveTargetScope(names.target, names.apiUrl),
+      clientId: "cli-client",
+      platform: "darwin",
+      entryFactory: vaultEntries(entries),
+    });
+    stores.oauth.write({ authToken: "new-token" });
+    stores.apiKey.write({ apiKey: "new-key" });
+    assert.deepEqual(Object.fromEntries(entries), {
+      [`sokosumi-cli\0${names.oauth}`]: '{"authToken":"new-token"}',
+      [`sokosumi-cli\0${names.apiKey}`]: '{"apiKey":"new-key"}',
+    });
+  });
+}
