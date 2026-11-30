@@ -749,6 +749,47 @@ describe("Brand Brain fixes", () => {
   );
   const asked = "2026-11-10T10:00:00.000Z";
 
+  it("accepts a correction on a section missing from a partial Brand Brain", async () => {
+    brainFindUnique.mockResolvedValueOnce({
+      body: { ...essentials, profile: { offer: sixteen.offer }, questions: [] },
+    });
+
+    const fixed = await requestBrandBrainFix(PROJECT_ID, {
+      section: "marketing",
+      note: "Use navy in our logo",
+    });
+
+    expect(fixed.profile.marketing).toEqual({
+      answer: "Not captured yet.",
+      findings: [],
+      openQuestions: [],
+      fix: { note: "Use navy in our logo", at: asked, fixed: false },
+    });
+    expect(brainUpdate.mock.lastCall?.[0].data.body.profile.marketing).toEqual(
+      fixed.profile.marketing,
+    );
+
+    // Rewriting the created section closes the waiting fix cleanly.
+    brainFindUnique.mockResolvedValueOnce({ body: fixed });
+    await saveBrandBrain(
+      PROJECT_ID,
+      {
+        sections: {
+          marketing: {
+            answer: "Navy brand palette across LinkedIn and the site.",
+            findings: [],
+            openQuestions: [],
+          },
+        },
+      },
+      undefined,
+      { briefedAt: new Date(asked) },
+    );
+    expect(
+      brainUpsert.mock.lastCall?.[0].update.body.profile.marketing.fix,
+    ).toMatchObject({ fixed: true });
+  });
+
   it("holds the owner's fix on its one section until Cuso rewrites it", async () => {
     brainFindUnique.mockResolvedValue({
       body: { ...essentials, profile: sixteen, questions: [] },

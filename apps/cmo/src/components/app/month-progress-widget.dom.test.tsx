@@ -60,7 +60,7 @@ function render(
   );
 }
 
-it("shows the live progress widget expanded on arrival, preserves focus on toggle, updates across stages, and hides when ready", async () => {
+it("starts collapsed as a pill on arrival, expands and preserves focus on toggle, updates across stages, and hides when ready", async () => {
   const planning = cmoOverview({
     ...approved,
     channels: [connectedChannel],
@@ -93,17 +93,30 @@ it("shows the live progress widget expanded on arrival, preserves focus on toggl
   let polledOverview: CmoOverview = planning;
   render(planning, async () => ({ overview: polledOverview, messages: [] }));
 
-  // Expanded by default on Today; aside keeps its landmark role while title is aria-live.
+  // Collapsed by default on arrival so it never covers page CTAs.
+  expect(host.querySelector("aside.live-gen")).toBeNull();
+  const initialPill = host.querySelector<HTMLButtonElement>(".live-gen-pill");
+  expect(initialPill).not.toBeNull();
+  expect(initialPill?.getAttribute("aria-expanded")).toBe("false");
+  expect(initialPill?.textContent).toContain("Planning your month");
+  // Sidebar Cuso shows the active working pose, not the confused thinking pose.
+  expect(
+    host.querySelector(".side .cuso-poses")?.getAttribute("data-art"),
+  ).toBe("researching");
+
+  // Expanding opens the full panel and moves focus onto the minimize toggle button.
+  act(() => {
+    initialPill?.focus();
+    initialPill?.click();
+  });
   const panel = host.querySelector("aside.live-gen");
   expect(panel).not.toBeNull();
   expect(panel?.getAttribute("role")).toBeNull();
   expect(panel?.querySelector('[aria-live="polite"]')).not.toBeNull();
   expect(panel?.textContent).toContain("Planning your month, topic by topic");
   expect(panel?.querySelector('[role="progressbar"]')).not.toBeNull();
-  // Sidebar Cuso shows the active working pose, not the confused thinking pose.
-  expect(
-    host.querySelector(".side .cuso-poses")?.getAttribute("data-art"),
-  ).toBe("researching");
+  const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
+  expect(document.activeElement).toBe(toggle);
 
   // Quick link to Calendar navigates cleanly.
   const calButton = [...(panel?.querySelectorAll("button") ?? [])].find((b) =>
@@ -113,11 +126,11 @@ it("shows the live progress widget expanded on arrival, preserves focus on toggl
   act(() => calButton?.click());
   expect(host.querySelector(".page-calendar")).not.toBeNull();
 
-  // Collapsing turns the panel into a compact pill and moves focus onto the pill button.
-  const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
+  // Collapsing turns the panel back into a compact pill and moves focus onto the pill button.
+  const calToggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
   act(() => {
-    toggle?.focus();
-    toggle?.click();
+    calToggle?.focus();
+    calToggle?.click();
   });
   expect(host.querySelector(".live-gen")).toBeNull();
   const pill = host.querySelector<HTMLButtonElement>(".live-gen-pill");
@@ -224,6 +237,7 @@ it("keeps the live progress widget visible while an approved strategy produces e
     },
   });
   render(overview);
+  act(() => host.querySelector<HTMLButtonElement>(".live-gen-pill")?.click());
   expect(host.querySelector(".live-gen")?.textContent).toContain(
     "Planning your month, topic by topic",
   );
@@ -255,6 +269,7 @@ it("shows Scheduling instead of Making visuals when only an abandoned withoutPic
     },
   });
   render(overview);
+  act(() => host.querySelector<HTMLButtonElement>(".live-gen-pill")?.click());
   const panel = host.querySelector(".live-gen");
   expect(panel?.textContent).toContain("Scheduling your posts");
   expect(panel?.textContent).toContain("0 of 2 ready");
@@ -284,13 +299,12 @@ it("keeps collapsed pill and expanded detail aligned when one picture is abandon
     },
   });
   render(overview);
-  const panel = host.querySelector(".live-gen");
-  expect(panel?.textContent).toContain("Pictures 0 of 1 · 1 without picture");
-  expect(panel?.textContent).not.toContain("Pictures 0 of 2");
-
-  const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
-  act(() => toggle?.click());
   expect(host.querySelector(".live-gen-pill")?.textContent).toContain(
     "Making visuals (0 of 1)",
   );
+
+  act(() => host.querySelector<HTMLButtonElement>(".live-gen-pill")?.click());
+  const panel = host.querySelector(".live-gen");
+  expect(panel?.textContent).toContain("Pictures 0 of 1 · 1 without picture");
+  expect(panel?.textContent).not.toContain("Pictures 0 of 2");
 });

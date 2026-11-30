@@ -519,6 +519,51 @@ describe("a short's music arriving", () => {
     );
   });
 
+  it("falls back to DESIGN.md colors when Studio Brand Look saves fonts without palette colors", async () => {
+    loadStudioBrandMock.mockResolvedValue({
+      look: { colors: [], fonts: ["Inter"] },
+      designColors: ["#ffffff", "#111111", "#11f250"],
+    });
+    editShortVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([8]),
+      durationSeconds: 9.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H0050F211",
+      }),
+    );
+  });
+
+  it("derives the short's caption accent colour from the brand palette", async () => {
+    loadStudioBrandMock.mockResolvedValue({
+      look: { colors: ["#ff6a00", "#111111"], fonts: ["Inter"] },
+    });
+    editShortVideoMock.mockResolvedValue({
+      bytes: new Uint8Array([8]),
+      durationSeconds: 9.2,
+    });
+
+    await settleWithMedia(
+      scope,
+      "job-1",
+      "https://v3b.fal.media/files/music.wav",
+    );
+
+    expect(editShortVideoMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accentColour: "&H00006AFF",
+      }),
+    );
+  });
+
   it("fails the job, uncharged, when the short cannot be put together", async () => {
     editShortVideoMock.mockRejectedValue(new Error("ffmpeg exited 1"));
     const logged = expectCoreLog("warn", "Could not put a short together");

@@ -152,18 +152,10 @@ function SidebarAccountChipDesktop({
         />
       </span>
       <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <span className="flex w-full min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-left text-sm leading-tight font-medium">
-            {displayName}
-          </span>
-          {planName !== null ? (
-            <Badge
-              variant="outline"
-              className="border-sidebar-border text-muted-foreground rounded-sm px-1 py-0 text-2xs leading-4"
-            >
-              {planName}
-            </Badge>
-          ) : null}
+        {/* The name gets the whole first line; the plan sits beside the
+            credits, so a 12-letter name is not cut for the badge. */}
+        <span className="w-full min-w-0 truncate text-left text-sm leading-tight font-medium">
+          {displayName}
         </span>
         <span
           className={cn(
@@ -171,6 +163,15 @@ function SidebarAccountChipDesktop({
             isLowCredits ? "text-foreground" : "text-muted-foreground",
           )}
         >
+          {planName !== null ? (
+            // 16px tall, so the second line keeps the chip's height.
+            <Badge
+              variant="outline"
+              className="border-sidebar-border text-muted-foreground me-0.5 rounded-sm px-1 py-0 text-2xs leading-3.5"
+            >
+              {planName}
+            </Badge>
+          ) : null}
           {isLowCredits ? (
             <AlertTriangle className="size-3 shrink-0" aria-hidden />
           ) : null}

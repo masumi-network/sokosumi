@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
-import { renderStudioPng } from "./brand-overlay";
+import { flattenSurfaceColor, renderStudioPng } from "./brand-overlay";
 
 describe("branding a Studio export", () => {
   it.each([
@@ -80,5 +80,40 @@ describe("branding a Studio export", () => {
     expect([...data.subarray(0, 3)]).toEqual([255, 255, 255]);
     const logoPixel = (100 * info.width + 53) * info.channels;
     expect([...data.subarray(logoPixel, logoPixel + 3)]).toEqual([170, 51, 17]);
+  });
+});
+
+describe("flattenSurfaceColor", () => {
+  const transparentMark = (fill: string) =>
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect x="10" y="5" width="20" height="10" fill="${fill}"/></svg>`,
+      ),
+    )
+      .png()
+      .toBuffer();
+
+  it("picks a dark surface for a transparent white logo and white for a dark logo", async () => {
+    expect(await flattenSurfaceColor(await transparentMark("#ffffff"))).toBe(
+      "#111111",
+    );
+    expect(await flattenSurfaceColor(await transparentMark("#111111"))).toBe(
+      "#ffffff",
+    );
+  });
+
+  it("keeps white for opaque images and fully transparent images", async () => {
+    const opaqueWhite = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: "#ffffff" },
+    })
+      .png()
+      .toBuffer();
+    const empty = await sharp({
+      create: { width: 16, height: 16, channels: 4, background: "#0000" },
+    })
+      .png()
+      .toBuffer();
+    expect(await flattenSurfaceColor(opaqueWhite)).toBe("#ffffff");
+    expect(await flattenSurfaceColor(empty)).toBe("#ffffff");
   });
 });

@@ -341,6 +341,8 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
   dark: Uint8Array | null;
   /** The logo's Project file, which a styled picture is sent as its second image. */
   fileId: string | null;
+  /** The dark-background logo's Project file, when research saved one. */
+  darkFileId?: string | null;
 }> {
   const files = await listResearchFiles(projectId);
   const find = (name: string) =>
@@ -361,10 +363,17 @@ export async function readCmoBrandLogo(projectId: string): Promise<{
     }
   };
   const logo = await bytes(CMO_BRAND_LOGO_FILES.src);
+  const dark = await bytes(CMO_BRAND_LOGO_FILES.srcDark);
+  const darkFileId = dark
+    ? (find(CMO_BRAND_LOGO_FILES.srcDark)?.fileId ?? null)
+    : null;
   return {
     logo,
-    dark: await bytes(CMO_BRAND_LOGO_FILES.srcDark),
-    fileId: logo ? (find(CMO_BRAND_LOGO_FILES.src)?.fileId ?? null) : null,
+    dark,
+    fileId: logo
+      ? (find(CMO_BRAND_LOGO_FILES.src)?.fileId ?? null)
+      : darkFileId,
+    darkFileId,
   };
 }
 

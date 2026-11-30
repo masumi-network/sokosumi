@@ -58,7 +58,9 @@ const {
   snapshotUpsertMock: vi.fn(),
   waitUntilMock: vi.fn(),
   adEventCreateMock: vi.fn(),
-  readReferenceImageMock: vi.fn(async () => null),
+  readReferenceImageMock: vi.fn<
+    () => Promise<{ bytes: Uint8Array; contentType: string } | null>
+  >(async () => null),
 }));
 const { isEvalWorkspaceMock, fetchQueueStatusMock } = vi.hoisted(() => ({
   isEvalWorkspaceMock: vi.fn(async (_workspaceId?: string) => false),
@@ -277,6 +279,320 @@ describe("image studio job submission", () => {
     projectFindUniqueMock.mockResolvedValue({
       designMdUrl: null,
       contextMd: null,
+    });
+  });
+
+  describe("deferred preparePrompt after reservation", () => {
+    it("skips preparePrompt on hourly-limit refusal and idempotent replay, and persists resolved prompt after reservation", async () => {
+      const preparePrompt = vi.fn(async () => "Resolved styled layout prompt");
+
+      // Hourly limit refusal (HTTP 429): preparePrompt must never run.
+      jobCountMock.mockImplementation(
+        async (args: { where: { createdAt?: unknown } }) =>
+          args.where.createdAt ? 100 : 0,
+      );
+      await expect(
+        createImageJob({ ...BASE_INPUT, preparePrompt }),
+      ).rejects.toMatchObject({ status: 429 });
+      expect(preparePrompt).not.toHaveBeenCalled();
+
+      // Idempotent replay: existing job returned without running preparePrompt.
+      jobCountMock.mockResolvedValue(0);
+      jobFindUniqueMock.mockResolvedValueOnce(jobRow({ id: "existing-job" }));
+      const replayed = await createImageJob({ ...BASE_INPUT, preparePrompt });
+      expect(replayed.id).toBe("existing-job");
+      expect(preparePrompt).not.toHaveBeenCalled();
+
+      // Accepted new job: runs preparePrompt after reservation, updates job.prompt, and submits it to fal.
+      jobFindUniqueMock.mockResolvedValue(null);
+      submitToQueueMock.mockResolvedValue({ requestId: "fal-req-1" });
+      await createImageJob({
+        ...BASE_INPUT,
+        referenceLibraryIds: ["01a1e700-0000-7000-8000-000000000001"],
+        referenceFileIds: ["11111111-1111-4111-8111-111111111111"],
+        brandReferenceCount: 1,
+        styleLayoutOnly: true,
+        preparePrompt,
+      });
+      expect(preparePrompt).toHaveBeenCalledTimes(1);
+      expect(jobUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            prompt: "Resolved styled layout prompt",
+          }),
+        }),
+      );
+      expect(submitToQueueMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            prompt: "Resolved styled layout prompt",
+          }),
+        }),
+      );
+    });
+
+    it("fails recovered styled Chat reservations before submission when prompt preparation did not finish", async () => {
+      expectCoreLogWhys(
+        "warn",
+        "An image generation failed before it was sent",
+        [
+          "Preparing the request for the image provider threw",
+          "Preparing the request for the image provider threw",
+        ],
+      );
+      const now = new Date("2026-11-10T12:00:00Z");
+      const bytes = await (await import("sharp"))
+        .default({
+          create: { width: 32, height: 32, channels: 3, background: "red" },
+        })
+        .png()
+        .toBuffer();
+      readReferenceImageMock.mockResolvedValue({
+        bytes,
+        contentType: "image/png",
+      });
+      uploadReferenceMock.mockResolvedValue(
+        "https://v3b.fal.media/files/b.png",
+      );
+      submitToQueueMock.mockResolvedValue({
+        kind: "queued",
+        requestId: "local",
+      });
+
+      // Case 1: synthetic legacy placeholder without layout-map prefix.
+      const legacyPlaceholder = jobRow({
+        id: "job-unprepared-legacy",
+        createdAt: new Date(now.getTime() - 120_000),
+        idempotencyKey: "soko-bot:owner-turn:photo",
+        kind: "EDIT",
+        model: "google/nano-banana-2.1/edit",
+        styleLayoutOnly: true,
+        referenceLibraryIds: ["0199c1f0-0000-7000-8000-000000000001"],
+        prompt: "BASE: Photograph the coffee bag.",
+      });
+      // Case 2: real crash between reserveJob and claimForSubmission (promptPending: true).
+      const pendingReserved = jobRow({
+        id: "job-unprepared-pending",
+        createdAt: new Date(now.getTime() - 120_000),
+        idempotencyKey: "soko-bot:owner-turn:photo-2",
+        kind: "EDIT",
+        model: "google/nano-banana-2.1/edit",
+        styleLayoutOnly: true,
+        referenceLibraryIds: ["0199c1f0-0000-7000-8000-000000000001"],
+        prompt:
+          "Image 1 is a block map of a layout: grey shapes mark where the headline sits.",
+        settings: {
+          aspectRatio: "1:1",
+          resolution: "1K",
+          outputFormat: "png",
+          seed: null,
+          promptPending: true,
+        },
+      });
+      jobFindManyMock.mockResolvedValueOnce([
+        legacyPlaceholder,
+        pendingReserved,
+      ]);
+      jobFindUniqueOrThrowMock
+        .mockResolvedValueOnce(legacyPlaceholder)
+        .mockResolvedValueOnce(pendingReserved);
+
+      const summary = await recoverUnclaimedReservations({ now });
+
+      expect(submitToQueueMock).not.toHaveBeenCalled();
+      expect(summary.submitted).toBe(0);
+      expect(jobUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "job-unprepared-legacy" },
+          data: expect.objectContaining({ status: "FAILED" }),
+        }),
+      );
+      expect(jobUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "job-unprepared-pending" },
+          data: expect.objectContaining({ status: "FAILED" }),
+        }),
+      );
+    });
+
+    it("snapshots submitted logo bytes at submission and reuses the pinned snapshot on retry", async () => {
+      const sharp = (await import("sharp")).default;
+      const blobStore = await import("@/lib/image-studio/blob-store");
+      const redLogo = await sharp({
+        create: { width: 8, height: 8, channels: 4, background: "#ff0000" },
+      })
+        .png()
+        .toBuffer();
+      const blueLogo = await sharp({
+        create: { width: 8, height: 8, channels: 4, background: "#0000ff" },
+      })
+        .png()
+        .toBuffer();
+      const refId = "0199c1f0-0000-7000-8000-000000000001";
+      const logoFileId = "11111111-1111-4111-8111-111111111111";
+      readReferenceImageMock.mockResolvedValue({
+        bytes: redLogo,
+        contentType: "image/png",
+      });
+      loadLiveResourcesMock.mockResolvedValue([
+        {
+          id: logoFileId,
+          displayName: "logo.png",
+          mimeType: "image/png",
+          sizeBytes: redLogo.byteLength,
+          sourceKind: FileSourceKind.DRIVE_UPLOAD,
+          sourceId: "drive/logo.png",
+        },
+      ]);
+      driveHeadMock.mockResolvedValue({
+        pathname: "drive/logo.png",
+        url: "https://drive.example/logo.png",
+        access: "public",
+        contentType: "image/png",
+        size: redLogo.byteLength,
+      });
+      driveReadUrlMock.mockReturnValue("https://drive.example/logo.png");
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(new Uint8Array(redLogo), {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        }),
+      );
+      const putSpy = vi.spyOn(blobStore, "studioPut").mockResolvedValue({
+        pathname: "projects/project-1/image-studio/job-1-logo.png",
+      } as never);
+      const tokenSpy = vi
+        .spyOn(blobStore, "requireStudioBlobToken")
+        .mockReturnValue("studio-token");
+      uploadReferenceMock.mockResolvedValue(
+        "https://v3b.fal.media/files/ref.png",
+      );
+      submitToQueueMock.mockResolvedValue({
+        kind: "queued",
+        requestId: "req-1",
+      });
+
+      try {
+        // Attempt 1: downloads red logo, snapshots it, and persists submittedLogoPathname.
+        jobCreateMock.mockImplementationOnce(async ({ data }) =>
+          jobRow({
+            id: "job-1",
+            kind: "EDIT",
+            model: DEFAULT_IMAGE_ENDPOINT_EDIT,
+            prompt: data.prompt,
+            brandReferenceCount: data.brandReferenceCount,
+            referenceFileIds: data.referenceFileIds,
+            referenceLibraryIds: data.referenceLibraryIds,
+            styleLayoutOnly: data.styleLayoutOnly,
+            settings: data.settings,
+          }),
+        );
+        jobFindUniqueOrThrowMock.mockImplementationOnce(async () =>
+          jobRow({
+            id: "job-1",
+            kind: "EDIT",
+            model: DEFAULT_IMAGE_ENDPOINT_EDIT,
+            brandReferenceCount: 1,
+            referenceFileIds: [logoFileId],
+            referenceLibraryIds: [refId],
+            styleLayoutOnly: true,
+          }),
+        );
+        await createImageJob({
+          ...BASE_INPUT,
+          referenceLibraryIds: [refId],
+          referenceFileIds: [logoFileId],
+          brandReferenceCount: 1,
+          styleLayoutOnly: true,
+        });
+        expect(putSpy).toHaveBeenCalledWith(
+          "projects/project-1/image-studio/job-1-logo.png",
+          expect.any(Buffer),
+          expect.objectContaining({ contentType: "image/png" }),
+        );
+        expect(jobUpdateMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: "job-1" },
+            data: expect.objectContaining({
+              settings: expect.objectContaining({
+                submittedLogoPathname:
+                  "projects/project-1/image-studio/job-1-logo.png",
+              }),
+            }),
+          }),
+        );
+
+        // Overwrite Drive logo with blue bytes under the same file ID; retry carries pinned pathname.
+        fetchSpy.mockClear();
+        fetchSpy.mockResolvedValue(
+          new Response(new Uint8Array(blueLogo), {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+          }),
+        );
+        readAssetBytesMock.mockResolvedValueOnce(redLogo);
+        uploadReferenceMock.mockClear();
+        const pinnedSettings = {
+          aspectRatio: "1:1",
+          resolution: "1K",
+          outputFormat: "png",
+          seed: null,
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-1-logo.png",
+        };
+        jobCreateMock.mockImplementationOnce(async ({ data }) =>
+          jobRow({
+            id: "job-2",
+            kind: "EDIT",
+            model: DEFAULT_IMAGE_ENDPOINT_EDIT,
+            prompt: data.prompt,
+            brandReferenceCount: data.brandReferenceCount,
+            referenceFileIds: data.referenceFileIds,
+            referenceLibraryIds: data.referenceLibraryIds,
+            styleLayoutOnly: data.styleLayoutOnly,
+            settings: data.settings,
+          }),
+        );
+        jobFindUniqueOrThrowMock.mockImplementationOnce(async () =>
+          jobRow({
+            id: "job-2",
+            kind: "EDIT",
+            model: DEFAULT_IMAGE_ENDPOINT_EDIT,
+            brandReferenceCount: 1,
+            referenceFileIds: [logoFileId],
+            referenceLibraryIds: [refId],
+            styleLayoutOnly: true,
+            settings: pinnedSettings,
+          }),
+        );
+        await createImageJob({
+          ...BASE_INPUT,
+          idempotencyKey: "key-retry",
+          referenceLibraryIds: [refId],
+          referenceFileIds: [logoFileId],
+          brandReferenceCount: 1,
+          styleLayoutOnly: true,
+          submittedLogoPathname:
+            "projects/project-1/image-studio/job-1-logo.png",
+        });
+
+        expect(readAssetBytesMock).toHaveBeenCalledWith(
+          "projects/project-1/image-studio/job-1-logo.png",
+        );
+        expect(fetchSpy).not.toHaveBeenCalled();
+        const uploadedLogo = uploadReferenceMock.mock.calls.at(-1)?.[0]
+          ?.bytes as Uint8Array;
+        const pixel = await sharp(uploadedLogo)
+          .extract({ left: 0, top: 0, width: 1, height: 1 })
+          .removeAlpha()
+          .raw()
+          .toBuffer();
+        expect([...pixel]).toEqual([255, 0, 0]);
+      } finally {
+        fetchSpy.mockRestore();
+        putSpy.mockRestore();
+        tokenSpy.mockRestore();
+      }
     });
   });
 

@@ -415,6 +415,22 @@ describe("loadStudioBrand", () => {
     expect(prompt).toMatch(/Brief:\nLaunch ad$/);
   });
 
+  it("preserves an explicit DESIGN.md accent color when primary is neutral", async () => {
+    projectFindUniqueMock.mockResolvedValue({
+      designMdUrl:
+        "https://abc123.public.blob.vercel-storage.com/design-md/dark-accent.md",
+      contextMd: null,
+    });
+    ssrfSafeFetchMock.mockResolvedValue(
+      new Response(
+        "---\ncolors:\n  primary: '#ffffff'\n  background: '#111111'\n  accent: '#11f250'\n---\n",
+      ),
+    );
+
+    const brand = await loadStudioBrand("project-1");
+    expect(brand.designColors).toEqual(["#11f250"]);
+  });
+
   it("fails open when the project or Design cannot be read", async () => {
     projectFindUniqueMock.mockRejectedValue(new Error("db down"));
     await expect(loadStudioBrand("project-1")).resolves.toEqual({
