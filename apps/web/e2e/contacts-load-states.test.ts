@@ -62,7 +62,8 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       await page.getByRole("button", { name: "Register" }).click();
       await page.getByRole("button", { name: "Continue" }).click();
       await page.getByRole("link", { name: "Later" }).click();
-      await page.waitForURL(`${BASE_URL}/`);
+      // Later lands on Home, which may redirect on: wait to leave setup.
+      await page.waitForURL((url) => !url.pathname.startsWith("/setup"));
 
       await page.goto(`${BASE_URL}/contacts`);
       await page.getByRole("button", { name: "Add someone" }).waitFor();
@@ -93,22 +94,29 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       );
       await shot(page, size, "1-map-filtered");
 
-      // The person's history read fails: the panel says so.
+      // The person's history read fails: the panel says so. Loading the page
+      // again drops the history the panel read when the contact was added.
       await page.route(/\/v1\/contacts\/[^/]+\/interactions/, (route) =>
         route.fulfill({
           status: 500,
           contentType: "application/json",
+          // Core is another origin: answer as it would, so the app reads it.
+          headers: {
+            "access-control-allow-origin": BASE_URL,
+            "access-control-allow-credentials": "true",
+          },
           body: JSON.stringify({
             error: "InternalServerError",
             message: "Internal error",
           }),
         }),
       );
+      await page.goto(`${BASE_URL}/contacts`);
       await page
-        .getByRole("button", { name: "Clear Relationship filter" })
+        .getByRole("button", { name: NAME })
+        .filter({ visible: true })
+        .first()
         .click();
-      await page.getByRole("radio", { name: "Table" }).click();
-      await page.getByRole("button", { name: NAME }).first().click();
       const panel = page.getByRole("dialog", { name: NAME });
       await panel
         .getByRole("alert")
