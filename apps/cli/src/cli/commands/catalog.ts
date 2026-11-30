@@ -2294,6 +2294,11 @@ export const CLI_COMMAND_CATALOG = [
     operation: "DELETE /chats/saved-messages/{messageId}",
   },
   {
+    command: "chats feed",
+    usage: "",
+    operation: "GET /chats/feed",
+  },
+  {
     command: "chats decisions",
     usage: "",
     operation: "GET /chats/signals/decisions",

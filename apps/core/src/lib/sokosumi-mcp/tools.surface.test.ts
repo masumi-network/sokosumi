@@ -1179,6 +1179,7 @@ const FIXTURES: Record<string, Record<string, unknown>> = {
   chats_saved: {},
   chats_save: { messageId: "msg-1" },
   chats_unsave: { messageId: "msg-1" },
+  chats_feed: { limit: 20 },
   chats_decisions: { limit: 20 },
   chats_important: {},
   chats_summary: { roomId: "room-1" },

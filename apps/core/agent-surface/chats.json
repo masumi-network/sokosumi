@@ -278,6 +278,10 @@
       "cli": "chats unsave",
       "mcp": "chats_unsave"
     },
+    "GET /chats/feed": {
+      "cli": "chats feed",
+      "mcp": "chats_feed"
+    },
     "GET /chats/signals/decisions": {
       "cli": "chats decisions",
       "mcp": "chats_decisions"

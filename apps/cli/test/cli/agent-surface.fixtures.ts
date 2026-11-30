@@ -3146,6 +3146,9 @@ export const CLI_SURFACE_FIXTURES: Record<string, CliSurfaceFixture> = {
   "DELETE /chats/saved-messages/{messageId}": {
     argv: [...API, "chats", "unsave", "msg-1"],
   },
+  "GET /chats/feed": {
+    argv: [...API, "chats", "feed"],
+  },
   "GET /chats/signals/decisions": {
     argv: [...API, "chats", "decisions"],
   },
