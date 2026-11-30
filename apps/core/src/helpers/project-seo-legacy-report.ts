@@ -114,7 +114,9 @@ export const legacySeoReportSchema = z.object({
         .passthrough()
         .optional(),
       gaps: z
-        .array(z.object({ keyword: text, bestVolume: nullableNumber }))
+        .array(
+          z.object({ keyword: text, bestVolume: nullableNumber, ...estimate }),
+        )
         .nullable()
         .optional(),
     })
