@@ -48,6 +48,10 @@ it("recommends from 5 more clicks at position 3, also when position 10 adds none
     enough: "priority",
     short: "smallGain",
   });
+  // At #10 with 100 searches: 1 click now, +0 at #10, +5 at #3.
+  expect(reasons([idea("tenth", 100, { clicks: clicksOf(100, 1) })])).toEqual({
+    tenth: "priority",
+  });
   expect(
     reasons([
       idea("ranked", 500, { clicks: clicksOf(500, 30) }),
