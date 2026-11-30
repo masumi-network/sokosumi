@@ -234,6 +234,18 @@ describe("FeedItemRow context", () => {
     expect(screen.getByTestId("feed-reason")).toHaveTextContent(label);
   });
 
+  // While a deploy rolls, an older Core sends no reason. The card must not
+  // show a raw message path then.
+  it("shows no reason when Core sends none", () => {
+    render(
+      row(
+        contextItem({ reason: undefined as unknown as ChatFeedItem["reason"] }),
+      ),
+    );
+
+    expect(screen.queryByTestId("feed-reason")).toBeNull();
+  });
+
   // A Thread reply's before message is its Thread start; calling it the
   // message before it would misread the Thread as the room.
   it("names a Thread reply's before message the Thread start", () => {
@@ -265,6 +277,27 @@ describe("FeedItemRow context", () => {
 
     expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
       "plan.pdf",
+    );
+  });
+
+  it("shows the quote of a before message that holds only a quote", () => {
+    render(
+      row(
+        contextItem({
+          before: {
+            ...before(""),
+            quote: {
+              messageId: "m-1",
+              authorName: "Grace Hopper",
+              snippet: "Ship on Friday",
+            },
+          },
+        }),
+      ),
+    );
+
+    expect(screen.getByTestId("feed-before-line")).toHaveTextContent(
+      "Before:Ada LovelaceShip on Friday",
     );
   });
 

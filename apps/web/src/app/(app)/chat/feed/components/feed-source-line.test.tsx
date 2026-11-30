@@ -70,7 +70,8 @@ describe("FeedSourceLine", () => {
       feedItem({ id: "room-1", name: "launch-plans", kind: "channel" }),
     );
 
-    expect(line).toHaveTextContent(/^launch-plans$/);
+    // The "#" is for screen readers: the visible Hash icon is hidden from them.
+    expect(line).toHaveTextContent(/^#launch-plans$/);
     expect(line).toHaveAttribute("href", "/chat/rooms/room-1?message=m1");
   });
 

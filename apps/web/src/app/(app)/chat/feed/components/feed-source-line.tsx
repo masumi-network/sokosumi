@@ -47,6 +47,8 @@ export function FeedSourceLine({
         className="text-muted-foreground size-3.5 shrink-0"
       />
       <span className="truncate">
+        {/* The icon is hidden from screen readers; they read the "#". */}
+        {isChannel ? <span className="sr-only">#</span> : null}
         {roomName}
         {item.message.parentMessageId ? (
           <span className="text-muted-foreground font-normal">

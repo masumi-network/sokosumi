@@ -77,13 +77,16 @@ export function FeedItemRow({
     >
       <div className="border-border flex items-center gap-2 border-b px-3 py-2">
         <FeedSourceLine item={item} currentUserId={currentUserId} />
-        <Badge
-          variant="outline"
-          className="text-muted-foreground ml-auto"
-          data-testid="feed-reason"
-        >
-          {t(`Feed.Reason.${item.reason}`)}
-        </Badge>
+        {/* A Core older than this Web sends no reason while a deploy rolls. */}
+        {item.reason ? (
+          <Badge
+            variant="outline"
+            className="text-muted-foreground ml-auto"
+            data-testid="feed-reason"
+          >
+            {t(`Feed.Reason.${item.reason}`)}
+          </Badge>
+        ) : null}
       </div>
       <div className="flex flex-col gap-1 p-2">
         {item.before ? (

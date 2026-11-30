@@ -7,7 +7,8 @@ import { pendingQuoteFromMessage } from "@/app/chat/components/room-helpers";
 /**
  * One dimmed line with the message to read before a Feed message: its
  * Thread start for a Thread reply, else the room's message before it.
- * A message with only files names its first file.
+ * A message with only files names its first file; one with only a quote
+ * shows the quote.
  */
 export function FeedBeforeLine({
   before,
@@ -28,8 +29,11 @@ export function FeedBeforeLine({
         {inThread ? t("threadStart") : t("before")}
         <span className="sr-only">:</span>
       </span>
-      <span className="text-foreground shrink-0 font-medium">{authorName}</span>
-      <span className="truncate">{snippet || attachments[0]?.fileName}</span>
+      {/* Both shrink, so a long name never pushes the text out of the card. */}
+      <span className="text-foreground truncate font-medium">{authorName}</span>
+      <span className="truncate">
+        {snippet || attachments[0]?.fileName || before.quote?.snippet}
+      </span>
     </p>
   );
 }
