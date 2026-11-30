@@ -118,6 +118,10 @@
       "schedule": "* * * * *"
     },
     {
+      "path": "/sync/preprod/task-payment-claims",
+      "schedule": "* * * * *"
+    },
+    {
       "path": "/sync/task-schedules",
       "schedule": "* * * * *"
     },
