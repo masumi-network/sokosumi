@@ -732,7 +732,7 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
           ...EVERY_CHARGE_LINKED,
           mainnet: {
             ...EVERY_CHARGE_LINKED.mainnet,
-            charged_without_link: onSplitLayout ? 1 : 0,
+            column_names_missing_debit: onSplitLayout ? 1 : 0,
           },
         });
         // Preprod's event, link and debit under that id are as they were.
