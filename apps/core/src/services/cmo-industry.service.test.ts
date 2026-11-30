@@ -12,6 +12,7 @@ import {
   cmoIndustryDue,
   cmoIndustryFromAnswer,
   cmoIndustryNote,
+  cmoIndustryPillarProblems,
   cmoMergeResults,
   cmoReadsIndustry,
 } from "./cmo-industry.service";
@@ -191,6 +192,29 @@ describe("cmo-v21's pillar check", () => {
         "industry",
       )[0],
     ).toMatch(/"A" rests on one fact from the industry research/);
+  });
+
+  it("defers non-software physical/local brands to Brand Brain and site-page pillar checks", async () => {
+    const result = await cmoIndustryPillarProblems(
+      "project-1",
+      {
+        pillars: [{ name: "Wood-fired sourdough", share: 50 }],
+        offer: undefined,
+      },
+      {
+        summary: "Artisan sourdough bakery and cafe in Zurich.",
+        products: ["Wood-fired sourdough", "Morning pastries"],
+        offers: [],
+        voice: { tone: "Warm.", do: [], dont: [], examples: [] },
+        audience: [],
+        competitors: [],
+        alternatives: [],
+        channels: [],
+        questions: [],
+        profile: {},
+      },
+    );
+    expect(result).toBeNull();
   });
 });
 

@@ -16,8 +16,9 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { type ExaSearchResult, searchExa } from "@/lib/soko-bot/exa";
 import { gatewayCallUsage, gatewayCostUsd } from "@/lib/soko-bot/gateway-cost";
 import { sokoBotModelRequest } from "@/lib/soko-bot/model-policy";
-import { parseBrandBrain } from "@/services/brand-brain.service";
+import { getBrandBrain, parseBrandBrain } from "@/services/brand-brain.service";
 import {
+  isNonSoftwareBrand,
   readCmoResearchJson,
   saveCmoResearchFile,
 } from "@/services/cmo-brand-media.service";
@@ -678,13 +679,23 @@ export async function scheduleCmoIndustry(
 
 /**
  * cmo-v21's pillar check: each pillar against the industry research. Null
- * when there is no research to check against, so the caller falls back to
- * cmo-v20's Brand Brain facts.
+ * when there is no research to check against, or when the business is a
+ * physical, local, hospitality, retail or DTC brand whose pillars rest on
+ * its own Brand Brain and site evidence rather than B2B trade research, so
+ * the caller falls back to cmo-v20's Brand Brain + site-page facts.
  */
 export async function cmoIndustryPillarProblems(
   projectId: string,
   strategy: Pick<MarketingStrategyPlan, "pillars" | "offer">,
+  brain?: BrandBrain | null,
 ): Promise<{ problems: string[]; costUsd: number } | null> {
+  const resolvedBrain =
+    brain !== undefined
+      ? brain
+      : parseBrandBrain(
+          (await getBrandBrain(projectId).catch(() => null))?.body,
+        );
+  if (resolvedBrain && isNonSoftwareBrand(resolvedBrain)) return null;
   const research = await readCmoIndustry(projectId).catch(() => null);
   if (!research || research.items.length === 0) return null;
   const counted = await cmoTopicPillarFacts(strategy, research.items);

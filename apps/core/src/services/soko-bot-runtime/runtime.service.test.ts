@@ -6703,6 +6703,43 @@ describe("SokoBotRuntimeService authorization", () => {
           input: { skill: "myspace" },
         }),
       ).rejects.toThrow();
+
+      // Live cmo-v23+ turns read revised TikTok guidance through read_writing_skill,
+      // while frozen cmo-v22 keeps the historical base TikTok skill.
+      sharedTurn("read_writing_skill", {
+        ...PROJECT_BOT,
+        versionId: "cmo-v24",
+      });
+      const baseTurn = await turnFindUniqueMock();
+      turnFindUniqueMock.mockResolvedValue({
+        ...baseTurn,
+        versionId: "cmo-v24",
+      });
+      const v24Tiktok = await new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "read_writing_skill",
+        toolCallId: "call_skill_v24_tiktok",
+        input: { skill: "tiktok" },
+      });
+      expect(v24Tiktok).toMatchObject({
+        skill: "tiktok",
+        content: expect.stringContaining("Clickbait teasers"),
+      });
+
+      turnFindUniqueMock.mockResolvedValue({
+        ...baseTurn,
+        versionId: "cmo-v22",
+      });
+      const v22Tiktok = await new SokoBotRuntimeService().executeTool({
+        ...SCOPE,
+        capability: "read_writing_skill",
+        toolCallId: "call_skill_v22_tiktok",
+        input: { skill: "tiktok" },
+      });
+      expect(v22Tiktok).toMatchObject({
+        skill: "tiktok",
+        content: expect.not.stringContaining("Clickbait teasers"),
+      });
     });
 
     it("tells the bot to judge itself when Jev is down", async () => {

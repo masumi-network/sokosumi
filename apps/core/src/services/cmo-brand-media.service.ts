@@ -227,18 +227,84 @@ export interface CmoBrandPicture {
   fromSite?: true;
 }
 
+const SOFTWARE_BRAND_RE =
+  /\b(saas|software|api|sdk|devtools|developer tools?|cloud platform|web app|mobile app|booking platform|booking system|scheduling platform|scheduling app|analytics dashboard|pos app|pos system|\bpos\b|platform|dashboard|crm|erp|blockchain|web3|protocol|open[- ]source|browser extension|ai agent|automation tool|workflow tool|marketplace)\b/i;
+
+const PHYSICAL_OR_LOCAL_BRAND_RE =
+  /\b(restaurant|cafe|café|coffee|roaster|roastery|bakery|patisserie|bistro|pizzeria|bar|hotel|venue|buffet|menu|dish|food|kitchen|catering|brewery|winery|salon|barber|spa|dentist|dental|clinic|gym|fitness|boutique|apparel|clothing|workwear|jackets?|shoes|sneakers|fashion|jewelry|furniture|ceramics|flowers|florist|shop|store|retail|whole[- ]bean|handmade|handcrafted|artisan|tailor(?:ing)?|cosmetics|skincare|plumber|electrician|veterinary|pharmacy)\b/i;
+
+/** Strips "for <target buyer>" / "serving <audience>" clauses so what the business sells beats whom it serves. */
+const TARGET_AUDIENCE_CLAUSE_RE =
+  /\b(?:built\s+for|designed\s+for|made\s+for|tailored\s+(?:to|for)|serving|for)\s+[^.,;!?()]+/gi;
+
+function stripTargetAudience(text: string): string {
+  return text.replace(TARGET_AUDIENCE_CLAUSE_RE, " ");
+}
+
+/**
+ * Whether the brand sells physical products, food, hospitality or local
+ * services rather than software, so real product/food/venue photos should lead
+ * ahead of website screenshots. Evaluates what the business sells (products,
+ * offers) ahead of whom it serves ("workwear for software developers" is
+ * non-software; "booking platform for dental clinics" is software).
+ */
+export function isNonSoftwareBrand(
+  brain:
+    | Pick<BrandBrain, "summary" | "products" | "offers" | "profile">
+    | null
+    | undefined,
+): boolean {
+  if (!brain) return false;
+  const offerText = [
+    ...(brain.products ?? []),
+    ...(brain.offers ?? []).flatMap((offer) => [offer.name, offer.what]),
+    brain.profile?.offer?.answer,
+  ]
+    .filter((text): text is string => Boolean(text))
+    .map(stripTargetAudience)
+    .join(" ");
+  if (offerText.trim()) {
+    if (SOFTWARE_BRAND_RE.test(offerText)) return false;
+    if (PHYSICAL_OR_LOCAL_BRAND_RE.test(offerText)) return true;
+  }
+  const summaryText = [brain.summary, brain.profile?.company?.answer]
+    .filter((text): text is string => Boolean(text))
+    .map(stripTargetAudience)
+    .join(" ");
+  if (!summaryText.trim()) return false;
+  return (
+    PHYSICAL_OR_LOCAL_BRAND_RE.test(summaryText) &&
+    !SOFTWARE_BRAND_RE.test(summaryText)
+  );
+}
+
 /**
  * The brand's own pictures from the Project's files, references for images:
- * its page screenshots first (for software they are the product), then the
- * sections cut from those pages (pricing cards, testimonials, product shots;
- * a plain section last), then the photos from its pages. A page is offered
- * once, as its desktop shot where there is one; Core shows its phone shot or
- * one of its sections instead where the picture's shape asks for it.
+ * for software brands, page screenshots and UI sections come first because
+ * the interface is the product; for non-software brands (food, retail,
+ * hospitality, local services), real product/food/venue photos come first.
  */
 export async function listCmoBrandPictures(
   projectId: string,
+  options?: { brain?: BrandBrain | null; preferPhotos?: boolean },
 ): Promise<CmoBrandPicture[]> {
   const files = await listResearchFiles(projectId);
+  const preferPhotos =
+    options?.preferPhotos ??
+    (options?.brain !== undefined
+      ? isNonSoftwareBrand(options.brain)
+      : await Promise.resolve()
+          .then(() =>
+            prisma.brandBrain?.findUnique?.({
+              where: { projectId },
+              select: { body: true },
+            }),
+          )
+          .then((row) => {
+            const parsed = brandBrainSchema.safeParse(row?.body);
+            return parsed.success ? isNonSoftwareBrand(parsed.data) : false;
+          })
+          .catch(() => false));
   const sectionFiles = files.flatMap((file) => {
     const section = sectionOf(file);
     return section ? [{ file, ...section }] : [];
@@ -293,20 +359,18 @@ export async function listCmoBrandPictures(
       alt: `${SECTION_LABELS[kind]}, ${PAGE_LABELS[page] ?? page} page${words ? `: ${words}` : ""}`,
       kind: "section" as const,
     }));
+  const photos = latestPictures(files).map((file) => ({
+    fileId: file.fileId,
+    alt: pictureAlt(file.name),
+    kind: "photo" as const,
+  }));
   const site = await readCmoResearchJson(
     projectId,
     CMO_SITE_INDEX,
     cmoSiteIndexSchema,
   ).catch(() => null);
-  return [
-    ...pages,
-    ...sections,
-    ...latestPictures(files).map((file) => ({
-      fileId: file.fileId,
-      alt: pictureAlt(file.name),
-      kind: "photo" as const,
-    })),
-    ...(site?.data.pages ?? []).flatMap((page): CmoBrandPicture[] =>
+  const siteShots = (site?.data.pages ?? []).flatMap(
+    (page): CmoBrandPicture[] =>
       page.desktopFileId
         ? [
             {
@@ -328,8 +392,10 @@ export async function listCmoBrandPictures(
               },
             ]
           : [],
-    ),
-  ];
+  );
+  return preferPhotos
+    ? [...photos, ...pages, ...sections, ...siteShots]
+    : [...pages, ...sections, ...photos, ...siteShots];
 }
 
 /**

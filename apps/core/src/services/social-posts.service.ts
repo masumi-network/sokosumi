@@ -683,6 +683,12 @@ function requireTextWithinLimit(
 }
 
 /** A Soko Bot's post that would show raw Markdown or a wall of hashtags. */
+function planningFormatOf(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const format = (raw as Record<string, unknown>).format;
+  return typeof format === "string" ? format : null;
+}
+
 function requireBotFormatting(
   provider: string,
   post: Parameters<typeof socialPostFormattingError>[1],
@@ -861,6 +867,7 @@ export async function botSocialPostUpdateProblems(input: {
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
     if (formatting) problems.push(formatting);
   }
@@ -2195,6 +2202,7 @@ export async function updateSocialPost(
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
   if (
     input.sokoBotId &&
