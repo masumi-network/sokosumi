@@ -125,6 +125,8 @@ import {
   answerCmoBrandQuestion,
   applyCmoPlanAnswers,
   cmoPlanAnswerNote,
+  cmoStrategyCalendarIncomplete,
+  cmoStrategyShortfall,
   fixCmoBrandSection,
   keepCalendarWork,
   pauseCmoCalendarEntry,
@@ -3257,5 +3259,103 @@ describe("cmo-v22: the plan and examples before payment", () => {
       }),
     ).resolves.toBeNull();
     expect(startTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("cmoStrategyCalendarIncomplete", () => {
+  it("stays true when four weeks meet cadence but a funnel-promised video is still missing", () => {
+    const week = (index: number) =>
+      new Date(Date.UTC(2026, 9, 6 + index * 7)).toISOString().slice(0, 10);
+    const missingVideo = {
+      ...strategy,
+      pace: { level: "all_in" as const, why: "Top volume", perWeek: 2 },
+      channels: [
+        {
+          channel: "linkedin",
+          cadence: "1 a week",
+          role: "main" as const,
+          setByOwner: true,
+        },
+        {
+          channel: "instagram",
+          cadence: "1 a week",
+          role: "side" as const,
+          setByOwner: true,
+        },
+      ],
+      funnel: [
+        {
+          stage: "interest" as const,
+          goal: "Show proof",
+          channels: ["instagram"],
+          owner: "cuso" as const,
+          cusoDoes: "Shares weekly video moments",
+          plays: [
+            {
+              channel: "instagram",
+              what: "Moments, including weekly video",
+            },
+          ],
+          metric: "Saves",
+        },
+      ],
+      calendar: [0, 1, 2, 3].flatMap((n) => [
+        {
+          id: `l${n}`,
+          date: week(n),
+          channel: "linkedin",
+          format: "post",
+          title: `Note ${n}`,
+          status: "idea" as const,
+        },
+        {
+          id: `i${n}`,
+          date: week(n),
+          channel: "instagram",
+          format: "image",
+          title: `Picture ${n}`,
+          status: "idea" as const,
+        },
+      ]),
+    };
+
+    // Numeric shortfall is null, yet Core's finish turn still needs to add the promised video.
+    expect(cmoStrategyShortfall("cmo-v10", missingVideo)).toBeNull();
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", missingVideo)).toBe(true);
+
+    // Once a talking video goes out on Instagram (and top-volume/cadence hold), calendar writing finishes.
+    const withVideo = {
+      ...missingVideo,
+      calendar: [
+        ...missingVideo.calendar,
+        {
+          id: "v1",
+          date: week(1),
+          channel: "linkedin",
+          format: "talking_video",
+          alsoOn: ["instagram"],
+          title: "Weekly demo",
+          status: "idea" as const,
+        },
+      ],
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v10", withVideo)).toBe(false);
+  });
+
+  it("checks the minimum example post count for cmo-v22 example-only versions", () => {
+    const partialExamples = {
+      ...strategy,
+      calendar: strategy.calendar.slice(0, 2),
+      monthWriter: { state: "examples" as const, attempts: 0 },
+    };
+    expect(cmoStrategyCalendarIncomplete("cmo-v22", partialExamples)).toBe(
+      true,
+    );
+    expect(
+      cmoStrategyCalendarIncomplete("cmo-v22", {
+        ...partialExamples,
+        calendar: strategy.calendar,
+      }),
+    ).toBe(false);
   });
 });

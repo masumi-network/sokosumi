@@ -11,6 +11,6 @@
 4. Schedules each post on its connected network. A piece for a network that isn't connected is made all the same (words, picture or video) and waits finished; it is scheduled once the owner connects the account. From cmo-v5 on the month holds every network CMO offers, so most owners have such pieces.
 5. Jev reads the month against the writing skills and the brand voice; one rewrite run fixes what misses, including a piece whose words argue another piece's claim. The review records how many pictures took each kind of print.
 
-**The owner should see:** one progress card in chat, then a full Calendar where every made piece opens; nothing goes out that isn't on it.
+**The owner should see:** a collapsible live generation progress panel across app pages while the month is being planned or made (with Cuso's active working pose in the sidebar), one progress card in chat, then a full Calendar where every made piece opens; nothing goes out that isn't on it.
 
 **Missing today:** a way for the owner to turn the old-print look off, or to pick the prints.

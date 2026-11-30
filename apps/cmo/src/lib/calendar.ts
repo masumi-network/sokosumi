@@ -146,41 +146,10 @@ export function planRange(calendar: Pick<Entry, "date">[]): string | null {
   return `${formatDay(first, short)} to ${formatDay(last, short)}`;
 }
 
-/** Social posts a week across the plan, which is what a CMO tier limits. */
-export function socialPostsPerWeek(calendar: Entry[]): number {
-  const social = calendar.filter(
-    (entry) => isSocialProvider(entry.channel) && entry.status !== "skipped",
-  );
-  if (social.length === 0) return 0;
-  const dates = social.map((entry) => entry.date).sort();
-  const days =
-    (utcDate(dates.at(-1) ?? "").getTime() -
-      utcDate(dates[0] ?? "").getTime()) /
-      DAY_MS +
-    1;
-  return social.length / Math.ceil(days / 7);
-}
-
 /** A channel id as people write it: "linkedin" reads "LinkedIn". */
 export function channelLabel(channel: string): string {
   const key = channel.trim().toLowerCase();
   return channelInfo(key)?.name ?? key.charAt(0).toUpperCase() + key.slice(1);
-}
-
-/** "Mon 5 Oct", or "Today" / "Tomorrow" relative to `today` (YYYY-MM-DD). */
-export function relativeDay(date: string, today: string): string {
-  const days = Math.round(
-    (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) /
-      86_400_000,
-  );
-  if (days === 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
 }
 
 /**
