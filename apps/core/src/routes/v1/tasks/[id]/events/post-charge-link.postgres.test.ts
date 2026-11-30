@@ -323,13 +323,21 @@ async function fullAuditOf(
  * While `run` runs, PostgreSQL refuses the first `count` inserts into
  * Mainnet's link table with `sqlstate`, from a trigger of this file's own.
  * The count lives in a sequence, which a rolled-back attempt does not undo.
+ * `run` is given a reader of it: the link inserts PostgreSQL has seen so far,
+ * one per attempt of the charge.
  */
 async function refusingLinkInserts(
   count: number,
   sqlstate: "40001" | "40P01",
-  run: () => Promise<void>,
+  run: (attempts: () => Promise<number | undefined>) => Promise<void>,
 ) {
   const db = await client();
+  const attempts = async () =>
+    (
+      await db.query<{ seen: number }>(
+        "SELECT CASE WHEN is_called THEN last_value ELSE 0 END::int AS seen FROM public.charge_link_test_attempts",
+      )
+    ).rows[0]?.seen;
   const drop = async () => {
     await db.query(
       `DROP TRIGGER IF EXISTS charge_link_test_conflict ON ${linkTable("mainnet")}`,
@@ -353,7 +361,7 @@ async function refusingLinkInserts(
       `CREATE TRIGGER charge_link_test_conflict BEFORE INSERT ON ${linkTable("mainnet")}
        FOR EACH ROW EXECUTE FUNCTION public.charge_link_test_conflict('${count}', '${sqlstate}')`,
     );
-    await run();
+    await run(attempts);
   } finally {
     await drop();
     await db.end();
@@ -608,9 +616,11 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
     async (sqlstate) => {
       const payer = await owner(record);
       const retried = await task(record, payer, coworker.id);
-      await refusingLinkInserts(2, sqlstate, async () => {
+      await refusingLinkInserts(2, sqlstate, async (attempts) => {
         const answer = await post(retried, { credits: 1 });
         expect(answer.status).toBe(201);
+        // Two refused attempts and the one that committed.
+        expect(await attempts()).toBe(3);
         // The third attempt's rows only.
         expect(await written(payer.id, retried)).toMatchObject({
           events: 1,
@@ -623,13 +633,15 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
 
       const refused = await task(record, payer, coworker.id);
       const before = await written(payer.id, refused);
-      await refusingLinkInserts(8, sqlstate, async () => {
+      await refusingLinkInserts(8, sqlstate, async (attempts) => {
         const answer = await post(refused, { masumiPayment: payment(unit) });
         expect([answer.status, answer.body.kind, answer.body.message]).toEqual([
           409,
           "concurrency_conflict",
           "Task changed by a concurrent request. Please retry.",
         ]);
+        // Every attempt the charge has, and no ninth.
+        expect(await attempts()).toBe(8);
       });
       expect(await written(payer.id, refused)).toEqual(before);
       expect(before).toMatchObject({ events: 0, links: NO_LINKS, node: [] });
@@ -664,6 +676,11 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
       const payer = await owner(record);
       const taskId = await task(record, payer, coworker.id);
       const db = await client();
+      // Split layout: Preprod's debit under the first debit's id, linked to a
+      // Preprod event of a Task of its own.
+      let twin:
+        | { taskId: string; taskEventId: string; transactionId: string }
+        | undefined;
       try {
         const first = await post(taskId, { credits: 3 });
         expect(first.status).toBe(201);
@@ -673,8 +690,32 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         expect(second.status).toBe(201);
         expect(await amounts(taskId)).toEqual(everyAmount(7));
 
+        const debit = first.body.data?.transactionId as string;
+        if (onSplitLayout) {
+          await networkDb("preprod").transaction.create({
+            data: { id: debit, amount: -1n, userId: payer.id },
+          });
+          const twinTask = await task(record, payer, coworker.id);
+          const event = await prisma.taskEvent.create({
+            data: {
+              taskId: twinTask,
+              network: "preprod",
+              transactionId: debit,
+            },
+            select: { id: true },
+          });
+          await db.query(
+            `INSERT INTO ${linkTable("preprod")} ("taskEventId", "network", "transactionId") VALUES ($1, 'preprod', $2)`,
+            [event.id, debit],
+          );
+          twin = {
+            taskId: twinTask,
+            taskEventId: event.id,
+            transactionId: debit,
+          };
+        }
+
         // The first debit is deleted: its consumptions first, as a deletion does.
-        const debit = first.body.data?.transactionId;
         await db.query(
           `DELETE FROM "${names.DATABASE_SCHEMA_MAINNET}".credit_consumption WHERE "transactionId" = $1`,
           [debit],
@@ -684,14 +725,40 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
           [debit],
         );
         // The event's column is emptied by its key, which the split test
-        // layout does not have: there Core's deletion empties it itself.
-        if (onSplitLayout) {
-          await db.query(
-            `UPDATE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" SET "transactionId" = NULL WHERE "transactionId" = $1`,
-            [debit],
-          );
-        }
+        // layout does not have: there the column keeps the deleted debit's
+        // id, the sums do not count it, and Mainnet's gate counts the event.
         expect(await amounts(taskId)).toEqual(everyAmount(4));
+        expect(await chargeLinkGate(started)).toEqual({
+          ...EVERY_CHARGE_LINKED,
+          mainnet: {
+            ...EVERY_CHARGE_LINKED.mainnet,
+            charged_without_link: onSplitLayout ? 1 : 0,
+          },
+        });
+        // Preprod's event, link and debit under that id are as they were.
+        if (twin) {
+          expect(await charges(twin.taskId)).toEqual({
+            events: [
+              {
+                id: twin.taskEventId,
+                transactionId: debit,
+                network: "preprod",
+                status: null,
+              },
+            ],
+            links: {
+              mainnet: [],
+              preprod: [
+                { taskEventId: twin.taskEventId, transactionId: debit },
+              ],
+            },
+          });
+          expect(
+            await networkDb("preprod").transaction.count({
+              where: { id: debit },
+            }),
+          ).toBe(1);
+        }
 
         // The second event is deleted.
         await db.query(
@@ -706,10 +773,28 @@ describe.runIf(enabled)("A Task event's charge and its link", () => {
         expect(await amounts(taskId)).toEqual(everyAmount(0));
         // The first event stays, with its tag and without a link.
         expect(await charges(taskId)).toMatchObject({
-          events: [{ id: first.body.data?.id, network: "mainnet" }],
+          events: [
+            {
+              id: first.body.data?.id,
+              network: "mainnet",
+              transactionId: onSplitLayout ? debit : null,
+            },
+          ],
           links: NO_LINKS,
         });
       } finally {
+        // This case's rows only: on the split layout its first event would
+        // stay a charge without a link in the file's last case.
+        await db.query(
+          `DELETE FROM "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" WHERE "taskId" = ANY($1::text[])`,
+          [twin ? [taskId, twin.taskId] : [taskId]],
+        );
+        if (twin) {
+          await db.query(
+            `DELETE FROM "${names.DATABASE_SCHEMA_PREPROD}"."Transaction" WHERE id = $1`,
+            [twin.transactionId],
+          );
+        }
         await db.end();
       }
     },

@@ -13892,6 +13892,7 @@
           "filter": {
             "label": "Keyword-Ideen filtern",
             "all": "Alle",
+            "recommended": "Empfohlen",
             "needsAssessment": "Bewertung fehlt",
             "hint": "Für diese Ideen hat noch keine Prüfung die Conversion-Chance geschätzt. Beurteile jede selbst: Wollen ihre Suchenden dein Produkt?"
           }

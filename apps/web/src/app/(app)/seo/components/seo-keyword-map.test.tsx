@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SeoResultMessagesProvider } from "@/i18n/use-seo-result-translations";
 import german from "../../../../../messages/de.json";
@@ -76,9 +77,11 @@ function row(patch: Partial<Keyword>): Keyword {
 
 function renderMap(rows: Keyword[], viewer = model) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordMap groups={keywordGroups(rows)} model={viewer} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordMap groups={keywordGroups(rows)} model={viewer} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
 }
 
@@ -107,15 +110,17 @@ describe("SEO keyword map", () => {
         }),
       ];
       render(
-        <NextIntlClientProvider
-          locale={locale}
-          messages={chrome}
-          timeZone="Europe/Berlin"
-        >
-          <SeoResultMessagesProvider messages={messages.App.Seo}>
-            <SeoKeywordMap groups={keywordGroups(rows)} model={model} />
-          </SeoResultMessagesProvider>
-        </NextIntlClientProvider>,
+        <NuqsTestingAdapter hasMemory>
+          <NextIntlClientProvider
+            locale={locale}
+            messages={chrome}
+            timeZone="Europe/Berlin"
+          >
+            <SeoResultMessagesProvider messages={messages.App.Seo}>
+              <SeoKeywordMap groups={keywordGroups(rows)} model={model} />
+            </SeoResultMessagesProvider>
+          </NextIntlClientProvider>
+        </NuqsTestingAdapter>,
       );
       const map = screen.getByRole("group", {
         name: chrome.App.Seo.keywords.map.title,
@@ -546,12 +551,14 @@ describe("SEO keyword map", () => {
     within(popover).getByRole("button", { name: "Track" }).focus();
     // The save runs: Track is busy and keeps the focus.
     rerender(
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <SeoKeywordMap
-          groups={keywordGroups(rows)}
-          model={{ ...model, pending: true } as SeoWorkspaceModel}
-        />
-      </NextIntlClientProvider>,
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <SeoKeywordMap
+            groups={keywordGroups(rows)}
+            model={{ ...model, pending: true } as SeoWorkspaceModel}
+          />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>,
     );
     await user.tab();
     expect(screen.queryByTestId("seo-keyword-popover")).toBeNull();
@@ -605,10 +612,12 @@ describe("SEO keyword map", () => {
       }),
     ];
     const view = (shown: Keyword[]) => (
-      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-        <input aria-label="Filter keywords" />
-        <SeoKeywordMap groups={keywordGroups(shown)} model={model} />
-      </NextIntlClientProvider>
+      <NuqsTestingAdapter hasMemory>
+        <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+          <input aria-label="Filter keywords" />
+          <SeoKeywordMap groups={keywordGroups(shown)} model={model} />
+        </NextIntlClientProvider>
+      </NuqsTestingAdapter>
     );
     const { rerender } = render(view(rows));
     const map = screen.getByRole("group", { name: "Keyword opportunities" });
@@ -762,9 +771,11 @@ it("expands the whole idea row, keeps tracking independent, and gives the detail
     clicks: { now: 0, top10: 120, top3: 891, top1: 1500 },
   });
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={keywordGroups([idea]).ideas} model={model} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={keywordGroups([idea]).ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   const toggle = screen.getByRole("button", { name: idea.keyword });
   expect(screen.queryByText("The chance to convert is medium.")).toBeNull();
@@ -797,9 +808,11 @@ it("folds exactly ten of eleven keyword ideas and expands the remaining idea", a
     ),
   ).ideas;
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={ideas} model={model} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   expect(screen.getAllByRole("button", { name: /^reader idea / })).toHaveLength(
     10,
@@ -822,9 +835,11 @@ it("filters the ideas that need an assessment, folded at ten, and shows all agai
     ),
   ]).ideas;
   const view = (list: typeof ideas) => (
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={list} model={model} />
-    </NextIntlClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={list} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>
   );
   const { rerender } = render(view(ideas));
   // Ideas without an estimate are no difficult topic: the sentence says why, the filter lists them.
@@ -898,9 +913,11 @@ it("labels a difficult topic, and an idea that passes needs no label", () => {
     row({ keyword: "battery b", source: "opportunity", conversion: "medium" }),
   ]).ideas;
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={assessed} model={model} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={assessed} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   const badge = screen.getByText("Difficult topic", {
     selector: "[data-slot=badge]",
@@ -923,9 +940,11 @@ it("marks the recommended keyword itself and keeps group counts out of table row
     row({ keyword: "battery life", source: "gap", difficulty: 70 }),
   ]).ideas;
   render(
-    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
-      <SeoKeywordIdeas ideas={ideas} model={model} />
-    </NextIntlClientProvider>,
+    <NuqsTestingAdapter hasMemory>
+      <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+        <SeoKeywordIdeas ideas={ideas} model={model} />
+      </NextIntlClientProvider>
+    </NuqsTestingAdapter>,
   );
   expect(screen.getByText(/^1 idea is recommended/)).toBeVisible();
   const keyword = screen

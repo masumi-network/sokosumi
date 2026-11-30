@@ -13892,6 +13892,7 @@
           "filter": {
             "label": "Filter keyword ideas",
             "all": "All",
+            "recommended": "Recommended",
             "needsAssessment": "Needs assessment",
             "hint": "No check has estimated the chance to convert for these ideas yet. Judge each one yourself: do its searchers want your product?"
           }
