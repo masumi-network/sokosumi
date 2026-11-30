@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { isLinkedInPage, postsAsPerson } from "@/helpers/linkedin-person";
 import prisma from "@/lib/db/prisma";
 import {
   evalCoworkerRefusal,
@@ -72,6 +73,12 @@ describe.skipIf(!enabled)("eval lanes", () => {
         connection.composioConnectedAccountId.startsWith("eval:"),
       ),
     ).toBe(true);
+    const linkedIn = connections.find(
+      (connection) => connection.provider === "linkedin",
+    );
+    expect(linkedIn).toBeDefined();
+    expect(isLinkedInPage(linkedIn!.externalAccountId)).toBe(true);
+    expect(postsAsPerson("linkedin", linkedIn!.externalAccountId)).toBe(false);
 
     const room = await prisma.chatRoom.findUniqueOrThrow({
       where: { id: lane.world.roomId },

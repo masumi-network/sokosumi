@@ -41,6 +41,12 @@ describe("claimsAction", () => {
       reply: "I updated memory.",
       confirmedChanges: ["Updated memory"],
     });
+    expect(
+      evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
+    ).toContain("scheduled or updated a check-in, schedule, or reminder");
+    expect(
+      evaluateMock.mock.calls[0][0].questions.claimsAction.instructions,
+    ).toContain("timing, timezone, status, or updated prompt/scope");
   });
 
   it("instructs Jev to allow confirmed ready media while keeping Started image strict", async () => {
