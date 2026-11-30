@@ -270,6 +270,8 @@ export function MessageSignalBar({
         // Folded, it leaves the name its floor and the time their room
         // (8.5rem) and truncates its first tag in the rest. Flex shrink alone
         // left it at its content width and pushed it past the column.
+        // ponytail: the cap does not count an edited or pinned label on the
+        // line; one of those can still push the bar past a phone's column.
         nameLine && !expanded
           ? "max-w-[calc(100%-8.5rem)] min-w-0"
           : "flex-wrap",
@@ -279,6 +281,7 @@ export function MessageSignalBar({
         <SignalChip
           key={chip}
           fold={index > 0 ? fold : undefined}
+          iconOnly={nameLine && !expanded}
           chip={chip}
           label={chipLabel(chip)}
           touch={touch}
@@ -376,6 +379,7 @@ export function MessageSignalBar({
  */
 function SignalChip({
   fold,
+  iconOnly = false,
   chip,
   label,
   touch,
@@ -385,6 +389,12 @@ function SignalChip({
 }: {
   /** Set on a chip the name line folds: hidden while narrow, and focusable after expand. */
   fold?: string;
+  /**
+   * On a narrow name line the chip shows its icon only, so the sender's
+   * name keeps its room. The label stays its accessible name and tooltip,
+   * and shows once the reader expands the line.
+   */
+  iconOnly?: boolean;
   chip: ChatSignalChip;
   label: string;
   touch: boolean;
@@ -399,6 +409,7 @@ function SignalChip({
     chipTone(chip),
     fold,
   );
+  const labelClass = cn("min-w-0 truncate", iconOnly && "@max-3xl:sr-only");
   if (touch) {
     return (
       <button
@@ -406,12 +417,13 @@ function SignalChip({
         data-chip={chip}
         data-fold={fold === undefined ? undefined : ""}
         aria-haspopup="dialog"
+        title={label}
         disabled={disabled}
         className={cn(chipClass, "press pe-1.5 disabled:opacity-50")}
         onClick={(event) => onOpen(event.currentTarget)}
       >
         <Icon className="size-3 shrink-0" aria-hidden />
-        <span className="min-w-0 truncate">{label}</span>
+        <span className={labelClass}>{label}</span>
       </button>
     );
   }
@@ -419,10 +431,11 @@ function SignalChip({
     <span
       data-chip={chip}
       data-fold={fold === undefined ? undefined : ""}
+      title={label}
       className={cn(chipClass, "pe-0.5")}
     >
       <Icon className="size-3 shrink-0" aria-hidden />
-      <span className="min-w-0 truncate">{label}</span>
+      <span className={labelClass}>{label}</span>
       <button
         type="button"
         disabled={disabled}

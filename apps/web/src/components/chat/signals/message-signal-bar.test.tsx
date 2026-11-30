@@ -391,6 +391,19 @@ describe("on the name line", () => {
     );
   });
 
+  it("shows a narrow line's first tag as its icon, named in full, until expanded", async () => {
+    touch.current = true;
+    render(nameLineBar(tagged(["decisionMade", "announcement"])));
+
+    const first = screen.getByRole("button", { name: "Decision" });
+    expect(first).toHaveAttribute("title", "Decision");
+    expect(first.querySelector("span")).toHaveClass("@max-3xl:sr-only");
+
+    await userEvent.click(screen.getByRole("button", { name: /Show all/ }));
+
+    expect(first.querySelector("span")).not.toHaveClass("@max-3xl:sr-only");
+  });
+
   it("folds nothing when there is one tag", () => {
     render(nameLineBar(tagged(["decisionMade"])));
 

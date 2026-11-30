@@ -1437,8 +1437,11 @@ function MessageActions({
   showCopyLinkButton: boolean;
   showEditButton: boolean;
   showDeleteButton: boolean;
-  /** No header on the row, so the pill has no empty lane to park in. */
-  /** What the row's first line holds, which sets how far the pill lifts. */
+  /**
+   * What the row's first line holds, which sets how far the pill lifts.
+   * "continuation": no header on the row, so the pill has no empty lane to
+   * park in.
+   */
   lead: "header" | "continuation" | "tags";
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -1465,6 +1468,9 @@ function MessageActions({
         messageActionsPillLiftClass(lead),
         "hidden transition-[opacity,pointer-events] transition-discrete focus-within:opacity-100 [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:flex [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100",
         MESSAGE_ACTIONS_PILL_REVEAL_DELAY_CLASS,
+        // One floating layer at a time: the tag editor's popover opens
+        // beside the pill, so the pill steps away while it is open.
+        "group-has-[[data-testid=message-signal-edit][data-state=open]]:invisible",
         // The upper half covers the row above, and an opacity-0 pill still
         // takes clicks, so it takes the pointer only on row hover or focus.
         // Not while More is open: Radix makes the page inert, and an explicit
