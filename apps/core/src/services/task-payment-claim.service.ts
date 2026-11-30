@@ -771,6 +771,11 @@ async function runAcquiredTaskPaymentClaim(
     }
   }
 
+  // Preprod: the create is what buys, so the claim's fence is read once more
+  // just before it, alone in its own transaction, as at the lease. A raise, an
+  // unreadable control or a lost lease since then sends no create; a request
+  // already sent cannot be recalled. A lookup instructs nothing: no check.
+  if (options.fence) await claimWrite(scope, options.fence, async () => {});
   const created = await client.createPurchaseFromMasumiTaskPayment(payload, {
     signal: getRequestSignal(options.abortSignal),
   });

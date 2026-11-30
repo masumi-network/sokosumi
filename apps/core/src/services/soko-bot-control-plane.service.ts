@@ -159,6 +159,7 @@ import { reserveEventOccurrence } from "@/lib/soko-bot/event-inbox";
 import { safeEventText, safeReasoningSummary } from "@/lib/soko-bot/event-text";
 import { getSokoBotRuntime } from "@/lib/soko-bot/factory";
 import { recordModelCall, withModelCallTurn } from "@/lib/soko-bot/model-calls";
+import { isWatchClientTurnId } from "@/lib/soko-bot/owner-authority";
 import type { SokoBotTurnBudgetClass } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   capturePreference,
@@ -182,6 +183,8 @@ import {
   scheduleTurnProvenance,
 } from "@/lib/soko-bot/schedule-resume";
 import {
+  DELEGATION_EVENT_TURN_PREFIX,
+  isSystemTurnRoute,
   matchesReservedTurnMessage,
   PERSON_SCHEDULE_CAPABILITIES,
   withOwnScheduleTools,
@@ -3563,6 +3566,25 @@ export class SokoBotControlPlane {
                 select: { id: true, version: true },
               }),
         );
+        const ownerFollowUp =
+          input.userId !== null &&
+          !askedByTeammate &&
+          !input.chat?.askedByBot &&
+          (input.chat?.chainDepth ?? 0) === 0 &&
+          !clientTurnId.startsWith(CMO_PRODUCTION_TURN_PREFIX) &&
+          ((source === "EVENT" &&
+            input.background === undefined &&
+            clientTurnId.startsWith(DELEGATION_EVENT_TURN_PREFIX) &&
+            input.ownerOriginatedFollowUp === true) ||
+            (isWatchClientTurnId(clientTurnId) && source === "CHAT"));
+        const ownerSchedule =
+          input.userId !== null &&
+          !askedByTeammate &&
+          !input.chat?.askedByBot &&
+          (input.chat?.chainDepth ?? 0) === 0 &&
+          input.background === undefined &&
+          !isSystemTurnRoute(input.presetRoute) &&
+          ownerSchedulePolicy !== null;
         const turnModel = chooseTurnModel({
           version,
           clientTurnId,
@@ -3573,6 +3595,8 @@ export class SokoBotControlPlane {
             !askedByTeammate &&
             input.userId !== null &&
             input.background === undefined,
+          ownerFollowUp,
+          ownerSchedule,
           classification: classification.classification,
           previous: previousTurn,
           now: reservedAt,

@@ -55,6 +55,7 @@ import { cmoV26 } from "./cmo-v26.js";
 import { cmoV28Apply } from "./cmo-v28-apply.js";
 import { cmoV29 } from "./cmo-v29.js";
 import { readsContextOnDemand } from "./context-on-demand-skills.js";
+import { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE } from "./handoff-rules.js";
 import {
   skillIndexSection,
   splitSkillsForTurn,
@@ -401,6 +402,8 @@ export function cmoSelfContainedChatReply(
   );
 }
 
+export { BUILD_ON_RESULT_RULE, DECLINE_OPTIONS_RULE };
+
 /**
  * Base prompt followed by the turn's skills: every skill in full, or for a
  * version that loads skills on demand, the ones the turn always needs and
@@ -431,6 +434,8 @@ export function composeSystemPrompt(
     ...(version.profile === "cmo" && version.cmoChatGuidance
       ? [CMO_CHAT_GUIDANCE]
       : []),
+    ...(version.declineOptions ? [DECLINE_OPTIONS_RULE] : []),
+    ...(version.buildOnResult ? [BUILD_ON_RESULT_RULE] : []),
     ...systemSkillsPrompt(version, turn),
     ...perBot.slice(1),
   ].join("\n\n");

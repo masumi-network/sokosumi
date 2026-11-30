@@ -198,6 +198,26 @@ export function systemScheduleRoute(
     : undefined;
 }
 
+const SYSTEM_TURN_ROUTE_VALUES: ReadonlySet<PresetRoute> = new Set(
+  Object.values(SYSTEM_TURN_ROUTES),
+);
+const SYSTEM_TURN_ROUTE_REASONS: ReadonlySet<string> = new Set(
+  Object.values(SYSTEM_TURN_ROUTES).map((route) => route.reason),
+);
+
+/**
+ * Whether `preset` is one of Core's built-in system routes (including shallow
+ * copies and `systemKey`-tagged presets such as `meeting-prep`).
+ */
+export function isSystemTurnRoute(preset: PresetRoute | undefined): boolean {
+  if (!preset) return false;
+  return (
+    preset.systemKey !== undefined ||
+    SYSTEM_TURN_ROUTE_VALUES.has(preset) ||
+    SYSTEM_TURN_ROUTE_REASONS.has(preset.reason)
+  );
+}
+
 interface StoredSystemRoute {
   source: string;
   classifierVersion: string | null;

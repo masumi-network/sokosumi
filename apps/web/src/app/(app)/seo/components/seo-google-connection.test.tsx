@@ -137,6 +137,49 @@ describe("SEO Google connection", () => {
     await screen.findByRole("button", { name: "Reconnect Google Analytics" });
   });
 
+  it("keeps the Google Analytics repair and its approval when the row reads pending", async () => {
+    const statuses: { search_console: Status; ga4: Status } = {
+      search_console: "not_connected",
+      ga4: "needs_reconnect",
+    };
+    let callback = (_: unknown) => {};
+    m.popup.mockImplementation(async (run) => ({
+      kind: "completed",
+      value: await run({
+        nonce: "n",
+        navigate: vi.fn(),
+        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
+      }),
+    }));
+    m.initiate.mockImplementation(async () => {
+      statuses.ga4 = "pending";
+      return {
+        ok: true,
+        value: { connectionId: "ga", redirectUrl: "https://x" },
+      };
+    });
+    m.finalize.mockResolvedValue({ ok: false, error: null });
+    show(statuses, { inRow: true });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Reconnect Google Analytics" }),
+    );
+    await waitFor(() => expect(m.initiate).toHaveBeenCalled());
+    // A status read while the approval window is open.
+    await clients.at(-1)?.invalidateQueries();
+    expect(
+      await screen.findByRole("button", {
+        name: "Start a new Google Analytics connection",
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(copy.waiting)).toBeVisible();
+    // The control stayed mounted: its approval still finishes.
+    callback({
+      kind: "callback",
+      payload: { status: "success", connectionId: "ga" },
+    });
+    await waitFor(() => expect(m.finalize).toHaveBeenCalled());
+  });
+
   it("says Google Analytics is not connected and offers it in its row once Search Console is connected", async () => {
     show({ search_console: "connected", ga4: "not_connected" });
     await screen.findByRole("button", CONNECT_ANALYTICS);
@@ -186,6 +229,48 @@ describe("SEO Google connection", () => {
     expect(within(card).queryByText(/through your google account/i)).toBeNull();
   });
 
+  it("keeps a Search Console approval in a row when Google Analytics starts to read pending", async () => {
+    const statuses: { search_console: Status; ga4: Status } = {
+      search_console: "not_connected",
+      ga4: "not_connected",
+    };
+    let callback = (_: unknown) => {};
+    m.popup.mockImplementation(async (run) => ({
+      kind: "completed",
+      value: await run({
+        nonce: "n",
+        navigate: vi.fn(),
+        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
+      }),
+    }));
+    m.initiate.mockResolvedValue({
+      ok: true,
+      value: { connectionId: "sc", redirectUrl: "https://x" },
+    });
+    m.finalize.mockResolvedValue({ ok: false, error: null });
+    show(statuses, { inRow: true });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Connect Google" }),
+    );
+    await screen.findByText(copy.waiting);
+    // Another tab starts Google Analytics while this approval window is open.
+    statuses.ga4 = "pending";
+    await clients.at(-1)?.invalidateQueries();
+    await screen.findByRole("button", {
+      name: "Start a new Google Analytics connection",
+    });
+    // The Search Console control stayed mounted: its approval still finishes.
+    callback({
+      kind: "callback",
+      payload: { status: "success", connectionId: "sc" },
+    });
+    await waitFor(() =>
+      expect(m.finalize).toHaveBeenCalledWith(
+        expect.objectContaining({ connectionId: "sc" }),
+      ),
+    );
+  });
+
   it("keeps the Google Analytics control mounted when the Search Console status changes", async () => {
     const statuses = {
       search_console: "connected",
@@ -202,20 +287,25 @@ describe("SEO Google connection", () => {
     expect(screen.getByTestId("seo-google-accounts")).toBe(card);
   });
 
-  it("keeps the card and its approval when a switch of the only connected account reads pending", async () => {
+  it("keeps the card when a switch of the only connected account reads pending, and its restart replaces the approval", async () => {
     const statuses: { search_console: Status; ga4: Status } = {
       search_console: "connected",
       ga4: "not_connected",
     };
-    let callback = (_: unknown) => {};
-    m.popup.mockImplementation(async (run) => ({
-      kind: "completed",
-      value: await run({
-        nonce: "n",
-        navigate: vi.fn(),
-        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
-      }),
-    }));
+    const callbacks: ((result: unknown) => void)[] = [];
+    m.popup.mockImplementation(async (run) => {
+      // The real hook ends the window that waits before it opens the next one.
+      callbacks.at(-1)?.({ kind: "cancelled" });
+      return {
+        kind: "completed",
+        value: await run({
+          nonce: "n",
+          navigate: vi.fn(),
+          waitForCallback: () =>
+            new Promise((resolve) => callbacks.push(resolve)),
+        }),
+      };
+    });
     m.initiate.mockImplementation(async () => {
       // Core reads an open approval on the connected account as pending.
       statuses.search_console = "pending";
@@ -241,16 +331,77 @@ describe("SEO Google connection", () => {
       expect(screen.getByText(row("Search Console"))).toBeVisible(),
     );
     expect(screen.getByTestId("seo-google-accounts")).toBeVisible();
-    // The row's restart must wait: a second approval would end the first one.
+    // The page cannot see whether the approval window is still open. The row's
+    // restart replaces it, so a closed window does not block the user until the timeout.
     await userEvent.click(
       screen.getByRole("button", { name: /Search Console/ }),
     );
-    expect(m.initiate).toHaveBeenCalledTimes(1);
-    callback({
+    await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
+    expect(m.popup).toHaveBeenLastCalledWith(expect.any(Function), {
+      replace: true,
+    });
+    expect(m.finalize).not.toHaveBeenCalled();
+    callbacks.at(-1)?.({
       kind: "callback",
       payload: { status: "success", connectionId: "new" },
     });
-    await waitFor(() => expect(m.finalize).toHaveBeenCalled());
+    await waitFor(() => expect(m.finalize).toHaveBeenCalledTimes(1));
+  });
+
+  it("offers a restart for a switch that waits while the source still reads connected", async () => {
+    const callbacks: ((result: unknown) => void)[] = [];
+    m.popup.mockImplementation(async (run) => {
+      // The real hook ends the window that waits before it opens the next one.
+      callbacks.at(-1)?.({ kind: "cancelled" });
+      return {
+        kind: "completed",
+        value: await run({
+          nonce: "n",
+          navigate: vi.fn(),
+          waitForCallback: () =>
+            new Promise((resolve) => callbacks.push(resolve)),
+        }),
+      };
+    });
+    let second = (_: unknown) => {};
+    m.initiate
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { connectionId: "first", redirectUrl: "https://x" },
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (second = resolve)),
+      );
+    // No status read during the approval: the opener can stay visible beside the window.
+    show({ search_console: "connected", ga4: "not_connected" });
+    await userEvent.click(
+      await screen.findByRole("button", { name: copy.options }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Switch account: Search Console",
+      }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Start a new Search Console connection",
+    });
+    expect(screen.getByText(copy.waiting)).toBeVisible();
+    await userEvent.click(restart);
+    await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
+    // The replaced run has ended. Its cleanup must not unlock a third approval
+    // while the second one still starts. The restart keeps its name the whole time.
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Start a new Search Console connection",
+      }),
+    );
+    expect(m.initiate).toHaveBeenCalledTimes(2);
+    second({
+      ok: true,
+      value: { connectionId: "second", redirectUrl: "https://x" },
+    });
+    await waitFor(() => expect(callbacks).toHaveLength(2));
+    expect(m.finalize).not.toHaveBeenCalled();
   });
 
   it("returns to the first-connection step when both sources are disconnected", async () => {

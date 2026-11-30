@@ -48,11 +48,22 @@ export function networkSyncLease(
       throw new SyncLeaseLost("Scheduled sync lease expired or changed owner");
   }
 
-  async function stamp(tx: NetworkDb | SharedDb) {
+  /**
+   * `admitted` marks the write of a Task payment claim its admission wrote at
+   * the tick's generation: a pause passes it, as `networkStamp` allows.
+   */
+  async function stamp(
+    tx: NetworkDb | SharedDb,
+    admitted?: { admittedClaim: true },
+  ) {
     if (scope.network === "mainnet") return;
     const { networkStamp } = await import("@/helpers/preprod-control");
     await networkStamp(
-      { network: scope.network, expectedPreprodGeneration: generation },
+      {
+        network: scope.network,
+        expectedPreprodGeneration: generation,
+        ...admitted,
+      },
       tx,
     );
     requireHeld(
@@ -81,6 +92,8 @@ export function networkSyncLease(
   const cursorKey = (name: string) => networkKey(scope.network, name);
   return {
     network: scope.network,
+    /** The Preprod generation the tick was admitted at; null on Mainnet. */
+    generation,
     stamp,
     write,
     writeShared,

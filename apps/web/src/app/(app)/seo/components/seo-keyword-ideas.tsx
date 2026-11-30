@@ -2,6 +2,7 @@
 
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,7 @@ import {
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
+  SEO_RANKINGS_SECTIONS,
   SeoBarNumber,
   SeoPageText,
   SeoSection,
@@ -63,9 +65,24 @@ import {
 import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** The table's two views: every idea, or only those with no conversion estimate yet. */
-const IDEA_FILTERS = ["all", "needsAssessment"] as const;
+/** The table's views: every idea, the recommended ones, or those with no conversion estimate yet. */
+const IDEA_FILTERS = ["all", "recommended", "needsAssessment"] as const;
 type IdeaFilter = (typeof IDEA_FILTERS)[number];
+const FILTER_REASON = {
+  recommended: "priority",
+  needsAssessment: "needsAssessment",
+} as const satisfies Record<Exclude<IdeaFilter, "all">, string>;
+
+/**
+ * The column sort lives in the URL, so a shared link opens the same order. A sort also names the Ideas section:
+ * an ideas-only audit opens on Ideas without a link, but a tracked idea makes Keywords the default.
+ */
+const IDEA_SORT_QUERY = {
+  ideaSort: parseAsStringLiteral(
+    SEO_IDEA_SORT_OPTIONS.map(({ value }) => value),
+  ),
+  rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+};
 
 // A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
 // minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
@@ -98,7 +115,18 @@ export function SeoKeywordIdeas({
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<IdeaFilter>("all");
   // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
-  const [sort, setSort] = useState<SeoIdeaSort | null>(null);
+  const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY);
+  const sort =
+    SEO_IDEA_SORT_OPTIONS.find(({ value }) => value === ideaSort)?.sort ?? null;
+  const setSort = (next: SeoIdeaSort | null) =>
+    void setQuery(
+      next
+        ? {
+            ideaSort: `${next.key}:${next.ascending ? "asc" : "desc"}`,
+            rankings: "ideas",
+          }
+        : { ideaSort: null },
+    );
   const sortId = useId();
   const keywordHeader = useRef<HTMLButtonElement>(null);
   if (!ideas.length) return null;
@@ -111,22 +139,27 @@ export function SeoKeywordIdeas({
   ).length;
   const counts: Record<IdeaFilter, number> = {
     all: ordered.length,
+    recommended: priorityCount,
     needsAssessment: ordered.filter(
       (group) => assess(group).reason === "needsAssessment",
     ).length,
   };
-  // The filter splits the list only when some ideas, not all, wait for an estimate.
-  const filterable =
-    counts.needsAssessment > 0 && counts.needsAssessment < counts.all;
-  // A list without the control shows every idea, and a later mixed list starts from all of them again.
-  if (!filterable && filter !== "all") {
+  // A view is offered only when it splits the list: some ideas, not all, fall in it.
+  const offered = IDEA_FILTERS.filter(
+    (key) => key === "all" || (counts[key] > 0 && counts[key] < counts.all),
+  );
+  const filterable = offered.length > 1;
+  // A view that no longer splits the list falls back to every idea.
+  if (!offered.includes(filter)) {
     setFilter("all");
     setExpanded(false);
   }
   const listed =
-    filterable && filter === "needsAssessment"
-      ? ordered.filter((group) => assess(group).reason === "needsAssessment")
-      : ordered;
+    filter === "all" || !offered.includes(filter)
+      ? ordered
+      : ordered.filter(
+          (group) => assess(group).reason === FILTER_REASON[filter],
+        );
   // The recommended ideas lead the full list; the filtered list holds none of them. The fold counts rows, not
   // which rows: a sort or a reset swaps the rows and keeps how many show.
   const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
@@ -222,7 +255,9 @@ export function SeoKeywordIdeas({
           name={
             listed === ordered
               ? "keyword-ideas"
-              : "keyword-ideas-needs-assessment"
+              : filter === "recommended"
+                ? "keyword-ideas-recommended"
+                : "keyword-ideas-needs-assessment"
           }
           titleKey="keywords.ideas.name"
           workspace={model.data}
@@ -276,7 +311,7 @@ export function SeoKeywordIdeas({
             <legend className="sr-only">
               {t("keywords.ideas.filter.label")}
             </legend>
-            {IDEA_FILTERS.map((key) => (
+            {offered.map((key) => (
               <button
                 key={key}
                 type="button"
@@ -299,7 +334,7 @@ export function SeoKeywordIdeas({
           </fieldset>
         </div>
       ) : null}
-      {listed === ordered ? null : (
+      {listed === ordered || filter !== "needsAssessment" ? null : (
         <p className="text-muted-foreground px-2 text-sm">
           {t("keywords.ideas.filter.hint")}
         </p>
