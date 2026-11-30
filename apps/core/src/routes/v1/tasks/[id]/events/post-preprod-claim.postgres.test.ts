@@ -69,7 +69,7 @@ const outside = vi.hoisted(() => ({
   background: [] as Promise<unknown>[],
   /** Each node call: the payment client's Network and what it was asked. */
   node: [] as { network: string; call: "create" | "resolve" }[],
-  create: { kind: "ok" as "ok" | "permanent" | "transient" },
+  create: { kind: "ok" as "ok" | "permanent" | "transient" | "throw" },
   resolve: { kind: "ambiguous" as "ok" | "ambiguous" | "mismatch" },
   /** Holds the next create, before the node's reply. */
   createHeld: null as Held | null,
@@ -102,6 +102,8 @@ vi.mock("@/clients/masumi", async (importOriginal) => {
             held.reached();
             await held.release;
           }
+          if (outside.create.kind === "throw")
+            throw new Error("node client crashed");
           if (outside.create.kind === "ok")
             return ok({ id: `purchase-${network}` });
           return err({
@@ -242,6 +244,7 @@ import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import * as claims from "@/services/task-payment-claim.service";
 import { coreLogEvents, expectCoreLog } from "@/test/core-log";
+import { recordStatements } from "@/test/record-statements";
 import { testSchemaNames } from "@/test/split-layout";
 import { createCoreApp } from "@/test-fixtures/core-session";
 import {
@@ -531,6 +534,220 @@ describe.runIf(enabled)("A Cardano Task payment on Preprod", () => {
       });
       expect((await rows("mainnet", payer.id)).transactions).toHaveLength(1);
       expect(await twinOf(pending.id)).toEqual(twin);
+    },
+    CASE_TIMEOUT,
+  );
+
+  /**
+   * Each statement of a recording that binds the claim's id, checked against
+   * its connection's statements back to its transaction's BEGIN: it must be
+   * inside a transaction (no COMMIT or ROLLBACK since that BEGIN) whose
+   * statements before it include Preprod's pause read. Returns how many
+   * transactions touched the claim and whether each statement passed.
+   */
+  function stampedBeforeEachClaimStatement(
+    recorded: ReturnType<typeof recordStatements>,
+    claimId: string,
+  ) {
+    const { statements, texts, clients } = recorded;
+    const begins = new Set<number>();
+    const stamped = statements.flatMap((values, at) => {
+      if (!values.includes(claimId)) return [];
+      const own = (index: number) => clients[index] === clients[at];
+      let begin = at - 1;
+      while (begin >= 0 && !(own(begin) && texts[begin]?.trim() === "BEGIN"))
+        begin -= 1;
+      const between = statements
+        .slice(begin + 1, at)
+        .map((bound, offset) => ({ bound, index: begin + 1 + offset }))
+        .filter(({ index }) => own(index));
+      begins.add(begin);
+      return [
+        begin >= 0 &&
+          !between.some(({ index }) =>
+            ["COMMIT", "ROLLBACK"].includes(texts[index]?.trim() ?? ""),
+          ) &&
+          between.some(({ bound }) => bound.includes(PREPROD_PAUSE_KEY)),
+      ];
+    });
+    return { transactions: begins.size, stamped };
+  }
+
+  // Every write of the Preprod worker after a node outcome takes its fence:
+  // each row reaches one site. An equal-id Mainnet claim stays as it was.
+  it.each([
+    {
+      site: "an unexpected worker error escalates",
+      create: "throw",
+      throws: "node client crashed",
+      claim: {
+        status: "PENDING",
+        attemptCount: 1,
+        failureReason: "node client crashed",
+        review: true,
+      },
+      node: ["create"],
+    },
+    {
+      site: "an invalid stored payload goes to review",
+      payload: {},
+      result: { status: "review_required" },
+      claim: { status: "PENDING", attemptCount: 1, review: true },
+      node: [],
+    },
+    {
+      site: "a redelivery whose lookup finds the purchase records it",
+      redelivery: true,
+      resolve: "ok",
+      result: { status: "purchased", purchaseId: "purchase-preprod" },
+      claim: { status: "PURCHASED", attemptCount: 2, review: false },
+      node: ["resolve"],
+    },
+    {
+      site: "a redelivery whose lookup reports a mismatch closes",
+      redelivery: true,
+      resolve: "mismatch",
+      result: { status: "refunded", reason: "node says mismatch" },
+      claim: { status: "REFUNDED", attemptCount: 2, review: false },
+      node: ["resolve"],
+    },
+    {
+      site: "a redelivery whose lookup is ambiguous schedules a retry",
+      redelivery: true,
+      resolve: "ambiguous",
+      result: { status: "retry_scheduled", reason: "node says ambiguous" },
+      claim: {
+        status: "PENDING",
+        attemptCount: 2,
+        failureReason: "node says ambiguous",
+        review: false,
+      },
+      node: ["resolve"],
+    },
+    {
+      site: "a first create the node accepts records it",
+      create: "ok",
+      result: { status: "purchased", purchaseId: "purchase-preprod" },
+      claim: { status: "PURCHASED", attemptCount: 1, review: false },
+      node: ["create"],
+    },
+    {
+      site: "a first create the node refuses for good closes",
+      create: "permanent",
+      result: { status: "refunded", reason: "node says permanent" },
+      claim: { status: "REFUNDED", attemptCount: 1, review: false },
+      node: ["create"],
+    },
+    {
+      site: "an ambiguous create whose lookup finds the purchase records it",
+      create: "transient",
+      resolve: "ok",
+      result: { status: "purchased", purchaseId: "purchase-preprod" },
+      claim: { status: "PURCHASED", attemptCount: 1, review: false },
+      node: ["create", "resolve"],
+    },
+    {
+      site: "an ambiguous create whose lookup reports a mismatch closes",
+      create: "transient",
+      resolve: "mismatch",
+      result: { status: "refunded", reason: "node says mismatch" },
+      claim: { status: "REFUNDED", attemptCount: 1, review: false },
+      node: ["create", "resolve"],
+    },
+    {
+      site: "an ambiguous create and lookup schedule a retry",
+      create: "transient",
+      resolve: "ambiguous",
+      result: {
+        status: "retry_scheduled",
+        reason: "node says transient; reconciliation: node says ambiguous",
+      },
+      claim: { status: "PENDING", attemptCount: 1, review: false },
+      node: ["create", "resolve"],
+    },
+  ] as const satisfies readonly {
+    site: string;
+    create?: "ok" | "permanent" | "transient" | "throw";
+    resolve?: "ok" | "ambiguous" | "mismatch";
+    payload?: object;
+    redelivery?: true;
+    throws?: string;
+    result?: object;
+    claim: {
+      status: string;
+      attemptCount: number;
+      failureReason?: string;
+      review: boolean;
+    };
+    node: readonly ("create" | "resolve")[];
+  }[])(
+    "the Preprod worker under its fence: $site",
+    async (row) => {
+      const scope = createNetworkScope("preprod");
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      outside.deferPurchase = true;
+      expect(
+        (await post(taskId, { masumiPayment: payment(unit, "Preprod") }))
+          .status,
+      ).toBe(201);
+      outside.deferPurchase = false;
+      const [written] = (await rows("preprod", payer.id)).claims;
+      if (!written) throw new Error("no claim");
+      const twin = await mainnetTwin(written.id, written.transactionId);
+      if ("payload" in row || "redelivery" in row)
+        await networkDb("preprod").taskPaymentClaim.update({
+          where: { id: written.id },
+          data: {
+            ...("payload" in row && { purchasePayload: row.payload }),
+            // A delivery before this one ran and backed off.
+            ...("redelivery" in row && {
+              attemptCount: 1,
+              nextAttemptAt: new Date(Date.now() - 1000),
+            }),
+          },
+        });
+      outside.create.kind = ("create" in row && row.create) || "ok";
+      outside.resolve.kind = ("resolve" in row && row.resolve) || "ambiguous";
+      outside.node.length = 0;
+
+      const recorded = recordStatements();
+      const run = claims.processTaskPaymentClaim(scope, written.id, {
+        fence: claims.preprodClaimFence(10),
+      });
+      try {
+        if ("throws" in row) await expect(run).rejects.toThrow(row.throws);
+        else
+          await expect(run).resolves.toMatchObject({
+            ...row.result,
+            ...(row.claim.status === "REFUNDED" && { compensated: true }),
+          });
+      } finally {
+        recorded.restore();
+      }
+
+      const [after] = (await rows("preprod", payer.id)).claims;
+      expect(after).toMatchObject({
+        status: row.claim.status,
+        attemptCount: row.claim.attemptCount,
+        processingToken: null,
+        processingStartedAt: null,
+        refundTransactionId: null,
+        ...("failureReason" in row.claim && {
+          failureReason: row.claim.failureReason,
+        }),
+      });
+      expect(after?.reviewRequiredAt !== null).toBe(row.claim.review);
+      expect(outside.node).toEqual(
+        row.node.map((call) => ({ network: "preprod", call })),
+      );
+      // The lease, then the write after the node: each in a transaction that
+      // read Preprod's pause first, on its own connection.
+      const order = stampedBeforeEachClaimStatement(recorded, written.id);
+      expect(order.transactions).toBeGreaterThanOrEqual(2);
+      expect(order.stamped).not.toContain(false);
+      expect(await twinOf(written.id)).toEqual(twin);
+      expect((await rows("preprod", payer.id)).transactions).toHaveLength(1);
     },
     CASE_TIMEOUT,
   );
