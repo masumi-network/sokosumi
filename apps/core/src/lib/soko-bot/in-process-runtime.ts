@@ -60,6 +60,7 @@ import {
   closeTurn,
   failTurn,
   finishTurn,
+  isOwnerScheduleTurnBudget,
   prepareTurn,
   RuntimeEventLog,
   runTurnTool,
@@ -106,12 +107,11 @@ async function turnBudget(turnId: string): Promise<{
   });
   const untilDeadline =
     turn.deadlineAt.getTime() - (await databaseNow()).getTime();
+  const durationMs = turn.deadlineAt.getTime() - turn.createdAt.getTime();
   const background = Boolean(turn.parentTurnId);
   return {
     background,
-    maxSteps: sokoBotMaxSteps(
-      turn.deadlineAt.getTime() - turn.createdAt.getTime(),
-    ),
+    maxSteps: sokoBotMaxSteps(durationMs),
     ms: Math.max(
       MIN_TURN_BUDGET_MS,
       process.env.VERCEL
@@ -122,6 +122,7 @@ async function turnBudget(turnId: string): Promise<{
       source: turn.source,
       cmo: getSokoBotVersion(turn.versionId).profile === "cmo",
       background,
+      ownerSchedule: isOwnerScheduleTurnBudget(turn.source, durationMs),
     }),
   };
 }

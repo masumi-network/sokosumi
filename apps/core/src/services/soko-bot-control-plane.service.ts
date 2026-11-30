@@ -236,6 +236,13 @@ const NO_TURN_YET = "00000000-0000-0000-0000-000000000000";
 
 const TURN_DEADLINE_MS = 15 * 60 * 1_000;
 /**
+ * Owner-authored custom schedules (`systemKey === null`, owner-originated) often
+ * combine multi-step research, file/graphic creation, and a roundup post; double
+ * the built-in rhythm budget (30 min -> 80 steps) while built-in system rhythms
+ * stay at 15 min / 40 steps.
+ */
+export const OWNER_SCHEDULE_DEADLINE_MS = 30 * 60 * 1_000;
+/**
  * A person can ask for work that takes a while — three years of mail into a
  * CRM table. The turn still ends the moment the bot answers.
  */
@@ -2929,13 +2936,18 @@ export class SokoBotControlPlane {
       };
     }
     const startNow = (await databaseNow()).getTime();
+    const isOwnerSchedule =
+      input.ownerSchedule === true &&
+      (source === "SCHEDULE" || Boolean(input.adminScheduleReservation));
     const deadlineAt = new Date(
       startNow +
         (input.background
           ? BACKGROUND_RUN_DEADLINE_MS
           : personAsked || input.personStarted
             ? PERSON_TURN_DEADLINE_MS
-            : TURN_DEADLINE_MS),
+            : isOwnerSchedule
+              ? OWNER_SCHEDULE_DEADLINE_MS
+              : TURN_DEADLINE_MS),
     );
     const leaseToken = randomUUID();
     // Eve only offers create-operation idempotency. A fresh session per Core

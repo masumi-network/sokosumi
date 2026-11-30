@@ -18,7 +18,15 @@ const { db, watches, taint, deliver } = vi.hoisted(() => ({
     chatReplyOutcome: vi.fn(),
     registerWatch: vi.fn(),
   },
-  taint: { isTaintBlocked: vi.fn() },
+  taint: {
+    isTaintBlocked: vi.fn(),
+    SokoBotTaintedActionError: class SokoBotTaintedActionError extends Error {
+      constructor(capability: string, detail?: string) {
+        super(detail ?? `${capability} blocked after read the web`);
+        this.name = "SokoBotTaintedActionError";
+      }
+    },
+  },
   deliver: { deliverSokoBotEffect: vi.fn() },
 }));
 
@@ -410,5 +418,44 @@ describe("sendMessage", () => {
     expect(runtime.openDirectChat).not.toHaveBeenCalled();
     await send();
     expect(runtime.askCoworker).toHaveBeenCalled();
+  });
+
+  it("allows owner-named workspace room posts on tainted SCHEDULE turns while refusing unnamed rooms, people, Coworkers, and assistants", async () => {
+    const scheduleAuthorized = authorized({ source: "SCHEDULE" });
+    taint.isTaintBlocked.mockImplementation(
+      async (
+        _turnId: string,
+        capability: string,
+        rawInput?: { roomId?: string },
+      ) => !(capability === "post_chat" && rawInput?.roomId === "launch"),
+    );
+
+    // Owner-named room passes roomId to isTaintBlocked("post_chat", { roomId }) and posts.
+    await send({ to: "#Launch team", message: "Roundup" }, scheduleAuthorized);
+    expect(taint.isTaintBlocked).toHaveBeenCalledWith("turn-1", "post_chat", {
+      roomId: "launch",
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+
+    // Unnamed room is refused with SokoBotTaintedActionError.
+    db.chatRoom.findMany.mockResolvedValue([
+      { id: "room-finance", name: "Finance", groupName: null },
+    ]);
+    await expect(
+      send({ to: "#Finance", message: "Leaked" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+
+    // Person, Coworker, and assistant are all refused on a tainted SCHEDULE turn.
+    await expect(
+      send({ to: "Hannah", message: "DM" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    await expect(
+      send({ to: "Mira", message: "Brief" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(runtime.askCoworker).not.toHaveBeenCalled();
+    await expect(
+      send({ to: "Juno", message: "Ask" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
   });
 });

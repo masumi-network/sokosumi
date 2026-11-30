@@ -51,6 +51,12 @@ export interface StartSokoBotTurnInput {
    */
   personStarted?: boolean;
   /**
+   * An owner-authored custom schedule (`systemKey === null`, owner-originated).
+   * Gets `OWNER_SCHEDULE_DEADLINE_MS` (30 min / 80 steps) instead of the
+   * 15-min / 40-step built-in rhythm budget.
+   */
+  ownerSchedule?: boolean;
+  /**
    * A background run another turn started: it runs beside the bot's chat on
    * its own computer, with the tools in `presetRoute.capabilities`, and its
    * answer lands in `destinationRoomId`.

@@ -319,6 +319,71 @@ describe("SokoBotSchedulesSyncService", () => {
     expect(runChangeFindManyMock).not.toHaveBeenCalled();
   });
 
+  it("omits ownerSchedule for built-in rhythms, system-origin custom schedules, and shared bots", async () => {
+    botFindUniqueMock.mockResolvedValue({
+      id: dueSchedule.sokoBotId,
+      userId: dueSchedule.requestedByUserId,
+      workspaceId: dueSchedule.workspaceId,
+      ingestTimezone: "UTC",
+      followWholeBoard: true,
+    });
+    vi.mocked(buildSystemBeatMessage).mockResolvedValue({
+      message: "Stand-up.",
+      nudgeKeys: [],
+      skip: false,
+    });
+    dueScheduleFindFirstMock.mockResolvedValue({
+      ...dueSchedule,
+      systemKey: "standup",
+    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+    expect(startTurnMock).toHaveBeenCalledTimes(1);
+    expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "ownerSchedule",
+    );
+
+    startTurnMock.mockClear();
+    dueScheduleFindFirstMock.mockResolvedValue({
+      ...dueSchedule,
+      authority: {
+        version: 1,
+        grantId: "grant-sys",
+        origin: "system",
+        sokoBotId: dueSchedule.sokoBotId,
+        workspaceId: dueSchedule.workspaceId,
+        ownerUserId: null,
+        rootTurnId: null,
+        scheduleId: dueSchedule.id,
+        targetScope: { kind: "workspace" },
+        scope: "read_only",
+        socialMode: "none",
+        stopRule: { mode: "never" },
+      },
+    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+    expect(startTurnMock).toHaveBeenCalledTimes(1);
+    expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "ownerSchedule",
+    );
+
+    startTurnMock.mockClear();
+    dueScheduleFindFirstMock.mockResolvedValue({
+      ...dueSchedule,
+      sokoBot: { userId: null },
+    });
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+    expect(startTurnMock).toHaveBeenCalledTimes(1);
+    expect(startTurnMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "ownerSchedule",
+    );
+  });
+
   it("immediately enqueues a fresh turn for reconciliation", async () => {
     const enqueueReconciliation = vi.fn();
     startTurnMock.mockResolvedValue({
@@ -347,6 +412,7 @@ describe("SokoBotSchedulesSyncService", () => {
       message: dueSchedule.prompt,
       source: "SCHEDULE",
       ownScheduleId: dueSchedule.id,
+      ownerSchedule: true,
       presetRoute: expect.objectContaining({
         route: "DELEGATE_TASK",
         capabilities: PERSON_SCHEDULE_CAPABILITIES,

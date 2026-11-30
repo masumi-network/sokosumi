@@ -19,6 +19,7 @@ import {
   type OwnerAuthorityAskedByKind,
   resolveSocialWriteOrigin,
 } from "@/lib/soko-bot/owner-authority";
+import { isOwnerAuthoredCustomSchedule } from "@/lib/soko-bot/owner-schedule-taint";
 import {
   failedTurnRoute,
   isStoredMeetingPrep,
@@ -199,9 +200,16 @@ export async function scheduleRetryInput(
           ...(revoked ? { revoked: true } : {}),
         })
       : undefined);
+  const ownerSchedule =
+    !systemRoute &&
+    isOwnerAuthoredCustomSchedule(
+      { ...run.schedule, sokoBot: { userId: bot.userId } },
+      { revoked },
+    );
   return {
     message: run.prompt ?? run.schedule.prompt,
     presetRoute,
+    ...(ownerSchedule ? { ownerSchedule: true as const } : {}),
   };
 }
 

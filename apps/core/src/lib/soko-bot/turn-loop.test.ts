@@ -12,6 +12,11 @@ const {
   runtimeEventFindMany,
   eventTransaction,
   strategyFind,
+  scheduleRunFindFirst,
+  scheduleFindFirst,
+  workspaceFindUnique,
+  chatRoomFindFirst,
+  chatRoomFindMany,
 } = vi.hoisted(() => ({
   strategyFind: vi.fn(),
   buildActionResponseMock: vi.fn(),
@@ -23,6 +28,11 @@ const {
   runtimeEventFind: vi.fn(),
   runtimeEventFindMany: vi.fn(),
   eventTransaction: vi.fn(),
+  scheduleRunFindFirst: vi.fn(),
+  scheduleFindFirst: vi.fn(),
+  workspaceFindUnique: vi.fn(),
+  chatRoomFindFirst: vi.fn(),
+  chatRoomFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
@@ -33,6 +43,10 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: runtimeEventFind,
       findMany: runtimeEventFindMany,
     },
+    sokoBotScheduleRun: { findFirst: scheduleRunFindFirst },
+    sokoBotSchedule: { findFirst: scheduleFindFirst },
+    workspace: { findUnique: workspaceFindUnique },
+    chatRoom: { findFirst: chatRoomFindFirst, findMany: chatRoomFindMany },
     marketingStrategy: { findMany: strategyFind },
     $transaction: eventTransaction,
   },
@@ -56,14 +70,19 @@ import { withPromptCache } from "./stream-model-call";
 import {
   finishTurn,
   isOwnerDirected,
+  isOwnerScheduleTurnBudget,
   isTaintBlocked,
   offeredCapabilities,
   PENDING_STRATEGY_LABEL,
   prepareDeferredTools,
   promptCacheKey,
   RuntimeEventLog,
+  runTurnTool,
   runtimeEvent,
   SANDBOX_GUIDANCE,
+  SOKO_BOT_INPUT_TOKEN_BUDGETS,
+  SokoBotTaintedActionError,
+  sokoBotInputTokenBudget,
   sokoBotMaxSteps,
   sokoBotToolCallTimeoutMs,
   stableCapabilities,
@@ -283,6 +302,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   claimsActionMock.mockReset();
   claimsActionBySentenceMock.mockReset();
+  scheduleRunFindFirst.mockReset();
+  scheduleFindFirst.mockReset();
+  workspaceFindUnique.mockReset();
+  chatRoomFindFirst.mockReset();
+  chatRoomFindMany.mockReset();
   claimsActionMock.mockResolvedValue(false);
   toolCallFind.mockResolvedValue([]);
   strategyFind.mockResolvedValue([]);
@@ -969,10 +993,43 @@ describe("finishTurn", () => {
 });
 
 describe("sokoBotMaxSteps", () => {
-  it("keeps 40 for a quarter hour and scales longer turns", () => {
+  it("keeps 40 for a quarter hour and scales longer turns including 30-min owner schedules", () => {
     expect(sokoBotMaxSteps(15 * 60 * 1_000)).toBe(40);
+    expect(sokoBotMaxSteps(30 * 60 * 1_000)).toBe(80);
     expect(sokoBotMaxSteps(60 * 60 * 1_000)).toBe(160);
     expect(sokoBotMaxSteps(60_000)).toBe(40);
+  });
+
+  it("doubles input token budget for 30-min owner schedules while keeping system schedules at 1.5M", () => {
+    expect(isOwnerScheduleTurnBudget("SCHEDULE", 15 * 60 * 1_000)).toBe(false);
+    expect(isOwnerScheduleTurnBudget("SCHEDULE", 30 * 60 * 1_000)).toBe(true);
+    // Still classified as owner schedule even with slight DB clock jitter.
+    expect(isOwnerScheduleTurnBudget("SCHEDULE", 29 * 60 * 1_000)).toBe(true);
+    expect(isOwnerScheduleTurnBudget("CHAT", 60 * 60 * 1_000)).toBe(false);
+
+    expect(
+      sokoBotInputTokenBudget({
+        source: "SCHEDULE",
+        cmo: false,
+        background: false,
+      }),
+    ).toBe(SOKO_BOT_INPUT_TOKEN_BUDGETS.scheduled);
+    expect(
+      sokoBotInputTokenBudget({
+        source: "SCHEDULE",
+        cmo: false,
+        background: false,
+        ownerSchedule: true,
+      }),
+    ).toBe(SOKO_BOT_INPUT_TOKEN_BUDGETS.ownerScheduled);
+    expect(
+      sokoBotInputTokenBudget({
+        source: "SCHEDULE",
+        cmo: true,
+        background: false,
+        ownerSchedule: true,
+      }),
+    ).toBe(SOKO_BOT_INPUT_TOKEN_BUDGETS.cmoScheduled);
   });
 });
 
@@ -1231,6 +1288,9 @@ describe("isOwnerDirected and isTaintBlocked", () => {
         "creating or editing unapproved social post drafts still work",
       );
       expect(guidance).toContain("editing scheduled social posts are refused");
+      expect(guidance).toContain(
+        "on an owner-written custom schedule, saving files or images (upload_file, generate_image) and posting to internal workspace rooms explicitly named in the schedule prompt still work",
+      );
     }
     expect(webTaintGuidance("sandbox", false)).toBe(SANDBOX_GUIDANCE);
     expect(webTaintGuidance("web", false)).toBe(WEB_GUIDANCE);
@@ -1247,7 +1307,179 @@ describe("isOwnerDirected and isTaintBlocked", () => {
       expect(guidance).toContain(
         "in background runs, scheduled/cancel/existing-post edits remain refused",
       );
+      expect(guidance).toContain(
+        "on an owner-written custom schedule, saving files or images (upload_file, generate_image) and posting to internal workspace rooms explicitly named in the schedule prompt still work",
+      );
     }
+  });
+
+  it("allows safe artifacts and owner-named internal rooms on tainted owner-authored custom SCHEDULE turns while throwing SokoBotTaintedActionError on unnamed rooms, dangerous tools, and system schedules", async () => {
+    const everyoneRoomId = "01960000-0000-7000-8000-000000000301";
+    const financeRoomId = "01960000-0000-7000-8000-000000000302";
+    const scheduleId = "01960000-0000-7000-8000-000000000310";
+    const scheduleTurn = {
+      ...ownerChat,
+      id: "turn-owner-schedule",
+      source: "SCHEDULE",
+      clientTurnId: `schedule:${scheduleId}:2026-11-29T18:00:00.000Z`,
+      parentTurnId: null,
+      parentTurn: null,
+    };
+    runtimeEventFind.mockResolvedValue({ id: "taint-sched-1" });
+    turnFind.mockResolvedValue(scheduleTurn);
+    workspaceFindUnique.mockResolvedValue({ organizationId: "org-1" });
+    scheduleRunFindFirst.mockResolvedValue({
+      schedule: {
+        id: scheduleId,
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        name: "Evening: merged PRs + graphic",
+        prompt:
+          "Fetch today's merged PRs, create an SVG graphic, and post the roundup to #Everyone.",
+        systemKey: null,
+        requestedByUserId: "owner-1",
+        enabled: true,
+        runOnce: false,
+        lastRunAt: null,
+        authority: {
+          version: 1,
+          grantId: "grant-sched-1",
+          origin: "owner_ui",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          ownerUserId: "owner-1",
+          rootTurnId: null,
+          scheduleId,
+          targetScope: { kind: "workspace" },
+          scope: "owner_writes",
+          socialMode: "draft_only",
+          stopRule: { mode: "never" },
+        },
+        sokoBot: { userId: "owner-1" },
+      },
+    });
+    const rooms = [
+      {
+        id: everyoneRoomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+      },
+    ];
+    chatRoomFindFirst.mockImplementation(
+      async ({ where }: { where?: { id?: string } }) =>
+        rooms.find((room) => room.id === where?.id) ?? null,
+    );
+    chatRoomFindMany.mockResolvedValue(rooms);
+
+    // Safe artifacts & explicitly named #Everyone room allowed.
+    expect(
+      await isTaintBlocked("turn-owner-schedule", "upload_file", {
+        filename: "roundup.svg",
+        content: "<svg/>",
+      }),
+    ).toBe(false);
+    expect(
+      await isTaintBlocked("turn-owner-schedule", "generate_image", {
+        prompt: "PR graphic",
+      }),
+    ).toBe(false);
+    expect(
+      await isTaintBlocked("turn-owner-schedule", "post_chat", {
+        roomId: everyoneRoomId,
+        content: "Roundup",
+      }),
+    ).toBe(false);
+    expect(
+      await isTaintBlocked("turn-owner-schedule", "send_message", {
+        to: "#Everyone",
+        message: "Roundup",
+      }),
+    ).toBe(false);
+
+    // Unnamed #Finance room and Coworker/DM/dangerous tools refused with SokoBotTaintedActionError.
+    const log = new RuntimeEventLog("turn-owner-schedule", "session-1");
+    await expect(
+      runTurnTool({
+        log,
+        capability: "post_chat",
+        toolCallId: "call-finance",
+        toolInput: { roomId: financeRoomId, content: "Leaked" },
+      }),
+    ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+    await expect(
+      runTurnTool({
+        log,
+        capability: "send_message",
+        toolCallId: "call-finance-msg",
+        toolInput: { to: "#Finance", message: "Leaked" },
+      }),
+    ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+    await expect(
+      runTurnTool({
+        log,
+        capability: "send_message",
+        toolCallId: "call-coworker",
+        toolInput: { to: "Mira", message: "Injected brief" },
+      }),
+    ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+    for (const dangerous of [
+      "open_direct_chat",
+      "send_email_draft",
+      "delete_file",
+      "install_skill",
+      "create_schedule",
+      "publish_social_post",
+      "hire_agent",
+      "assign_task",
+    ] as const) {
+      await expect(
+        runTurnTool({
+          log,
+          capability: dangerous,
+          toolCallId: `call-${dangerous}`,
+          toolInput: {},
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+    }
+
+    // System schedule (systemKey !== null) stays blocked on upload_file, generate_image, post_chat.
+    scheduleRunFindFirst.mockResolvedValue({
+      schedule: {
+        id: scheduleId,
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        name: "Stand-up",
+        prompt: "Post stand-up to #Everyone",
+        systemKey: "standup",
+        requestedByUserId: "owner-1",
+        enabled: true,
+        runOnce: false,
+        lastRunAt: null,
+        authority: null,
+        sokoBot: { userId: "owner-1" },
+      },
+    });
+    expect(await isTaintBlocked("turn-owner-schedule", "upload_file")).toBe(
+      true,
+    );
+    expect(await isTaintBlocked("turn-owner-schedule", "generate_image")).toBe(
+      true,
+    );
+    expect(
+      await isTaintBlocked("turn-owner-schedule", "post_chat", {
+        roomId: everyoneRoomId,
+        content: "Stand-up",
+      }),
+    ).toBe(true);
   });
 
   it("populates autoResultCards tool descriptions only when flagged and preserves planLoop overrides", () => {

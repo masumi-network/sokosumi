@@ -149,11 +149,22 @@ export async function postChat(
     // Who this post summons. A bot may address another bot, but every hop is
     // counted: past the ceiling the message still posts and simply stops being
     // a summons, so an unattended exchange cannot run for ever.
+    // A web-tainted scheduled post to an owner-named room must never summon a
+    // Coworker or another Soko Bot from fetched/untrusted text.
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
+    const webTaintedSchedule =
+      authorized.turn.source === "SCHEDULE" &&
+      Boolean(
+        await tx.sokoBotRuntimeEvent?.findFirst?.({
+          where: { turnId: authorized.turn.id, type: "taint.web_read" },
+          select: { id: true },
+        }),
+      );
+    const mayWakeMentions = chatChainMayWake(chainDepth) && !webTaintedSchedule;
     // Backstop the hop counter cannot provide: it reasons pairwise, so three
     // bots in a triangle could defeat it. This does not care who produced the
     // traffic, only how much of it a room has taken lately.
-    const roomCoworkers = chatChainMayWake(chainDepth)
+    const roomCoworkers = mayWakeMentions
       ? await tx.chatRoomCoworkerMember.findMany({
           where: { roomId: room.id },
           select: {
@@ -161,7 +172,7 @@ export async function postChat(
           },
         })
       : [];
-    const roomSokoBots = chatChainMayWake(chainDepth)
+    const roomSokoBots = mayWakeMentions
       ? await tx.chatRoomSokoBotMember.findMany({
           where: {
             roomId: room.id,

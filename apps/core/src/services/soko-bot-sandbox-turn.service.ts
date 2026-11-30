@@ -60,6 +60,7 @@ import {
   closeTurn,
   failTurn,
   finishTurn,
+  isOwnerScheduleTurnBudget,
   isTaintBlocked,
   offeredCapabilities,
   type PreparedTurn,
@@ -260,6 +261,7 @@ export async function startSandboxTurn(
     stored.userMessage,
     replyLanguage,
   );
+  const durationMs = stored.deadlineAt.getTime() - stored.createdAt.getTime();
   return {
     ...turn,
     message: shellNote ? `${message}\n\n${shellNote}` : message,
@@ -273,13 +275,12 @@ export async function startSandboxTurn(
       30_000,
       stored.deadlineAt.getTime() - (await databaseNow()).getTime() - 20_000,
     ),
-    maxSteps: sokoBotMaxSteps(
-      stored.deadlineAt.getTime() - stored.createdAt.getTime(),
-    ),
+    maxSteps: sokoBotMaxSteps(durationMs),
     inputTokenBudget: sokoBotInputTokenBudget({
       source: stored.source,
       cmo: getSokoBotVersion(stored.versionId).profile === "cmo",
       background: Boolean(stored.parentTurnId),
+      ownerSchedule: isOwnerScheduleTurnBudget(stored.source, durationMs),
     }),
     background: Boolean(stored.parentTurnId),
   };

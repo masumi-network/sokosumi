@@ -616,12 +616,35 @@ export async function sendMessage(
       "Messaging others is for the requests of the person you work for. Say who you would ask and what.",
     );
   const recipient = await resolveRecipient(runtime, authorized, input.to);
-  if (recipient.kind === "person" || recipient.kind === "room") {
-    const { isTaintBlocked } = await import("@/lib/soko-bot/turn-loop");
-    if (await isTaintBlocked(authorized.turn.id, "post_chat"))
-      throw new SokoBotRuntimeAuthorizationError(
-        "This turn read the web or ran a command, so it cannot write to people or rooms. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+  const { isTaintBlocked, SokoBotTaintedActionError } = await import(
+    "@/lib/soko-bot/turn-loop"
+  );
+  if (recipient.kind === "room") {
+    if (
+      await isTaintBlocked(authorized.turn.id, "post_chat", {
+        roomId: recipient.roomId,
+      })
+    ) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to that room. On an owner-authored custom schedule, only internal workspace rooms explicitly named in the schedule prompt may be posted to; otherwise show the owner the message and ask.",
       );
+    }
+  } else if (recipient.kind === "person") {
+    if (await isTaintBlocked(authorized.turn.id, "open_direct_chat")) {
+      throw new SokoBotTaintedActionError(
+        "send_message",
+        "This turn read the web or ran a command, so it cannot write to people. Show the owner the message and ask; their reply starts a turn that can send it. Coworkers and assistants you may still ask.",
+      );
+    }
+  } else if (
+    authorized.turn.source !== "CHAT" &&
+    (await isTaintBlocked(authorized.turn.id, "ask_coworker"))
+  ) {
+    throw new SokoBotTaintedActionError(
+      "send_message",
+      "This turn read the web or ran a command, so it cannot message Coworkers or other assistants on an unattended run. Show the owner what you would ask.",
+    );
   }
   const conversation = await conversationTurnIds(authorized.turn.id);
   const sent = await messagesSent(runtime, authorized, conversation, recipient);

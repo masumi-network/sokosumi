@@ -3067,6 +3067,70 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
   });
 
+  it("gives owner-authored custom SCHEDULE turns a 30-minute deadline while keeping non-schedule turns at 15 minutes", async () => {
+    botFindFirstMock.mockResolvedValue(adminBot());
+    botFindUniqueMock.mockResolvedValue(adminBot());
+    turnFindUniqueMock.mockResolvedValue(null);
+    turnFindFirstMock.mockResolvedValue(null);
+    turnCreateMock.mockResolvedValue({
+      id: "owner-sched-turn",
+      leaseToken: "l",
+    });
+    const runtime = runtimeWithReset(vi.fn());
+    runtime.createSession = vi.fn().mockResolvedValue({
+      sessionId: "owner-sched-session",
+      runtimeVersion: "test",
+      acceptedAt: new Date().toISOString(),
+    });
+    const builder = {
+      build: vi.fn().mockResolvedValue(builtContext()),
+    } as ContextPacketBuilder;
+    const plane = new SokoBotControlPlane(
+      runtime,
+      builder,
+      new JevTurnClassifier(),
+    );
+
+    await plane.startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "schedule:owner-custom:1",
+      message: "Fetch merged PRs, create SVG, and post to #Everyone.",
+      source: "SCHEDULE",
+      ownerSchedule: true,
+      presetRoute: {
+        route: "DELEGATE_TASK",
+        reason: "Owner custom schedule",
+        capabilities: ["web_fetch", "upload_file", "post_chat"],
+      },
+    });
+    const ownerScheduleDeadlineMs =
+      turnCreateMock.mock.calls[0]?.[0]?.data?.deadlineAt.getTime() -
+      Date.now();
+    expect(ownerScheduleDeadlineMs).toBeGreaterThan(25 * 60 * 1_000);
+    expect(ownerScheduleDeadlineMs).toBeLessThanOrEqual(30 * 60 * 1_000);
+
+    turnCreateMock.mockClear();
+    await plane.startTurn({
+      network: "mainnet",
+      userId: "user_1",
+      workspaceId: "workspace_1",
+      clientTurnId: "event:ignores-owner-schedule-flag",
+      message: "Background event.",
+      source: "EVENT",
+      ownerSchedule: true,
+      presetRoute: {
+        route: "DIRECT_RESPONSE",
+        reason: "Event",
+      },
+    });
+    const eventDeadlineMs =
+      turnCreateMock.mock.calls[0]?.[0]?.data?.deadlineAt.getTime() -
+      Date.now();
+    expect(eventDeadlineMs).toBeLessThanOrEqual(15 * 60 * 1_000);
+  });
+
   it("gives a step a person pressed a button for the hour a person gets", async () => {
     botFindFirstMock.mockResolvedValue(adminBot());
     botFindUniqueMock.mockResolvedValue(adminBot());
