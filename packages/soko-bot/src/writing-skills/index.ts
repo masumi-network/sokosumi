@@ -67,8 +67,13 @@ export function renderWritingSkill(skill: WritingSkill): string {
  * brand voice's tone is a question of its own; its facts and its "only this
  * business could say it" are judged here.
  */
-export function judgedWritingRules(channel: string, format: string): string[] {
+export function judgedWritingRules(
+  channel: string,
+  format: string,
+  revised: readonly WritingSkill[] = [],
+): string[] {
   return writingSkillsForChannels([channel])
+    .map((skill) => revised.find((other) => other.id === skill.id) ?? skill)
     .flatMap((skill) => skill.checklist)
     .filter(
       (rule) =>
