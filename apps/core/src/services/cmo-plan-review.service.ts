@@ -2749,6 +2749,21 @@ const respreadSchema = z.object({
   ),
 });
 
+/** What a point needs from the Brand Brain: its proof, products and offers. */
+export function cmoPointFacts(
+  brain: BrandBrain | null,
+  proof: readonly string[],
+): string[] {
+  if (!brain) return [];
+  return [
+    ...proof,
+    ...brain.products,
+    ...(brain.offers ?? []).map(
+      (offer) => `${offer.name}: ${offer.what} (${offer.price})`,
+    ),
+  ].slice(0, 60);
+}
+
 /** A piece Core moved onto a point of its own. */
 export interface CmoRespreadPiece {
   title: string;

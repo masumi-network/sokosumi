@@ -1,6 +1,8 @@
+import { CMO_PRODUCTION_TURN_PREFIX } from "@sokosumi/soko-bot";
 import { describe, expect, it } from "vitest";
 import {
   chooseTurnModel,
+  isCmoMonthReviewRewriteTurn,
   type TurnModelInput,
   turnReasoningEffortOptions,
   turnRunModel,
@@ -356,5 +358,90 @@ describe("turnRunModel", () => {
     expect(turnRunModel({ model: "openai/gpt-6-luna" }, "openai/strong")).toBe(
       "openai/gpt-6-luna",
     );
+  });
+});
+
+describe("strongPostWriter opt-in routing", () => {
+  const cmoSolWriter = {
+    model: "openai/gpt-6-luna",
+    strongModel: "openai/gpt-6.2-sol",
+    profile: "cmo" as const,
+    strongPostWriter: true as const,
+  };
+
+  it("identifies single and chunked CMO month-review rewrite turns only", () => {
+    expect(
+      isCmoMonthReviewRewriteTurn(
+        `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:review:42`,
+      ),
+    ).toBe(true);
+    expect(
+      isCmoMonthReviewRewriteTurn(
+        `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:review:42:3`,
+      ),
+    ).toBe(true);
+    expect(
+      isCmoMonthReviewRewriteTurn(
+        `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`,
+      ),
+    ).toBe(false);
+    expect(isCmoMonthReviewRewriteTurn("chat:123")).toBe(false);
+  });
+
+  it("routes opted-in CMO month-review rewrites to strongModel at medium effort without changing frozen versions", () => {
+    const rewriteId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:review:42:2`;
+    const productionId = `${CMO_PRODUCTION_TURN_PREFIX}bot-1:1700000000:1:42`;
+    const base = {
+      preset: true,
+      background: true,
+      classification: { route: "MANAGE_WORK" as const },
+      previous: null,
+      now: NOW,
+    };
+
+    expect(
+      chooseTurnModel({
+        ...base,
+        version: cmoSolWriter,
+        clientTurnId: rewriteId,
+      }),
+    ).toEqual({ model: "openai/gpt-6.2-sol", reason: "post_rewrite" });
+
+    // Regular production runs stay on version.model (write_month_pieces upgrades internally).
+    expect(
+      chooseTurnModel({
+        ...base,
+        version: cmoSolWriter,
+        clientTurnId: productionId,
+      }),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // Unflagged frozen CMO version keeps rewrites on version.model.
+    expect(
+      chooseTurnModel({
+        ...base,
+        version: { ...routed, profile: "cmo" as const },
+        clientTurnId: rewriteId,
+      }),
+    ).toEqual({ model: "openai/gpt-6-luna", reason: "default" });
+
+    // Reasoning effort explicitly sets medium on opted-in strongModel rewrites.
+    expect(
+      turnReasoningEffortOptions({
+        version: cmoSolWriter,
+        model: "openai/gpt-6.2-sol",
+        complexity: undefined,
+        clientTurnId: rewriteId,
+      }),
+    ).toEqual({ openai: { reasoningEffort: "medium" } });
+
+    expect(
+      turnReasoningEffortOptions({
+        version: { ...routed, profile: "cmo" as const },
+        model: "openai/strong",
+        complexity: undefined,
+        clientTurnId: rewriteId,
+      }),
+    ).toEqual({});
   });
 });

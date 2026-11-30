@@ -462,6 +462,98 @@ describe("cmoPlanMonthSlots", () => {
         .every((slot) => slot.seed === "A drop sold out in an hour"),
     ).toBe(true);
   });
+
+  it("spreads unique industry angles across the full month without modulo-recycling or cutting volume", () => {
+    const buckets = [
+      "news_shifts",
+      "buyer_debates",
+      "practical_craft",
+      "stats_benchmarks",
+    ] as const;
+    const pillars = [
+      "Launch planning",
+      "Token metadata",
+      "Fees and costs",
+      "Market news",
+    ];
+    const pool = Array.from({ length: 100 }, (_, index) => {
+      const bucket = buckets[index % buckets.length]!;
+      const pillar = pillars[index % pillars.length]!;
+      return {
+        id: `i${index + 1}`,
+        seed: `i${index + 1}: Distinct angle ${index + 1} for ${pillar} under ${bucket} topic${index + 1}`,
+        bucket,
+        pillars: [pillar],
+      };
+    });
+
+    const steadySlots = cmoPlanMonthSlots({
+      plan: plan(),
+      level: "steady",
+      start: START,
+      industryPool: pool,
+      proof: ["A drop sold out in an hour"],
+    });
+    const steadyBaseline = slotsAt("steady");
+    // Monthly volume is completely preserved.
+    expect(steadySlots).toHaveLength(steadyBaseline.length);
+
+    const industrySlots = steadySlots.filter(
+      (slot) =>
+        slot.approach === "educational" ||
+        slot.approach === "thought-leadership",
+    );
+    const usedIds = industrySlots.map((slot) => slot.seed?.split(":")[0]);
+    expect(usedIds.every(Boolean)).toBe(true);
+    // With 100 distinct pool items and < 100 industry slots on steady, every single
+    // industry slot receives a 100% unique industry angle (zero modulo repeats).
+    expect(new Set(usedIds).size).toBe(
+      Math.min(pool.length, industrySlots.length),
+    );
+    // Product-led & promotional slots do not consume unique industry angles.
+    expect(
+      steadySlots
+        .filter(
+          (slot) =>
+            slot.approach === "product-led" || slot.approach === "promotional",
+        )
+        .every((slot) => slot.seed === undefined),
+    ).toBe(true);
+
+    // On full-volume all_in (Scale), all 100 items are used evenly with zero same-week
+    // per-channel repeats and low max reuse instead of 9-33x modulo recycling.
+    const scaleSlots = cmoPlanMonthSlots({
+      plan: plan(),
+      level: "all_in",
+      start: START,
+      industryPool: pool,
+      proof: ["A drop sold out in an hour"],
+    });
+    const scaleBaseline = slotsAt("all_in");
+    expect(scaleSlots).toHaveLength(scaleBaseline.length);
+    const scaleIndustry = scaleSlots.filter((slot) =>
+      Boolean(slot.seed && /^i\d+:/.test(slot.seed)),
+    );
+    const counts = new Map<string, number>();
+    const channelWeekSeen = new Set<string>();
+    for (const slot of scaleIndustry) {
+      const id = slot.seed!.split(":")[0]!;
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+      const week = Math.floor(
+        (Date.parse(slot.date) - Date.parse(START)) / 86_400_000 / 7,
+      );
+      const key = `${slot.channel}:${week}:${id}`;
+      expect(
+        channelWeekSeen.has(key),
+        `duplicate in same channel+week: ${key}`,
+      ).toBe(false);
+      channelWeekSeen.add(key);
+    }
+    expect(counts.size).toBe(pool.length);
+    expect(Math.max(...counts.values())).toBeLessThanOrEqual(
+      Math.ceil(scaleIndustry.length / pool.length) + 1,
+    );
+  });
 });
 
 describe("cmoMonthChunks", () => {

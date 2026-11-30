@@ -42,12 +42,14 @@ vi.mock("@/helpers/cuso-low-credit-notification", () => ({
 
 import {
   advanceCmoMonthReview,
+  CMO_REWRITE_CHUNK_SIZE,
   type CmoMonthReview,
   cmoBrandFacts,
   cmoCountedProblems,
   cmoPiecesToRewrite,
   cmoPillarShares,
   cmoPillarsOff,
+  cmoRewriteChunks,
   cmoRewriteMessage,
   readCmoMonth,
 } from "./cmo-month-review.service";
@@ -835,5 +837,160 @@ describe("advanceCmoMonthReview", () => {
       .join(" ");
     expect(asked).toMatch(/Article:/);
     expect(asked).not.toMatch(/Page fix/);
+  });
+
+  it("chunks large rewrite sets into bounded batches and dispatches them sequentially before round 2", async () => {
+    const pieces = Array.from({ length: 28 }, (_, index) =>
+      entry(`p${index + 1}`, {
+        channel: index % 2 === 0 ? "x" : "linkedin",
+        date: `2026-12-${String((index % 20) + 1).padStart(2, "0")}`,
+      }),
+    );
+    const chunks = cmoRewriteChunks(
+      pieces.map((piece) => ({
+        ...piece,
+        reasons: ["does not sound like the brand"],
+        offPillar: false,
+      })),
+    );
+    expect(chunks.length).toBe(Math.ceil(28 / CMO_REWRITE_CHUNK_SIZE));
+    expect(
+      chunks.every((chunk) => chunk.length <= CMO_REWRITE_CHUNK_SIZE),
+    ).toBe(true);
+    expect(
+      chunks
+        .flat()
+        .map((piece) => piece.id)
+        .sort(),
+    ).toEqual(pieces.map((piece) => piece.id).sort());
+
+    // End-to-end sequential chunk advancement with chunkSize = 2 across 5 failing pieces (3 chunks: 2, 2, 1).
+    const five = pieces.slice(0, 5);
+    const reviewState: { current: CmoMonthReview | null } = { current: null };
+    updateMany.mockImplementation(async ({ data }) => {
+      reviewState.current = data.monthReview;
+      return { count: 1 };
+    });
+    const started: { runId: string; message: string }[] = [];
+    const onRewrite = vi.fn(async (message: string, runId: string) => {
+      started.push({ runId, message });
+    });
+
+    // Round 1 Jev reads all 5 pieces and flags all 5.
+    evaluateWithJev.mockReset();
+    evaluateWithJev.mockImplementation(async ({ state, questions }) => {
+      const answers = new Map<string, unknown>();
+      for (const [key, q] of Object.entries(
+        questions as Record<string, { type: string }>,
+      )) {
+        if (q.type === "choice")
+          answers.set(key, { type: "choice", choice: "p0" });
+        else if (key.startsWith("voice"))
+          answers.set(key, { type: "boolean", probability: 0.1 });
+        else answers.set(key, { type: "boolean", probability: 0.9 });
+      }
+      return { answers, costUsd: 0.001 * (state.pieces as unknown[]).length };
+    });
+
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: five },
+      version: { id: "v-chunk", monthReview: null },
+      runs: [],
+      ready: 5,
+      rewriteChunkSize: 2,
+      startRewrite: onRewrite,
+    });
+
+    expect(started).toHaveLength(1);
+    expect(started[0]!.runId).toBe("cmo-production:bot-1:1:review:5:1");
+    expect(started[0]!.message).toContain("(batch 1 of 3)");
+    expect(reviewState.current?.rewriteRunId).toBe(
+      "cmo-production:bot-1:1:review:5:1",
+    );
+    expect(reviewState.current?.rewriteQueue).toHaveLength(2);
+    const round1JevCalls = evaluateWithJev.mock.calls.length;
+
+    // While batch 1 is running, nothing advances.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: five },
+      version: { id: "v-chunk", monthReview: reviewState.current },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:5:1",
+          status: "RUNNING",
+        },
+      ],
+      ready: 5,
+      rewriteChunkSize: 2,
+      startRewrite: onRewrite,
+    });
+    expect(started).toHaveLength(1);
+
+    // Batch 1 completes -> dispatches batch 2 WITHOUT extra Jev calls.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: five },
+      version: { id: "v-chunk", monthReview: reviewState.current },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:5:1",
+          status: "COMPLETED",
+        },
+      ],
+      ready: 5,
+      rewriteChunkSize: 2,
+      startRewrite: onRewrite,
+    });
+    expect(started).toHaveLength(2);
+    expect(started[1]!.runId).toBe("cmo-production:bot-1:1:review:5:2");
+    expect(started[1]!.message).toContain("(batch 2 of 3)");
+    expect(evaluateWithJev.mock.calls.length).toBe(round1JevCalls);
+    expect(reviewState.current?.rewriteQueue).toHaveLength(1);
+
+    // Batch 2 completes -> dispatches batch 3 and clears rewriteQueue.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: five },
+      version: { id: "v-chunk", monthReview: reviewState.current },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:5:2",
+          status: "COMPLETED",
+        },
+      ],
+      ready: 5,
+      rewriteChunkSize: 2,
+      startRewrite: onRewrite,
+    });
+    expect(started).toHaveLength(3);
+    expect(started[2]!.runId).toBe("cmo-production:bot-1:1:review:5:3");
+    expect(started[2]!.message).toContain("(batch 3 of 3)");
+    expect(reviewState.current?.rewriteQueue).toBeUndefined();
+    expect(reviewState.current?.rewriteRunIds).toEqual([
+      "cmo-production:bot-1:1:review:5:1",
+      "cmo-production:bot-1:1:review:5:2",
+      "cmo-production:bot-1:1:review:5:3",
+    ]);
+
+    // Batch 3 completes -> runs Round 2 Jev re-read and finishes with round: 2.
+    await advanceCmoMonthReview({
+      ...base,
+      strategy: { pillars: PILLARS, calendar: five },
+      version: { id: "v-chunk", monthReview: reviewState.current },
+      runs: [
+        {
+          clientTurnId: "cmo-production:bot-1:1:review:5:3",
+          status: "COMPLETED",
+        },
+      ],
+      ready: 5,
+      rewriteChunkSize: 2,
+      startRewrite: onRewrite,
+    });
+    expect(started).toHaveLength(3);
+    expect(reviewState.current?.round).toBe(2);
+    expect(evaluateWithJev.mock.calls.length).toBeGreaterThan(round1JevCalls);
   });
 });

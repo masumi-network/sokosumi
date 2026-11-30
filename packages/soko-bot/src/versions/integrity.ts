@@ -148,6 +148,14 @@ export function versionIntegrityProblems(
       problems.push("strongOwnerChat requires strongModel");
     }
   }
+  if (version.strongPostWriter === true) {
+    if (version.profile !== "cmo") {
+      problems.push("strongPostWriter is only supported on CMO versions");
+    }
+    if (!version.strongModel) {
+      problems.push("strongPostWriter requires strongModel");
+    }
+  }
   const seen = new Set<string>();
   for (const id of version.skills) {
     if (seen.has(id)) problems.push(`${id} is listed twice`);

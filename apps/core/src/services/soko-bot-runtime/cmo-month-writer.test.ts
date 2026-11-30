@@ -5,6 +5,7 @@ import { expectCoreLog } from "@/test/core-log";
 
 const m = vi.hoisted(() => ({
   generateText: vi.fn(),
+  modelRequest: vi.fn(),
   append: vi.fn(),
   turnFindUnique: vi.fn(),
   readCmoProduction: vi.fn(),
@@ -24,7 +25,10 @@ vi.mock("ai", async (original) => ({
   generateText: m.generateText,
 }));
 vi.mock("@/lib/soko-bot/model-policy", () => ({
-  sokoBotModelRequest: () => ({ model: "test-model" }),
+  sokoBotModelRequest: (opts: unknown) => {
+    m.modelRequest(opts);
+    return { model: "test-model" };
+  },
 }));
 vi.mock("@/lib/soko-bot/turn-loop", () => ({
   RuntimeEventLog: class {
@@ -91,6 +95,7 @@ import {
   cmoMonthWriterBudgetMs,
   cmoShortOf,
   cmoWriterChunks,
+  cmoWriterModelConfig,
   cmoWriterModelTimeoutMs,
   cmoWriterSystem,
   cmoWrittenChunkSchema,
@@ -1139,6 +1144,109 @@ describe("a cmo-v20 short video", () => {
       "Leave shortFormat and hookLine null.",
     );
     expect(cmoWriterSystem(base)).not.toContain("## Short videos");
+  });
+});
+
+describe("cmoWriterModelConfig (opt-in strongPostWriter)", () => {
+  it("keeps frozen shipped versions on version.model at low effort and upgrades opted-in strongPostWriter to strongModel at medium", () => {
+    const frozen = cmoWriterModelConfig({
+      profile: "cmo",
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+    });
+    expect(frozen).toEqual({
+      modelId: "openai/gpt-6-luna",
+      reasoningEffort: "low",
+      chunkTimeoutMs: 75_000,
+    });
+
+    const optedIn = cmoWriterModelConfig({
+      profile: "cmo",
+      model: "openai/gpt-6-luna",
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+    });
+    expect(optedIn).toEqual({
+      modelId: "openai/gpt-6.2-sol",
+      reasoningEffort: "medium",
+      chunkTimeoutMs: 120_000,
+    });
+
+    // Non-CMO or missing strongModel never upgrades.
+    expect(
+      cmoWriterModelConfig({
+        model: "openai/gpt-6-luna",
+        strongModel: "openai/gpt-6.2-sol",
+        strongPostWriter: true,
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+    expect(
+      cmoWriterModelConfig({
+        profile: "cmo",
+        model: "openai/gpt-6-luna",
+        strongPostWriter: true,
+      }).modelId,
+    ).toBe("openai/gpt-6-luna");
+  });
+
+  it("runs writeCmoMonthPieces chunks on strongModel at medium reasoningEffort when strongPostWriter is enabled", async () => {
+    const sokoBot = await import("@sokosumi/soko-bot");
+    const baseVersion = sokoBot.getSokoBotVersion("cmo-v25");
+    const spy = vi.spyOn(sokoBot, "getSokoBotVersion").mockReturnValue({
+      ...baseVersion,
+      strongModel: "openai/gpt-6.2-sol",
+      strongPostWriter: true,
+    });
+    try {
+      m.referenceFindMany.mockResolvedValue([]);
+      const p1 = piece("sol-1", { claim: "Unique industry angle." });
+      m.readCmoProduction
+        .mockResolvedValueOnce({
+          strategy: { ...strategy, calendar: [p1] },
+          pending: [p1],
+          failedMedia: new Set(),
+        })
+        .mockResolvedValue({
+          strategy: { ...strategy, calendar: [{ ...p1, draft: "Sol draft." }] },
+          pending: [],
+          failedMedia: new Set(),
+        });
+      m.generateText.mockResolvedValueOnce({
+        output: { pieces: [written("sol-1", { draft: "Sol draft." })] },
+        usage: { inputTokens: 1200, outputTokens: 400 },
+      });
+
+      await writeCmoMonthPieces(runtime() as never, input, {
+        turn: {
+          id: "turn-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          versionId: "cmo-v25",
+        },
+      } as never);
+
+      expect(m.modelRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: "agent",
+          model: "openai/gpt-6.2-sol",
+        }),
+      );
+      expect(m.generateText).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerOptions: expect.objectContaining({
+            openai: { reasoningEffort: "medium" },
+          }),
+        }),
+      );
+      expect(m.append).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "step.completed",
+          data: expect.objectContaining({ modelId: "openai/gpt-6.2-sol" }),
+        }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

@@ -19,12 +19,24 @@ vi.mock("@/services/brand-brain.service", () => ({
   parseBrandBrain: () => null,
 }));
 vi.mock("@/services/cmo-industry.service", () => ({
+  cmoIndustryBalancedSlice: <T>(items: readonly T[], limit: number) =>
+    items.slice(0, limit),
   cmoIndustryLine: (item: { id: string; point: string }) =>
     `${item.id} · ${item.point}`,
   readCmoIndustry: async () => ({
     items: [
-      { id: "i1", point: "Royalties moved on-chain" },
-      { id: "i2", point: "Mint fees fell" },
+      { id: "i1", bucket: "news_shifts", point: "Royalties moved on-chain" },
+      { id: "i2", bucket: "buyer_debates", point: "Mint fees fell" },
+      {
+        id: "i3",
+        bucket: "practical_craft",
+        point: "Allowlists cut bot traffic on drop day",
+      },
+      {
+        id: "i4",
+        bucket: "stats_benchmarks",
+        point: "72 percent of drops announce timing 14 days ahead",
+      },
     ],
     topics: [],
   }),
@@ -43,6 +55,7 @@ import {
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
+  cmoIndustrySeedPool,
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
@@ -474,6 +487,92 @@ describe("cmoPillarSeeds", () => {
       "Launch planning": ["i1: one", "i2: two"],
       "Fees and costs": ["i3: three"],
     });
+  });
+
+  it("exposes the full deep research pool in cmoIndustrySeedPool rather than only pillar.why IDs", () => {
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      id: `i${index + 1}`,
+      kind: "trend" as const,
+      bucket: (
+        [
+          "news_shifts",
+          "buyer_debates",
+          "practical_craft",
+          "stats_benchmarks",
+        ] as const
+      )[index % 4],
+      point: `Unique insight ${index + 1} about fees and launches`,
+      date: null,
+      sourceTitle: "Src",
+      sourceUrl: `https://example.test/${index + 1}`,
+    }));
+    const pool = cmoIndustrySeedPool(
+      plan({
+        pillars: [
+          { name: "Launch planning", share: 50, why: "Rests on i1 and i2" },
+          { name: "Fees and costs", share: 50, why: "i2" },
+        ],
+      }),
+      { items, topics: [] },
+    );
+    expect(pool).toHaveLength(40);
+    expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
+      "Launch planning",
+    );
+  });
+});
+
+describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
+  it("reassigns fresh industry seeds on repair and runs cmoSpreadPoints with industry facts when claim repeats persist", async () => {
+    answerEvery();
+    findRepeats.mockImplementation(async (texts: string[], kind: string) => {
+      if (kind === "claim" && texts.length >= 5) {
+        // Five pieces share point 0 (exceeding MAX_CLAIM_POSTS = 3) across both repair rounds.
+        return {
+          repeats: texts.map((_, index) =>
+            index >= 1 && index <= 4 ? 0 : null,
+          ),
+          costUsd: 0.001,
+        };
+      }
+      return { repeats: texts.map(() => null), costUsd: 0 };
+    });
+    const spreadPoints = vi.fn(
+      async (
+        calendar: MarketingStrategyPlan["calendar"],
+        facts: readonly string[],
+      ) => {
+        const target = calendar.find((entry) => entry.id.startsWith("m-"));
+        expect(
+          facts.some((fact) => fact.includes("Allowlists cut bot traffic")),
+        ).toBe(true);
+        return {
+          pieces: target
+            ? new Map([
+                [
+                  target.id,
+                  {
+                    title: "Fresh spread title",
+                    brief: "Fresh spread brief (i3)",
+                    claim: "Allowlists cut bot traffic on drop day.",
+                  },
+                ],
+              ])
+            : new Map(),
+          costUsd: 0.002,
+        };
+      },
+    );
+
+    const result = await writeCmoMonthCalendar({
+      ...context(),
+      spreadPoints,
+    });
+
+    expect(spreadPoints).toHaveBeenCalledTimes(1);
+    expect(
+      result.entries.some((entry) => entry.title === "Fresh spread title"),
+    ).toBe(true);
   });
 });
 

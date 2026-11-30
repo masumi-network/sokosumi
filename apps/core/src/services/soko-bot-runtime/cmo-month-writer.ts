@@ -14,6 +14,7 @@ import {
   PICTURE_KINDS,
   type PictureKind,
   REFERENCE_PURPOSES,
+  type SokoBotVersion,
   WRITING_SKILLS,
   writingSkillsBrief,
 } from "@sokosumi/soko-bot";
@@ -128,6 +129,8 @@ import { type RuntimeOperations } from "./operations";
 const PIECES_PER_CALL = 30;
 const PIECES_PER_CHUNK = 3;
 const MODEL_TIMEOUT_MS = 75_000;
+/** Opt-in strongPostWriter (`openai/gpt-6.2-sol` at `medium`) chunk ceiling. */
+const STRONG_MODEL_TIMEOUT_MS = 120_000;
 /** A chunk that failed fast is retried once after this pause... */
 const RETRY_BACKOFF_MS = 2_000;
 /** ...when the deadline still leaves its model call this long. */
@@ -144,12 +147,47 @@ const CHECKS_RESERVE_MS = 15_000;
 /** A repair round starts only while a chunk call and its saves still fit. */
 const REPAIR_START_MS = 60_000;
 
+/**
+ * Resolves the model, reasoning effort, and per-chunk timeout for
+ * `write_month_pieces`. Frozen shipped versions keep `version.model` at `low`;
+ * versions opted into `strongPostWriter: true` (with `strongModel`) run post
+ * copywriting on `version.strongModel` at `medium`.
+ */
+export function cmoWriterModelConfig(
+  version: Pick<
+    SokoBotVersion,
+    "model" | "strongModel" | "profile" | "strongPostWriter"
+  >,
+): {
+  modelId: string;
+  reasoningEffort: "low" | "medium";
+  chunkTimeoutMs: number;
+} {
+  if (
+    version.profile === "cmo" &&
+    version.strongPostWriter === true &&
+    version.strongModel
+  ) {
+    return {
+      modelId: version.strongModel,
+      reasoningEffort: "medium",
+      chunkTimeoutMs: STRONG_MODEL_TIMEOUT_MS,
+    };
+  }
+  return {
+    modelId: version.model,
+    reasoningEffort: "low",
+    chunkTimeoutMs: MODEL_TIMEOUT_MS,
+  };
+}
+
 /** How long a model call may take: its own cap, or what the deadline leaves. */
-export function cmoWriterModelTimeoutMs(deadline: number, now: number): number {
-  return Math.max(
-    0,
-    Math.min(MODEL_TIMEOUT_MS, deadline - SAVE_RESERVE_MS - now),
-  );
+export function cmoWriterModelTimeoutMs(
+  deadline: number,
+  now: number,
+  capMs = MODEL_TIMEOUT_MS,
+): number {
+  return Math.max(0, Math.min(capMs, deadline - SAVE_RESERVE_MS - now));
 }
 
 const writtenPieceSchema = z.object({
@@ -468,17 +506,24 @@ async function writeChunk(
   system: string,
   prompt: string,
   deadline: number,
+  options: {
+    reasoningEffort: "low" | "medium";
+    chunkTimeoutMs: number;
+  },
 ): Promise<WrittenPiece[]> {
-  const timeoutMs = cmoWriterModelTimeoutMs(deadline, Date.now());
+  const timeoutMs = cmoWriterModelTimeoutMs(
+    deadline,
+    Date.now(),
+    options.chunkTimeoutMs,
+  );
   if (timeoutMs <= 0) return [];
   const result = await generateText({
     ...request,
-    // At the default effort a 3-piece chunk reasoned up to 10,500 tokens and
-    // most chunks ran past 75 s (cmo-month-timed, 2026-11-25). The words are
-    // checked after the call; the calendar writer runs low for the same reason.
+    // Frozen versions run low (3-piece chunks reasoned up to 10,500 tokens at
+    // default on Luna); opted-in strongPostWriter versions run medium on Sol.
     providerOptions: {
       ...request.providerOptions,
-      openai: { reasoningEffort: "low" },
+      openai: { reasoningEffort: options.reasoningEffort },
     },
     system,
     prompt,
@@ -511,7 +556,10 @@ async function writeChunkWithRetry(
   } catch (error) {
     if (timedOut(error)) throw error;
     await sleep(RETRY_BACKOFF_MS);
-    if (cmoWriterModelTimeoutMs(args[5], Date.now()) < RETRY_MIN_MS)
+    if (
+      cmoWriterModelTimeoutMs(args[5], Date.now(), args[6].chunkTimeoutMs) <
+      RETRY_MIN_MS
+    )
       throw error;
     return writeChunk(...args);
   }
@@ -689,7 +737,10 @@ export async function writeCmoMonthPieces(
   await chargeCheck(input, SOKO_BOT_JEV_MODEL, praise.costUsd);
   const proof = praise.points;
   const styles = referenceLibraryAvailable();
-  const modelId = getSokoBotVersion(authorized.turn.versionId).model;
+  const writerConfig = cmoWriterModelConfig(
+    getSokoBotVersion(authorized.turn.versionId),
+  );
+  const { modelId, reasoningEffort, chunkTimeoutMs } = writerConfig;
   const request = sokoBotModelRequest({
     role: "agent",
     model: modelId,
@@ -825,8 +876,13 @@ export async function writeCmoMonthPieces(
             brain,
             proof,
             only: new Set(open.map((entry) => entry.id)),
-            timeoutMs: cmoWriterModelTimeoutMs(deadline, Date.now()),
+            timeoutMs: cmoWriterModelTimeoutMs(
+              deadline,
+              Date.now(),
+              chunkTimeoutMs,
+            ),
             industry: industry?.items ?? [],
+            ...(reasoningEffort === "medium" ? { reasoningEffort } : {}),
           })
             .then(async ({ claims, call }) => {
               if (call) await chargeWriterCall(input, modelId, call);
@@ -1085,6 +1141,7 @@ export async function writeCmoMonthPieces(
           { skill: skillOf(chunk[0]!.channel), offers },
         ),
         deadline,
+        { reasoningEffort, chunkTimeoutMs },
       )
         .catch(chunkFailed(input.turnId))
         .then(saveInTurn),
@@ -1125,6 +1182,7 @@ export async function writeCmoMonthPieces(
             offers,
           }),
           deadline,
+          { reasoningEffort, chunkTimeoutMs },
         ).catch(chunkFailed(input.turnId)),
       ),
     );

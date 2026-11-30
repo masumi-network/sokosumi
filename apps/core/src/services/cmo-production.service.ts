@@ -934,11 +934,12 @@ export async function readCmoProduction(
           shares: cmoPillarShares(strategy.pillars, check),
           rewriting:
             check.round === 1 &&
-            runs.some(
-              (run) =>
-                run.clientTurnId === check.rewriteRunId &&
-                RUN_ACTIVE.has(run.status),
-            ),
+            ((check.rewriteQueue?.length ?? 0) > 0 ||
+              runs.some(
+                (run) =>
+                  run.clientTurnId === check.rewriteRunId &&
+                  RUN_ACTIVE.has(run.status),
+              )),
         }
       : null;
   const isPost = (channel: string) =>
