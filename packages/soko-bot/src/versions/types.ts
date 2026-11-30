@@ -66,6 +66,12 @@ export interface SokoBotVersion {
    */
   stallDetector?: true;
   /**
+   * Core classifies failed tool calls into a general failure class with one
+   * safe recovery hint, delivered to the model as a fresh note after the tool
+   * error (experiment E5). Omitted: plain error messages only, as before.
+   */
+  typedToolErrors?: true;
+  /**
    * Before a foreground turn answers, Jev picks finish / continue / ask_owner
    * from Core's receipts, the plan (when any), and the draft; continue sends
    * the turn back once (experiment E3, standalone or combined with planLoop).

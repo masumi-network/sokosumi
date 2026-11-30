@@ -12,6 +12,7 @@ import {
 } from "@sokosumi/soko-bot";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
+import { classifyCoreToolError, TypedToolError } from "./tool-errors";
 import { partTools, type TurnPart } from "./turn-parts";
 
 /**
@@ -315,6 +316,8 @@ export interface BuildTurnToolSetOptions {
   deferredTools?: PreparedDeferredTools | null;
   descriptions?: Partial<Record<SokoBotCapability, string>>;
   planLoop?: boolean;
+  /** Wrap pre-dispatch call_tool validation/availability rejections in TypedToolError. */
+  typedToolErrors?: boolean;
   executeCapability: (
     capability: SokoBotCapability,
     input: unknown,
@@ -337,6 +340,7 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     deferredTools,
     descriptions,
     planLoop,
+    typedToolErrors,
     executeCapability,
   } = options;
   const makeDirectTool = (capability: SokoBotCapability) =>
@@ -402,6 +406,13 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     },
   });
 
+  const rejectCallTool = (status: 400 | 403, message: string): never => {
+    if (typedToolErrors) {
+      throw new TypedToolError(classifyCoreToolError({ status, message }));
+    }
+    throw new Error(message);
+  };
+
   tools[CALL_TOOL_NAME] = tool({
     description: CALL_TOOL_DESCRIPTION,
     inputSchema: sokoBotCallToolInputSchema,
@@ -411,16 +422,21 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
     ) {
       const targetName = input.name.trim();
       if (targetName === FIND_TOOL_NAME || targetName === CALL_TOOL_NAME) {
-        throw new Error(
+        rejectCallTool(
+          400,
           `Cannot invoke "${targetName}" through ${CALL_TOOL_NAME}; call it directly.`,
         );
       }
       if (!offeredSet.has(targetName as SokoBotCapability)) {
-        throw new Error(`Tool "${targetName}" is not available on this turn.`);
+        rejectCallTool(
+          403,
+          `Tool "${targetName}" is not available on this turn.`,
+        );
       }
       const capability = targetName as SokoBotCapability;
       if (!grantedSet.has(capability)) {
-        throw new Error(
+        rejectCallTool(
+          403,
           `Tool "${capability}" is not available on this turn's route.`,
         );
       }
@@ -428,7 +444,8 @@ export function buildTurnToolSet(options: BuildTurnToolSetOptions): {
         input.input ?? {},
       );
       if (!parsed.success) {
-        throw new Error(
+        rejectCallTool(
+          400,
           `Invalid input for ${capability}: ${formatZodIssues(parsed.error)}. Call ${FIND_TOOL_NAME}({ names: ["${capability}"] }) to inspect its exact input schema.`,
         );
       }

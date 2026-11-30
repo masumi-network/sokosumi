@@ -2050,7 +2050,7 @@ describe("SokoBotRuntimeService authorization", () => {
       });
     });
 
-    it("introduces a shared bot in its system prompt with no owner", async () => {
+    it("introduces a shared bot in its turn preamble with no owner", async () => {
       turnFindUniqueMock.mockResolvedValue(ownerPacketTurn(null));
       contextSnapshotFindFirstMock.mockResolvedValue({
         packet: {},
@@ -2066,7 +2066,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      const persona = context.version.systemPrompt.split("\n\n")[0];
+      const persona = (context.version.turnPreamble ?? "").split("\n\n")[0];
       expect(persona).toContain(
         "Your name is Scout. You are a shared team assistant",
       );
@@ -2090,7 +2090,7 @@ describe("SokoBotRuntimeService authorization", () => {
       const context = await new SokoBotRuntimeService().getContext({
         ...SCOPE,
       });
-      expect(context.version.systemPrompt).toContain(
+      expect(context.version.turnPreamble).toContain(
         "Your name is Jarvis. You are Ana's personal assistant",
       );
     });

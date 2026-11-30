@@ -190,7 +190,7 @@ describe("Social tool contracts", () => {
         "# Social performance",
       );
     }
-    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v34");
+    expect(DEFAULT_SOKO_BOT_VERSION_ID).toBe("v40");
   });
 
   it("tells the bot to read posting instructions before drafting", () => {
@@ -579,20 +579,21 @@ describe("Social capability ceilings", () => {
   it("exposes social tools through the current version without widening ceilings", () => {
     const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const social = capabilitiesForClassification(classification("SOCIAL"));
-    expect(applyVersionCapabilities(version, social)).toEqual(
-      social.filter(
+    expect(applyVersionCapabilities(version, social)).toEqual([
+      ...social.filter(
         (capability) =>
-          capability !== "send_message" &&
-          capability !== "list_recipients" &&
-          capability !== "read_context",
+          capability !== "post_chat" &&
+          capability !== "open_direct_chat" &&
+          capability !== "ask_coworker",
       ),
-    );
+      "read_skill",
+    ]);
     expect(
       applyVersionCapabilities(
         { ...version, capabilities: [...reads, ...writes] },
         SOKO_BOT_BOT_TO_BOT_CAPABILITIES,
       ),
-    ).toEqual([]);
+    ).toEqual(["read_skill"]);
   });
 });
 

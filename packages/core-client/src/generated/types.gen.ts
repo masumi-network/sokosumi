@@ -14075,6 +14075,7 @@ export type ProjectSeoStrategy = {
             volume: number;
         }> | null;
     }>;
+    articleIdeasCause?: 'fit' | 'competition' | 'demand';
     marketRecoveryFileId?: string;
     observationId: string;
     observedAt: Date;

@@ -5,7 +5,10 @@ import {
   stepCountIs,
   type ToolSet,
 } from "ai";
-import { invokedToolName } from "../lib/soko-bot/deferred-tools";
+import {
+  invokedToolName,
+  unwrapDeferredToolCall,
+} from "../lib/soko-bot/deferred-tools";
 import {
   endedByShortForm,
   fullToolRoundAllowed,
@@ -18,6 +21,12 @@ import {
   streamModelCall,
   withPromptCache,
 } from "../lib/soko-bot/stream-model-call";
+import {
+  classifyCoreToolError,
+  formatToolErrorRecoveryNote,
+  type ToolErrorRecoveryEntry,
+  TypedToolError,
+} from "../lib/soko-bot/tool-errors";
 import {
   PART_OUT_OF_BUDGET_NOTE,
   StepAdmission,
@@ -93,6 +102,8 @@ export interface TurnLoopInput {
   offeredCapabilities?: readonly string[];
   /** Told when the stall detector nudges or stops a turn. */
   onStall?: (event: TurnStallEvent) => void | Promise<void>;
+  /** Deliver typed tool-error recovery hints as a fresh user-side note (E5). */
+  typedToolErrors?: boolean;
 }
 
 export interface TurnLoopPlan {
@@ -171,6 +182,65 @@ export interface TurnLoopResult {
  */
 function modelIdOf(model: TurnLoopInput["model"]): string {
   return typeof model === "string" ? model : model.modelId;
+}
+
+function recoveryNoteForLastStep(
+  steps: readonly {
+    content: readonly {
+      type: string;
+      toolCallId?: string;
+      toolName?: string;
+      input?: unknown;
+      error?: unknown;
+    }[];
+  }[],
+): string | null {
+  const last = steps.at(-1);
+  if (!last) return null;
+  const callInputs = new Map<string, unknown>();
+  for (const part of last.content) {
+    if (
+      part.type === "tool-call" &&
+      typeof part.toolCallId === "string" &&
+      part.input !== undefined
+    ) {
+      callInputs.set(part.toolCallId, part.input);
+    }
+  }
+  const entries: ToolErrorRecoveryEntry[] = [];
+  for (const part of last.content) {
+    if (part.type !== "tool-error" || typeof part.toolName !== "string")
+      continue;
+    const rawInput =
+      part.input !== undefined
+        ? part.input
+        : typeof part.toolCallId === "string"
+          ? callInputs.get(part.toolCallId)
+          : undefined;
+    const toolName = unwrapDeferredToolCall({
+      toolName: part.toolName,
+      input: rawInput,
+    }).toolName;
+    if (part.error instanceof TypedToolError) {
+      entries.push({ toolName, payload: part.error.payload });
+      continue;
+    }
+    if (
+      part.error instanceof Error &&
+      (part.error.name === "AI_InvalidToolInputError" ||
+        part.error.name === "AI_NoSuchToolError" ||
+        part.error.name === "ZodError")
+    ) {
+      entries.push({
+        toolName,
+        payload: classifyCoreToolError({
+          errorName: part.error.name,
+          message: part.error.message,
+        }),
+      });
+    }
+  }
+  return entries.length > 0 ? formatToolErrorRecoveryNote(entries) : null;
 }
 
 export async function runTurnLoop(
@@ -313,8 +383,15 @@ export async function runTurnLoop(
           : []),
         budgetSpent,
       ],
-      prepareStep: ({ messages: current }) => {
+      prepareStep: ({ steps, messages: current }) => {
         const compacted = compact(current);
+        const base = compacted ?? current;
+        const note = input.typedToolErrors
+          ? recoveryNoteForLastStep(steps)
+          : null;
+        if (note) {
+          return { messages: [...base, { role: "user", content: note }] };
+        }
         return compacted ? { messages: compacted } : {};
       },
       // Ask for the provider's reasoning summary (never raw thoughts) so the

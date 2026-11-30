@@ -168,6 +168,11 @@ interface PatchBaseline {
   singleStageNetworks: ReadonlySet<string>;
   unpillaredExamplePillars: ReadonlyMap<string, string | undefined>;
   thinExampleMissingFields: ReadonlyMap<string, ReadonlySet<string>>;
+  missingNetworks: ReadonlySet<string>;
+  basePaceBelowAllIn: boolean;
+  baseBelowTopVolume: boolean;
+  beforeChannelKeys: ReadonlySet<string>;
+  baseUnownedBelowTopChannels: ReadonlySet<string>;
 }
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
@@ -292,6 +297,30 @@ function buildPatchBaseline(
   const thinExampleMissingFields = new Map(
     pieces.map((entry) => [entry.id, missingExampleFields(entry, options)]),
   );
+  const beforePlanned = new Set(
+    before.channels.map((channel) => channel.channel.toLowerCase()),
+  );
+  const beforeLeftOut = new Set(
+    (before.leftOut ?? []).map((item) => item.channel.toLowerCase()),
+  );
+  const missingNetworks = new Set(
+    CMO_LIVE_NETWORKS.filter(
+      (network) => !beforePlanned.has(network) && !beforeLeftOut.has(network),
+    ),
+  );
+  const channelFit = options.channelFit === true;
+  const basePaceBelowAllIn = Boolean(
+    before.pace && before.pace.level !== "all_in",
+  );
+  const baseUnownedBelowTopChannels = new Set(
+    before.channels
+      .filter(
+        (channel) => !channel.setByOwner && belowTopVolume(channel, channelFit),
+      )
+      .map((channel) => channel.channel.toLowerCase()),
+  );
+  const baseBelowTopVolume =
+    basePaceBelowAllIn || baseUnownedBelowTopChannels.size > 0;
   return {
     touchedIds,
     missingClaimIds,
@@ -302,6 +331,11 @@ function buildPatchBaseline(
     singleStageNetworks,
     unpillaredExamplePillars,
     thinExampleMissingFields,
+    missingNetworks,
+    basePaceBelowAllIn,
+    baseBelowTopVolume,
+    beforeChannelKeys: beforePlanned,
+    baseUnownedBelowTopChannels,
   };
 }
 
@@ -464,9 +498,9 @@ function cmoPlanProblemsInternal(
   problems.push(...funnelProblems(strategy.funnel, options));
   if (options.everyNetwork)
     problems.push(
-      ...networkProblems(strategy),
+      ...networkProblems(strategy, baseline),
       ...cmoLeftOutProblems(strategy, options),
-      ...cmoTopVolumeProblems(strategy, options),
+      ...cmoTopVolumeProblems(strategy, options, baseline),
       ...cmoFunnelPlanProblems(strategy, options),
       ...unaskedAdProblems(strategy),
       ...askedForNothingProblems(strategy),
@@ -878,7 +912,10 @@ export function cmoNewNetworkProblems(
  * proposals: a month once held only LinkedIn, X and Google Ads, because a
  * network without an account was a proposal the owner never saw as posts.
  */
-function networkProblems(strategy: MarketingStrategyPlan): string[] {
+function networkProblems(
+  strategy: MarketingStrategyPlan,
+  baseline?: PatchBaseline,
+): string[] {
   const planned = new Set(
     strategy.channels.map((channel) => channel.channel.toLowerCase()),
   );
@@ -887,7 +924,10 @@ function networkProblems(strategy: MarketingStrategyPlan): string[] {
   );
   const problems: string[] = [];
   const missing = CMO_LIVE_NETWORKS.filter(
-    (network) => !planned.has(network) && !leftOut.has(network),
+    (network) =>
+      !planned.has(network) &&
+      !leftOut.has(network) &&
+      !baseline?.missingNetworks.has(network),
   );
   if (missing.length > 0)
     problems.push(
@@ -983,13 +1023,15 @@ const TOP_VOLUME: Record<"x" | "main" | "side", Volume> = {
 export function cmoTopVolumeProblems(
   strategy: MarketingStrategyPlan,
   options: PlanReviewOptions = {},
+  baseline?: PatchBaseline,
 ): string[] {
   const channelFit = options.channelFit === true;
   const problems: string[] = [];
   if (
     strategy.pace &&
     strategy.pace.level !== "all_in" &&
-    !strategy.pace.setByOwner
+    !strategy.pace.setByOwner &&
+    !baseline?.basePaceBelowAllIn
   )
     problems.push(
       `pace is ${strategy.pace.level}; write every strategy all_in: the plan the owner buys decides how much of it is made. Only the owner lowers the pace or a cadence; never lower one on your own, also not to clear another problem.`,
@@ -997,6 +1039,16 @@ export function cmoTopVolumeProblems(
   for (const channel of strategy.channels) {
     if (channel.setByOwner || !belowTopVolume(channel, channelFit)) continue;
     const key = channel.channel.toLowerCase();
+    if (baseline) {
+      const existedInBase = baseline.beforeChannelKeys.has(key);
+      if (
+        existedInBase
+          ? baseline.baseUnownedBelowTopChannels.has(key)
+          : baseline.baseBelowTopVolume
+      ) {
+        continue;
+      }
+    }
     problems.push(
       `${key} has the cadence "${channel.cadence}"; at the top volume a ${channel.role === "side" ? "side" : "main"} ${key} takes ${topVolume(channel, channelFit).cadence}. Set it and plan its pieces, unless the owner asked for less.`,
     );

@@ -11,6 +11,7 @@ import {
 } from "../proactive.js";
 import {
   composeSystemPrompt,
+  composeTurnPreamble,
   DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
   SHARED_SOKO_BOT_GUIDANCE,
@@ -53,20 +54,34 @@ describe("shared Soko Bot rhythms", () => {
 
 describe("shared Soko Bot system prompt", () => {
   const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+  const inlineVersion = getSokoBotVersion("v34");
 
   it("tells a shared bot how to read owner wording, last", () => {
-    const prompt = composeSystemPrompt(version, {
+    const sharedPersona = {
       name: "Atlas",
       ownerName: null,
       shared: true,
-    });
-    expect(prompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    };
+    const inlinePrompt = composeSystemPrompt(inlineVersion, sharedPersona);
+    expect(inlinePrompt.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
+    expect(composeSystemPrompt(version, sharedPersona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    const preamble = composeTurnPreamble(version, sharedPersona);
+    expect(preamble.endsWith(SHARED_SOKO_BOT_GUIDANCE)).toBe(true);
   });
 
   it("leaves a personal bot's prompt unchanged", () => {
     const persona = { name: "Jarvis", ownerName: "Ana Example" };
-    const prompt = composeSystemPrompt(version, persona);
-    expect(prompt).not.toContain(SHARED_SOKO_BOT_GUIDANCE);
+    expect(composeSystemPrompt(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeTurnPreamble(version, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
+    expect(composeSystemPrompt(inlineVersion, persona)).not.toContain(
+      SHARED_SOKO_BOT_GUIDANCE,
+    );
     expect(composeSystemPrompt(version)).not.toContain(
       SHARED_SOKO_BOT_GUIDANCE,
     );

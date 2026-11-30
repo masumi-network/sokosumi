@@ -56301,6 +56301,14 @@ export const ProjectSeoStrategySchema = {
             },
             maxItems: 10
         },
+        articleIdeasCause: {
+            type: 'string',
+            enum: [
+                'fit',
+                'competition',
+                'demand'
+            ]
+        },
         marketRecoveryFileId: {
             type: 'string',
             minLength: 1,
