@@ -29,6 +29,8 @@ interface DocumentViewerProps {
   banner?: ReactNode;
   /** Takes the place of the Download button, such as a menu of formats. */
   download?: ReactNode;
+  /** One more header button, before Open in new tab. */
+  action?: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   url: string;
@@ -249,9 +251,11 @@ function DocumentViewerContent({
   mediaType,
   banner,
   download,
+  action,
 }: {
   banner?: ReactNode;
   download?: ReactNode;
+  action?: ReactNode;
   url: string;
   fileName: string;
   kind: DocumentPreviewKind;
@@ -272,6 +276,7 @@ function DocumentViewerContent({
           </DialogTitle>
         </div>
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {action}
           <Button
             asChild
             variant="outline"
@@ -351,6 +356,7 @@ export function DocumentViewer({
   className,
   banner,
   download,
+  action,
 }: DocumentViewerProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -370,6 +376,7 @@ export function DocumentViewer({
           mediaType={mediaType}
           banner={banner}
           download={download}
+          action={action}
         />
       </DialogContent>
     </Dialog>

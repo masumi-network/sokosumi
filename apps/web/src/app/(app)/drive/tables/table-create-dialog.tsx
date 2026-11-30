@@ -43,6 +43,7 @@ import {
 } from "./table-import";
 import { isTableRejection } from "./table-mutations";
 import { parseTableInput, tableError } from "./table-value";
+import { whatsappChatRows } from "./whatsapp-chat";
 
 export const TABLE_TYPES: TableColumn["type"][] = [
   "text",
@@ -194,9 +195,14 @@ export function TableCreateDialog({
   /**
    * A CSV or Excel workbook already in Files or chat: the trigger reads it
    * into the import, ready to map. `kind` comes from the file's type where the
-   * caller knows it: a workbook renamed without `.xlsx` is still Excel.
+   * caller knows it: a workbook renamed without `.xlsx` is still Excel. A
+   * WhatsApp chat export reads as one row per message.
    */
-  sourceFile?: { url: string; name: string; kind?: "csv" | "xlsx" };
+  sourceFile?: {
+    url: string;
+    name: string;
+    kind?: "csv" | "xlsx" | "whatsapp";
+  };
   /** The trigger sits beside a chat attachment: quiet, and labelled on phones too. */
   attachment?: boolean;
 }) {
@@ -219,6 +225,8 @@ export function TableCreateDialog({
   /** A workbook's sheets, to choose which one becomes the Table. */
   const [sheets, setSheets] = useState<Spreadsheet[]>([]);
   const [sheetIndex, setSheetIndex] = useState(0);
+  /** A chat's message count, when it has more than a Table import takes. */
+  const [chatCut, setChatCut] = useState(0);
   const csvInput = useRef<HTMLInputElement>(null);
   const [columns, setColumns] = useState<
     Array<{
@@ -289,7 +297,31 @@ export function TableCreateDialog({
         return;
       }
       setSheets([]);
-      mapRows(parseTableCsv(await file.text()));
+      if (sourceKind === "whatsapp") {
+        const rows = whatsappChatRows(await file.text());
+        if (!rows.length) throw new Error(t("whatsappEmpty"));
+        // The latest messages are the ones a team still works from.
+        mapRows([
+          [
+            t("whatsappDate"),
+            t("whatsappTime"),
+            t("whatsappSender"),
+            t("whatsappMessage"),
+          ],
+          ...rows.slice(-SHEET_DATA_ROWS),
+        ]);
+        setChatCut(rows.length > SHEET_DATA_ROWS ? rows.length : 0);
+        // Dates come as YYYY-MM-DD, so the Table sorts by them; messages run long.
+        setColumns((current) =>
+          current.map((column, i) =>
+            i === 0
+              ? { ...column, type: "date" }
+              : i === 3
+                ? { ...column, type: "long_text" }
+                : column,
+          ),
+        );
+      } else mapRows(parseTableCsv(await file.text()));
       setCsvName(file.name);
     } catch (error) {
       setError(tableError(error, t));
@@ -319,7 +351,7 @@ export function TableCreateDialog({
     setError("");
     // Before the read, so a title typed while it loads is kept.
     setTitle(
-      (current) => current || sourceFile.name.replace(/\.(csv|xlsx)$/i, ""),
+      (current) => current || sourceFile.name.replace(/\.(csv|xlsx|txt)$/i, ""),
     );
     // Names the file being read, and the one that failed, as a chosen CSV is named.
     setCsvName(sourceFile.name);
@@ -499,7 +531,11 @@ export function TableCreateDialog({
           {/* A CSV opened from Files or chat is already chosen: the header
           names it, so the picker and its limits only show for a new table,
           or to choose another file when that one could not be read. */}
-          {(!sourceFile || (!!error && !csv.length && !fileRead.loading)) && (
+          {(!sourceFile ||
+            (sourceKind !== "whatsapp" &&
+              !!error &&
+              !csv.length &&
+              !fileRead.loading)) && (
             <div className="grid gap-2 sm:col-span-2">
               <Label htmlFor="table-csv">
                 {sourceKind === "xlsx" ? t("importXlsx") : t("importCsv")}
@@ -595,6 +631,13 @@ export function TableCreateDialog({
                     })}
                   </p>
                 )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {chatCut > 0 && columns.length > 0 && (
+            <Alert className="sm:col-span-2">
+              <AlertDescription>
+                {t("whatsappCut", { count: chatCut, limit: SHEET_DATA_ROWS })}
               </AlertDescription>
             </Alert>
           )}

@@ -34,7 +34,7 @@ const URL = "/api/drive/files/res-1/content?scope=me";
 function openFromFiles(
   response: Response | Promise<Response> | (() => Promise<Response>),
   name = "Leads.csv",
-  kind?: "csv" | "xlsx",
+  kind?: "csv" | "xlsx" | "whatsapp",
 ) {
   const fetch =
     typeof response === "function"
@@ -432,4 +432,63 @@ describe("TableCreateDialog from a Files Excel workbook", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/sheetCutColumns/)).toBeNull();
   }, 20_000);
+});
+
+describe("TableCreateDialog from a WhatsApp chat export", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("maps one row per message, dates as Date, and creates the Table", async () => {
+    openFromFiles(
+      new Response(
+        "28/11/2026, 09:06 - Ana: Flour order is in\nsecond line\n28/11/2026, 13:40 - Ben: Thanks\n",
+      ),
+      "WhatsApp Chat with Bakery.txt",
+      "whatsapp",
+    );
+
+    const names = await screen.findAllByLabelText("columnName");
+    expect(screen.getByLabelText("title")).toHaveValue(
+      "WhatsApp Chat with Bakery",
+    );
+    expect(names.map((input) => (input as HTMLInputElement).value)).toEqual([
+      "whatsappDate",
+      "whatsappTime",
+      "whatsappSender",
+      "whatsappMessage",
+    ]);
+
+    f.create.mockResolvedValue({ id: "table-1" });
+    f.batch.mockResolvedValue({});
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
+
+    await waitFor(() =>
+      expect(f.push).toHaveBeenCalledWith("/drive/tables/table-1"),
+    );
+    expect(
+      f.create.mock.calls[0][0].columns.map(
+        (column: { type: string }) => column.type,
+      ),
+    ).toEqual(["date", "text", "text", "long_text"]);
+    expect(Object.values(f.batch.mock.calls[0][1].insert[0].values)).toEqual([
+      "2026-11-28",
+      "09:06",
+      "Ana",
+      "Flour order is in\nsecond line",
+    ]);
+  });
+
+  it("says a text file holds no WhatsApp messages and offers no CSV picker", async () => {
+    openFromFiles(
+      new Response("Shopping list\nflour\n"),
+      "WhatsApp notes.txt",
+      "whatsapp",
+    );
+
+    expect(await screen.findByText("whatsappEmpty")).toBeTruthy();
+    expect(screen.queryByLabelText("columnName")).toBeNull();
+    expect(screen.queryByLabelText("importCsv")).toBeNull();
+  });
 });
