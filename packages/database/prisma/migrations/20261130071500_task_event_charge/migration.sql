@@ -4,7 +4,7 @@
 -- run twice.
 --
 -- The unique index is built plainly: writers of Task events wait for it
--- (743 ms on a fork of production), readers do not.
+-- (about 0.7 s on a fork of production), readers do not.
 --
 -- If a lock wait passes 5 s: Prisma runs these statements one by one, so the
 -- deploy fails with P3018 (55P03, "canceling statement due to lock timeout")
@@ -24,8 +24,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS "taskEvent_id_network_key" ON "taskEvent"("id"
 -- default: a writer names its Network, and the CHECK and the key to the
 -- event's tag refuse a wrong one. The CHECK is a fixed literal, the Network
 -- of the physical table: on the three-schema layout Preprod's table carries
--- 'preprod' instead, set while it is empty. A literal, not a function, so no
--- later DDL short of changing this constraint can widen what a table accepts.
+-- 'preprod' instead, set while it is empty. A literal, not a function: the
+-- CHECK has no helper-function dependency. It assumes a text collation that
+-- distinguishes the Network tags.
 -- The primary key is the pair the key to the event uses, so Prisma reads a
 -- one-to-one relation; with each table accepting only its own tag and an
 -- event having one tag, it is still at most one row per event.
