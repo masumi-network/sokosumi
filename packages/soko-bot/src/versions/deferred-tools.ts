@@ -18,6 +18,7 @@ export const CALL_TOOL_NAME = "call_tool" as const;
 export const SOKO_BOT_CORE_CAPABILITIES = [
   // Context, skills, planning and memory
   "read_skill",
+  "read_context",
   "refresh_context",
   "read_memory",
   "update_memory",

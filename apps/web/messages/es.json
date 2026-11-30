@@ -701,6 +701,8 @@
           "inFlightTask": "Espera a que terminen las tareas en curso de esta organización antes de eliminarla."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Espera a que se liquiden los pagos de tareas pendientes antes de eliminar esta organización.",
+          "taskPaymentClaimReviewRequired": "Un pago de tarea necesita revisión del administrador antes de que puedas eliminar esta organización. Contacta con soporte.",
           "title": "{organization} aún no se puede eliminar",
           "description": "Resuelve esto primero. Después podrás eliminarla aquí.",
           "close": "Cerrar",
@@ -13504,13 +13506,28 @@
           "matches_intent": "El estado de indexación en Google coincide con el ajuste de visibilidad."
         },
         "goalControl": {
-          "handoff": "Más sesiones orgánicas llegaron a esta página. Las sesiones con finalización no aumentaron. Revisa dónde abandonan los visitantes.",
           "title": "Sesiones con {event}",
           "afterTask": "Tarea completada el {date}",
-          "rates": "Búsqueda orgánica: {organic} de {organicSessions, number} sesiones. Directo: {direct} de {directSessions, number} sesiones.",
-          "both_declined": "La tasa del objetivo bajó en ambos canales. Revisa el paso final y compara los datos con los registros confirmados antes de cambiar el contenido.",
-          "organic_declined": "La tasa orgánica bajó. La directa se mantuvo, subió o cayó menos del 20 %. Revisa los dispositivos y las consultas antes de probar otro texto.",
-          "goal_held": "La tasa orgánica se mantuvo, subió o cayó menos del 20 %. Revisa qué otros eventos clave cambiaron.",
+          "verdict": {
+            "both_declined": "La auditoría marca ambas tasas con una bajada del 20 % o más.",
+            "organic_declined": "La auditoría marca solo la tasa orgánica con una bajada del 20 % o más.",
+            "handoff": "Subieron las sesiones orgánicas. Las sesiones con este evento no.",
+            "goal_held": "La auditoría no marca una bajada del 20 % o más en la tasa orgánica."
+          },
+          "recommendations": {
+            "both_declined": "Revisa el paso final. Compara los datos con los registros confirmados antes de cambiar el contenido.",
+            "organic_declined": "Revisa los dispositivos y las consultas antes de probar otro texto.",
+            "handoff": "Revisa dónde abandonan los visitantes antes de finalizar.",
+            "goal_held": "Revisa qué otros eventos clave cambiaron."
+          },
+          "recommendation": "Revisión recomendada:",
+          "period": "Periodo",
+          "organic": "Búsqueda orgánica",
+          "direct": "Directo",
+          "earlier": "Periodo anterior",
+          "selected": "Periodo seleccionado",
+          "ofSessions": "aprox. {events, number} de {count, plural, one {# sesión} other {# sesiones}}",
+          "basis": "Cada tasa es la proporción de sesiones que empezaron en esta página y registraron {event}. Los recuentos son la tasa por las sesiones, redondeada. El periodo anterior tiene la misma duración y termina el día antes del seleccionado.",
           "events": "{count, number} eventos de {event} en sesiones de entrada orgánica.",
           "attribution": "Otros cambios pueden influir en el recuento. Compara la misma página y el mismo objetivo en periodos comparables.",
           "weekdayMix": "Algunos días de la semana aparecen con distinta frecuencia en estos periodos. Revisa el patrón por día antes de actuar."
@@ -14086,7 +14103,15 @@
           "restored": "Acción restaurada",
           "note": "Descartada solo oculta la acción de las listas. No está verificada: las comprobaciones conservan lo que encontraron y una comprobación posterior puede proponerla de nuevo.",
           "reviewSaved": "Descartada. Queda bajo «Descartadas», y las comprobaciones conservan lo que encontraron.",
-          "reviewRestored": "Restaurada"
+          "reviewRestored": "Restaurada",
+          "reasonSaved": "Motivo guardado",
+          "reasonPrefix": "Motivo:",
+          "reasonAdd": "Añadir un motivo",
+          "reasonEdit": "Editar",
+          "reasonLabel": "Motivo del descarte",
+          "reasonPlaceholder": "¿Por qué no aplica? Visible para todos los que tienen acceso a esta auditoría.",
+          "reasonSave": "Guardar",
+          "reasonCancel": "Cancelar"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15093,6 +15118,19 @@
           "label": "Corregir primero",
           "new": "La comprobación anterior no detectó problemas con esta regla.",
           "stillOpen": "Esta prueba falló en ambas comprobaciones."
+        },
+        "previousPlan": {
+          "label": "Prioridad del último audit",
+          "status": {
+            "cleared": "El problema ya no aparece en esta comprobación. Deja de repetir esa corrección y sigue adelante.",
+            "still_open": "El problema sigue presente. Revisa la página publicada antes de probar otra corrección.",
+            "partial": "Parte está corregida, el resto sigue presente. Continúa con las correcciones pendientes.",
+            "ranks_up": "Las posiciones subieron. Sigue midiendo antes de ampliarlo.",
+            "ranks_down": "Las posiciones bajaron. Revisa el enfoque.",
+            "ranks_mixed": "Las posiciones se movieron en ambas direcciones. Revisa los resultados por dispositivo y consulta.",
+            "ranks_stable": "Las posiciones se mantuvieron estables. Compáralas de nuevo tras la próxima comprobación.",
+            "unmeasured": "Esta comprobación no lo midió."
+          }
         },
         "baseline": "Estas cifras sirven de referencia para la próxima comparación."
       },

@@ -20,6 +20,9 @@ export const CLI_COMMAND_CATALOG = [
   { command: "discover", usage: "" },
   { command: "skills", usage: "" },
   { command: "skills path", usage: "" },
+  { command: "version", usage: "" },
+  { command: "update", usage: "[--check] [--version X]" },
+  { command: "config set", usage: "auto-update on|off" },
   { command: "auth login", usage: "" },
   { command: "auth status", usage: "" },
   { command: "auth whoami", usage: "" },
@@ -2267,6 +2270,11 @@ export const CLI_COMMAND_CATALOG = [
     command: "chats upload-file",
     usage: "ROOM_ID --input-json JSON",
     operation: "POST /chats/rooms/{id}/files",
+  },
+  {
+    command: "chats upload-url",
+    usage: "ROOM_ID --input-json JSON",
+    operation: "POST /chats/rooms/{id}/files/upload-url",
   },
   {
     command: "chats saved",

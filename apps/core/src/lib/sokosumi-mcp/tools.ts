@@ -2616,6 +2616,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       "Post a message as you: `body.content` (Markdown), `body.parentMessageId` to reply in a Thread, and the mentioned ids in `body.mentionedUserIds`, `mentionedCoworkerIds` and `mentionedSokoBotIds`. A mentioned Coworker or Soko Bot, or the Soko Bot of a Soko Bot Direct, replies into the room. In a Direct with one Coworker and you alone, the Coworker replies only in Sokosumi Web.",
   },
   {
+    name: "chats_upload_url",
+    operation: "POST /chats/rooms/{id}/files/upload-url",
+    description:
+      "Attach a file or image to a message: get a one-use upload link for room `id`. Send `body.filename`, `body.contentType` and `body.size` in bytes (an upper bound works when you don't know it). With a shell, upload with `curl -X PUT -H \"x-content-type: TYPE\" --data-binary @FILE 'UPLOAD_URL'`. Without one, give the person `pageUrl` to open and drop the file, and wait until they say it's done. Then post `![alt](url)` with chats_send. The link takes one upload and expires at `expiresAt`.",
+  },
+  {
     name: "chats_get_message",
     operation: "GET /chats/rooms/{id}/messages/{messageId}",
     description: "Get one message, with the Thread it belongs to.",

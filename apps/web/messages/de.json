@@ -701,6 +701,8 @@
           "inFlightTask": "Warte, bis laufende Tasks in dieser Organisation abgeschlossen sind, bevor du sie löschst."
         },
         "Blocked": {
+          "taskPaymentClaimPending": "Warte, bis ausstehende Task-Zahlungen abgeschlossen sind, bevor du diese Organisation löschst.",
+          "taskPaymentClaimReviewRequired": "Eine Task-Zahlung muss von einem Administrator geprüft werden, bevor du diese Organisation löschen kannst. Bitte kontaktiere den Support.",
           "title": "{organization} kann noch nicht gelöscht werden",
           "description": "Kläre zuerst diese Punkte. Danach kannst du sie hier löschen.",
           "close": "Schließen",
@@ -13504,13 +13506,28 @@
           "matches_intent": "Der Indexstatus bei Google entspricht deiner Einstellung."
         },
         "goalControl": {
-          "handoff": "Mehr organische Sitzungen erreichten diese Seite. Die Zahl der Abschlüsse blieb gleich oder sank. Prüfe, wo Besucher vor dem Abschluss aussteigen.",
           "title": "Sitzungen mit {event}",
           "afterTask": "Aufgabe am {date} abgeschlossen",
-          "rates": "Organische Suche: {organic} von {organicSessions, number} Sitzungen. Direkt: {direct} von {directSessions, number} Sitzungen.",
-          "both_declined": "Die Zielrate sank in beiden Kanälen. Prüfe den Abschluss und vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
-          "organic_declined": "Die organische Zielrate sank. Die direkte Rate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe Geräte und Suchanfragen vor einem Texttest.",
-          "goal_held": "Die organische Zielrate blieb stabil, stieg oder sank um weniger als 20 %. Prüfe, welche anderen Schlüsselereignisse sich geändert haben.",
+          "verdict": {
+            "both_declined": "Die Prüfung meldet beide Zielraten um 20 % oder mehr gesunken.",
+            "organic_declined": "Die Prüfung meldet nur die organische Zielrate um 20 % oder mehr gesunken.",
+            "handoff": "Organische Sitzungen stiegen. Sitzungen mit diesem Ereignis nicht.",
+            "goal_held": "Die Prüfung meldet keinen Rückgang der organischen Zielrate um 20 % oder mehr."
+          },
+          "recommendations": {
+            "both_declined": "Prüfe den Abschluss. Vergleiche die Messung mit bestätigten Vorgängen, bevor du Suchinhalte änderst.",
+            "organic_declined": "Prüfe Geräte und Suchanfragen vor einem Texttest.",
+            "handoff": "Prüfe, wo Besucher vor dem Abschluss aussteigen.",
+            "goal_held": "Prüfe, welche anderen Schlüsselereignisse sich geändert haben."
+          },
+          "recommendation": "Empfohlene Prüfung:",
+          "period": "Zeitraum",
+          "organic": "Organische Suche",
+          "direct": "Direkt",
+          "earlier": "Früherer Zeitraum",
+          "selected": "Gewählter Zeitraum",
+          "ofSessions": "ca. {events, number} von {count, plural, one {# Sitzung} other {# Sitzungen}}",
+          "basis": "Jede Rate ist der Anteil der Sitzungen, die auf dieser Seite begannen und {event} erfassten. Die Anzahl ist die Rate mal die Sitzungen, gerundet. Der frühere Zeitraum ist gleich lang und endet am Tag vor dem gewählten.",
           "events": "{event} wurde in organischen Einstiegssitzungen {count, number} Mal erfasst.",
           "attribution": "Weitere Änderungen können diese Zahl beeinflussen. Vergleiche dieselbe Seite und dasselbe Ziel in vergleichbaren Zeiträumen.",
           "weekdayMix": "Einige Wochentage kommen in diesen Zeiträumen unterschiedlich oft vor. Prüfe das Muster nach Wochentag, bevor du etwas änderst."
@@ -14086,7 +14103,15 @@
           "restored": "Aktion wiederhergestellt",
           "note": "Ausgeblendet entfernt die Aktion nur aus den Listen. Sie ist damit nicht verifiziert: Die Prüfungen behalten, was sie gefunden haben, und eine spätere Prüfung kann sie erneut vorschlagen.",
           "reviewSaved": "Ausgeblendet. Bleibt unter „Ausgeblendet“, und die Prüfungen behalten, was sie gefunden haben.",
-          "reviewRestored": "Wiederhergestellt"
+          "reviewRestored": "Wiederhergestellt",
+          "reasonSaved": "Grund gespeichert",
+          "reasonPrefix": "Grund:",
+          "reasonAdd": "Grund hinzufügen",
+          "reasonEdit": "Bearbeiten",
+          "reasonLabel": "Grund für das Verwerfen",
+          "reasonPlaceholder": "Warum trifft das nicht zu? Sichtbar für alle mit Zugriff auf diese Prüfung.",
+          "reasonSave": "Speichern",
+          "reasonCancel": "Abbrechen"
         },
         "topicPhrase": "The public headlines contain the same phrase.",
         "topicSection": "The publisher assigned these articles to the same section.",
@@ -15093,6 +15118,19 @@
           "label": "Zuerst beheben",
           "new": "Bei der vorherigen Prüfung war diese Regel unauffällig.",
           "stillOpen": "Dieser Test ist bei beiden Prüfungen fehlgeschlagen."
+        },
+        "previousPlan": {
+          "label": "Priorität des letzten Audits",
+          "status": {
+            "cleared": "Das Problem ist in dieser Prüfung nicht mehr vorhanden. Wiederhole diese Korrektur nicht mehr und mach weiter.",
+            "still_open": "Das Problem ist weiterhin vorhanden. Prüfe die veröffentlichte Seite, bevor du eine weitere Korrektur versuchst.",
+            "partial": "Teilweise behoben, der Rest ist weiterhin vorhanden. Mach mit den restlichen Korrekturen weiter.",
+            "ranks_up": "Die Rankings sind gestiegen. Miss weiter, bevor du darauf aufbaust.",
+            "ranks_down": "Die Rankings sind gefallen. Überdenke den Ansatz.",
+            "ranks_mixed": "Die Rankings haben sich in beide Richtungen bewegt. Sieh dir die Ergebnisse pro Gerät und Anfrage an.",
+            "ranks_stable": "Die Rankings waren stabil. Vergleiche sie nach der nächsten Prüfung erneut.",
+            "unmeasured": "Diese Prüfung hat es nicht gemessen."
+          }
         },
         "baseline": "Diese Zahlen bilden die Grundlage für den nächsten Vergleich."
       },

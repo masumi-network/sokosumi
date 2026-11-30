@@ -108,6 +108,21 @@ Use `sokosumi skills --json` to list them, or `sokosumi skills path` to locate t
 Load `sokosumi/SKILL.md` from that directory through the host's Skill loader. CLI installation does not configure that loader.
 See [distribution details](skills/sokosumi/references/distribution.md).
 
+## Update
+
+```bash
+sokosumi update            # install the latest release and refresh Skills
+sokosumi update --check    # only report: current, latest, command
+sokosumi update --version 2.1.0
+sokosumi config set auto-update on
+```
+
+`sokosumi update` installs `@masumi_network/sokosumi` with the package manager that installed the CLI: npm (including nvm, fnm, asdf and Homebrew Node), pnpm, bun or Volta. It never uses sudo. When it can't tell, it prints the exact command to run.
+It then refreshes the Skills: the bundled copy (`sokosumi skills path`) and each copy that `npx skills add` installed under `~/.agents`, `~/.claude`, `~/.codex`, `~/.cursor` or the same folders in the current directory. It lists each Skill it updated, with its path.
+
+Once a day at most, the CLI checks npm's `latest` tag in the background and caches it in `~/.sokosumi/update-check.json`. On a terminal it prints one line on stderr after the command. It never writes to stdout: with `--json` or no terminal, read `cliUpdate { current, latest, command }` from `sokosumi version --json` or `auth whoami --json`.
+Auto-update is off by default. `sokosumi config set auto-update on` (saved in `~/.sokosumi/config.json`) or `SOKOSUMI_AUTO_UPDATE=1` installs minor and patch releases in the background after a command. A major release asks first. It doesn't run for `--json` or `runtime` commands. `CI=1` or `SOKOSUMI_NO_UPDATE_CHECK=1` turns off every check.
+
 ## Run
 
 From the repo root, after `pnpm install`:

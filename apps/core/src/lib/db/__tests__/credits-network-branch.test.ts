@@ -162,6 +162,9 @@ function usesCredits(path: string, source: string): boolean {
   if (path.startsWith("lib/credits/") || ENTRY_POINTS.includes(path)) {
     return true;
   }
+  // An import of the module names it in its path, so a file with neither the
+  // word nor a backslash (an escaped path) is not parsed.
+  if (!source.includes("credits") && !source.includes("\\")) return false;
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
   return file.statements.some((statement) => {
     if (

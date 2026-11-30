@@ -597,6 +597,12 @@ export { CMO_PRODUCTION_SNAPSHOT_EVENT, type CmoProductionTurnSnapshot };
 export async function loadCmoProductionTurnSnapshot(
   turnId: string,
 ): Promise<CmoProductionTurnSnapshot | null> {
+  const parseEntryIds = (raw: unknown): string[] | undefined =>
+    Array.isArray(raw)
+      ? raw.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        )
+      : undefined;
   if (typeof prisma.sokoBotRuntimeEvent?.findMany === "function") {
     const rows = await prisma.sokoBotRuntimeEvent.findMany({
       where: { turnId, type: CMO_PRODUCTION_SNAPSHOT_EVENT },
@@ -616,10 +622,12 @@ export async function loadCmoProductionTurnSnapshot(
         data.postRevisions &&
         typeof data.postRevisions === "object"
       ) {
+        const entryIds = parseEntryIds(data.entryIds);
         return {
           versionId: data.versionId,
           approvedAtMs: data.approvedAtMs,
           postRevisions: data.postRevisions,
+          ...(entryIds !== undefined ? { entryIds } : {}),
         };
       }
     }
@@ -645,10 +653,12 @@ export async function loadCmoProductionTurnSnapshot(
   ) {
     return null;
   }
+  const entryIds = parseEntryIds(data.entryIds);
   return {
     versionId: data.versionId,
     approvedAtMs: data.approvedAtMs,
     postRevisions: data.postRevisions,
+    ...(entryIds !== undefined ? { entryIds } : {}),
   };
 }
 
@@ -1089,8 +1099,22 @@ export async function saveCmoRecord(
             ? await runtime.writeCmoPieceFiles(authorized, saved, sent)
             : 0;
         // Visuals saved in a run: Core starts their pictures now.
-        if (pieces && approved && executing)
-          await startCmoProduction(authorized.turn.sokoBotId);
+        if (pieces && approved && executing) {
+          const snapshot = turn?.clientTurnId?.startsWith(
+            CMO_PRODUCTION_TURN_PREFIX,
+          )
+            ? await loadCmoProductionTurnSnapshot(authorized.turn.id)
+            : null;
+          if (snapshot?.entryIds !== undefined) {
+            if (snapshot.entryIds.length > 0) {
+              await startCmoProduction(authorized.turn.sokoBotId, {
+                onlyForEntryIds: snapshot.entryIds,
+              });
+            }
+          } else {
+            await startCmoProduction(authorized.turn.sokoBotId);
+          }
+        }
         // A running plan's social pieces are its Social posts.
         const stored = await readMarketingPlan(saved);
         const calendar = stored?.calendar ?? [];

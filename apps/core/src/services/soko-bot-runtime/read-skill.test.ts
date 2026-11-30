@@ -40,6 +40,19 @@ describe("read_skill", () => {
     ).rejects.toThrow(/No skill "linkedin"\. Your skills: /);
   });
 
+  it("lets a Soko Bot with the playbooks read a playbook, and nothing else of Cuso's", async () => {
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v39"));
+    const read = await readSkill(authorized("v39"), { skill: "landing-page" });
+    expect(read.skill).toBe("landing-page");
+    await expect(
+      readSkill(authorized("v39"), { skill: "linkedin" }),
+    ).rejects.toThrow(/No skill "linkedin"/);
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v37"));
+    await expect(
+      readSkill(authorized("v37"), { skill: "landing-page" }),
+    ).rejects.toThrow(/No skill "landing-page"/);
+  });
+
   it("reads the whole skill again on a replayed call", async () => {
     resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("cmo-v24"));
     const strategy = SOKO_BOT_SKILLS.find(
@@ -110,6 +123,16 @@ describe("read_skill", () => {
     await expect(
       readSkill(authorized("cmo-v24"), { skill: "cmo-seo" }),
     ).rejects.toThrow(/Closest: [^.]*\bcmo-seo-reports/);
+
+    resolveSokoBotVersion.mockResolvedValue(getSokoBotVersion("v39"));
+    await expect(
+      readSkill(authorized("v39"), { skill: "v39-launch-plan" }),
+    ).rejects.toThrow(
+      /^No skill "v39-launch-plan"\. Closest: [^.]*\blaunch-plan\b.*Writing skills, read the same way:.*landing-page/,
+    );
+    await expect(
+      readSkill(authorized("v39"), { skill: "v39-launch-plan" }),
+    ).rejects.not.toThrow(/\blinkedin\b/);
   });
 
   it("refuses a skill of another version", async () => {

@@ -1002,3 +1002,130 @@ describe("page backlink comparisons", () => {
     ).toBeUndefined();
   });
 });
+
+describe("previous plan outcome", () => {
+  const first = {
+    pageUrl: PAGE,
+    kind: "fix",
+    action: "Repair the checkout link",
+    why: "The selected page links to a missing destination.",
+    nextCheck: "Check the link again on both devices.",
+    actionIds: ["repair"],
+  };
+  const beforeRows = Array.from({ length: SEO_RUN_DIFF_ITEMS + 2 }, (_, n) =>
+    failed({ rowId: String(n) }),
+  );
+  const cited = beforeRows.slice(-2);
+  const earlier = result(beforeRows, {
+    plan: { steps: [first] },
+    actions: [
+      {
+        id: "repair",
+        pageUrl: PAGE,
+        title: first.action,
+        why: first.why,
+        findingIds: cited.map((r) => r.finding.id),
+        effort: "low",
+        expectedEffect: "The link opens.",
+        edit: null,
+      },
+    ],
+  });
+  it.each(["cleared", "partial", "still_open", "unmeasured"] as const)(
+    "reports %s from the linked rules even beyond the five visible issues",
+    (status) => {
+      const later = beforeRows.map((r) => {
+        if (cited.includes(r)) {
+          if (
+            status === "still_open" ||
+            (status === "partial" && r === cited[0])
+          )
+            return r;
+          if (status === "unmeasured" && r === cited[0])
+            return check("blocked", r.check);
+        }
+        return check("pass", r.check);
+      });
+      expect(
+        diffOf([source(8, result(later)), source(1, earlier)]),
+      ).toMatchObject({
+        previousPlan: {
+          action: first.action,
+          nextCheck: first.nextCheck,
+          status,
+        },
+      });
+    },
+  );
+  it("keeps site-wide plan text out of a partial page view and an incompatible market", () => {
+    const site = { ...earlier, pageUrls: [PAGE, OTHER] };
+    const later = result([check("pass", { rowId: "A" })]);
+    for (const earlier of [
+      site,
+      { ...site, pageUrls: [PAGE], countryCode: "DE" },
+    ]) {
+      expect(diffOf([source(8, later), source(1, earlier)])).not.toHaveProperty(
+        "previousPlan",
+      );
+    }
+  });
+  it("compares only the named query on the named page and leaves untracked goals unmeasured", () => {
+    const later = result([check("pass", { rowId: "A" })], {
+      keywords: [ranked(3), { ...ranked(24), keyword: "other" }].map((r) => ({
+        ...r,
+        observedAt: "2026-11-08T09:00:00.000Z",
+      })),
+    });
+    for (const [queries, status] of [
+      [["X402"], "ranks_up"],
+      [["x402", "other"], "ranks_mixed"],
+      [["other"], "ranks_down"],
+      [["absent"], "unmeasured"],
+    ] as const) {
+      const plan = {
+        steps: [
+          { ...first, kind: "content", actionIds: [], queries: [...queries] },
+        ],
+      };
+      const before = {
+        ...earlier,
+        plan,
+        keywords: [ranked(12), { ...ranked(8), keyword: "other" }],
+      };
+      expect(diffOf([source(8, later), source(1, before)])).toMatchObject({
+        previousPlan: { status },
+      });
+    }
+  });
+  it("does not treat a reused keyword reading as new evidence for the plan", () => {
+    const plan = {
+      steps: [{ ...first, kind: "measure", actionIds: [], queries: ["x402"] }],
+    };
+    const later = result([check("pass", { rowId: "A" })], {
+      keywords: [ranked(3)],
+    });
+    const before = { ...earlier, plan, keywords: [ranked(12)] };
+    expect(diffOf([source(8, later), source(1, before)])).toMatchObject({
+      previousPlan: { status: "unmeasured" },
+    });
+  });
+  it("recognizes a fresh, stable rank and distinguishes a missing target query", () => {
+    const later = result([check("pass", { rowId: "A" })], {
+      keywords: [{ ...ranked(11), observedAt: "2026-11-08T09:00:00.000Z" }],
+    });
+    for (const [queries, status] of [
+      [["x402"], "ranks_stable"],
+      [["x402", "unread"], "unmeasured"],
+    ] as const) {
+      const plan = {
+        steps: [
+          { ...first, kind: "measure", actionIds: [], queries: [...queries] },
+        ],
+      };
+      const before = { ...earlier, plan, keywords: [ranked(12)] };
+      expect(diffOf([source(8, later), source(1, before)])).toMatchObject({
+        previousPlan: { status },
+      });
+    }
+  });
+});

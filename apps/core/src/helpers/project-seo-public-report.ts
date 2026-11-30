@@ -10,6 +10,7 @@ const PRIVATE_FIELDS = [
   "bing",
   "searchConsole",
   "searchConsoleNear",
+  "searchConsolePlan",
   "searchHistory",
   "privateTopicQueries",
   "ownerExplorationRequest",
@@ -59,6 +60,7 @@ export function refusePrivateReport(raw: unknown): void {
 const SEARCH_CONSOLE_FIELDS = [
   "searchConsole",
   "searchConsoleNear",
+  "searchConsolePlan",
   "searchHistory",
   // The worker fills this from the Search Console investigation of a granted Task.
   "privateStrategyDecisions",

@@ -501,7 +501,10 @@ it("shows the alternative, evidence and next check for a strategy action", async
   expect(records).toHaveAttribute("open");
   expect(detail.getByText(/9 occurrences of sign_up/)).toBeVisible();
   expect(detail.getByText(/different numbers of some weekdays/)).toBeVisible();
-  expect(detail.getByText(/Both channels had a lower goal rate/)).toBeVisible();
+  expect(
+    detail.getByText(/flagged both goal rates as down 20% or more/),
+  ).toBeVisible();
+  expect(detail.getByText(/Compare tracking with confirmed/)).toBeVisible();
   expect(detail.getByRole("link", { name: "Open task" })).toHaveAttribute(
     "href",
     "/tasks/accepted-task",
@@ -706,6 +709,31 @@ it("dismisses a recommendation from its row, keeps one copy in the fold, and res
   );
   await user.click(screen.getByText("Improve mobile loading speed"));
   expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+});
+
+it("shows a dismissal reason in the fold and saves a later one with a repeat dismissal", async () => {
+  const user = userEvent.setup();
+  const setReviewDismissed = vi.fn().mockResolvedValue(true);
+  const withReason = {
+    ...model.data,
+    reviewDismissals: [{ ...speedRow.review!, reason: "Fixed in the CDN" }],
+  };
+  render(
+    withEvidence([], [speedRow], { setReviewDismissed, data: withReason }),
+  );
+  await user.click(screen.getByText("Dismissed (1)"));
+  expect(screen.getByText(/Fixed in the CDN/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  const field = screen.getByRole("textbox", { name: "Reason for dismissing" });
+  await user.clear(field);
+  await user.type(field, "Owner accepted it");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(setReviewDismissed).toHaveBeenCalledWith(
+    speedRow.review,
+    true,
+    "Reason saved",
+    "Owner accepted it",
+  );
 });
 
 it("shows the plan's own rating of an action's step, and none where the plan rated none", () => {

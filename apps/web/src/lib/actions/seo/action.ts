@@ -196,6 +196,7 @@ export const mutateSeo = withSession<
           actionId: command.actionId,
           observationId: command.observationId,
           dismissed: command.dismissed,
+          reason: command.reason,
         });
         break;
       case "create_action_task":

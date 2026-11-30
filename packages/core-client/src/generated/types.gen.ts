@@ -4296,6 +4296,27 @@ export type CreateChatRoomFileUploadSessionRequest = {
     size: number;
 };
 
+export type ChatRoomFileUploadUrl = {
+    /**
+     * PUT the file's bytes here, with `headers`. Takes one upload, then answers 400.
+     */
+    uploadUrl: string;
+    method: 'PUT';
+    headers: {
+        'x-content-type': string;
+    };
+    /**
+     * A page where a person drops the file in their browser, for hosts that can't send bytes.
+     */
+    pageUrl: string;
+    /**
+     * Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.
+     */
+    url: string;
+    expiresAt: Date;
+    maxSizeBytes: number;
+};
+
 export type ChatSavedMessageListItem = {
     messageId: string;
     savedAt: Date;
@@ -7860,7 +7881,7 @@ export type OrganizationDeletionEvaluation = {
     /**
      * Current Organization-deletion blockers. Empty means the existing wipe may proceed.
      */
-    blockers: Array<'RUNNING_SUBSCRIPTION' | 'ENTERPRISE_CONTRACT_ACTIVE' | 'ORGANIZATION_HAS_ADDITIONAL_MEMBERS' | 'LAST_WORKSPACE' | 'IN_FLIGHT_JOB' | 'UNSETTLED_ON_CHAIN_JOB' | 'IN_FLIGHT_TASK'>;
+    blockers: Array<'RUNNING_SUBSCRIPTION' | 'ENTERPRISE_CONTRACT_ACTIVE' | 'ORGANIZATION_HAS_ADDITIONAL_MEMBERS' | 'LAST_WORKSPACE' | 'IN_FLIGHT_JOB' | 'UNSETTLED_ON_CHAIN_JOB' | 'IN_FLIGHT_TASK' | 'TASK_PAYMENT_CLAIM_REVIEW_REQUIRED' | 'TASK_PAYMENT_CLAIM_PENDING'>;
 };
 
 export type Member = {
@@ -12920,7 +12941,7 @@ export type ProjectSeoWorkspace = {
     competitors: Array<ProjectSeoCompetitor>;
     findings: Array<ProjectSeoFinding>;
     actions: Array<ProjectSeoAction>;
-    reviewDismissals?: Array<ProjectSeoReviewTarget>;
+    reviewDismissals?: Array<ProjectSeoReviewDismissal>;
     metricsStatus: 'not_connected' | 'available' | 'partial' | 'unavailable';
     metrics: Array<ProjectSeoMetric>;
     searchQueries: ProjectSeoSearchQueries | null;
@@ -13307,6 +13328,7 @@ export type ProjectSeoObservation = {
         peaks?: Array<string>;
     }>;
     auditPlan?: SeoAuditPlan;
+    auditPlanAudience?: 'task';
     checklistBreakdown?: {
         passed: number | null;
         flagged: number | null;
@@ -13702,6 +13724,7 @@ export type ProjectSeoAction = {
         };
     };
     dismissed?: boolean;
+    dismissedReason?: string;
     taskId: string | null;
     status: 'recommended' | 'needs_review' | 'task_created' | 'unavailable' | 'implemented' | 'verified' | 'canceled' | 'failed';
     completedAt?: Date;
@@ -13722,6 +13745,13 @@ export type ProjectSeoBodyDraft = {
     devices: Array<'mobile' | 'desktop'>;
     before: string;
     after: string;
+};
+
+export type ProjectSeoReviewDismissal = ProjectSeoReviewTarget & {
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
 };
 
 export type ProjectSeoReviewTarget = {
@@ -14220,6 +14250,11 @@ export type ProjectSeoRunDiff = {
         compared: number;
         other: number;
     };
+    previousPlan?: {
+        action: string;
+        nextCheck: string;
+        status: 'cleared' | 'still_open' | 'partial' | 'unmeasured' | 'ranks_up' | 'ranks_down' | 'ranks_mixed' | 'ranks_stable';
+    };
     new: Array<{
         rowId: string;
         title: string;
@@ -14498,6 +14533,10 @@ export type SetProjectSeoActionDismissedRequest = {
     observationId: string;
     actionId: string;
     dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
 };
 
 export type SetProjectSeoReviewDismissedRequest = {
@@ -14509,6 +14548,10 @@ export type SetProjectSeoReviewDismissedRequest = {
      */
     additionalFindingIds?: Array<string>;
     dismissed: boolean;
+    /**
+     * Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.
+     */
+    reason?: string;
     view?: {
         scopeId?: string;
         pageId?: string;
@@ -37378,6 +37421,132 @@ export type PostChatsRoomsByIdFilesResponses = {
 };
 
 export type PostChatsRoomsByIdFilesResponse = PostChatsRoomsByIdFilesResponses[keyof PostChatsRoomsByIdFilesResponses];
+
+export type PostChatsRoomsByIdFilesUploadUrlData = {
+    body: CreateChatRoomFileUploadSessionRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/chats/rooms/{id}/files/upload-url';
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlErrors = {
+    /**
+     * Bad Request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Room not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Payload Too Large
+     */
+    413: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlError = PostChatsRoomsByIdFilesUploadUrlErrors[keyof PostChatsRoomsByIdFilesUploadUrlErrors];
+
+export type PostChatsRoomsByIdFilesUploadUrlResponses = {
+    /**
+     * One-use upload link created
+     */
+    201: {
+        data: ChatRoomFileUploadUrl;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PostChatsRoomsByIdFilesUploadUrlResponse = PostChatsRoomsByIdFilesUploadUrlResponses[keyof PostChatsRoomsByIdFilesUploadUrlResponses];
 
 export type GetChatsSavedMessagesData = {
     body?: never;
@@ -91909,6 +92078,22 @@ export type PostSeoImpactClaimsByClaimIdVerdictResponses = {
 };
 
 export type PostSeoImpactClaimsByClaimIdVerdictResponse = PostSeoImpactClaimsByClaimIdVerdictResponses[keyof PostSeoImpactClaimsByClaimIdVerdictResponses];
+
+export type GetPublicChatUploadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/public/chat-upload';
+};
+
+export type GetPublicChatUploadResponses = {
+    /**
+     * Upload page
+     */
+    200: string;
+};
+
+export type GetPublicChatUploadResponse = GetPublicChatUploadResponses[keyof GetPublicChatUploadResponses];
 
 export type GetPublicNewsletterUnsubscribeData = {
     body?: never;

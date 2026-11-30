@@ -12,6 +12,7 @@ const {
   taskFindFirstMock,
   taskCountMock,
   projectFindUniqueMock,
+  projectSeoAnalysisFindUniqueMock,
   transactionMock,
 } = vi.hoisted(() => ({
   transactionMock: vi.fn(),
@@ -19,12 +20,27 @@ const {
   taskFindFirstMock: vi.fn(),
   taskCountMock: vi.fn(),
   projectFindUniqueMock: vi.fn(),
+  projectSeoAnalysisFindUniqueMock: vi.fn(),
+}));
+
+const splitRead = vi.hoisted(() => ({
+  shared: vi.fn(() => true),
+  jobs: vi.fn(),
+  jobShares: vi.fn(),
+}));
+vi.mock("@/lib/db/network-scope", async (load) => ({
+  ...(await load<typeof import("@/lib/db/network-scope")>()),
+  networkUsesSharedSchema: splitRead.shared,
+  createNetworkScope: () => ({
+    networkDb: { job: { findMany: splitRead.jobs } },
+  }),
 }));
 
 vi.mock("@/lib/db/prisma", () => ({
   default: {
     $transaction: (...args: unknown[]) => transactionMock(...args),
     publicShare: {
+      findMany: splitRead.jobShares,
       findUnique: (...args: unknown[]) => publicShareFindUniqueMock(...args),
     },
     task: {
@@ -34,12 +50,17 @@ vi.mock("@/lib/db/prisma", () => ({
     project: {
       findUnique: (...args: unknown[]) => projectFindUniqueMock(...args),
     },
+    projectSeoAnalysis: {
+      findUnique: (...args: unknown[]) =>
+        projectSeoAnalysisFindUniqueMock(...args),
+    },
   },
 }));
 
 describe("getPublicSharedResourceByToken", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue(null);
   });
 
   it("backfills jobId for shared job event blobs and links", async () => {
@@ -922,6 +943,8 @@ describe("getPublicSharedResourceByToken", () => {
       },
     });
     taskFindFirstMock.mockResolvedValue({
+      id: "tsk_private",
+      description: null,
       visibility: "PRIVATE",
       archivedAt: null,
     });
@@ -931,7 +954,12 @@ describe("getPublicSharedResourceByToken", () => {
     ).resolves.toBeNull();
     expect(taskFindFirstMock).toHaveBeenCalledWith({
       where: { id: "tsk_private" },
-      select: { visibility: true, archivedAt: true },
+      select: {
+        id: true,
+        description: true,
+        visibility: true,
+        archivedAt: true,
+      },
     });
   });
 
@@ -1112,5 +1140,212 @@ describe("getPublicSharedResourceByToken", () => {
         getPublicSharedResourceByToken("public-project-token"),
       ).resolves.toBeNull();
     });
+  });
+});
+
+describe("public share of a Task that holds Search Console data", () => {
+  const AUDIT_LINE = 'seo_audit: {"price":{"kind":"cost_plus"}}';
+
+  function sharedTask(description: string | null) {
+    return {
+      id: "tsk_seo",
+      createdAt: new Date("2026-03-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-03-30T10:10:00.000Z"),
+      name: "SEO audit",
+      description,
+      status: "COMPLETED",
+      assignee: null,
+      jobs: [
+        {
+          id: "job_seo",
+          createdAt: new Date("2026-03-30T10:00:00.000Z"),
+          updatedAt: new Date("2026-03-30T10:05:00.000Z"),
+          completedAt: null,
+          agentId: "agent_123",
+          ownerId: "user_123",
+          organizationId: null,
+          taskId: "tsk_seo",
+          name: "Report job",
+          jobType: "FREE",
+          transaction: null,
+          transactionId: null,
+          purchase: null,
+          purchaseId: null,
+          refundedTransaction: null,
+          refundedTransactionId: null,
+          blockchainIdentifier: null,
+          payByTime: null,
+          submitResultTime: null,
+          unlockTime: null,
+          externalDisputeUnlockTime: null,
+          sellerVkey: null,
+          identifierFromPurchaser: null,
+          agentJobId: null,
+          inputSchema: null,
+          input: null,
+          share: {
+            id: "share_job_seo",
+            jobId: "job_seo",
+            taskId: null,
+            token: "seo-job-token",
+            allowSearchIndexing: false,
+            createdAt: new Date("2026-03-30T10:02:00.000Z"),
+            updatedAt: new Date("2026-03-30T10:02:00.000Z"),
+          },
+          events: [],
+          agent: {
+            id: "agent_123",
+            name: "Agent",
+            metadataOverride: null,
+            icon: null,
+            image: null,
+          },
+        },
+      ],
+      files: [
+        {
+          id: "tfile_seo",
+          name: "report.pdf",
+          fileUrl: "https://blob.example.com/tasks/tsk_seo/report.pdf",
+          mimeType: "application/pdf",
+          size: 4096n,
+          createdAt: new Date("2026-03-30T10:03:00.000Z"),
+        },
+      ],
+      events: [],
+    };
+  }
+
+  function mockTaskShare(description: string | null) {
+    publicShareFindUniqueMock.mockResolvedValue({
+      id: "share_seo",
+      projectId: null,
+      taskId: "tsk_seo",
+      jobId: null,
+      token: "seo-share-token",
+      allowSearchIndexing: false,
+      createdAt: new Date("2026-03-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-03-30T10:00:00.000Z"),
+      job: null,
+      task: sharedTask(description),
+    });
+  }
+
+  async function readTask() {
+    const resource = await getPublicSharedResourceByToken("seo-share-token");
+    if (resource?.kind !== "task") throw new Error("expected a task");
+    return resource.task;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue(null);
+  });
+
+  // The analysis is read by taskId, so an Audit-owned and a Project-owned row
+  // answer the same way.
+  it.each([
+    ["audit-owned", { auditId: "aud_1", projectId: null }],
+    ["project-owned", { auditId: null, projectId: "prj_1" }],
+  ])("hides files, Job links and the request line (%s)", async (_, owner) => {
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({
+      ...owner,
+      request: { searchConsoleAccess: { propertyId: "sc-domain:example.com" } },
+    });
+    mockTaskShare(`Audit my site.\n${AUDIT_LINE}`);
+
+    const task = await readTask();
+
+    expect(projectSeoAnalysisFindUniqueMock).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { taskId: "tsk_seo" } }),
+    );
+    expect(task.files).toEqual([]);
+    expect(task.jobs.map((job) => job.shareToken)).toEqual([null]);
+    expect(task.description).not.toContain("seo_audit");
+    expect(JSON.stringify(task)).not.toContain("report.pdf");
+    expect(JSON.stringify(task)).not.toContain("seo-job-token");
+  });
+
+  it("also removes the Job token joined from the network database on split layouts", async () => {
+    splitRead.shared.mockReturnValueOnce(false);
+    const task = sharedTask(AUDIT_LINE);
+    splitRead.jobs.mockResolvedValueOnce(
+      task.jobs.map(({ share, ...job }) => job),
+    );
+    splitRead.jobShares.mockResolvedValueOnce(
+      task.jobs.map((job) => job.share),
+    );
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({
+      request: { searchConsoleAccess: { propertyId: "sc-domain:example.com" } },
+    });
+    mockTaskShare(AUDIT_LINE);
+    const visible = await readTask();
+    expect(visible.files).toEqual([]);
+    expect(visible.jobs.map((job) => job.shareToken)).toEqual([null]);
+  });
+  it("keeps files and Job links for an explicit limited audit", async () => {
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({
+      request: { searchConsoleAccess: null },
+    });
+    mockTaskShare("Audit my site.");
+
+    const task = await readTask();
+
+    expect(task.files).toHaveLength(1);
+    expect(task.jobs[0]?.shareToken).toBe("seo-job-token");
+  });
+
+  it("keeps files for a Task with no SEO analysis and no request line", async () => {
+    mockTaskShare("Plain Task.");
+
+    const task = await readTask();
+
+    expect(task.files).toHaveLength(1);
+    expect(task.jobs[0]?.shareToken).toBe("seo-job-token");
+  });
+
+  it("hides when the analysis row is gone but the request line remains", async () => {
+    mockTaskShare(`Audit my site.\n${AUDIT_LINE}`);
+
+    const task = await readTask();
+
+    expect(task.files).toEqual([]);
+    expect(task.jobs[0]?.shareToken).toBeNull();
+  });
+
+  it("hides when the stored request is not an object", async () => {
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({ request: "broken" });
+    mockTaskShare("Audit my site.");
+
+    const task = await readTask();
+
+    expect(task.files).toEqual([]);
+  });
+
+  it("returns null for a Job link under such a Task", async () => {
+    publicShareFindUniqueMock.mockResolvedValue({
+      id: "share_job_seo",
+      taskId: null,
+      jobId: "job_seo",
+      token: "seo-job-token",
+      allowSearchIndexing: false,
+      createdAt: new Date("2026-03-30T10:00:00.000Z"),
+      updatedAt: new Date("2026-03-30T10:00:00.000Z"),
+      task: null,
+      job: { id: "job_seo", taskId: "tsk_seo" },
+    });
+    taskFindFirstMock.mockResolvedValue({
+      id: "tsk_seo",
+      description: "Audit my site.",
+      visibility: "PUBLIC",
+      archivedAt: null,
+    });
+    projectSeoAnalysisFindUniqueMock.mockResolvedValue({
+      request: { searchConsoleAccess: { propertyId: "sc-domain:example.com" } },
+    });
+
+    await expect(
+      getPublicSharedResourceByToken("seo-job-token"),
+    ).resolves.toBeNull();
   });
 });

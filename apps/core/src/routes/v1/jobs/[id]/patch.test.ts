@@ -112,8 +112,8 @@ vi.mock("@/types/job", () => ({
   serializeJobDetails: (...args: unknown[]) => serializeJobDetailsMock(...args),
 }));
 
-vi.mock("@/lib/db/prisma", async () => ({
-  default: {
+vi.mock("@/lib/db/prisma", async () => {
+  const client = {
     member: {
       findUnique: (await import("@/test-fixtures/organization-membership"))
         .stubMemberFindUnique,
@@ -121,8 +121,9 @@ vi.mock("@/lib/db/prisma", async () => ({
     job: {
       update: jobUpdateMock,
     },
-  },
-}));
+  };
+  return { default: client, networkPrisma: () => client };
+});
 
 function createSerializedJob(overrides: Record<string, unknown> = {}) {
   return {

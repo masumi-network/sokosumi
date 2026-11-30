@@ -15902,6 +15902,63 @@ export const CreateChatRoomFileUploadSessionRequestSchema = {
     ]
 } as const;
 
+export const ChatRoomFileUploadUrlSchema = {
+    type: 'object',
+    properties: {
+        uploadUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'PUT the file\'s bytes here, with `headers`. Takes one upload, then answers 400.'
+        },
+        method: {
+            type: 'string',
+            enum: [
+                'PUT'
+            ]
+        },
+        headers: {
+            type: 'object',
+            properties: {
+                'x-content-type': {
+                    type: 'string'
+                }
+            },
+            required: [
+                'x-content-type'
+            ]
+        },
+        pageUrl: {
+            type: 'string',
+            format: 'uri',
+            description: 'A page where a person drops the file in their browser, for hosts that can\'t send bytes.'
+        },
+        url: {
+            type: 'string',
+            format: 'uri',
+            example: 'https://store.public.blob.vercel-storage.com/users/user_123/chats/550e8400-e29b-41d4-a716-446655440000/launch-3f2a.png',
+            description: 'Where the file is served once uploaded. Put it in the message Markdown: `![alt](url)`.'
+        },
+        expiresAt: {
+            type: 'string',
+            format: 'date-time',
+            example: '2021-01-01T00:00:00.000Z'
+        },
+        maxSizeBytes: {
+            type: 'integer',
+            exclusiveMinimum: 0
+        }
+    },
+    required: [
+        'uploadUrl',
+        'method',
+        'headers',
+        'pageUrl',
+        'url',
+        'expiresAt',
+        'maxSizeBytes'
+    ]
+} as const;
+
 export const ChatSavedMessageListItemSchema = {
     type: 'object',
     properties: {
@@ -27861,7 +27918,9 @@ export const OrganizationDeletionEvaluationSchema = {
                     'LAST_WORKSPACE',
                     'IN_FLIGHT_JOB',
                     'UNSETTLED_ON_CHAIN_JOB',
-                    'IN_FLIGHT_TASK'
+                    'IN_FLIGHT_TASK',
+                    'TASK_PAYMENT_CLAIM_REVIEW_REQUIRED',
+                    'TASK_PAYMENT_CLAIM_PENDING'
                 ]
             },
             description: 'Current Organization-deletion blockers. Empty means the existing wipe may proceed.',
@@ -49718,7 +49777,7 @@ export const ProjectSeoWorkspaceSchema = {
         reviewDismissals: {
             type: 'array',
             items: {
-                $ref: '#/components/schemas/ProjectSeoReviewTarget'
+                $ref: '#/components/schemas/ProjectSeoReviewDismissal'
             }
         },
         metricsStatus: {
@@ -51885,6 +51944,12 @@ export const ProjectSeoObservationSchema = {
         },
         auditPlan: {
             $ref: '#/components/schemas/SeoAuditPlan'
+        },
+        auditPlanAudience: {
+            type: 'string',
+            enum: [
+                'task'
+            ]
         },
         checklistBreakdown: {
             type: 'object',
@@ -54282,6 +54347,9 @@ export const ProjectSeoActionSchema = {
         dismissed: {
             type: 'boolean'
         },
+        dismissedReason: {
+            type: 'string'
+        },
         taskId: {
             type: [
                 'string',
@@ -54431,6 +54499,26 @@ export const ProjectSeoBodyDraftSchema = {
                 'before',
                 'after'
             ],
+            additionalProperties: false
+        }
+    ]
+} as const;
+
+export const ProjectSeoReviewDismissalSchema = {
+    allOf: [
+        {
+            $ref: '#/components/schemas/ProjectSeoReviewTarget'
+        },
+        {
+            type: 'object',
+            properties: {
+                reason: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 280,
+                    description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
+                }
+            },
             additionalProperties: false
         }
     ]
@@ -57230,6 +57318,39 @@ export const ProjectSeoRunDiffSchema = {
                 'other'
             ]
         },
+        previousPlan: {
+            type: 'object',
+            properties: {
+                action: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 200
+                },
+                nextCheck: {
+                    type: 'string',
+                    minLength: 1,
+                    maxLength: 400
+                },
+                status: {
+                    type: 'string',
+                    enum: [
+                        'cleared',
+                        'still_open',
+                        'partial',
+                        'unmeasured',
+                        'ranks_up',
+                        'ranks_down',
+                        'ranks_mixed',
+                        'ranks_stable'
+                    ]
+                }
+            },
+            required: [
+                'action',
+                'nextCheck',
+                'status'
+            ]
+        },
         new: {
             type: 'array',
             items: {
@@ -58717,6 +58838,12 @@ export const SetProjectSeoActionDismissedRequestSchema = {
         },
         dismissed: {
             type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
         }
     },
     required: [
@@ -58764,6 +58891,12 @@ export const SetProjectSeoReviewDismissedRequestSchema = {
         },
         dismissed: {
             type: 'boolean'
+        },
+        reason: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 280,
+            description: 'Optional short note on why the owner dismissed this. Authorized viewers of the same audit see it when the dismissal is shared.'
         },
         view: {
             type: 'object',

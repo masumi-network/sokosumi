@@ -15,7 +15,8 @@ export type SeoReviewTarget = Pick<
  */
 export const seoReviewTargetId = {
   finding: (finding: Pick<ProjectSeoFinding, "id">) => finding.id,
-  planStep: (stepIndex: number) => String(stepIndex),
+  planStep: (stepIndex: number, audience?: "task") =>
+    audience === "task" ? `task-plan:${stepIndex}` : String(stepIndex),
   pageSpeed: (pageUrl: string, device: "mobile" | "desktop") =>
     JSON.stringify([pageUrl, device]),
   discoveryAction: (url: string, action: string) =>
@@ -26,6 +27,19 @@ export const seoReviewTargetId = {
   strategyAction: (index: number, placeUrl?: string | null) =>
     placeUrl ? JSON.stringify([index, placeUrl]) : String(index),
 };
+
+/** Named audit scopes take precedence over a page filter when Core reconstructs the reviewed list. */
+export function seoReviewView(
+  scope: Pick<ProjectSeoWorkspace["scope"], "id" | "from" | "to">,
+  pageId?: string | null,
+) {
+  return {
+    scopeId: scope.id ?? undefined,
+    pageId: scope.id || !pageId ? undefined : pageId,
+    from: scope.from ?? undefined,
+    to: scope.to ?? undefined,
+  };
+}
 
 export function seoReviewKey(target: SeoReviewTarget) {
   return JSON.stringify([target.kind, target.observationId, target.targetId]);
@@ -38,13 +52,34 @@ export function seoReviewKey(target: SeoReviewTarget) {
 export function seoReviewDismissals(
   workspace: Pick<ProjectSeoWorkspace, "reviewDismissals">,
 ) {
-  const keys = new Set(
-    (workspace.reviewDismissals ?? []).map((target) => seoReviewKey(target)),
+  const reasons = new Map(
+    (workspace.reviewDismissals ?? []).map((target) => [
+      seoReviewKey(target),
+      target.reason,
+    ]),
   );
   return {
-    has: (target: SeoReviewTarget) => keys.has(seoReviewKey(target)),
-    count: keys.size,
+    has: (target: SeoReviewTarget) => reasons.has(seoReviewKey(target)),
+    /** The owner's note on a dismissed item, when they gave one. */
+    reason: (target: SeoReviewTarget) => reasons.get(seoReviewKey(target)),
+    count: reasons.size,
   };
 }
 
 export type SeoReviewDismissals = ReturnType<typeof seoReviewDismissals>;
+
+/** One reason per finding row: a row of two devices is dismissed together, and the first note given stands for it. */
+export function seoFindingDismissalReason(
+  dismissals: SeoReviewDismissals,
+  finding: { observationId: string; findingIds: string[] },
+) {
+  return finding.findingIds
+    .map((targetId) =>
+      dismissals.reason({
+        kind: "finding",
+        observationId: finding.observationId,
+        targetId,
+      }),
+    )
+    .find(Boolean);
+}

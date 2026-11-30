@@ -269,6 +269,27 @@ it("routes a step's dismissal by what stands behind it", () => {
   ]);
 });
 
+it("keeps a Task plan dismissal separate from the public plan for the same report", () => {
+  const check = report();
+  const workspace = {
+    actions: [],
+    reviewDismissals: [
+      {
+        kind: "plan_step" as const,
+        observationId: check.id,
+        targetId: "task-plan:0",
+      },
+    ],
+  };
+  expect(
+    seoPlanMessage(workspace, { ...check, auditPlanAudience: "task" }, none)
+      ?.dismissedSteps,
+  ).toHaveLength(1);
+  expect(seoPlanMessage(workspace, check, none)?.dismissedSteps).toHaveLength(
+    0,
+  );
+});
+
 it("moves both dismissed plan steps and dismissed linked actions to the fold", () => {
   const gone = { ...action("1"), dismissed: true };
   const kept = action("2");

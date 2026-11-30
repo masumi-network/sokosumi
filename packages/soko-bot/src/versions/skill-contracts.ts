@@ -54,8 +54,8 @@ export function isFrozenVersion(version: Pick<SokoBotVersion, "id">): boolean {
  * finding AND on any stale key left behind once a fix lands.
  */
 export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
-  // Check 1b: cmo-v24 (`skillsOnDemand`) drops `read_writing_skill` in favor
-  // of `read_skill`; skillIndexSection currently bridges the alias.
+  // Check 1b: cmo-v24 and cmo-v26 (`skillsOnDemand`) drop `read_writing_skill`
+  // in favor of `read_skill`; skillIndexSection currently bridges the alias.
   "check1b:cmo-v24:systemPrompt:read_writing_skill":
     "cmo-v24 inherits cmo-v23 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
   "check1b:cmo-v24:skill:cmo-production-picked:read_writing_skill":
@@ -64,6 +64,14 @@ export const KNOWN_LIVE_CONTRACT_DRIFT: Readonly<Record<string, string>> = {
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
   "check1b:cmo-v24:skill:cmo-newsletter:read_writing_skill":
     "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v24",
+  "check1b:cmo-v26:systemPrompt:read_writing_skill":
+    "cmo-v26 inherits cmo-v24 systemPrompt; skillIndexSection aliases read_writing_skill to read_skill",
+  "check1b:cmo-v26:skill:cmo-production-picked:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v26:skill:cmo-competitor-ads:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
+  "check1b:cmo-v26:skill:cmo-newsletter:read_writing_skill":
+    "shared skill uses read_writing_skill; skillIndexSection aliases it to read_skill on cmo-v26",
 };
 
 /** Tool-like snake_case verb prefixes used to spot misspelled/removed tool names in backticks. */
@@ -843,7 +851,13 @@ export function checkUniversalRuleContracts(
     const noCardBoundaryPattern =
       /(?:only (?:the )?(?:listed|these|supported)|items? (?:outside|without)|other (?:items?|writes?)|newsletter|tables?)[\s\S]{0,160}(?:have no (?:result )?card|has no (?:result )?card|do not call `?preview_result`?|never call `?preview_result`?)/i;
     for (const skillId of liveSkillIds) {
-      if (!["result-cards", "result-cards-messaging"].includes(skillId))
+      if (
+        ![
+          "result-cards",
+          "result-cards-messaging",
+          "result-cards-send-message",
+        ].includes(skillId)
+      )
         continue;
       const content = skillById.get(skillId) ?? "";
       if (!noCardBoundaryPattern.test(content)) {

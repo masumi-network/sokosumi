@@ -36,6 +36,7 @@ import { type SeoCheckKind, seoKeywordTargetPageId } from "./seo-form-model";
 import {
   type SeoReviewTarget,
   seoReviewDismissals,
+  seoReviewView,
 } from "./seo-review-dismissals";
 import { seoCheckBlocking, seoSetup } from "./seo-setup-model";
 import { type SeoStatisticsProvider } from "./seo-statistics-model";
@@ -527,12 +528,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
       kind: "acknowledge_review",
       body: {
         pageId: page.id,
-        view: {
-          scopeId: data.scope.id ?? undefined,
-          pageId: !data.scope.id && filters.pageId ? page.id : undefined,
-          from: data.scope.from ?? undefined,
-          to: data.scope.to ?? undefined,
-        },
+        view: seoReviewView(data.scope, filters.pageId ? page.id : null),
         actionId: action.id,
         kind: review.kind,
         period: review.period,
@@ -545,6 +541,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
   function setActionDismissed(
     action: Pick<ProjectSeoAction, "observationId" | "id">,
     dismissed: boolean,
+    reason?: string,
   ) {
     return execute(
       {
@@ -552,10 +549,13 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         observationId: action.observationId,
         actionId: action.id,
         dismissed,
+        reason,
       },
-      dismissed
-        ? t("actions.dismissed.saved")
-        : t("actions.dismissed.restored"),
+      reason
+        ? t("actions.dismissed.reasonSaved")
+        : dismissed
+          ? t("actions.dismissed.saved")
+          : t("actions.dismissed.restored"),
     );
   }
   /**
@@ -569,6 +569,7 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
     success = dismissed
       ? t("actions.dismissed.reviewSaved")
       : t("actions.dismissed.reviewRestored"),
+    reason?: string,
   ) {
     return execute(
       {
@@ -576,13 +577,8 @@ export function useSeoWorkspace(initialData: ProjectSeoWorkspace) {
         body: {
           ...target,
           dismissed,
-          view: {
-            scopeId: data.scope.id ?? undefined,
-            pageId:
-              !data.scope.id && filters.pageId ? filters.pageId : undefined,
-            from: data.scope.from ?? undefined,
-            to: data.scope.to ?? undefined,
-          },
+          reason,
+          view: seoReviewView(data.scope, filters.pageId),
         },
       },
       success,

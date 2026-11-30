@@ -382,7 +382,7 @@ export async function listCusosWithApprovedStrategy(): Promise<Cuso[]> {
 /** Paid and approved: Cuso makes the whole month now (cmo-production.service). */
 export async function startCmoProduction(
   sokoBotId: string,
-  options?: { onlyIfPending?: boolean },
+  options?: { onlyIfPending?: boolean; onlyForEntryIds?: readonly string[] },
 ): Promise<void> {
   const { kickCmoProduction } = await import(
     "@/services/cmo-production.service"
