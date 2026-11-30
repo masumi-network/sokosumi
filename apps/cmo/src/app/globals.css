@@ -1284,6 +1284,53 @@ a.cuso-says:focus-visible {
     transform 200ms;
 }
 
+/*
+ * His wall: a flat set behind him, one inline drawing in his figure's box,
+ * so it grows, fades and hides with him.
+ * Fills are the light `--stage`, lines the constant ink: his black line keeps
+ * a light ground in both themes. No line weight but 2, no blur, no gradient.
+ */
+.cuso-scenery {
+  position: absolute;
+  bottom: 0;
+  left: -20.83%;
+  width: 141.67%;
+  height: 100%;
+  overflow: visible;
+}
+
+.cuso-scenery :where(path, rect, circle) {
+  fill: none;
+}
+
+.cuso-scenery .ce-ink {
+  stroke: var(--primary-foreground);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cuso-scenery .ce-paper {
+  fill: var(--stage);
+}
+
+.cuso-scenery .ce-wall {
+  fill: var(--stage);
+  opacity: 0.55;
+}
+
+.cuso-scenery .ce-ok {
+  fill: var(--ok);
+}
+
+.cuso-scenery .ce-warn {
+  fill: var(--warn);
+}
+
+.cuso-scenery .ce-pin {
+  fill: var(--primary-foreground);
+}
+
 /* The pool: his black line needs a light ground in both themes. */
 .cuso-ground {
   position: absolute;

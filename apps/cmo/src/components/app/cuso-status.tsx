@@ -12,6 +12,7 @@ import { type CusoPose, cusoPose, cusoStatus } from "../../lib/thread";
 import { monthMade, needsYou } from "../../lib/today";
 import type { View } from "../../lib/views";
 import { type CusoArt, cusoArt } from "../cuso";
+import { CusoWall } from "./cuso-scenery";
 import { ViewLink } from "./view-link";
 
 /** The drawing each state shows: he points at the owner when needed. */
@@ -222,6 +223,7 @@ export function CusoStatus({
         data-moving={moving ? "" : undefined}
         data-live={live ? "" : undefined}
       >
+        <CusoWall />
         <span className="cuso-ground" />
         {/* The rig adds his animated drawing here; React keeps these two. */}
         <span className="cuso-poses" data-art={art} ref={host}>

@@ -107,8 +107,21 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   );
   expect(currentStep()).toContain("4");
   expect(currentStep()).toContain("Subscribe");
+  expect(
+    container.querySelector(".ob-checkout .ob-lead .cuso-avatar"),
+  ).toBeTruthy();
   expect(text()).toContain("$417 a month");
   expect(text()).not.toContain("Launch Cuso");
+  const startEl = container.querySelector(".ob-start");
+  const quoteEl = container.querySelector(".ob-quote");
+  expect(
+    startEl &&
+      quoteEl &&
+      Boolean(
+        startEl.compareDocumentPosition(quoteEl) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+  ).toBe(true);
   await press("Scale");
   await press("Start Scale");
   expect(startPlanCheckout).toHaveBeenCalledWith("year", "scale");
