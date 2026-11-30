@@ -100,7 +100,7 @@ describe.skipIf(process.platform !== "darwin")("macOS appcast checks", () => {
     ["notes from another version's section", "old-notes.xml", "description"],
     ["notes without the release link", "no-link.xml", "description"],
     ["an appcast with more than one item", "two-items.xml", "one item"],
-  ])("rejects %s", (_name, appcast, reason, image) => {
+  ])("rejects %s", (_name, appcast, reason, image?: string) => {
     const result = checkAppcast(appcast, image);
     assert.notEqual(result.status, 0, result.output);
     assert.ok(result.output.includes(reason), result.output);
