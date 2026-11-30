@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 
 import { FeedItemRow } from "./feed-item-row";
 import { useChatFeed } from "./use-chat-feed";
+import { useFeedDone } from "./use-feed-item-actions";
 
 interface FeedViewProps {
   /** Core's first page at request time, or null when that read failed. */
@@ -25,7 +26,7 @@ interface FeedViewProps {
   organizationId: string | null;
 }
 
-/** The Feed page: messages that need the reader, newest first, read only. */
+/** The Feed page: messages that need the reader, newest first. */
 export function FeedView({
   initialPage,
   currentUserId,
@@ -33,6 +34,8 @@ export function FeedView({
 }: FeedViewProps) {
   const t = useTranslations("App.Channels.Feed");
   const query = useChatFeed({ initialPage, currentUserId, organizationId });
+  const scope = { userId: currentUserId, workspaceId: organizationId };
+  const { markDone, withDone } = useFeedDone();
   const items = (query.data?.pages ?? []).flatMap((page) => page.items);
 
   return (
@@ -77,8 +80,10 @@ export function FeedView({
                 {items.map((item) => (
                   <FeedItemRow
                     key={`${item.lane}:${item.message.id}`}
-                    item={item}
+                    item={{ ...item, message: withDone(item.message) }}
                     currentUserId={currentUserId}
+                    scope={scope}
+                    onDone={markDone}
                   />
                 ))}
               </ul>

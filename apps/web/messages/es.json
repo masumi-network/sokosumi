@@ -10280,14 +10280,14 @@
         "retry": "Reintentar"
       },
       "Thread": {
-        "title": "Thread",
-        "open": "Open thread",
+        "title": "Hilo",
+        "open": "Abrir hilo",
         "back": "Volver a los hilos",
-        "close": "Close thread",
-        "loading": "Loading replies",
-        "empty": "No replies yet",
-        "replyPlaceholder": "Reply in thread",
-        "replyCount": "{count, plural, one {# reply} other {# replies}}",
+        "close": "Cerrar hilo",
+        "loading": "Cargando respuestas",
+        "empty": "Aún no hay respuestas",
+        "replyPlaceholder": "Responder en el hilo",
+        "replyCount": "{count, plural, one {# respuesta} other {# respuestas}}",
         "newReplyCount": "{count, plural, one {# respuesta nueva} other {# respuestas nuevas}}",
         "mute": "Silenciar hilo",
         "unmute": "Reactivar el hilo",
@@ -10849,7 +10849,14 @@
         "emptyDescription": "Los mensajes que te mencionan, te preguntan algo o te responden aparecen aquí.",
         "loadMore": "Mostrar más",
         "loadError": "No se pudo cargar el Feed.",
-        "retry": "Reintentar"
+        "retry": "Reintentar",
+        "replyLoading": "Cargando el chat…",
+        "replyLoadError": "No se pudo cargar este chat.",
+        "replyUnavailable": "No puedes responder en este chat.",
+        "replyPlaceholder": "Responder a {name} en el hilo",
+        "replySent": "Respuesta enviada.",
+        "doneError": "No se pudo marcar como hecho. Inténtalo de nuevo.",
+        "replyInChat": "Responder en el chat"
       }
     },
     "Drive": {

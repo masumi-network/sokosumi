@@ -68,11 +68,9 @@ import {
   type MentionRecordEntry,
   type NormalizedMention,
 } from "@/components/ui/mention-textarea-utils";
-import { useEventListener } from "@/hooks/effects/use-event-listener";
 import { useFocusWhen } from "@/hooks/effects/use-focus-when";
 import { useFormatToolbarOpenPreference } from "@/hooks/effects/use-format-toolbar-open-preference";
 import { useIsMobileMedia } from "@/hooks/effects/use-mobile";
-import { useResizeObserver } from "@/hooks/effects/use-resize-observer";
 import { transcribeVoiceRecording } from "@/lib/services/voice-transcription.browser";
 import { cn } from "@/lib/utils";
 import { uploadComposeAttachments } from "@/lib/utils/compose-upload.client";
@@ -105,6 +103,7 @@ import {
   type RoomMentionParticipant,
 } from "./room-helpers";
 import { RoomMessageMarkdown } from "./room-mention-markdown";
+import { useComposerToastOffset } from "./use-composer-toast-offset";
 
 export interface RoomComposerAttachment extends RoomMessageComposerAttachment {
   mediaType: string | null;
@@ -310,6 +309,7 @@ export function RoomComposer({
   pendingQuote = null,
   onClearPendingQuote,
   focusOnMount = false,
+  inline = false,
   currentUserId,
   canOpenHumanDirect = false,
   onOpenDirectMessage,
@@ -361,6 +361,8 @@ export function RoomComposer({
   onClearPendingQuote?: () => void;
   /** Focus the editor after mount (room/thread open). */
   focusOnMount?: boolean;
+  /** Sits inside page content: no toast anchoring and no page-foot padding. */
+  inline?: boolean;
   currentUserId?: string;
   canOpenHumanDirect?: boolean;
   onOpenDirectMessage?: (profile: ChatParticipantHoverProfile) => void;
@@ -377,16 +379,23 @@ export function RoomComposer({
   const tSkills = useTranslations("App.Channels.Skills");
   const formRef = useRef<HTMLFormElement | null>(null);
   const [form, setForm] = useState<HTMLFormElement | null>(null);
-  const attachForm = useCallback((node: HTMLFormElement | null) => {
-    formRef.current = node;
-    setForm(node);
-    if (!node) return;
-    return () => {
-      formRef.current = null;
-      setForm(null);
-      document.documentElement.style.removeProperty("--toast-bottom-offset");
-    };
-  }, []);
+  const attachForm = useCallback(
+    (node: HTMLFormElement | null) => {
+      formRef.current = node;
+      setForm(node);
+      if (!node) return;
+      return () => {
+        formRef.current = null;
+        setForm(null);
+        if (!inline) {
+          document.documentElement.style.removeProperty(
+            "--toast-bottom-offset",
+          );
+        }
+      };
+    },
+    [inline],
+  );
   const editorRef = useRef<ComposerWysiwygEditorHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isUploadingFilesRef = useRef(false);
@@ -433,23 +442,7 @@ export function RoomComposer({
   );
 
   // Keep toasts just above the composer (incl. mobile keyboard).
-  const updateToastOffset = () => {
-    if (!form || formRef.current !== form || !form.isConnected) {
-      return;
-    }
-    const top = form.getBoundingClientRect().top;
-    document.documentElement.style.setProperty(
-      "--toast-bottom-offset",
-      `${Math.max(0, window.innerHeight - top) + 8}px`,
-    );
-  };
-  useResizeObserver(form, updateToastOffset, { immediate: true });
-  useEventListener(form ? "window" : null, "resize", updateToastOffset);
-  useEventListener(
-    form ? window.visualViewport : null,
-    "resize",
-    updateToastOffset,
-  );
+  useComposerToastOffset(inline ? null : form, formRef);
 
   // Re-run when focusOnMount flips true (e.g. progressive history ready).
   // At the end, so a restored draft is continued rather than typed before.
@@ -724,8 +717,8 @@ export function RoomComposer({
         formRef={attachForm}
         onSubmit={onSubmit}
         withOuterPadding={false}
-        withSafeAreaPadding
-        className={cn("px-3 md:px-5", className)}
+        withSafeAreaPadding={!inline}
+        className={cn(!inline && "px-3 md:px-5", className)}
         attachments={attachments}
         onRemoveAttachment={(attachment) =>
           removeAttachment({

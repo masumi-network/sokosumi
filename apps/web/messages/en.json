@@ -10849,7 +10849,14 @@
         "emptyDescription": "Messages that mention you, ask you something or answer you show up here.",
         "loadMore": "Show more",
         "loadError": "Could not load the Feed.",
-        "retry": "Try again"
+        "retry": "Try again",
+        "replyLoading": "Loading the chat…",
+        "replyLoadError": "Couldn't load this chat.",
+        "replyUnavailable": "You can't reply in this chat.",
+        "replyPlaceholder": "Reply to {name} in thread",
+        "replySent": "Reply sent.",
+        "doneError": "Couldn't mark that done. Try again.",
+        "replyInChat": "Reply in the chat"
       }
     },
     "Drive": {

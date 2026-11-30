@@ -8,9 +8,13 @@ import messages from "@/../messages/en.json";
 
 import { MessageSignalBar } from "./message-signal-bar";
 
-const { touch, correctMock } = vi.hoisted(() => ({
+const { touch, correctMock, loopMock, wizard } = vi.hoisted(() => ({
   touch: { current: false },
   correctMock: vi.fn(),
+  loopMock: vi.fn(),
+  wizard: {
+    current: null as null | { openNewTaskWizard: ReturnType<typeof vi.fn> },
+  },
 }));
 
 vi.mock("@/hooks/effects/use-media-query", () => ({
@@ -18,10 +22,13 @@ vi.mock("@/hooks/effects/use-media-query", () => ({
 }));
 vi.mock("@/app/chat/signal-actions", () => ({
   correctChatSignalTagAction: correctMock,
-  setChatSignalLoopAction: vi.fn(),
+  setChatSignalLoopAction: loopMock,
   suggestChatCoworkersAction: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@/app/components/new-task-wizard-provider", () => ({
+  useOptionalNewTaskWizard: () => wizard.current,
+}));
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: ReactNode; href: string }) => (
     <a href={href}>{children}</a>
@@ -96,6 +103,7 @@ function row(message: ChatRoomMessage, { actions = true } = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   touch.current = false;
+  wizard.current = null;
 });
 
 describe("MessageSignalBar on a touch screen", () => {
@@ -408,5 +416,112 @@ describe("on the name line", () => {
     render(nameLineBar(tagged(["decisionMade"])));
 
     expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+  });
+});
+
+describe("MessageSignalBar after a correction", () => {
+  // The Feed's Done closes the loop on the message it passes in; a tag
+  // correction made before must not keep the bar on the open loop.
+  it("shows a loop closed on the message after a tag correction", async () => {
+    const user = userEvent.setup();
+    const open = tagged(["question", "urgent"]);
+    const message: ChatRoomMessage = {
+      ...open,
+      signal: open.signal && { ...open.signal, addressedUserIds: ["user-1"] },
+    };
+    correctMock.mockResolvedValue({
+      ok: true,
+      value: {
+        ...message,
+        signal: message.signal && { ...message.signal, tags: ["question"] },
+      },
+    });
+    const { rerender } = render(bar(message));
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove tag: Urgent" }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Urgent" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Needs you")).toBeInTheDocument();
+
+    rerender(
+      bar({
+        ...message,
+        signal: message.signal && {
+          ...message.signal,
+          loopClosedAt: new Date("2026-11-09T09:00:00.000Z"),
+        },
+      }),
+    );
+
+    expect(screen.queryByText("Needs you")).toBeNull();
+    expect(screen.getByText("Done")).toBeInTheDocument();
+  });
+
+  // The message here is the one the correction answered: a reopen since
+  // comes back in the correction's answer and must win.
+  it("shows the loop as the correction answered it", async () => {
+    const user = userEvent.setup();
+    const open = tagged(["commitment", "urgent"]);
+    const closed: ChatRoomMessage = {
+      ...open,
+      signal: open.signal && {
+        ...open.signal,
+        loopClosedAt: new Date("2026-11-09T09:00:00.000Z"),
+      },
+    };
+    correctMock.mockResolvedValue({
+      ok: true,
+      value: {
+        ...open,
+        signal: open.signal && { ...open.signal, tags: ["commitment"] },
+      },
+    });
+    render(bar(closed));
+    expect(screen.getByText("Done")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove tag: Urgent" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Done")).toBeNull();
+    });
+  });
+
+  // A Task made here closed the loop; a room read that started before it
+  // must not offer Make a task again.
+  it("keeps a Task made here after the message changes", async () => {
+    const user = userEvent.setup();
+    const open = tagged(["commitment"]);
+    wizard.current = {
+      openNewTaskWizard: vi.fn(({ onTaskCreated }) => onTaskCreated("task-1")),
+    };
+    loopMock.mockResolvedValue({
+      ok: true,
+      value: {
+        ...open,
+        signal: open.signal && {
+          ...open.signal,
+          loopClosedAt: new Date("2026-11-09T09:00:00.000Z"),
+          loopTaskId: "task-1",
+        },
+      },
+    });
+    const { rerender } = render(bar(open));
+
+    await user.click(screen.getByRole("button", { name: "Make a task" }));
+    await screen.findByRole("link", { name: "Task created" });
+    rerender(bar({ ...open, signal: open.signal && { ...open.signal } }));
+
+    expect(screen.getByRole("link", { name: "Task created" })).toHaveAttribute(
+      "href",
+      "/tasks/task-1",
+    );
+    expect(screen.queryByRole("button", { name: "Make a task" })).toBeNull();
   });
 });

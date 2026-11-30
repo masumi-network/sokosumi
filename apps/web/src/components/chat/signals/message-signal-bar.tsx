@@ -51,6 +51,7 @@ import {
   type TagConfidence,
   tagEditorRows,
 } from "@/components/chat/signals/signal-chips";
+import { useCorrectedSignal } from "@/components/chat/signals/use-corrected-signal";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -145,8 +146,7 @@ export function MessageSignalBar({
 }: MessageSignalBarProps) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
-  // The answer to a correction, until the room's next read brings it.
-  const [override, setOverride] = useState<ChatMessageSignal | null>(null);
+  const { signal, answer } = useCorrectedSignal(message.signal ?? null);
   const [isSaving, startSaving] = useTransition();
   const wizard = useOptionalNewTaskWizard();
   const touch = useMediaQuery("(hover: none)");
@@ -169,7 +169,6 @@ export function MessageSignalBar({
   // Where focus goes after a removal: a row control that outlives the bar,
   // which goes with its last chip.
   const restoreRef = useRef<HTMLElement | null>(null);
-  const signal = override ?? message.signal ?? null;
   if (!signal) return null;
   const chips = signalChips(signal, currentUserId);
   const loopClosed = signal.loopClosedAt != null;
@@ -179,12 +178,9 @@ export function MessageSignalBar({
 
   function applyResult(
     result: Awaited<ReturnType<typeof correctChatSignalTagAction>>,
+    ownsLoop = false,
   ) {
-    if (!result.ok) {
-      toast.error(t("error"));
-      return;
-    }
-    setOverride(result.value.signal ?? null);
+    if (!answer(result, ownsLoop)) toast.error(t("error"));
   }
 
   function correct(tags: readonly ChatSignalTag[], applies: boolean) {
@@ -251,7 +247,7 @@ export function MessageSignalBar({
         void setChatSignalLoopAction(message.id, {
           closed: true,
           taskId,
-        }).then(applyResult);
+        }).then((result) => applyResult(result, true));
       },
     });
   }

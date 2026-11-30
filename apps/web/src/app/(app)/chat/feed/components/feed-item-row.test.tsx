@@ -1,0 +1,197 @@
+import type { ChatFeedItem, ChatRoomMessage } from "@sokosumi/core-client";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+import messages from "@/messages/en.json";
+
+import { FeedItemRow } from "./feed-item-row";
+
+// The composer stands in as a plain text box that keeps what was typed for as
+// long as it stays mounted, and shows whether it was asked to take focus.
+vi.mock("./feed-reply-composer", () => ({
+  FeedReplyComposer: ({
+    focusOnMount,
+    onSendStart,
+    onSent,
+  }: {
+    focusOnMount: boolean;
+    onSendStart: () => void;
+    onSent: (reply: { id: string }) => void;
+  }) => (
+    <>
+      <textarea aria-label="reply" data-focus={String(focusOnMount)} />
+      <button
+        type="button"
+        onClick={() => {
+          onSendStart();
+          onSent({ id: "reply-1" });
+        }}
+      >
+        send
+      </button>
+      <button type="button" onClick={onSendStart}>
+        start send
+      </button>
+      <button type="button" onClick={() => onSent({ id: "reply-1" })}>
+        finish send
+      </button>
+    </>
+  ),
+}));
+vi.mock("./feed-source-line", () => ({ FeedSourceLine: () => null }));
+vi.mock("@/app/chat/components/room-message-row", () => ({
+  ChatMessageRow: () => null,
+}));
+
+const ME = "user-me";
+
+function feedItem(signal: object | null = null): ChatFeedItem {
+  return {
+    lane: "feed",
+    room: { id: "room-1", name: "launch", kind: "channel" },
+    message: {
+      id: "m1",
+      parentMessageId: null,
+      signal,
+    } as unknown as ChatRoomMessage,
+  };
+}
+
+/** A question for the reader, open or closed at `loopClosedAt`. */
+function question(loopClosedAt: Date | null) {
+  return {
+    tags: ["question"],
+    addressedUserIds: [ME],
+    loopClosedAt,
+  };
+}
+
+function row(item = feedItem()) {
+  return (
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <FeedItemRow
+        item={item}
+        currentUserId={ME}
+        scope={{ userId: ME, workspaceId: null }}
+        onDone={vi.fn()}
+      />
+      <button type="button">elsewhere</button>
+    </NextIntlClientProvider>
+  );
+}
+
+/** What the row's live regions say, all together. */
+function statusText() {
+  return screen
+    .getAllByRole("status")
+    .map((region) => region.textContent)
+    .join(" ");
+}
+
+function renderRow() {
+  return render(row());
+}
+
+describe("FeedItemRow", () => {
+  it("keeps the reply draft when Reply is closed and opened again", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+
+    await user.click(reply);
+    await user.type(screen.getByLabelText("reply"), "on it");
+    await user.click(reply);
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    await user.click(reply);
+
+    expect(screen.getByLabelText("reply")).toHaveValue("on it");
+  });
+
+  it("keeps focus on Reply when it closes the composer", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+    screen.getByLabelText("reply").focus();
+
+    // fireEvent does not focus the button, as a click in Safari does not.
+    fireEvent.click(reply);
+
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    expect(reply).toHaveFocus();
+  });
+
+  it("closes the composer after a send and starts the next reply clean", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+
+    await user.click(screen.getByRole("button", { name: "send" }));
+
+    expect(reply).toHaveAttribute("aria-expanded", "false");
+    expect(reply).toHaveFocus();
+    expect(statusText()).toContain("Reply sent.");
+
+    await user.click(reply);
+    expect(statusText()).not.toContain("Reply sent.");
+  });
+
+  // A slow save that lands after the reader closed and reopened Reply must
+  // not close the new reply under them.
+  it("keeps a reopened composer open when an earlier send lands", async () => {
+    const user = userEvent.setup();
+    renderRow();
+    const reply = screen.getByRole("button", { name: "Reply" });
+    await user.click(reply);
+
+    await user.click(screen.getByRole("button", { name: "start send" }));
+    await user.click(reply);
+    await user.click(reply);
+    await user.click(screen.getByRole("button", { name: "finish send" }));
+
+    expect(reply).toHaveAttribute("aria-expanded", "true");
+    expect(statusText()).toContain("Reply sent.");
+  });
+
+  // The signal bar already shows Done on screen; the live region speaks only
+  // for a Done pressed here.
+  it("announces Done only for a Done pressed in this row", async () => {
+    const user = userEvent.setup();
+    const closed = render(row(feedItem(question(new Date()))));
+    expect(statusText()).not.toContain("Done");
+    closed.unmount();
+
+    const open = render(row(feedItem(question(null))));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    open.rerender(row(feedItem(question(new Date()))));
+    expect(statusText()).toContain("Done");
+
+    // A reply sent next is read on its own, without Done again.
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    await user.click(screen.getByRole("button", { name: "send" }));
+    for (const region of screen.getAllByRole("status")) {
+      expect(region.textContent).not.toMatch(
+        /Done.*Reply sent|Reply sent.*Done/,
+      );
+    }
+  });
+
+  it("gives up focus for the composer once the reader leaves the row", async () => {
+    const user = userEvent.setup();
+    renderRow();
+
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+    expect(screen.getByLabelText("reply")).toHaveAttribute(
+      "data-focus",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "elsewhere" }));
+    expect(screen.getByLabelText("reply")).toHaveAttribute(
+      "data-focus",
+      "false",
+    );
+  });
+});

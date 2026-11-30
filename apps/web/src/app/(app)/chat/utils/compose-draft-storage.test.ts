@@ -23,6 +23,9 @@ describe("compose-draft-storage", () => {
     expect(composeDraftKey.thread("room-1", "msg-2")).toBe(
       "sokosumi:compose-draft:v1:thread:room-1:msg-2",
     );
+    expect(composeDraftKey.feedReply("room-1", "msg-2")).toBe(
+      "sokosumi:compose-draft:v1:feed-reply:room-1:msg-2",
+    );
     expect(composeDraftKey.draftDm()).toBe(
       "sokosumi:compose-draft:v1:draft-dm",
     );
