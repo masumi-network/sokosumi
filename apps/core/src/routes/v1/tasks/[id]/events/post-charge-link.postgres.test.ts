@@ -1,0 +1,796 @@
+/**
+ * A Task event's charge and its link (`task_event_charge`), through Core's
+ * `/v1` with a real Coworker key on a real PostgreSQL, on both layouts
+ * (ticket 54, slice 2).
+ *
+ * - Every charge writes one link in its own transaction, the statement
+ *   directly after the event's insert and before the claim's: the event's id,
+ *   the Network of the charge and the event's debit. An event without a debit
+ *   gets none.
+ * - A serialization failure or a deadlock on the link insert is the
+ *   transaction's conflict: retried, then answered 409.
+ * - A statement that fails after the link leaves nothing of the charge.
+ * - The event's column, the link and the Task's History amount agree after
+ *   every step of a charge, a second one, a deleted debit, a deleted event
+ *   and a charge that rolls back.
+ * - Split layout only: a Preprod charge writes Preprod's link.
+ *
+ * Before the first case the database holds charged events of the shape
+ * releases before the link wrote (`seedChargesWithoutLinks`): no tag and no
+ * link, tagged `mainnet` and no link, and on the split layout a debit under
+ * the same id on both Networks. They stay unlinked.
+ * RUN_DATABASE_INTEGRATION_TESTS=true DATABASE_URL=… [DATABASE_SCHEMA_*=… SPLIT_LAYOUT_RUN=must-pass] pnpm --filter core test src/routes/v1/tasks/[id]/events/post-charge-link.postgres.test.ts
+ */
+// First: schemas built before this module loads have no `.openapi`, and the
+// `/v1` router needs it on the ones `@sokosumi/utils` exports.
+import "@hono/zod-openapi";
+
+import { randomUUID } from "node:crypto";
+import {
+  SEO_FULL_AUDIT_CREDITS,
+  SEO_FULL_AUDIT_MARKUP_PERCENT,
+} from "@sokosumi/utils";
+import { ok } from "neverthrow";
+import type { Pool, PoolClient } from "pg";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+// Before any import reads the environment: Preprod is on in the split run
+// only, on a deployment whose `NETWORK` is Mainnet, as the unified one.
+await vi.hoisted(async () => {
+  const { isSplitLayout } = await import("@/test/split-layout-pending");
+  vi.stubEnv(
+    "NETWORK_PREPROD_ENABLED",
+    isSplitLayout(process.env) ? "true" : "false",
+  );
+  vi.stubEnv("NETWORK", "Mainnet");
+});
+
+const outside = vi.hoisted(() => ({
+  background: [] as Promise<unknown>[],
+  node: [] as string[],
+  /** Whether a statement is a link insert: set once the helper is loaded. */
+  isLink: (_sql: string): boolean => false,
+  /** The next link insert is followed by a statement PostgreSQL fails. */
+  failAfterLink: false,
+}));
+vi.mock("@vercel/functions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@vercel/functions")>();
+  const { observePool } = await import("@/test/spend-comparison");
+  return {
+    ...actual,
+    waitUntil: (promise: Promise<unknown>) => {
+      outside.background.push(promise);
+    },
+    attachDatabasePool: (pool: Pool) => {
+      observePool(pool);
+      pool.on("connect", (client: PoolClient) => {
+        const run = client.query.bind(client) as (
+          ...args: unknown[]
+        ) => Promise<unknown>;
+        (client as { query: unknown }).query = async (...args: unknown[]) => {
+          const [first] = args;
+          const text =
+            typeof first === "string"
+              ? first
+              : ((first as { text?: string } | undefined)?.text ?? "");
+          const result = await run(...args);
+          if (outside.failAfterLink && outside.isLink(text)) {
+            outside.failAfterLink = false;
+            // PostgreSQL fails it: 22012, and the transaction is aborted.
+            await run("SELECT 1 / 0");
+          }
+          return result;
+        };
+      });
+      actual.attachDatabasePool(pool);
+    },
+  };
+});
+vi.mock("@/clients/masumi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/clients/masumi")>()),
+  masumiClients: (network: string) => ({
+    payment: {
+      createPurchaseFromMasumiTaskPayment: async () => {
+        outside.node.push(`${network} create`);
+        return ok({ id: `purchase-${network}` });
+      },
+    },
+  }),
+}));
+vi.mock("@/helpers/billing-notification-email", () => ({
+  sendBillingNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/helpers/notification-publish-queue", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-publish-queue")
+  >()),
+  scheduleNotificationPublish: vi.fn(),
+}));
+vi.mock("@/helpers/notification-email-dispatch", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/helpers/notification-email-dispatch")
+  >()),
+  dispatchNotificationEmail: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/ably/publish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ably/publish")>()),
+  publishTaskEventData: vi.fn(),
+}));
+vi.mock("@/helpers/calendar-invalidation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/calendar-invalidation")>()),
+  deliverCalendarInvalidationsNow: vi.fn(),
+}));
+vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/helpers/task-notifications")>()),
+  notifyTaskParticipantsAdded: vi.fn(),
+  notifyTaskStatusEvent: vi.fn(),
+}));
+
+import { readinessKey } from "@/lib/agent-catalog/readiness";
+import prisma from "@/lib/db/prisma";
+import type { Network } from "@/lib/network";
+import {
+  chargeLinkGate,
+  chargeLinkNetwork,
+  chargeLinksOf,
+  chargeLinkTotals,
+  EVERY_CHARGE_LINKED,
+  insertedInto,
+  LINK_NETWORKS,
+  seedChargesWithoutLinks,
+  withoutChargeLinks,
+} from "@/test/charge-link";
+import { observing, statements } from "@/test/spend-comparison";
+import { onSplitLayout, testSchemaNames } from "@/test/split-layout";
+import { createCoreApp } from "@/test-fixtures/core-session";
+import {
+  type Answer,
+  client,
+  coworkerOf,
+  creditCosts,
+  credits,
+  keepControl,
+  made,
+  networkDb,
+  owner,
+  payment,
+  RATE,
+  removeMade,
+  send,
+  setControl,
+  task,
+} from "@/test-fixtures/preprod-task-payment";
+
+const enabled =
+  process.env.RUN_DATABASE_INTEGRATION_TESTS === "true" &&
+  Boolean(process.env.DATABASE_URL?.startsWith("postgres"));
+
+const SETUP_TIMEOUT = 60_000;
+const CASE_TIMEOUT = 60_000;
+/** Eight attempts wait about 4 s between them on real timers. */
+const RETRIED_CASE_TIMEOUT = 90_000;
+const V2_POLICY_ID = "67ab0c92c4ac1610895a1c965ee50aba41a8f1513b15240723b3bd0b";
+const V2_CONTRACT = "addr1_charge_link_fixture_contract";
+
+const names = testSchemaNames();
+const linkTable = (network: Network) =>
+  `"${network === "preprod" ? names.DATABASE_SCHEMA_PREPROD : names.DATABASE_SCHEMA_MAINNET}"."task_event_charge"`;
+
+const record = made();
+let app: ReturnType<typeof createCoreApp>;
+let coworker: { id: string; token: string };
+let unit: string;
+let started: Date;
+let unlinked: Awaited<ReturnType<typeof seedChargesWithoutLinks>>;
+/** The Task the unlinked charges of earlier releases are on, and its payer. */
+let earlier: { payer: { id: string; workspaceId: string }; taskId: string };
+
+async function post(
+  taskId: string,
+  body: unknown,
+  network?: Network,
+  mode = "",
+): Promise<Answer> {
+  const answer = await send(app, coworker.token, taskId, body, network, mode);
+  while (outside.background.length > 0) {
+    await Promise.allSettled(outside.background.splice(0));
+  }
+  return answer;
+}
+
+/** A Task's events with their column and tag, and each Network's links of them. */
+async function charges(taskId: string) {
+  const events = await prisma.taskEvent.findMany({
+    where: { taskId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, transactionId: true, network: true, status: true },
+  });
+  return {
+    events,
+    links: await chargeLinksOf(events.map((event) => event.id)),
+  };
+}
+
+/** No link on any Network. */
+const NO_LINKS = Object.fromEntries(
+  LINK_NETWORKS.map((network) => [network, []]),
+);
+
+/** What a payer and a Task hold of a charge: debits, events, links and claims. */
+async function written(payerId: string, taskId: string) {
+  const { events, links } = await charges(taskId);
+  const money: Record<string, unknown> = {};
+  for (const network of LINK_NETWORKS) {
+    const db = networkDb(network);
+    money[network] = {
+      debits: await db.transaction.count({
+        where: { userId: payerId, amount: { lt: 0n } },
+      }),
+      consumptions: await db.creditConsumption.count({
+        where: { transaction: { userId: payerId } },
+      }),
+      claims: await db.taskPaymentClaim.count({
+        where: { transaction: { userId: payerId } },
+      }),
+    };
+  }
+  return { events: events.length, links, money, node: [...outside.node] };
+}
+
+/** A Mainnet V2 payment of one unit on the fixture's purchase-ready source. */
+function v2Payment() {
+  return {
+    ...payment(unit),
+    agentIdentifier: `${V2_POLICY_ID}${"ab".repeat(29)}000002`,
+    paymentSourceType: "Web3CardanoV2",
+    supportedPaymentSourceIndex: 0,
+    PaymentSource: {
+      network: "Mainnet",
+      policyId: V2_POLICY_ID,
+      smartContractAddress: V2_CONTRACT,
+    },
+  };
+}
+
+/** A full audit of the Task at its approved terms, settled by its Coworker. */
+async function fullAuditOf(
+  taskId: string,
+  payer: { id: string; workspaceId: string },
+) {
+  const audit = await prisma.seoAudit.create({
+    data: {
+      workspaceId: payer.workspaceId,
+      createdById: payer.id,
+      name: "Charge link fixture",
+    },
+  });
+  const { id } = await prisma.projectSeoAnalysis.create({
+    data: {
+      auditId: audit.id,
+      taskId,
+      kind: "audit_full",
+      idempotencyKey: randomUUID(),
+      requestHash: randomUUID(),
+      request: {
+        price: {
+          kind: "cost_plus",
+          version: 1,
+          minimumCredits: SEO_FULL_AUDIT_CREDITS,
+          markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
+        },
+        fullAuditBillingContext: {
+          ownerId: payer.id,
+          workspaceId: payer.workspaceId,
+          organizationId: null,
+          projectId: null,
+          coworkerId: coworker.id,
+        },
+      },
+      requestedBy: payer.id,
+    },
+  });
+  record.removals.push(async () => {
+    await prisma.projectSeoAnalysis.deleteMany({ where: { id } });
+    await prisma.seoAudit.deleteMany({ where: { id: audit.id } });
+  });
+  return {
+    credits: SEO_FULL_AUDIT_CREDITS,
+    status: "COMPLETED",
+    fullAuditCost: {
+      version: 1,
+      gatewayMicroUsd: 0,
+      directModelMicroUsd: 0,
+      dataForSeoMicroUsd: 0,
+      otherApiMicroUsd: 0,
+    },
+    expectedContext: {
+      ownerId: payer.id,
+      organizationId: null,
+      workspaceId: payer.workspaceId,
+    },
+  };
+}
+
+/**
+ * While `run` runs, PostgreSQL refuses the first `count` inserts into
+ * Mainnet's link table with `sqlstate`, from a trigger of this file's own.
+ * The count lives in a sequence, which a rolled-back attempt does not undo.
+ */
+async function refusingLinkInserts(
+  count: number,
+  sqlstate: "40001" | "40P01",
+  run: () => Promise<void>,
+) {
+  const db = await client();
+  const drop = async () => {
+    await db.query(
+      `DROP TRIGGER IF EXISTS charge_link_test_conflict ON ${linkTable("mainnet")}`,
+    );
+    await db.query("DROP FUNCTION IF EXISTS public.charge_link_test_conflict");
+    await db.query("DROP SEQUENCE IF EXISTS public.charge_link_test_attempts");
+  };
+  try {
+    await drop();
+    await db.query("CREATE SEQUENCE public.charge_link_test_attempts");
+    await db.query(
+      `CREATE FUNCTION public.charge_link_test_conflict() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         IF nextval('public.charge_link_test_attempts') <= TG_ARGV[0]::int THEN
+           RAISE EXCEPTION 'refused by the charge link test' USING ERRCODE = TG_ARGV[1];
+         END IF;
+         RETURN NEW;
+       END $$`,
+    );
+    await db.query(
+      `CREATE TRIGGER charge_link_test_conflict BEFORE INSERT ON ${linkTable("mainnet")}
+       FOR EACH ROW EXECUTE FUNCTION public.charge_link_test_conflict('${count}', '${sqlstate}')`,
+    );
+    await run();
+  } finally {
+    await drop();
+    await db.end();
+  }
+}
+
+/** The sum of a Task's debits by its events' column, by its links, and as History stores it. */
+async function amounts(taskId: string) {
+  const db = await client();
+  try {
+    const shared = `"${names.DATABASE_SCHEMA_SHARED}"`;
+    const mainnet = `"${names.DATABASE_SCHEMA_MAINNET}"`;
+    const {
+      rows: [row],
+    } = await db.query(
+      `SELECT
+         (SELECT COALESCE(SUM(-t.amount), 0)::text FROM ${shared}."taskEvent" e
+            JOIN ${mainnet}."Transaction" t ON t.id = e."transactionId"
+           WHERE e."taskId" = $1) AS "column",
+         (SELECT COALESCE(SUM(-t.amount), 0)::text FROM ${shared}."taskEvent" e
+            JOIN ${mainnet}.task_event_charge c ON c."taskEventId" = e.id
+            JOIN ${mainnet}."Transaction" t ON t.id = c."transactionId"
+           WHERE e."taskId" = $1) AS "link",
+         (SELECT COALESCE(amount, 0)::text FROM ${shared}.history
+           WHERE kind = 'TASK' AND "entityId" = $1) AS "history"`,
+      [taskId],
+    );
+    return row as { column: string; link: string; history: string };
+  } finally {
+    await db.end();
+  }
+}
+
+const everyAmount = (value: number) => {
+  const cents = String(credits(value));
+  return { column: cents, link: cents, history: cents };
+};
+
+describe.runIf(enabled)("A Task event's charge and its link", () => {
+  beforeAll(async () => {
+    outside.isLink = (sql) => chargeLinkNetwork(sql) !== undefined;
+    app = createCoreApp();
+    coworker = await coworkerOf(record);
+    unit = await creditCosts(record, LINK_NETWORKS);
+    await keepControl(record);
+    if (onSplitLayout) await setControl("open", "10");
+    // Mainnet's V2 source is purchase-ready, as its readiness sync records it.
+    const where = { key: readinessKey("mainnet", "cardanoV2") };
+    const before = await prisma.syncMetadata.findUnique({ where });
+    const cursorId = JSON.stringify([
+      { policyId: V2_POLICY_ID, smartContractAddress: V2_CONTRACT },
+    ]);
+    await prisma.syncMetadata.upsert({
+      where,
+      create: { ...where, cursorId, lastSyncedAt: new Date() },
+      update: { cursorId, lastSyncedAt: new Date() },
+    });
+    record.removals.push(() =>
+      before
+        ? prisma.syncMetadata.update({ where, data: before })
+        : prisma.syncMetadata.deleteMany({ where }),
+    );
+    const payer = await owner(record, 20);
+    earlier = { payer, taskId: await task(record, payer, coworker.id) };
+    unlinked = await seedChargesWithoutLinks(earlier.taskId, payer.id);
+    record.removals.push(unlinked.remove);
+    started = new Date();
+  }, SETUP_TIMEOUT);
+
+  beforeEach(() => {
+    outside.node.length = 0;
+    outside.failAfterLink = false;
+  });
+
+  afterAll(async () => {
+    await removeMade(record);
+  }, SETUP_TIMEOUT);
+
+  it(
+    "links only the new event of a Task that holds charges without links",
+    async () => {
+      const answer = await post(earlier.taskId, { credits: 2 });
+      expect(answer.status).toBe(201);
+      const { events, links } = await charges(earlier.taskId);
+      const fresh = events.filter(
+        (event) => !unlinked.eventIds.includes(event.id),
+      );
+      expect(fresh).toMatchObject([{ network: "mainnet" }]);
+      expect(links).toEqual({
+        ...NO_LINKS,
+        mainnet: [
+          { taskEventId: fresh[0]?.id, transactionId: fresh[0]?.transactionId },
+        ],
+      });
+      // The Task's amount still counts the earlier Mainnet charges by their column.
+      expect((await amounts(earlier.taskId)).history).toBe(
+        String(credits(2) + 2n),
+      );
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each([
+    ["credits only", () => ({ credits: 1 }), "", false],
+    [
+      "a Cardano V1 payment",
+      () => ({ masumiPayment: payment(unit) }),
+      "",
+      true,
+    ],
+    ["a Cardano V2 payment", () => ({ masumiPayment: v2Payment() }), "", true],
+    ["a full audit's settlement", null, "/seo-settlement-v1", false],
+  ] as const)(
+    "writes one link for %s: the event's id, its Network and its debit",
+    async (_name, body, mode, claims) => {
+      const payer = await owner(record, SEO_FULL_AUDIT_CREDITS);
+      const taskId = await task(record, payer, coworker.id);
+      const answer = await post(
+        taskId,
+        body ? body() : await fullAuditOf(taskId, payer),
+        undefined,
+        mode,
+      );
+      expect(answer.status).toBe(201);
+      const { events, links } = await charges(taskId);
+      expect(events).toMatchObject([
+        { network: "mainnet", transactionId: expect.any(String) },
+      ]);
+      expect(links).toEqual({
+        ...NO_LINKS,
+        mainnet: [
+          {
+            taskEventId: events[0]?.id,
+            transactionId: events[0]?.transactionId,
+          },
+        ],
+      });
+      expect(answer.body.data?.transactionId).toBe(events[0]?.transactionId);
+      expect(
+        await networkDb("mainnet").taskPaymentClaim.count({
+          where: { transaction: { userId: payer.id } },
+        }),
+      ).toBe(claims ? 1 : 0);
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "writes no link for an event without a debit",
+    async () => {
+      const totals = await chargeLinkTotals();
+      // A comment, a status alone, and a charge that pauses the Task.
+      const payer = await owner(record, 0);
+      const taskId = await task(record, payer, coworker.id);
+      expect((await post(taskId, { comment: "no charge" })).status).toBe(201);
+      expect((await post(taskId, { status: "INPUT_REQUIRED" })).status).toBe(
+        201,
+      );
+      const paused = await post(taskId, { credits: 1 });
+      expect(paused.status).toBe(422);
+      const { events, links } = await charges(taskId);
+      expect(
+        events.map((event) => [event.status, event.transactionId]),
+      ).toEqual([
+        [null, null],
+        ["INPUT_REQUIRED", null],
+        ["OUT_OF_CREDITS", null],
+      ]);
+      expect(links).toEqual(NO_LINKS);
+
+      // A refused charge: a finished Task keeps its status and gets no event.
+      const done = await task(record, payer, coworker.id, "COMPLETED");
+      expect((await post(done, { credits: 1 })).status).toBe(422);
+      expect((await charges(done)).events).toEqual([]);
+
+      // A payment reference that is already claimed: no event, debit or link.
+      const funded = await owner(record);
+      const first = await task(record, funded, coworker.id);
+      const second = await task(record, funded, coworker.id);
+      const masumiPayment = payment(unit);
+      expect((await post(first, { masumiPayment })).status).toBe(201);
+      const before = await written(funded.id, second);
+      const again = await post(second, { masumiPayment });
+      expect([again.status, again.body.message]).toEqual([
+        409,
+        "A task payment with this blockchainIdentifier already exists",
+      ]);
+      expect(await written(funded.id, second)).toEqual(before);
+      expect(before).toMatchObject({ events: 0, links: NO_LINKS });
+
+      // One link in all: the first payment's.
+      expect(await chargeLinkTotals()).toEqual({
+        ...totals,
+        mainnet: (totals.mainnet ?? 0) + 1,
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "sends the link directly after the event's insert and before the claim's, in the charge's one transaction",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const { outcome, log } = await observing(() =>
+        post(taskId, { masumiPayment: payment(unit) }),
+      );
+      expect(outcome).toMatchObject({ status: 201 });
+      const sent = statements(log, { asSent: true });
+      const { links } = await withoutChargeLinks(sent.transactions, "mainnet");
+      const { events } = await charges(taskId);
+      expect(links).toEqual([
+        {
+          taskEventId: events[0]?.id,
+          network: "mainnet",
+          transactionId: events[0]?.transactionId,
+        },
+      ]);
+      // No link outside a transaction.
+      expect(
+        sent.outsideTransactions.filter(({ sql }) => chargeLinkNetwork(sql)),
+      ).toEqual([]);
+      const charge = sent.transactions.filter((transaction) =>
+        transaction.some(({ sql }) => chargeLinkNetwork(sql)),
+      );
+      expect(charge).toHaveLength(1);
+      const [transaction] = charge;
+      if (!transaction) throw new Error("no charge transaction");
+      const inserts = await insertedInto(transaction);
+      const link = transaction.findIndex(({ sql }) => chargeLinkNetwork(sql));
+      expect({
+        first: transaction[0]?.sql,
+        isolation: transaction[1]?.sql,
+        last: transaction.at(-1)?.sql,
+        debit: inserts.indexOf("Transaction") < inserts.indexOf("taskEvent"),
+        event: inserts.indexOf("taskEvent"),
+        linkTable: inserts[link],
+        claimAfterLink: inserts.indexOf("task_payment_claim") > link,
+      }).toEqual({
+        first: "BEGIN",
+        isolation: "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+        last: "COMMIT",
+        debit: true,
+        event: link - 1,
+        linkTable: "task_event_charge",
+        claimAfterLink: true,
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it.each(["40001", "40P01"] as const)(
+    "retries a charge whose link insert PostgreSQL refuses with %s, and answers 409 when every attempt is refused",
+    async (sqlstate) => {
+      const payer = await owner(record);
+      const retried = await task(record, payer, coworker.id);
+      await refusingLinkInserts(2, sqlstate, async () => {
+        const answer = await post(retried, { credits: 1 });
+        expect(answer.status).toBe(201);
+        // The third attempt's rows only.
+        expect(await written(payer.id, retried)).toMatchObject({
+          events: 1,
+          links: {
+            mainnet: [{ transactionId: answer.body.data?.transactionId }],
+          },
+          money: { mainnet: { debits: 1, consumptions: 1 } },
+        });
+      });
+
+      const refused = await task(record, payer, coworker.id);
+      const before = await written(payer.id, refused);
+      await refusingLinkInserts(8, sqlstate, async () => {
+        const answer = await post(refused, { masumiPayment: payment(unit) });
+        expect([answer.status, answer.body.kind, answer.body.message]).toEqual([
+          409,
+          "concurrency_conflict",
+          "Task changed by a concurrent request. Please retry.",
+        ]);
+      });
+      expect(await written(payer.id, refused)).toEqual(before);
+      expect(before).toMatchObject({ events: 0, links: NO_LINKS, node: [] });
+    },
+    RETRIED_CASE_TIMEOUT,
+  );
+
+  it(
+    "leaves no debit, event, link, claim or node call when the statement after the link fails",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const before = await written(payer.id, taskId);
+      outside.failAfterLink = true;
+      const answer = await post(taskId, { masumiPayment: payment(unit) });
+      expect(outside.failAfterLink).toBe(false);
+      expect(answer.status).toBe(500);
+      expect(await written(payer.id, taskId)).toEqual(before);
+      expect(before).toMatchObject({
+        events: 0,
+        links: NO_LINKS,
+        money: { mainnet: { debits: 0, consumptions: 0, claims: 0 } },
+        node: [],
+      });
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "keeps the column's sum, the link's sum and the Task's History amount equal at every step",
+    async () => {
+      const payer = await owner(record);
+      const taskId = await task(record, payer, coworker.id);
+      const db = await client();
+      try {
+        const first = await post(taskId, { credits: 3 });
+        expect(first.status).toBe(201);
+        expect(await amounts(taskId)).toEqual(everyAmount(3));
+
+        const second = await post(taskId, { credits: 4 });
+        expect(second.status).toBe(201);
+        expect(await amounts(taskId)).toEqual(everyAmount(7));
+
+        // The first debit is deleted: its consumptions first, as a deletion does.
+        const debit = first.body.data?.transactionId;
+        await db.query(
+          `DELETE FROM "${names.DATABASE_SCHEMA_MAINNET}".credit_consumption WHERE "transactionId" = $1`,
+          [debit],
+        );
+        await db.query(
+          `DELETE FROM "${names.DATABASE_SCHEMA_MAINNET}"."Transaction" WHERE id = $1`,
+          [debit],
+        );
+        // The event's column is emptied by its key, which the split test
+        // layout does not have: there Core's deletion empties it itself.
+        if (onSplitLayout) {
+          await db.query(
+            `UPDATE "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" SET "transactionId" = NULL WHERE "transactionId" = $1`,
+            [debit],
+          );
+        }
+        expect(await amounts(taskId)).toEqual(everyAmount(4));
+
+        // The second event is deleted.
+        await db.query(
+          `DELETE FROM "${names.DATABASE_SCHEMA_SHARED}"."taskEvent" WHERE id = $1`,
+          [second.body.data?.id],
+        );
+        expect(await amounts(taskId)).toEqual(everyAmount(0));
+
+        // A charge that rolls back.
+        outside.failAfterLink = true;
+        expect((await post(taskId, { credits: 5 })).status).toBe(500);
+        expect(await amounts(taskId)).toEqual(everyAmount(0));
+        // The first event stays, with its tag and without a link.
+        expect(await charges(taskId)).toMatchObject({
+          events: [{ id: first.body.data?.id, network: "mainnet" }],
+          links: NO_LINKS,
+        });
+      } finally {
+        await db.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    "holds no trigger of its own on the link table",
+    async () => {
+      const db = await client();
+      try {
+        for (const network of LINK_NETWORKS) {
+          const { rows } = await db.query(
+            `SELECT tgname FROM pg_trigger WHERE tgrelid = $1::regclass AND NOT tgisinternal`,
+            [linkTable(network)],
+          );
+          expect(rows, network).toEqual([]);
+        }
+      } finally {
+        await db.end();
+      }
+    },
+    CASE_TIMEOUT,
+  );
+
+  describe.runIf(onSplitLayout)("on Preprod", () => {
+    it.each([
+      ["a credit charge", () => ({ credits: 2 }), "preprod", 0],
+      [
+        "a Cardano payment",
+        () => ({ masumiPayment: payment(unit, "Preprod") }),
+        undefined,
+        1,
+      ],
+    ] as const)(
+      "writes Preprod's link for %s and leaves Mainnet's table as it was",
+      async (_name, body, header, claims) => {
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const totals = await chargeLinkTotals();
+        const answer = await post(taskId, body(), header);
+        expect(answer.status).toBe(201);
+        const { events, links } = await charges(taskId);
+        expect(events).toMatchObject([
+          { network: "preprod", transactionId: expect.any(String) },
+        ]);
+        expect(links).toEqual({
+          mainnet: [],
+          preprod: [
+            {
+              taskEventId: events[0]?.id,
+              transactionId: events[0]?.transactionId,
+            },
+          ],
+        });
+        expect(await chargeLinkTotals()).toEqual({
+          mainnet: totals.mainnet,
+          preprod: (totals.preprod ?? 0) + 1,
+        });
+        // The link's debit is Preprod's price marker.
+        expect(
+          await networkDb("preprod").transaction.findMany({
+            where: { id: events[0]?.transactionId ?? "" },
+            select: { amount: true },
+          }),
+        ).toEqual([{ amount: -(claims ? RATE.preprod : credits(2)) }]);
+        expect(
+          await networkDb("preprod").taskPaymentClaim.count({
+            where: { transaction: { userId: payer.id } },
+          }),
+        ).toBe(claims);
+      },
+      CASE_TIMEOUT,
+    );
+  });
+
+  it("leaves every charge written since the file started with its link", async () => {
+    expect(await chargeLinkGate(started)).toEqual(EVERY_CHARGE_LINKED);
+    // The charges of earlier releases are as they were: unlinked.
+    expect(await chargeLinksOf(unlinked.eventIds)).toEqual(NO_LINKS);
+  });
+});
