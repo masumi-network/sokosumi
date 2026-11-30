@@ -1,0 +1,4326 @@
+{
+  "today's layout, NETWORK=Mainnet, Preprod off: an empty queue": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": []
+    },
+    "node": [],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Mainnet, Preprod off: one purchase": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000310", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\"), \"externalPurchaseId\" = $2, \"failureReason\" = $3, \"processingStartedAt\" = $4, \"processingToken\" = $5, \"updatedAt\" = $6 WHERE (\"public\".\"task_payment_claim\".\"id\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $9)",
+        "values": [
+          "PURCHASED",
+          "purchase-ababababababababababababababababababab11",
+          null,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000310",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab11",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab11",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PURCHASED",
+          "externalPurchaseId": "purchase-ababababababababababababababababababab11",
+          "failureReason": null,
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000110",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000110",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000210",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000110"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab11"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Mainnet, Preprod off: one refusal with its refund": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000320", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\"), \"failureReason\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "REFUNDED",
+          "node says permanent",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"transactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-0000000000c1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          "01970000-0000-7000-8000-0000000000a1",
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"public\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"public\".\"credit_bucket\".\"id\"",
+        "values": [
+          "<id 5>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          null,
+          "task-payment:01970000-0000-7000-8000-000000000320",
+          "REFUND",
+          "<id 4>",
+          "01970000-0000-7000-8000-0000000000a1",
+          null,
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (1=1 AND \"public\".\"Transaction\".\"id\" IN ($1)) OFFSET $2",
+        "values": [null, "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (1=1 AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IN ($1)) OFFSET $2",
+        "values": ["<id 4>", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"refundTransactionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"task_payment_claim\".\"id\" IN ($3) AND 1=1)",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE \"public\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000320",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab22",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab22",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "REFUNDED",
+          "externalPurchaseId": null,
+          "failureReason": "node says permanent",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000120",
+          "refundTransactionId": "<id 4>"
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000120",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "<id 5>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "expiresAt": null,
+          "activatesAt": null,
+          "referenceId": "task-payment:01970000-0000-7000-8000-000000000320",
+          "referenceType": "REFUND",
+          "referenceNote": null,
+          "sourceTransactionId": "<id 4>",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000220",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000120"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab22"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Mainnet, Preprod off: one uncertain answer": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000330", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"failureReason\" = $1, \"nextAttemptAt\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "node says transient; reconciliation: node says ambiguous",
+          "2026-11-30 12:00:30",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000330",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab33",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab33",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PENDING",
+          "externalPurchaseId": null,
+          "failureReason": "node says transient; reconciliation: node says ambiguous",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T12:00:30.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000130",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000130",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000230",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000130"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab33"
+      },
+      {
+        "network": "mainnet",
+        "call": "resolve",
+        "reference": "ababababababababababababababababababab33"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Preprod, Preprod off: an empty queue": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Preprod", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": []
+    },
+    "node": [],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Preprod, Preprod off: one purchase": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Preprod", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000310", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\"), \"externalPurchaseId\" = $2, \"failureReason\" = $3, \"processingStartedAt\" = $4, \"processingToken\" = $5, \"updatedAt\" = $6 WHERE (\"public\".\"task_payment_claim\".\"id\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $9)",
+        "values": [
+          "PURCHASED",
+          "purchase-ababababababababababababababababababab11",
+          null,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000310",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Preprod",
+          "blockchainIdentifier": "ababababababababababababababababababab11",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab11",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PURCHASED",
+          "externalPurchaseId": "purchase-ababababababababababababababababababab11",
+          "failureReason": null,
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000110",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000110",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000210",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000110"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab11"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Preprod, Preprod off: one refusal with its refund": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Preprod", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000320", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"public\".\"TaskPaymentClaimStatus\"), \"failureReason\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "REFUNDED",
+          "node says permanent",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"transactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\", \"public\".\"Transaction\".\"amount\", \"public\".\"Transaction\".\"userId\", \"public\".\"Transaction\".\"organizationId\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"credit_consumption\".\"id\", \"public\".\"credit_consumption\".\"amount\", \"public\".\"credit_consumption\".\"bucketId\", \"public\".\"credit_consumption\".\"transactionId\" FROM \"public\".\"credit_consumption\" WHERE \"public\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"credit_bucket\".\"id\", \"public\".\"credit_bucket\".\"projectId\" FROM \"public\".\"credit_bucket\" WHERE \"public\".\"credit_bucket\".\"id\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-0000000000c1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"public\".\"Transaction\".\"id\"",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          "01970000-0000-7000-8000-0000000000a1",
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"public\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"public\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"public\".\"credit_bucket\".\"id\"",
+        "values": [
+          "<id 5>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          null,
+          "task-payment:01970000-0000-7000-8000-000000000320",
+          "REFUND",
+          "<id 4>",
+          "01970000-0000-7000-8000-0000000000a1",
+          null,
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE \"public\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (\"public\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"Transaction\".\"id\" FROM \"public\".\"Transaction\" WHERE (1=1 AND \"public\".\"Transaction\".\"id\" IN ($1)) OFFSET $2",
+        "values": [null, "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE (1=1 AND \"public\".\"task_payment_claim\".\"refundTransactionId\" IN ($1)) OFFSET $2",
+        "values": ["<id 4>", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"refundTransactionId\" = $1, \"updatedAt\" = $2 WHERE (\"public\".\"task_payment_claim\".\"id\" IN ($3) AND 1=1)",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"createdAt\", \"public\".\"task_payment_claim\".\"updatedAt\", \"public\".\"task_payment_claim\".\"network\", \"public\".\"task_payment_claim\".\"blockchainIdentifier\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"status\"::text, \"public\".\"task_payment_claim\".\"externalPurchaseId\", \"public\".\"task_payment_claim\".\"failureReason\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"lastAttemptAt\", \"public\".\"task_payment_claim\".\"nextAttemptAt\", \"public\".\"task_payment_claim\".\"processingStartedAt\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\", \"public\".\"task_payment_claim\".\"taskEventId\", \"public\".\"task_payment_claim\".\"transactionId\", \"public\".\"task_payment_claim\".\"refundTransactionId\" FROM \"public\".\"task_payment_claim\" WHERE \"public\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000320",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Preprod",
+          "blockchainIdentifier": "ababababababababababababababababababab22",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab22",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "REFUNDED",
+          "externalPurchaseId": null,
+          "failureReason": "node says permanent",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000120",
+          "refundTransactionId": "<id 4>"
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000120",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "<id 5>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "expiresAt": null,
+          "activatesAt": null,
+          "referenceId": "task-payment:01970000-0000-7000-8000-000000000320",
+          "referenceType": "REFUND",
+          "referenceNote": null,
+          "sourceTransactionId": "<id 4>",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000220",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000120"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab22"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "today's layout, NETWORK=Preprod, Preprod off: one uncertain answer": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\" FROM \"public\".\"Lock\" WHERE (\"public\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"public\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"public\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"public\".\"Lock\".\"id\", \"public\".\"Lock\".\"createdAt\", \"public\".\"Lock\".\"updatedAt\", \"public\".\"Lock\".\"key\", \"public\".\"Lock\".\"isLocked\", \"public\".\"Lock\".\"lockedAt\", \"public\".\"Lock\".\"lockedBy\" FROM \"public\".\"Lock\" WHERE \"public\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND (\"public\".\"Lock\".\"isLocked\" = $6 OR (\"public\".\"Lock\".\"isLocked\" = $7 AND \"public\".\"Lock\".\"lockedAt\" IS NULL) OR (\"public\".\"Lock\".\"isLocked\" = $8 AND \"public\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Preprod", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"network\" = $1 AND \"public\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"public\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"public\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"public\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"network\" = $7 AND \"public\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"public\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"public\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"public\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "Preprod",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"public\".\"task_payment_claim\".\"id\", \"public\".\"task_payment_claim\".\"attemptCount\", \"public\".\"task_payment_claim\".\"purchasePayload\", \"public\".\"task_payment_claim\".\"processingToken\", \"public\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"public\".\"task_payment_claim\" WHERE (\"public\".\"task_payment_claim\".\"id\" = $1 AND \"public\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000330", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"task_payment_claim\" SET \"failureReason\" = $1, \"nextAttemptAt\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"public\".\"task_payment_claim\".\"id\" = $6 AND \"public\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"public\".\"TaskPaymentClaimStatus\") AND \"public\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "node says transient; reconciliation: node says ambiguous",
+          "2026-11-30 12:00:30",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"public\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"public\".\"Lock\".\"key\" = $5 AND \"public\".\"Lock\".\"isLocked\" = $6 AND \"public\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000330",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Preprod",
+          "blockchainIdentifier": "ababababababababababababababababababab33",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab33",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PENDING",
+          "externalPurchaseId": null,
+          "failureReason": "node says transient; reconciliation: node says ambiguous",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T12:00:30.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000130",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000130",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000230",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000130"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab33"
+      },
+      {
+        "network": "mainnet",
+        "call": "resolve",
+        "reference": "ababababababababababababababababababab33"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod off: an empty queue": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": []
+    },
+    "node": [],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod off: one purchase": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000310", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\"), \"externalPurchaseId\" = $2, \"failureReason\" = $3, \"processingStartedAt\" = $4, \"processingToken\" = $5, \"updatedAt\" = $6 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $9)",
+        "values": [
+          "PURCHASED",
+          "purchase-ababababababababababababababababababab11",
+          null,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000310",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab11",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab11",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PURCHASED",
+          "externalPurchaseId": "purchase-ababababababababababababababababababab11",
+          "failureReason": null,
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000110",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000110",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000210",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000110"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab11"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod off: one refusal with its refund": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000320", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\"), \"failureReason\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "REFUNDED",
+          "node says permanent",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"transactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-0000000000c1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          "01970000-0000-7000-8000-0000000000a1",
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+        "values": [
+          "<id 5>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          null,
+          "task-payment:01970000-0000-7000-8000-000000000320",
+          "REFUND",
+          "<id 4>",
+          "01970000-0000-7000-8000-0000000000a1",
+          null,
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE (\"mainnet\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE (1=1 AND \"mainnet\".\"Transaction\".\"id\" IN ($1)) OFFSET $2",
+        "values": [null, "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (1=1 AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IN ($1)) OFFSET $2",
+        "values": ["<id 4>", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"refundTransactionId\" = $1, \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" IN ($3) AND 1=1)",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000320",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab22",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab22",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "REFUNDED",
+          "externalPurchaseId": null,
+          "failureReason": "node says permanent",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000120",
+          "refundTransactionId": "<id 4>"
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000120",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "<id 5>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "expiresAt": null,
+          "activatesAt": null,
+          "referenceId": "task-payment:01970000-0000-7000-8000-000000000320",
+          "referenceType": "REFUND",
+          "referenceNote": null,
+          "sourceTransactionId": "<id 4>",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000220",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000120"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab22"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod off: one uncertain answer": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000330", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"failureReason\" = $1, \"nextAttemptAt\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "node says transient; reconciliation: node says ambiguous",
+          "2026-11-30 12:00:30",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000330",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab33",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab33",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PENDING",
+          "externalPurchaseId": null,
+          "failureReason": "node says transient; reconciliation: node says ambiguous",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T12:00:30.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000130",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000130",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000230",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000130"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab33"
+      },
+      {
+        "network": "mainnet",
+        "call": "resolve",
+        "reference": "ababababababababababababababababababab33"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod on: an empty queue": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": []
+    },
+    "node": [],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod on: one purchase": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000310", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\"), \"externalPurchaseId\" = $2, \"failureReason\" = $3, \"processingStartedAt\" = $4, \"processingToken\" = $5, \"updatedAt\" = $6 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $9)",
+        "values": [
+          "PURCHASED",
+          "purchase-ababababababababababababababababababab11",
+          null,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000310",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000310",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab11",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab11",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PURCHASED",
+          "externalPurchaseId": "purchase-ababababababababababababababababababab11",
+          "failureReason": null,
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000110",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000110",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000210",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000110"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab11"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod on: one refusal with its refund": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000320", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"status\" = CAST($1::text AS \"mainnet\".\"TaskPaymentClaimStatus\"), \"failureReason\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "REFUNDED",
+          "node says permanent",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"transactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\", \"mainnet\".\"Transaction\".\"amount\", \"mainnet\".\"Transaction\".\"userId\", \"mainnet\".\"Transaction\".\"organizationId\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_consumption\".\"id\", \"mainnet\".\"credit_consumption\".\"amount\", \"mainnet\".\"credit_consumption\".\"bucketId\", \"mainnet\".\"credit_consumption\".\"transactionId\" FROM \"mainnet\".\"credit_consumption\" WHERE \"mainnet\".\"credit_consumption\".\"transactionId\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-000000000120", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"credit_bucket\".\"id\", \"mainnet\".\"credit_bucket\".\"projectId\" FROM \"mainnet\".\"credit_bucket\" WHERE \"mainnet\".\"credit_bucket\".\"id\" IN ($1) OFFSET $2",
+        "values": ["01970000-0000-7000-8000-0000000000c1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"mainnet\".\"Transaction\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"userId\",\"organizationId\") VALUES ($1,$2,$3,$4,$5,$6) RETURNING \"mainnet\".\"Transaction\".\"id\"",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          "01970000-0000-7000-8000-0000000000a1",
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "INSERT INTO \"mainnet\".\"credit_bucket\" (\"id\",\"createdAt\",\"updatedAt\",\"amount\",\"expiresAt\",\"referenceId\",\"referenceType\",\"sourceTransactionId\",\"userId\",\"organizationId\",\"projectId\") VALUES ($1,$2,$3,$4,$5,$6,CAST($7::text AS \"mainnet\".\"CreditBucketReferenceType\"),$8,$9,$10,$11) RETURNING \"mainnet\".\"credit_bucket\".\"id\"",
+        "values": [
+          "<id 5>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "1000000",
+          null,
+          "task-payment:01970000-0000-7000-8000-000000000320",
+          "REFUND",
+          "<id 4>",
+          "01970000-0000-7000-8000-0000000000a1",
+          null,
+          null
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE \"mainnet\".\"Transaction\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE (\"mainnet\".\"Transaction\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["<id 4>", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"Transaction\".\"id\" FROM \"mainnet\".\"Transaction\" WHERE (1=1 AND \"mainnet\".\"Transaction\".\"id\" IN ($1)) OFFSET $2",
+        "values": [null, "0"],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE (1=1 AND \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" IN ($1)) OFFSET $2",
+        "values": ["<id 4>", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"refundTransactionId\" = $1, \"updatedAt\" = $2 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" IN ($3) AND 1=1)",
+        "values": [
+          "<id 4>",
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000320"
+        ],
+        "transaction": 1
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"createdAt\", \"mainnet\".\"task_payment_claim\".\"updatedAt\", \"mainnet\".\"task_payment_claim\".\"network\", \"mainnet\".\"task_payment_claim\".\"blockchainIdentifier\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"status\"::text, \"mainnet\".\"task_payment_claim\".\"externalPurchaseId\", \"mainnet\".\"task_payment_claim\".\"failureReason\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"lastAttemptAt\", \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\", \"mainnet\".\"task_payment_claim\".\"processingStartedAt\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\", \"mainnet\".\"task_payment_claim\".\"taskEventId\", \"mainnet\".\"task_payment_claim\".\"transactionId\", \"mainnet\".\"task_payment_claim\".\"refundTransactionId\" FROM \"mainnet\".\"task_payment_claim\" WHERE \"mainnet\".\"task_payment_claim\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["01970000-0000-7000-8000-000000000320", "1", "0"],
+        "transaction": 1
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 1
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000320",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab22",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab22",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "REFUNDED",
+          "externalPurchaseId": null,
+          "failureReason": "node says permanent",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T11:59:00.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000120",
+          "refundTransactionId": "<id 4>"
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000120",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "<id 4>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "<id 5>",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "expiresAt": null,
+          "activatesAt": null,
+          "referenceId": "task-payment:01970000-0000-7000-8000-000000000320",
+          "referenceType": "REFUND",
+          "referenceNote": null,
+          "sourceTransactionId": "<id 4>",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000220",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000120"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab22"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  },
+  "split layout, NETWORK=Mainnet, Preprod on: one uncertain answer": {
+    "outcome": [
+      200,
+      {
+        "message": "Syncing started"
+      }
+    ],
+    "sql": [
+      {
+        "text": "BEGIN",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\" FROM \"shared\".\"Lock\" WHERE (\"shared\".\"Lock\".\"key\" = $1 AND 1=1) OFFSET $2",
+        "values": ["task-payment-claims-sync", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "INSERT INTO \"shared\".\"Lock\" (\"id\",\"createdAt\",\"updatedAt\",\"key\",\"isLocked\") VALUES ($1,$2,$3,$4,$5) RETURNING \"shared\".\"Lock\".\"id\"",
+        "values": [
+          "<id 1>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT \"shared\".\"Lock\".\"id\", \"shared\".\"Lock\".\"createdAt\", \"shared\".\"Lock\".\"updatedAt\", \"shared\".\"Lock\".\"key\", \"shared\".\"Lock\".\"isLocked\", \"shared\".\"Lock\".\"lockedAt\", \"shared\".\"Lock\".\"lockedBy\" FROM \"shared\".\"Lock\" WHERE \"shared\".\"Lock\".\"id\" = $1 LIMIT $2 OFFSET $3",
+        "values": ["<id 1>", "1", "0"],
+        "transaction": 0
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND (\"shared\".\"Lock\".\"isLocked\" = $6 OR (\"shared\".\"Lock\".\"isLocked\" = $7 AND \"shared\".\"Lock\".\"lockedAt\" IS NULL) OR (\"shared\".\"Lock\".\"isLocked\" = $8 AND \"shared\".\"Lock\".\"lockedAt\" < $9)))",
+        "values": [
+          true,
+          "test-instance-id:<id 2>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          false,
+          true,
+          true,
+          "2026-11-30 11:45:00"
+        ],
+        "transaction": 0
+      },
+      {
+        "text": "COMMIT",
+        "values": [],
+        "transaction": 0
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NOT NULL) OFFSET $3) AS \"sub\"",
+        "values": ["Mainnet", "PENDING", "0"],
+        "transaction": null
+      },
+      {
+        "text": "SELECT COUNT(*) AS \"_count$_all\" FROM (SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) OFFSET $5) AS \"sub\"",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"network\" = $1 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($2::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $3 AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $4)) ORDER BY \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" ASC, \"mainnet\".\"task_payment_claim\".\"id\" ASC LIMIT $5 OFFSET $6",
+        "values": [
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00",
+          "10",
+          "0"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"processingToken\" = $1, \"processingStartedAt\" = $2, \"lastAttemptAt\" = $3, \"attemptCount\" = (\"mainnet\".\"task_payment_claim\".\"attemptCount\" + $4), \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"network\" = $7 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($8::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"nextAttemptAt\" <= $9 AND \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" IS NULL AND (\"mainnet\".\"task_payment_claim\".\"processingStartedAt\" IS NULL OR \"mainnet\".\"task_payment_claim\".\"processingStartedAt\" < $10))",
+        "values": [
+          "<id 3>",
+          "2026-11-30 12:00:00",
+          "2026-11-30 12:00:00",
+          1,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "Mainnet",
+          "PENDING",
+          "2026-11-30 12:00:00",
+          "2026-11-30 11:58:00"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "SELECT \"mainnet\".\"task_payment_claim\".\"id\", \"mainnet\".\"task_payment_claim\".\"attemptCount\", \"mainnet\".\"task_payment_claim\".\"purchasePayload\", \"mainnet\".\"task_payment_claim\".\"processingToken\", \"mainnet\".\"task_payment_claim\".\"reviewRequiredAt\" FROM \"mainnet\".\"task_payment_claim\" WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $1 AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $2) LIMIT $3 OFFSET $4",
+        "values": ["01970000-0000-7000-8000-000000000330", "<id 3>", "1", "0"],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"mainnet\".\"task_payment_claim\" SET \"failureReason\" = $1, \"nextAttemptAt\" = $2, \"processingStartedAt\" = $3, \"processingToken\" = $4, \"updatedAt\" = $5 WHERE (\"mainnet\".\"task_payment_claim\".\"id\" = $6 AND \"mainnet\".\"task_payment_claim\".\"status\" = CAST($7::text AS \"mainnet\".\"TaskPaymentClaimStatus\") AND \"mainnet\".\"task_payment_claim\".\"processingToken\" = $8)",
+        "values": [
+          "node says transient; reconciliation: node says ambiguous",
+          "2026-11-30 12:00:30",
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "01970000-0000-7000-8000-000000000330",
+          "PENDING",
+          "<id 3>"
+        ],
+        "transaction": null
+      },
+      {
+        "text": "UPDATE \"shared\".\"Lock\" SET \"isLocked\" = $1, \"lockedBy\" = $2, \"lockedAt\" = $3, \"updatedAt\" = $4 WHERE (\"shared\".\"Lock\".\"key\" = $5 AND \"shared\".\"Lock\".\"isLocked\" = $6 AND \"shared\".\"Lock\".\"lockedBy\" = $7)",
+        "values": [
+          false,
+          null,
+          null,
+          "2026-11-30 12:00:00",
+          "task-payment-claims-sync",
+          true,
+          "test-instance-id:<id 2>"
+        ],
+        "transaction": null
+      }
+    ],
+    "locks": [
+      {
+        "id": "<id 1>",
+        "createdAt": "2026-11-30T12:00:00.000Z",
+        "updatedAt": "2026-11-30T12:00:00.000Z",
+        "key": "task-payment-claims-sync",
+        "isLocked": false,
+        "lockedAt": null,
+        "lockedBy": null
+      }
+    ],
+    "rows": {
+      "claims": [
+        {
+          "id": "01970000-0000-7000-8000-000000000330",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "network": "Mainnet",
+          "blockchainIdentifier": "ababababababababababababababababababab33",
+          "purchasePayload": {
+            "Amounts": [
+              {
+                "unit": "lovelace",
+                "amount": "1"
+              }
+            ],
+            "inputHash": "input-hash-fixture",
+            "payByTime": "1775737949000",
+            "sellerVkey": "seller-fixture",
+            "unlockTime": "1775763149000",
+            "agentIdentifier": "agent-fixture",
+            "submitResultTime": "1775681853000",
+            "blockchainIdentifier": "ababababababababababababababababababab33",
+            "identifierFromPurchaser": "aabbccddeeff00112233",
+            "externalDisputeUnlockTime": "1775784749000"
+          },
+          "status": "PENDING",
+          "externalPurchaseId": null,
+          "failureReason": "node says transient; reconciliation: node says ambiguous",
+          "attemptCount": 1,
+          "lastAttemptAt": "2026-11-30T12:00:00.000Z",
+          "nextAttemptAt": "2026-11-30T12:00:30.000Z",
+          "processingStartedAt": null,
+          "processingToken": null,
+          "reviewRequiredAt": null,
+          "taskEventId": null,
+          "transactionId": "01970000-0000-7000-8000-000000000130",
+          "refundTransactionId": null
+        }
+      ],
+      "transactions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000130",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "-1000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        },
+        {
+          "id": "01970000-0000-7000-8000-0000000000b1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null
+        }
+      ],
+      "buckets": [
+        {
+          "id": "01970000-0000-7000-8000-0000000000c1",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "updatedAt": "2026-11-30T12:00:00.000Z",
+          "amount": "10000000n",
+          "expiresAt": "2026-12-10T12:00:00.000Z",
+          "activatesAt": null,
+          "referenceId": null,
+          "referenceType": null,
+          "referenceNote": null,
+          "sourceTransactionId": "01970000-0000-7000-8000-0000000000b1",
+          "userId": "01970000-0000-7000-8000-0000000000a1",
+          "organizationId": null,
+          "projectId": null
+        }
+      ],
+      "consumptions": [
+        {
+          "id": "01970000-0000-7000-8000-000000000230",
+          "createdAt": "2026-11-30T12:00:00.000Z",
+          "amount": "1000000n",
+          "bucketId": "01970000-0000-7000-8000-0000000000c1",
+          "transactionId": "01970000-0000-7000-8000-000000000130"
+        }
+      ]
+    },
+    "node": [
+      {
+        "network": "mainnet",
+        "call": "create",
+        "reference": "ababababababababababababababababababab33"
+      },
+      {
+        "network": "mainnet",
+        "call": "resolve",
+        "reference": "ababababababababababababababababababab33"
+      }
+    ],
+    "monitor": [
+      [
+        {
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "in_progress"
+        },
+        {
+          "schedule": {
+            "type": "crontab",
+            "value": "* * * * *"
+          },
+          "checkinMargin": 10,
+          "timezone": "UTC",
+          "failureIssueThreshold": 3,
+          "recoveryThreshold": 1,
+          "maxRuntime": 16
+        }
+      ],
+      [
+        {
+          "checkInId": "test-check-in",
+          "monitorSlug": "task-payment-claims-sync",
+          "status": "ok",
+          "duration": 0
+        }
+      ]
+    ],
+    "sentry": []
+  }
+}
