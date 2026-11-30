@@ -2939,7 +2939,9 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               "flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1",
               // While the tags are folded the name truncates instead of the
               // line wrapping, so the message keeps its height when they land.
-              hasSignals && "@max-3xl:not-has-[[data-expanded]]:flex-nowrap",
+              // A floor keeps some of the name beside a long first tag.
+              hasSignals &&
+                "@max-3xl:not-has-[[data-expanded]]:flex-nowrap [&>:first-child]:min-w-12",
             )}
           >
             <ChatMessageSenderName

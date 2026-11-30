@@ -267,7 +267,7 @@ export function MessageSignalBar({
           ? // Its 24px chips overhang the 20px name line instead of growing it.
             "animate-in fade-in -my-0.5 self-center duration-300 motion-reduce:animate-none"
           : "mt-1",
-        nameLine && !expanded ? "shrink-0" : "flex-wrap",
+        nameLine && !expanded ? "min-w-0" : "flex-wrap",
       )}
     >
       {chips.map((chip, index) => (
@@ -289,7 +289,7 @@ export function MessageSignalBar({
       {folds ? (
         <button
           type="button"
-          className="bg-muted text-muted-foreground h-6 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
+          className="bg-muted text-muted-foreground h-6 shrink-0 rounded-md px-1.5 text-xs font-medium tabular-nums @3xl:hidden"
           onClick={() => setExpanded(true)}
         >
           +{foldedCount}
@@ -390,7 +390,7 @@ function SignalChip({
   const t = useTranslations("App.Channels.Signals");
   const Icon = CHIP_ICONS[chip];
   const chipClass = cn(
-    "group/chip inline-flex h-6 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
+    "group/chip inline-flex h-6 min-w-0 items-center gap-1 rounded-md ps-1.5 text-xs font-medium",
     chipTone(chip),
     fold,
   );
@@ -406,7 +406,7 @@ function SignalChip({
         onClick={(event) => onOpen(event.currentTarget)}
       >
         <Icon className="size-3 shrink-0" aria-hidden />
-        <span>{label}</span>
+        <span className="min-w-0 truncate">{label}</span>
       </button>
     );
   }
@@ -417,13 +417,13 @@ function SignalChip({
       className={cn(chipClass, "pe-0.5")}
     >
       <Icon className="size-3 shrink-0" aria-hidden />
-      <span>{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
       <button
         type="button"
         disabled={disabled}
         aria-label={t("removeTag", { tag: label })}
         title={t("removeTag", { tag: label })}
-        className="hit-area hover:bg-background grid size-4 place-items-center rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100"
+        className="hit-area hover:bg-background grid size-4 shrink-0 place-items-center rounded-sm opacity-60 hover:opacity-100 focus-visible:opacity-100"
         onClick={onRemove}
       >
         <X className="size-3" aria-hidden />
@@ -581,7 +581,7 @@ function TagEditor({
           type="button"
           aria-label={t("editTags")}
           title={t("editTags")}
-          className="text-muted-foreground hover:text-foreground grid size-6 place-items-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+          className="text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
           data-testid="message-signal-edit"
         >
           <Tags className="size-3.5" aria-hidden />
