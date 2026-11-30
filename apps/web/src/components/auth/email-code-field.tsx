@@ -141,8 +141,9 @@ interface EmailCodeFieldProps {
   inputRef?: Ref<HTMLInputElement>;
   /**
    * Centers the field's lines on the auth pages, under the address chip: a
-   * line saying the code went to that address sits above the label, and a quiet "Didn't get it?" line with "Send a new code"
-   * sits under the field instead of beside the label.
+   * line saying the code went to that address sits above the label, and a
+   * quiet "Didn't get it?" line with "Send a new code" sits under the field
+   * instead of beside the label.
    */
   centered?: boolean;
 }
