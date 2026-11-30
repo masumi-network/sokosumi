@@ -4765,11 +4765,11 @@ describe.runIf(enabled)(
             );
             expect(job.transaction).toMatchObject({
               id: `${RENAME_RICH_JOB}-charge`,
-              amount: -50_000_000_000n,
+              amount: -9_007_199_254_740_993n,
             });
             expect(job.refundedTransaction).toMatchObject({
               id: `${RENAME_RICH_JOB}-refund`,
-              amount: 50_000_000_000n,
+              amount: 9_007_199_254_740_993n,
             });
           }
         }
@@ -4853,8 +4853,9 @@ async function seedRenameBytesJob(world: World, target: RenameTarget) {
     },
   });
   for (const [suffix, amount] of [
-    ["charge", -50_000_000_000n],
-    ["refund", 50_000_000_000n],
+    // Odd and past 2^53: a JavaScript number cannot hold them.
+    ["charge", -9_007_199_254_740_993n],
+    ["refund", 9_007_199_254_740_993n],
   ] as const) {
     await networkDb.transaction.create({
       data: {
@@ -5334,7 +5335,21 @@ async function runRenameSchedule(
         record.wait = await singleLockWaiter(observer, table);
         await hold();
         await side.query(`DELETE FROM ${table} WHERE "id" = $1`, [jobId]);
-        await side.query("COMMIT");
+        // A lock on a detail table the rename would read: it ends without
+        // waiting for it.
+        const linkLocker = new Client({ connectionString: world.database.url });
+        await linkLocker.connect();
+        try {
+          await linkLocker.query("BEGIN");
+          await linkLocker.query(
+            `LOCK TABLE ${table.replace('"Job"', '"link"')} IN ACCESS EXCLUSIVE MODE`,
+          );
+          await side.query("COMMIT");
+          record.whileLinkLocked = await waitsOrSettles(observer, renaming);
+        } finally {
+          await linkLocker.query("ROLLBACK").catch(() => {});
+          await linkLocker.end();
+        }
         ({ renamed, ...record.settled } = await settleWaitingRename(
           renaming,
           renamerCommit,
@@ -5465,6 +5480,9 @@ async function runRenameSchedule(
         );
         const [pool] = pools.slice(-1);
         if (!pool) throw new Error("No pool");
+        // The real clock: the rename's `updatedAt` is later than an edit that
+        // commits while it waits for a connection.
+        vi.useRealTimers();
         const taken = await Promise.all(
           Array.from({ length: pool.options.max ?? 10 }, () => pool.connect()),
         );
@@ -5493,6 +5511,12 @@ async function runRenameSchedule(
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         record.poolWaiting = pool.waitingCount;
+        const editedAt = new Date();
+        await side.query(
+          `UPDATE ${table} SET "name" = $1, "updatedAt" = $2::timestamptz AT TIME ZONE 'UTC' WHERE "id" = $3`,
+          ["Edited while waiting", editedAt.toISOString(), jobId],
+        );
+        record.editedAt = editedAt.toISOString();
         await hold();
         record.poolWaitingAtRelease = pool.waitingCount;
         for (const client of taken) client.release();
@@ -5515,14 +5539,14 @@ async function runRenameSchedule(
     });
     renameRaceTrace[`${target.network}:${schedule}:${holdMs}`] = record;
 
-    // One transaction on one backend: BEGIN, the UPDATE, the reads, COMMIT
-    // (origin/main's update rolls back when the Job is gone).
+    // One transaction on one backend: BEGIN, the UPDATE, the reads, COMMIT.
+    // Prisma's update rolls back when the Job is gone, before any read.
     const vanished = schedule === "jobDeletedWhileWaiting";
-    const end = vanished && !onSplitLayout ? "ROLLBACK" : "COMMIT";
+    const end = vanished ? "ROLLBACK" : "COMMIT";
     expect(transaction?.pid, "rename's backend").toEqual(expect.any(Number));
     expect(transaction?.statements, "rename's transaction").toEqual(
       onSplitLayout
-        ? ["BEGIN", "UPDATE", "WITH", end]
+        ? ["BEGIN", "UPDATE", ...(vanished ? [] : ["WITH"]), end]
         : [
             "BEGIN",
             "UPDATE",
@@ -5548,7 +5572,7 @@ async function runRenameSchedule(
           : "RowExclusiveLock",
       );
       expect(settled, "rename's own transaction").toEqual(
-        vanished && !onSplitLayout
+        vanished
           ? { sentCommit: false, stateAtCommit: undefined }
           : { sentCommit: true, stateAtCommit: "idle in transaction" },
       );
@@ -5561,6 +5585,11 @@ async function runRenameSchedule(
         body: JSON.stringify({ data: newName }),
       });
       expect(stored).toMatchObject({ name: newName });
+      const renamedAt = new Date(`${String(stored?.updatedAt)}Z`);
+      expect(
+        renamedAt.getTime(),
+        `rename's updatedAt ${renamedAt.toISOString()} after the edit's ${record.editedAt}`,
+      ).toBeGreaterThan(new Date(String(record.editedAt)).getTime());
       return;
     }
     if (schedule === "otherRenameFirst") {
@@ -5594,6 +5623,9 @@ async function runRenameSchedule(
     }
 
     if (schedule === "jobDeletedWhileWaiting") {
+      expect(record.whileLinkLocked, "answered with link locked").toEqual({
+        settled: expect.anything(),
+      });
       expect(renamed.status, renamed.body).toBe(500);
       expect(JSON.parse(renamed.body)).toEqual({
         error: "InternalServerError",

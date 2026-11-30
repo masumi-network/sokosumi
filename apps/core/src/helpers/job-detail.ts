@@ -17,7 +17,6 @@ import {
   workCreatorInclude,
   workspaceRelationInclude,
 } from "@sokosumi/database";
-import { PrismaRaw } from "@sokosumi/database/client";
 import { sharedTable } from "@sokosumi/database/sql-tables";
 
 import { internalServerError } from "@/helpers/error";
@@ -291,29 +290,25 @@ export const CORE_REQUEST_LIMIT_MS = 300_000;
 /**
  * Renames a Job on the split layout and reads its full details, as
  * `prisma.job.update({ include: jobInclude })` returns them on today's layout:
- * one batch transaction of two statements on one connection, the UPDATE and
- * then the detail read keyed by the Job's id. The UPDATE waits for the Job's
- * row like that update does; the read runs after it, in a snapshot of its own
- * that sees what the writer it waited for committed, while the rename still
- * holds the row. So a writer that commits after the rename cannot change the
- * response. Prisma arms a deadline on every batch (5 s by default; that
- * update has none); Core's request limit keeps it from firing first. A Job
- * gone by the time the row is free throws Prisma's P2025, as the update does.
+ * one batch transaction of two statements on one connection, Prisma's own
+ * update of the Job and then the detail read keyed by the Job's id. The update
+ * waits for the Job's row, sets `updatedAt` once it runs (after any wait for a
+ * connection) and throws Prisma's P2025 for a Job gone by then, which rolls
+ * the batch back before the read, as that update does. The read runs after it,
+ * in a snapshot of its own that sees what the writer it waited for committed,
+ * while the rename still holds the row. So a writer that commits after the
+ * rename cannot change the response. Prisma arms a deadline on every batch
+ * (5 s by default; that update has none); Core's request limit keeps it from
+ * firing first.
  */
 export async function renameJobReturningDetailsOnSplit(
   scope: NetworkScope,
   id: string,
   name: string | null,
 ) {
-  const updatedAt = new Date();
-  const [renamed, [row]] = await scope.netBatch(
+  const [, [row]] = await scope.netBatch(
     (db) => [
-      db.$queryRaw<{ id: string }[]>`
-        UPDATE ${scope.networkTable("Job")}
-        SET "name" = ${name}, "updatedAt" = ${updatedAt}
-        WHERE "id" = ${id}
-        RETURNING "id"
-      `,
+      db.job.update({ where: { id }, data: { name }, select: { id: true } }),
       db.$queryRaw<(Job & { detail: RenamedJobRelations })[]>`
     WITH updated AS (
       SELECT * FROM ${scope.networkTable("Job")} WHERE "id" = ${id}
@@ -362,6 +357,8 @@ export async function renameJobReturningDetailsOnSplit(
               WHERE link_row."eventId" = event_row."id"
             ), '[]'::jsonb)
           )
+          -- The order of jobWithEvents, and none for blobs and links, as
+          -- Prisma reads them: events with equal createdAt have no order in either.
           ORDER BY event_row."createdAt" DESC
         )
         FROM ${scope.networkTable("jobEvent")} AS event_row
@@ -422,15 +419,8 @@ export async function renameJobReturningDetailsOnSplit(
     undefined,
     { maxWait: CORE_REQUEST_LIMIT_MS, timeout: CORE_REQUEST_LIMIT_MS },
   );
-  if (renamed.length === 0 || !row) {
-    throw new PrismaRaw.PrismaClientKnownRequestError(
-      "An operation failed because it depends on one or more records that were required but not found. No record was found for an update.",
-      {
-        code: "P2025",
-        clientVersion: PrismaRaw.prismaVersion.client,
-        meta: { modelName: "Job", operation: "an update" },
-      },
-    );
+  if (!row) {
+    throw internalServerError(`Job ${id} was renamed but not read`);
   }
 
   const { detail, ...job } = row;
