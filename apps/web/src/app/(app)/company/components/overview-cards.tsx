@@ -1,0 +1,209 @@
+"use client";
+import type { Company } from "@sokosumi/core-client";
+import {
+  ArrowUpRight,
+  Building2,
+  CalendarOff,
+  Landmark,
+  LockKeyhole,
+  Users,
+} from "lucide-react";
+import Link from "next/link";
+import { useFormatter, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
+import { cn } from "@/lib/utils";
+import {
+  awayOn,
+  personNameOf,
+  profileCompleteness,
+  upcomingLeave,
+} from "../company-view";
+
+function OverviewCard({
+  icon: Icon,
+  title,
+  lead,
+  href,
+  linkLabel,
+  children,
+}: {
+  icon: typeof Users;
+  title: string;
+  /** The one fact the card is for, large. */
+  lead: string;
+  href: string;
+  linkLabel: string;
+  children?: ReactNode;
+}) {
+  return (
+    <Card className="flex flex-col">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <Icon aria-hidden className="text-muted-foreground size-4" />
+          {title}
+        </CardTitle>
+        <CardDescription className="text-foreground text-2xl font-semibold tracking-tight tabular-nums">
+          {lead}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col justify-between gap-3 text-sm">
+        <div className="text-muted-foreground grid gap-1">{children}</div>
+        <Button asChild variant="outline" size="sm" className="self-start">
+          <Link href={href}>
+            {linkLabel}
+            <ArrowUpRight aria-hidden className="size-4" />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The overview's cards: one fact each, and the way into its page. */
+export function OverviewCards({
+  company,
+  viewerUserId,
+}: {
+  company: Company;
+  viewerUserId: string;
+}) {
+  const t = useTranslations("App.Company.overview");
+  const format = useFormatter();
+  const today = new Date().toISOString().slice(0, 10);
+  const away = awayOn(company, today);
+  const next = upcomingLeave(company.leave, today).slice(0, 3);
+  const me = company.people.find((person) => person.userId === viewerUserId);
+  const round =
+    company.rounds.find((candidate) => candidate.status === "OPEN") ??
+    company.rounds[0] ??
+    null;
+  const { profile } = company.profile;
+  const completeness = profileCompleteness(profile);
+  const usd = (value: number) =>
+    format.number(value, {
+      style: "currency",
+      currency: "USD",
+      maximumFractionDigits: 0,
+    });
+  const date = (value: string) =>
+    format.dateTime(new Date(`${value}T00:00:00`), { dateStyle: "medium" });
+
+  return (
+    <div
+      className={cn(
+        HOLDER_CLASS,
+        "grid gap-2 p-2 md:grid-cols-2 xl:grid-cols-3",
+      )}
+    >
+      <OverviewCard
+        icon={Users}
+        title={t("team")}
+        lead={t("people", { count: company.people.length })}
+        href="/company/team"
+        linkLabel={t("openTeam")}
+      >
+        <span>
+          {away.length === 0
+            ? t("nobodyAway")
+            : t("awayToday", { names: away.map((p) => p.name).join(", ") })}
+        </span>
+      </OverviewCard>
+
+      <OverviewCard
+        icon={CalendarOff}
+        title={t("holidays")}
+        lead={
+          me?.remainingDays !== null && me?.remainingDays !== undefined
+            ? t("daysLeft", { count: me.remainingDays })
+            : t("leaveRecords", { count: company.leave.length })
+        }
+        href="/company/holidays"
+        linkLabel={t("openHolidays")}
+      >
+        {next.length === 0 ? (
+          <span>{t("nothingPlanned")}</span>
+        ) : (
+          next.map((row) => (
+            <span key={row.id} className="truncate">
+              {personNameOf(company.people, row.personId)} · {date(row.from)}
+              {row.from !== row.to ? ` – ${date(row.to)}` : ""}
+            </span>
+          ))
+        )}
+      </OverviewCard>
+
+      {company.access.manage ? (
+        <>
+          <OverviewCard
+            icon={Landmark}
+            title={t("fundraising")}
+            lead={round ? round.name : t("noRound")}
+            href="/company/fundraising"
+            linkLabel={t("openFundraising")}
+          >
+            {round ? (
+              <span>
+                {t(`status.${round.status}`)}
+                {round.targetUsd !== null
+                  ? ` · ${t("target", { amount: usd(round.targetUsd) })}`
+                  : ""}
+              </span>
+            ) : null}
+            <span>
+              {company.committedUsd === null
+                ? t("committedNotTracked")
+                : t("committed", { amount: usd(company.committedUsd) })}
+            </span>
+            <span>{t("documents", { count: company.documents.length })}</span>
+          </OverviewCard>
+
+          <OverviewCard
+            icon={LockKeyhole}
+            title={t("dataRooms")}
+            lead={t("rooms", { count: company.rooms.length })}
+            href="/company/data-rooms"
+            linkLabel={t("openDataRooms")}
+          >
+            {company.rooms.slice(0, 3).map((room) => (
+              <Link
+                key={room.id}
+                href={`/company/data-rooms/${encodeURIComponent(room.id)}`}
+                className="truncate underline-offset-4 hover:underline"
+              >
+                {room.title}
+              </Link>
+            ))}
+            {company.rooms.length === 0 ? <span>{t("noRooms")}</span> : null}
+          </OverviewCard>
+
+          <OverviewCard
+            icon={Building2}
+            title={t("profile")}
+            lead={profile?.legal.legalName ?? t("noProfile")}
+            href="/company/profile"
+            linkLabel={t("openProfile")}
+          >
+            <span>
+              {t("completeness", {
+                filled: completeness.filled,
+                total: completeness.total,
+              })}
+            </span>
+            {company.profile.source === "room" ? (
+              <span>{t("draftFromRoom")}</span>
+            ) : null}
+          </OverviewCard>
+        </>
+      ) : null}
+    </div>
+  );
+}

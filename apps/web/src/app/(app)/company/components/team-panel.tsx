@@ -1,6 +1,6 @@
 "use client";
 import type { Company } from "@sokosumi/core-client";
-import { Plus, Users } from "lucide-react";
+import { ChevronRight, Plus, Users } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, useRef, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
@@ -15,132 +15,121 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+  HOLDER_ITEM_HOVER_CLASS,
+} from "@/components/ui/holder-surface";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { personNameOf } from "../company-view";
 import { useCompanyWrite } from "../use-company";
+import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 import { PersonSheet } from "./person-sheet";
 
-const CELL = "px-3 py-2";
-
-/** One row per person; the row opens their details beside the table. */
+/** One row per person; the row opens their details beside the list. */
 export function TeamPanel({ company }: { company: Company }) {
   const t = useTranslations("App.Company.team");
+  const tc = useTranslations("App.Company");
   const format = useFormatter();
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const open = company.people.find((person) => person.id === openId) ?? null;
-
-  if (company.people.length === 0)
-    return (
-      <>
-        <EmptyState
-          icon={Users}
-          title={t("emptyTitle")}
-          description={company.access.manage ? t("empty") : t("emptyMember")}
-          action={
-            company.access.manage ? (
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <Plus aria-hidden className="size-4" />
-                {t("addPerson")}
-              </Button>
-            ) : undefined
-          }
-        />
-        {adding ? <AddPersonDialog onClose={() => setAdding(false)} /> : null}
-      </>
-    );
+  const manager = (id: string | null) => {
+    const name = personNameOf(company.people, id);
+    return name ? t("reportsTo", { name }) : null;
+  };
+  const initials = (name: string) =>
+    name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? "")
+      .join("");
 
   return (
-    <div className="grid gap-4">
-      {company.access.manage ? (
-        <div className="flex">
+    <CompanyPage
+      title={tc("tabs.team")}
+      description={t("people", { count: company.people.length })}
+      actions={
+        company.access.manage ? (
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus aria-hidden className="size-4" />
             {t("addPerson")}
           </Button>
-        </div>
-      ) : null}
-      <div className="border-border-tertiary overflow-x-auto rounded-xl border">
-        <Table className="min-w-[800px]">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className={CELL}>{t("columns.name")}</TableHead>
-              <TableHead className={CELL}>{t("columns.role")}</TableHead>
-              <TableHead className={CELL}>{t("columns.start")}</TableHead>
-              <TableHead className={CELL}>{t("columns.type")}</TableHead>
-              <TableHead className={CELL}>{t("columns.location")}</TableHead>
-              <TableHead className={CELL}>{t("columns.manager")}</TableHead>
-              <TableHead className={cn(CELL, "text-right")}>
-                {t("columns.holidays")}
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        ) : undefined
+      }
+    >
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        {company.people.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title={t("emptyTitle")}
+            description={company.access.manage ? t("empty") : t("emptyMember")}
+          />
+        ) : (
+          <ul className="flex flex-col gap-2">
             {company.people.map((person) => (
-              <TableRow
-                key={person.id}
-                className={cn(
-                  "cursor-pointer",
-                  openId === person.id && "bg-quinary",
-                )}
-                onClick={(event) => {
-                  opener.current = event.currentTarget.querySelector("button");
-                  setOpenId(person.id);
-                }}
-              >
-                <TableCell className={CELL}>
-                  {/* The row's click is mouse-only; this button is the keyboard's way in. */}
-                  <button
-                    type="button"
-                    className="focus-visible:ring-ring min-w-0 rounded-sm text-start font-medium outline-hidden focus-visible:ring-2"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      opener.current = event.currentTarget;
-                      setOpenId(person.id);
-                    }}
-                  >
-                    {person.name}
-                  </button>
-                </TableCell>
-                <TableCell className={CELL}>{person.roleTitle}</TableCell>
-                <TableCell className={cn(CELL, "tabular-nums")}>
-                  {person.startDate
-                    ? format.dateTime(
-                        new Date(`${person.startDate}T00:00:00`),
-                        {
-                          dateStyle: "medium",
-                        },
-                      )
-                    : null}
-                </TableCell>
-                <TableCell className={CELL}>{person.employmentType}</TableCell>
-                <TableCell className={CELL}>{person.location}</TableCell>
-                <TableCell className={CELL}>
-                  {personNameOf(company.people, person.managerId)}
-                </TableCell>
-                <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                  {person.remainingDays === null ? (
-                    <span className="text-muted-foreground">
-                      {t("noAllowance")}
-                    </span>
-                  ) : (
-                    t("daysLeft", { count: person.remainingDays })
+              <li key={person.id}>
+                <button
+                  type="button"
+                  className={cn(
+                    HOLDER_ITEM_CLASS,
+                    HOLDER_ITEM_HOVER_CLASS,
+                    "focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-2",
+                    openId === person.id && "bg-accent",
                   )}
-                </TableCell>
-              </TableRow>
+                  onClick={(event) => {
+                    opener.current = event.currentTarget;
+                    setOpenId(person.id);
+                  }}
+                >
+                  <span
+                    aria-hidden
+                    className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-medium"
+                  >
+                    {initials(person.name)}
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-medium">
+                      {person.name}
+                    </span>
+                    <span className="text-muted-foreground truncate text-xs">
+                      {[
+                        person.roleTitle,
+                        person.location,
+                        manager(person.managerId),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || t("noDetailsYet")}
+                    </span>
+                  </span>
+                  <span className="text-muted-foreground hidden shrink-0 flex-col items-end text-xs tabular-nums sm:flex">
+                    {person.startDate ? (
+                      <span>
+                        {t("since", {
+                          date: format.dateTime(
+                            new Date(`${person.startDate}T00:00:00`),
+                            { dateStyle: "medium" },
+                          ),
+                        })}
+                      </span>
+                    ) : null}
+                    <span>
+                      {person.remainingDays === null
+                        ? t("noAllowance")
+                        : t("daysLeftShort", { count: person.remainingDays })}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    aria-hidden
+                    className="text-muted-foreground size-4 shrink-0"
+                  />
+                </button>
+              </li>
             ))}
-          </TableBody>
-        </Table>
+          </ul>
+        )}
       </div>
       {adding ? <AddPersonDialog onClose={() => setAdding(false)} /> : null}
       <PersonSheet
@@ -149,7 +138,7 @@ export function TeamPanel({ company }: { company: Company }) {
         onClose={() => setOpenId(null)}
         onCloseAutoFocus={() => opener.current?.focus()}
       />
-    </div>
+    </CompanyPage>
   );
 }
 

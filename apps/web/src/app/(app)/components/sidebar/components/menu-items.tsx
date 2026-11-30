@@ -77,9 +77,12 @@ function ScopedMenuItems({
     Icon,
     feature,
     prefetchContent,
+    exact,
   }: SidebarDestination) {
     const label = t(labelKey);
-    const isActive = isPathActive(navPathname, href);
+    const isActive = exact
+      ? navPathname === href
+      : isPathActive(navPathname, href);
 
     return (
       <SidebarMenuItem key={key}>

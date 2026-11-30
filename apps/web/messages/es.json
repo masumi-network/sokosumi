@@ -6140,13 +6140,19 @@
           "competitors": "Competidores",
           "newsletter": "Boletín",
           "contacts": "Contactos",
-          "company": "Empresa",
           "groups": {
             "work": "Trabajo",
             "records": "Registros",
+            "company": "Empresa",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Resumen",
+          "companyDataRooms": "Salas de datos",
+          "companyTeam": "Equipo",
+          "companyHolidays": "Ausencias",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Perfil"
         },
         "ChatLists": {
           "title": "Chats recientes",
@@ -13429,7 +13435,8 @@
         },
         "legalNameRequired": "Indica primero el nombre legal de la empresa.",
         "save": "Guardar perfil",
-        "saved": "Perfil guardado"
+        "saved": "Perfil guardado",
+        "basicsHint": "Cómo se presenta la empresa."
       },
       "team": {
         "emptyTitle": "Todavía no hay nadie en el equipo",
@@ -13493,7 +13500,12 @@
           "title": "Añadir una persona",
           "description": "Nombre y puesto ahora; el resto puede esperar.",
           "nameRequired": "Hace falta un nombre."
-        }
+        },
+        "people": "{count, plural, one {# persona} other {# personas}} en el equipo",
+        "reportsTo": "reporta a {name}",
+        "noDetailsYet": "Todavía sin puesto ni ubicación",
+        "since": "Desde {date}",
+        "daysLeftShort": "{count, plural, one {# día} other {# días}} restantes"
       },
       "holidays": {
         "emptyTitle": "Todavía no hay ausencias",
@@ -13528,7 +13540,9 @@
         "dialog": {
           "title": "Registrar ausencia",
           "description": "Primer y último día, inclusive. Los fines de semana no cuentan."
-        }
+        },
+        "intro": "Vacaciones, bajas y otras ausencias. Cada una aparece en el Calendario. Los fines de semana no cuentan.",
+        "days": "{count, plural, one {# día} other {# días}}"
       },
       "fundraising": {
         "roundsTitle": "Rondas",
@@ -13592,7 +13606,61 @@
         "removeDocumentTitle": "¿Quitar {title}?",
         "removeDocumentBody": "Una copia compartida con una sala de datos se quita también.",
         "removeRoundTitle": "¿Quitar la ronda {name}?",
-        "removeRoundBody": "Los inversores del tablero de Fundraising se quedan."
+        "removeRoundBody": "Los inversores del tablero de Fundraising se quedan.",
+        "intro": "La ronda que estás levantando y los documentos que piden los inversores.",
+        "committedLine": "{amount} comprometidos en el tablero de Fundraising",
+        "closes": "cierra {date}",
+        "targetLine": "Objetivo {amount}",
+        "preMoneyLine": "Pre-money {amount}",
+        "documentsHint": "Comparte un archivo con una sala de datos y una copia aparecerá en la carpeta Documents de esa sala."
+      },
+      "ownerOnlyTitle": "Para el propietario y los administradores",
+      "ownerOnly": "Esta página la llevan el propietario y los administradores de tu organización. Tu fila y tus ausencias están en Equipo y Ausencias.",
+      "overview": {
+        "title": "Resumen",
+        "team": "Equipo",
+        "people": "{count, plural, one {# persona} other {# personas}}",
+        "nobodyAway": "Nadie ausente hoy",
+        "awayToday": "Ausentes hoy: {names}",
+        "openTeam": "Abrir equipo",
+        "holidays": "Ausencias",
+        "daysLeft": "{count, plural, one {# día restante} other {# días restantes}}",
+        "leaveRecords": "{count, plural, one {# registro} other {# registros}}",
+        "nothingPlanned": "Nada planeado",
+        "openHolidays": "Abrir ausencias",
+        "fundraising": "Fundraising",
+        "noRound": "Todavía no hay ronda",
+        "status": {
+          "PLANNED": "Planeada",
+          "OPEN": "Abierta",
+          "CLOSED": "Cerrada"
+        },
+        "target": "objetivo {amount}",
+        "committed": "{amount} comprometidos en el tablero",
+        "committedNotTracked": "El importe comprometido no se registra aquí",
+        "documents": "{count, plural, one {# documento} other {# documentos}}",
+        "openFundraising": "Abrir fundraising",
+        "dataRooms": "Salas de datos",
+        "rooms": "{count, plural, one {# sala} other {# salas}}",
+        "noRooms": "Todavía no hay sala",
+        "openDataRooms": "Abrir salas de datos",
+        "profile": "Perfil",
+        "noProfile": "Sin configurar",
+        "completeness": "{filled} de {total} datos rellenados",
+        "draftFromRoom": "Tomado de tu sala de datos, aún sin guardar",
+        "openProfile": "Abrir perfil"
+      },
+      "dataRooms": {
+        "title": "Salas de datos",
+        "description": "Carpetas de Archivos que solo pueden abrir las personas que dejas entrar. Todo lo que abren queda registrado.",
+        "make": "Nueva sala de datos",
+        "emptyTitle": "Todavía no hay sala de datos",
+        "empty": "Elige una carpeta en Archivos y conviértela en sala, o crea una aquí a partir de una carpeta que ya tengas.",
+        "openFiles": "Abrir Archivos",
+        "private": "Privada",
+        "folder": "Carpeta",
+        "pickFolder": "Elige una carpeta",
+        "folderHint": "La carpeta y todo lo que contiene pasan a ser la sala. Crea primero la carpeta en Archivos."
       }
     },
     "Seo": {

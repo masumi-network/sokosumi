@@ -266,7 +266,7 @@ describe("MenuItems groups", () => {
     searchRef.current = "";
   });
 
-  it("files each destination under its Work, Records or Marketing heading", () => {
+  it("files each destination under its Work, Records, Company or Marketing heading", () => {
     const { unmount } = renderMenu(true, false);
 
     expect(destinationsUnder("groups.work")).toEqual([
@@ -278,12 +278,19 @@ describe("MenuItems groups", () => {
     unmount();
     pathnameRef.current = "/drive";
     const records = renderMenu(true, false);
-    expect(destinationsUnder("groups.records")).toEqual([
-      "company",
-      "contacts",
-      "drive",
-    ]);
+    expect(destinationsUnder("groups.records")).toEqual(["contacts", "drive"]);
     records.unmount();
+    pathnameRef.current = "/company/team";
+    const company = renderMenu(true, false);
+    expect(destinationsUnder("groups.company")).toEqual([
+      "companyOverview",
+      "companyDataRooms",
+      "companyTeam",
+      "companyHolidays",
+      "companyFundraising",
+      "companyProfile",
+    ]);
+    company.unmount();
     pathnameRef.current = "/seo/audit";
     renderMenu(true, false);
     expect(destinationsUnder("groups.marketing")).toEqual([

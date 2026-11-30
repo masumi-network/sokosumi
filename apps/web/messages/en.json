@@ -6140,13 +6140,19 @@
           "competitors": "Competitors",
           "newsletter": "Newsletter",
           "contacts": "Contacts",
-          "company": "Company",
           "groups": {
             "work": "Work",
             "records": "Records",
+            "company": "Company",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Overview",
+          "companyDataRooms": "Data rooms",
+          "companyTeam": "Team",
+          "companyHolidays": "Holidays",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Profile"
         },
         "ChatLists": {
           "title": "Recent chats",
@@ -13429,7 +13435,8 @@
         },
         "legalNameRequired": "Give the company its legal name first.",
         "save": "Save profile",
-        "saved": "Profile saved"
+        "saved": "Profile saved",
+        "basicsHint": "How the company presents itself."
       },
       "team": {
         "emptyTitle": "Nobody on the team yet",
@@ -13493,7 +13500,12 @@
           "title": "Add a person",
           "description": "Name and role now; the rest can wait.",
           "nameRequired": "A name is needed."
-        }
+        },
+        "people": "{count, plural, one {# person} other {# people}} on the team",
+        "reportsTo": "reports to {name}",
+        "noDetailsYet": "No role or location yet",
+        "since": "Since {date}",
+        "daysLeftShort": "{count, plural, one {# day} other {# days}} left"
       },
       "holidays": {
         "emptyTitle": "No days away yet",
@@ -13528,7 +13540,9 @@
         "dialog": {
           "title": "Record days away",
           "description": "First and last day, inclusive. Weekends do not count."
-        }
+        },
+        "intro": "Holidays, sick days and other time away. Each shows in the Calendar. Weekends do not count.",
+        "days": "{count, plural, one {# day} other {# days}}"
       },
       "fundraising": {
         "roundsTitle": "Rounds",
@@ -13592,7 +13606,61 @@
         "removeDocumentTitle": "Remove {title}?",
         "removeDocumentBody": "A copy shared to a data room is taken out too.",
         "removeRoundTitle": "Remove the round {name}?",
-        "removeRoundBody": "The investors on the Fundraising board stay."
+        "removeRoundBody": "The investors on the Fundraising board stay.",
+        "intro": "The round you are raising and the documents investors ask for.",
+        "committedLine": "{amount} committed on the Fundraising board",
+        "closes": "closes {date}",
+        "targetLine": "Target {amount}",
+        "preMoneyLine": "Pre-money {amount}",
+        "documentsHint": "Share a file to a data room and a copy lands in that room's Documents folder."
+      },
+      "ownerOnlyTitle": "For the owner and admins",
+      "ownerOnly": "Your organization's owner and admins keep this page. Your own row and holidays are under Team and Holidays.",
+      "overview": {
+        "title": "Overview",
+        "team": "Team",
+        "people": "{count, plural, one {# person} other {# people}}",
+        "nobodyAway": "Nobody away today",
+        "awayToday": "Away today: {names}",
+        "openTeam": "Open team",
+        "holidays": "Holidays",
+        "daysLeft": "{count, plural, one {# day left} other {# days left}}",
+        "leaveRecords": "{count, plural, one {# record} other {# records}}",
+        "nothingPlanned": "Nothing planned",
+        "openHolidays": "Open holidays",
+        "fundraising": "Fundraising",
+        "noRound": "No round yet",
+        "status": {
+          "PLANNED": "Planned",
+          "OPEN": "Open",
+          "CLOSED": "Closed"
+        },
+        "target": "target {amount}",
+        "committed": "{amount} committed on the board",
+        "committedNotTracked": "Committed amount not tracked here",
+        "documents": "{count, plural, one {# document} other {# documents}}",
+        "openFundraising": "Open fundraising",
+        "dataRooms": "Data rooms",
+        "rooms": "{count, plural, one {# room} other {# rooms}}",
+        "noRooms": "No room yet",
+        "openDataRooms": "Open data rooms",
+        "profile": "Profile",
+        "noProfile": "Not set up yet",
+        "completeness": "{filled} of {total} facts filled in",
+        "draftFromRoom": "Drafted from your data room, not saved yet",
+        "openProfile": "Open profile"
+      },
+      "dataRooms": {
+        "title": "Data rooms",
+        "description": "Folders in Files that only the people you let in can open. Everything they open is logged.",
+        "make": "New data room",
+        "emptyTitle": "No data room yet",
+        "empty": "Pick a folder in Files and turn it into a room, or make one here from a folder you already have.",
+        "openFiles": "Open Files",
+        "private": "Private",
+        "folder": "Folder",
+        "pickFolder": "Pick a folder",
+        "folderHint": "The folder and everything in it become the room. Make the folder in Files first."
       }
     },
     "Seo": {

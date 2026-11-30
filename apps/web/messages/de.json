@@ -6140,13 +6140,19 @@
           "competitors": "Wettbewerber",
           "newsletter": "Newsletter",
           "contacts": "Kontakte",
-          "company": "Unternehmen",
           "groups": {
             "work": "Arbeit",
             "records": "Unterlagen",
+            "company": "Unternehmen",
             "marketing": "Marketing"
           },
-          "seo": "SEO"
+          "seo": "SEO",
+          "companyOverview": "Übersicht",
+          "companyDataRooms": "Datenräume",
+          "companyTeam": "Team",
+          "companyHolidays": "Abwesenheiten",
+          "companyFundraising": "Fundraising",
+          "companyProfile": "Profil"
         },
         "ChatLists": {
           "title": "Letzte Chats",
@@ -13429,7 +13435,8 @@
         },
         "legalNameRequired": "Gib zuerst den rechtlichen Namen des Unternehmens an.",
         "save": "Profil speichern",
-        "saved": "Profil gespeichert"
+        "saved": "Profil gespeichert",
+        "basicsHint": "Wie sich das Unternehmen vorstellt."
       },
       "team": {
         "emptyTitle": "Noch niemand im Team",
@@ -13493,7 +13500,12 @@
           "title": "Person hinzufügen",
           "description": "Jetzt Name und Rolle, der Rest kann warten.",
           "nameRequired": "Ein Name ist nötig."
-        }
+        },
+        "people": "{count, plural, one {# Person} other {# Personen}} im Team",
+        "reportsTo": "berichtet an {name}",
+        "noDetailsYet": "Noch keine Rolle oder kein Ort",
+        "since": "Seit {date}",
+        "daysLeftShort": "{count, plural, one {# Tag} other {# Tage}} übrig"
       },
       "holidays": {
         "emptyTitle": "Noch keine Abwesenheiten",
@@ -13528,7 +13540,9 @@
         "dialog": {
           "title": "Abwesenheit erfassen",
           "description": "Erster und letzter Tag, einschließlich. Wochenenden zählen nicht."
-        }
+        },
+        "intro": "Urlaub, Krankheitstage und andere Abwesenheiten. Jede erscheint im Kalender. Wochenenden zählen nicht.",
+        "days": "{count, plural, one {# Tag} other {# Tage}}"
       },
       "fundraising": {
         "roundsTitle": "Runden",
@@ -13592,7 +13606,61 @@
         "removeDocumentTitle": "{title} entfernen?",
         "removeDocumentBody": "Eine in einen Datenraum geteilte Kopie wird ebenfalls entfernt.",
         "removeRoundTitle": "Die Runde {name} entfernen?",
-        "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben."
+        "removeRoundBody": "Die Investoren auf dem Fundraising-Board bleiben.",
+        "intro": "Die Runde, die du aufnimmst, und die Dokumente, nach denen Investoren fragen.",
+        "committedLine": "{amount} auf dem Fundraising-Board zugesagt",
+        "closes": "Abschluss {date}",
+        "targetLine": "Ziel {amount}",
+        "preMoneyLine": "Pre-Money {amount}",
+        "documentsHint": "Teile eine Datei in einen Datenraum, und eine Kopie landet im Ordner Documents dieses Raums."
+      },
+      "ownerOnlyTitle": "Für Inhaber und Admins",
+      "ownerOnly": "Diese Seite führen Inhaber und Admins deiner Organisation. Deine eigene Zeile und Abwesenheiten findest du unter Team und Abwesenheiten.",
+      "overview": {
+        "title": "Übersicht",
+        "team": "Team",
+        "people": "{count, plural, one {# Person} other {# Personen}}",
+        "nobodyAway": "Heute niemand abwesend",
+        "awayToday": "Heute abwesend: {names}",
+        "openTeam": "Team öffnen",
+        "holidays": "Abwesenheiten",
+        "daysLeft": "{count, plural, one {# Tag übrig} other {# Tage übrig}}",
+        "leaveRecords": "{count, plural, one {# Eintrag} other {# Einträge}}",
+        "nothingPlanned": "Nichts geplant",
+        "openHolidays": "Abwesenheiten öffnen",
+        "fundraising": "Fundraising",
+        "noRound": "Noch keine Runde",
+        "status": {
+          "PLANNED": "Geplant",
+          "OPEN": "Offen",
+          "CLOSED": "Abgeschlossen"
+        },
+        "target": "Ziel {amount}",
+        "committed": "{amount} auf dem Board zugesagt",
+        "committedNotTracked": "Zugesagter Betrag wird hier nicht erfasst",
+        "documents": "{count, plural, one {# Dokument} other {# Dokumente}}",
+        "openFundraising": "Fundraising öffnen",
+        "dataRooms": "Datenräume",
+        "rooms": "{count, plural, one {# Raum} other {# Räume}}",
+        "noRooms": "Noch kein Raum",
+        "openDataRooms": "Datenräume öffnen",
+        "profile": "Profil",
+        "noProfile": "Noch nicht eingerichtet",
+        "completeness": "{filled} von {total} Angaben ausgefüllt",
+        "draftFromRoom": "Aus deinem Datenraum übernommen, noch nicht gespeichert",
+        "openProfile": "Profil öffnen"
+      },
+      "dataRooms": {
+        "title": "Datenräume",
+        "description": "Ordner in Dateien, die nur die von dir eingelassenen Personen öffnen können. Alles, was sie öffnen, wird protokolliert.",
+        "make": "Neuer Datenraum",
+        "emptyTitle": "Noch kein Datenraum",
+        "empty": "Wähle in Dateien einen Ordner und mache ihn zum Raum, oder lege hier einen aus einem vorhandenen Ordner an.",
+        "openFiles": "Dateien öffnen",
+        "private": "Privat",
+        "folder": "Ordner",
+        "pickFolder": "Ordner wählen",
+        "folderHint": "Der Ordner und alles darin werden zum Raum. Lege den Ordner zuerst in Dateien an."
       }
     },
     "Seo": {

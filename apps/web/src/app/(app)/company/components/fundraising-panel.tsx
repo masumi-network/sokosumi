@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   FileText,
   Landmark,
+  Link2,
   Pencil,
   Plus,
   Trash2,
@@ -29,6 +30,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -38,19 +43,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { uploadDriveFile } from "@/lib/utils/drive-file-upload.client";
 import { parseWholeNumber } from "../company-view";
 import { useCompanyOrganization, useCompanyWrite } from "../use-company";
+import { CompanyPage } from "./company-page";
 import { ConfirmRemove } from "./confirm-remove";
 import { Field } from "./field";
 
@@ -62,7 +60,7 @@ const KINDS: CompanyDocumentKind[] = [
   "OTHER",
 ];
 const NO_ROOM = "none";
-const CELL = "px-3 py-2";
+const ROW = "flex min-h-14 items-center gap-3 px-3 py-2";
 
 function usd(format: ReturnType<typeof useFormatter>, value: number | null) {
   return value === null
@@ -74,9 +72,32 @@ function usd(format: ReturnType<typeof useFormatter>, value: number | null) {
       });
 }
 
+function PanelHeading({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail?: string;
+  action: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {detail ? (
+          <p className="text-muted-foreground text-xs">{detail}</p>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}
+
 /** The round and its documents. The pipeline itself is the Fundraising board. */
 export function FundraisingPanel({ company }: { company: Company }) {
   const t = useTranslations("App.Company.fundraising");
+  const tc = useTranslations("App.Company");
   const format = useFormatter();
   const { run, busy } = useCompanyWrite();
   const [roundDialog, setRoundDialog] = useState<
@@ -93,230 +114,214 @@ export function FundraisingPanel({ company }: { company: Company }) {
       : null;
   const roomTitle = (id: string | null) =>
     company.rooms.find((room) => room.id === id)?.title ?? null;
+  const committed =
+    company.committedUsd === null
+      ? undefined
+      : t("committedLine", { amount: usd(format, company.committedUsd) ?? "" });
 
   return (
-    <div className="grid gap-6">
-      <section className="grid gap-3">
-        <header className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">{t("roundsTitle")}</h2>
-            <p className="text-muted-foreground text-sm">
-              {t("committed")}:{" "}
-              <span className="text-foreground font-medium tabular-nums">
-                {company.committedUsd === null
-                  ? t("committedNotTracked")
-                  : usd(format, company.committedUsd)}
-              </span>
-              {company.committedUsd !== null ? ` · ${t("committedHint")}` : ""}
-            </p>
-          </div>
-          {company.fundraisingEnabled ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href="/fundraising">
-                {t("openBoard")}
-                <ArrowUpRight aria-hidden className="size-4" />
-              </Link>
-            </Button>
-          ) : null}
-          <Button size="sm" onClick={() => setRoundDialog({ kind: "add" })}>
-            <Plus aria-hidden className="size-4" />
-            {t("addRound")}
+    <CompanyPage
+      title={tc("tabs.fundraising")}
+      description={committed ?? t("intro")}
+      actions={
+        company.fundraisingEnabled ? (
+          <Button asChild size="sm" variant="outline">
+            <Link href="/fundraising">
+              {t("openBoard")}
+              <ArrowUpRight aria-hidden className="size-4" />
+            </Link>
           </Button>
-        </header>
+        ) : undefined
+      }
+    >
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        <PanelHeading
+          title={t("roundsTitle")}
+          detail={committed ? t("committedHint") : undefined}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setRoundDialog({ kind: "add" })}
+            >
+              <Plus aria-hidden className="size-4" />
+              {t("addRound")}
+            </Button>
+          }
+        />
         {company.rounds.length === 0 ? (
           <EmptyState
             icon={Landmark}
             title={t("emptyRoundsTitle")}
             description={t("emptyRounds")}
+            className="py-8"
           />
         ) : (
-          <div className="border-border-tertiary overflow-x-auto rounded-xl border">
-            <Table className="min-w-[720px]">
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className={CELL}>{t("columns.round")}</TableHead>
-                  <TableHead className={cn(CELL, "text-right")}>
-                    {t("columns.target")}
-                  </TableHead>
-                  <TableHead className={cn(CELL, "text-right")}>
-                    {t("columns.preMoney")}
-                  </TableHead>
-                  <TableHead className={CELL}>
-                    {t("columns.instrument")}
-                  </TableHead>
-                  <TableHead className={CELL}>{t("columns.status")}</TableHead>
-                  <TableHead className={CELL}>
-                    {t("columns.closeDate")}
-                  </TableHead>
-                  <TableHead className={cn(CELL, "w-24")} />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {company.rounds.map((round) => (
-                  <TableRow key={round.id}>
-                    <TableCell className={cn(CELL, "font-medium")}>
-                      {round.name}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                      {usd(format, round.targetUsd)}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                      {usd(format, round.preMoneyUsd)}
-                    </TableCell>
-                    <TableCell className={CELL}>{round.instrument}</TableCell>
-                    <TableCell className={CELL}>
-                      {t(`statuses.${round.status}`)}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "tabular-nums")}>
-                      {date(round.closeDate)}
-                    </TableCell>
-                    <TableCell
-                      className={cn(CELL, "text-right whitespace-nowrap")}
-                    >
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t("editRound")}
-                        onClick={() => setRoundDialog({ kind: "edit", round })}
-                      >
-                        <Pencil aria-hidden className="size-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t("removeRoundTitle", { name: round.name })}
-                        onClick={() => setRemoveRound(round)}
-                      >
-                        <Trash2 aria-hidden className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <ul className="flex flex-col gap-2">
+            {company.rounds.map((round) => (
+              <li key={round.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium">
+                    {round.name}
+                  </span>
+                  <span className="text-muted-foreground truncate text-xs">
+                    {[
+                      t(`statuses.${round.status}`),
+                      round.instrument,
+                      round.closeDate
+                        ? t("closes", { date: date(round.closeDate) ?? "" })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
+                  {round.targetUsd !== null ? (
+                    <span>
+                      {t("targetLine", {
+                        amount: usd(format, round.targetUsd) ?? "",
+                      })}
+                    </span>
+                  ) : null}
+                  {round.preMoneyUsd !== null ? (
+                    <span className="text-muted-foreground">
+                      {t("preMoneyLine", {
+                        amount: usd(format, round.preMoneyUsd) ?? "",
+                      })}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex shrink-0">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("editRound")}
+                    onClick={() => setRoundDialog({ kind: "edit", round })}
+                  >
+                    <Pencil aria-hidden className="size-4" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={t("removeRoundTitle", { name: round.name })}
+                    onClick={() => setRemoveRound(round)}
+                  >
+                    <Trash2 aria-hidden className="size-4" />
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
+      </div>
 
-      <section className="grid gap-3">
-        <header className="flex flex-wrap items-end gap-3">
-          <h2 className="min-w-0 flex-1 text-base font-semibold">
-            {t("documentsTitle")}
-          </h2>
-          <Button size="sm" onClick={() => setAddingDocument(true)}>
-            <Plus aria-hidden className="size-4" />
-            {t("addDocument")}
-          </Button>
-        </header>
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        <PanelHeading
+          title={t("documentsTitle")}
+          detail={t("documentsHint")}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setAddingDocument(true)}
+            >
+              <Plus aria-hidden className="size-4" />
+              {t("addDocument")}
+            </Button>
+          }
+        />
         {company.documents.length === 0 ? (
           <EmptyState
             icon={FileText}
             title={t("emptyDocumentsTitle")}
             description={t("emptyDocuments")}
+            className="py-8"
           />
         ) : (
-          <div className="border-border-tertiary overflow-x-auto rounded-xl border">
-            <Table className="min-w-[720px]">
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className={CELL}>
-                    {t("documentColumns.title")}
-                  </TableHead>
-                  <TableHead className={CELL}>
-                    {t("documentColumns.kind")}
-                  </TableHead>
-                  <TableHead className={CELL}>
-                    {t("documentColumns.file")}
-                  </TableHead>
-                  <TableHead className={cn(CELL, "w-56")}>
-                    {t("documentColumns.room")}
-                  </TableHead>
-                  <TableHead className={cn(CELL, "w-12")} />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {company.documents.map((document) => (
-                  <TableRow key={document.id}>
-                    <TableCell className={cn(CELL, "font-medium")}>
-                      {document.title}
-                    </TableCell>
-                    <TableCell className={CELL}>
-                      {t(`kinds.${document.kind}`)}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "max-w-64 truncate")}>
-                      {document.fileId ? (
-                        <Link
-                          href={`/drive/files/${encodeURIComponent(document.fileId)}`}
-                          className="underline-offset-4 hover:underline"
-                        >
-                          {document.fileName ?? document.fileId}
-                        </Link>
-                      ) : document.url ? (
-                        <a
-                          href={document.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="underline-offset-4 hover:underline"
-                        >
-                          {document.url}
-                        </a>
-                      ) : null}
-                    </TableCell>
-                    <TableCell className={CELL}>
-                      {document.fileId ? (
-                        <Select
-                          value={document.dataRoomId ?? NO_ROOM}
-                          disabled={busy}
-                          onValueChange={(value) =>
-                            void run(() =>
-                              companyService.updateDocument(document.id, {
-                                dataRoomId: value === NO_ROOM ? null : value,
-                              }),
-                            )
-                          }
-                        >
-                          <SelectTrigger
-                            aria-label={t("documentFields.dataRoomId")}
-                            size="sm"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={NO_ROOM}>
-                              {t("notShared")}
-                            </SelectItem>
-                            {company.rooms.map((room) => (
-                              <SelectItem key={room.id} value={room.id}>
-                                {room.title}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span className="text-muted-foreground text-sm">
-                          {roomTitle(document.dataRoomId) ?? t("notShared")}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className={cn(CELL, "text-right")}>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={t("removeDocumentTitle", {
-                          title: document.title,
-                        })}
-                        onClick={() => setRemoveDocument(document)}
+          <ul className="flex flex-col gap-2">
+            {company.documents.map((document) => (
+              <li key={document.id} className={cn(HOLDER_ITEM_CLASS, ROW)}>
+                <span className="bg-quinary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-md">
+                  {document.fileId ? (
+                    <FileText aria-hidden className="size-4" />
+                  ) : (
+                    <Link2 aria-hidden className="size-4" />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium">
+                    {document.title}
+                  </span>
+                  <span className="text-muted-foreground truncate text-xs">
+                    {t(`kinds.${document.kind}`)} ·{" "}
+                    {document.fileId ? (
+                      <Link
+                        href={`/drive/files/${encodeURIComponent(document.fileId)}`}
+                        className="underline-offset-4 hover:underline"
                       >
-                        <Trash2 aria-hidden className="size-4" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                        {document.fileName ?? document.fileId}
+                      </Link>
+                    ) : document.url ? (
+                      <a
+                        href={document.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline-offset-4 hover:underline"
+                      >
+                        {document.url}
+                      </a>
+                    ) : null}
+                  </span>
+                </span>
+                {document.fileId ? (
+                  <Select
+                    value={document.dataRoomId ?? NO_ROOM}
+                    disabled={busy}
+                    onValueChange={(value) =>
+                      void run(() =>
+                        companyService.updateDocument(document.id, {
+                          dataRoomId: value === NO_ROOM ? null : value,
+                        }),
+                      )
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label={t("documentFields.dataRoomId")}
+                      size="sm"
+                      className="w-44 max-w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_ROOM}>{t("notShared")}</SelectItem>
+                      {company.rooms.map((room) => (
+                        <SelectItem key={room.id} value={room.id}>
+                          {room.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <span className="text-muted-foreground hidden text-xs sm:inline">
+                    {roomTitle(document.dataRoomId) ?? t("notShared")}
+                  </span>
+                )}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={t("removeDocumentTitle", {
+                    title: document.title,
+                  })}
+                  onClick={() => setRemoveDocument(document)}
+                >
+                  <Trash2 aria-hidden className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
+      </div>
 
       {roundDialog ? (
         <RoundDialog
@@ -354,7 +359,7 @@ export function FundraisingPanel({ company }: { company: Company }) {
           setRemoveDocument(null);
         }}
       />
-    </div>
+    </CompanyPage>
   );
 }
 

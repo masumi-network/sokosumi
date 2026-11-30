@@ -15,7 +15,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  HOLDER_CLASS,
+  HOLDER_ITEM_CLASS,
+} from "@/components/ui/holder-surface";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -24,22 +27,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { companyService } from "@/lib/services/company.client";
 import { cn } from "@/lib/utils";
 import { personNameOf } from "../company-view";
 import { useCompanyWrite } from "../use-company";
+import { CompanyPage } from "./company-page";
 import { Field } from "./field";
 
 const KINDS: CompanyLeaveKind[] = ["HOLIDAY", "SICK", "OTHER"];
-const CELL = "px-3 py-2";
 
 /** Days away per person, with the year's allowance; each shows in the Calendar. */
 export function HolidaysPanel({ company }: { company: Company }) {
@@ -63,39 +58,51 @@ export function HolidaysPanel({ company }: { company: Company }) {
   }
 
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          onClick={() => setAdding(true)}
-          disabled={company.people.length === 0}
-        >
-          <Plus aria-hidden className="size-4" />
-          {t("addLeave")}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={exportCsv}
-          disabled={company.leave.length === 0}
-        >
-          <Download aria-hidden className="size-4" />
-          {t("export")}
-        </Button>
-        <Button asChild size="sm" variant="outline" className="ml-auto">
-          <Link href="/calendar?types=leave">
-            {t("openCalendar")}
-            <ArrowUpRight aria-hidden className="size-4" />
-          </Link>
-        </Button>
-      </div>
-
+    <CompanyPage
+      title={tc("tabs.holidays")}
+      description={t("intro")}
+      actions={
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link href="/calendar?types=leave">
+              {t("openCalendar")}
+              <ArrowUpRight aria-hidden className="size-4" />
+            </Link>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={exportCsv}
+            disabled={company.leave.length === 0}
+          >
+            <Download aria-hidden className="size-4" />
+            {t("export")}
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setAdding(true)}
+            disabled={company.people.length === 0}
+          >
+            <Plus aria-hidden className="size-4" />
+            {t("addLeave")}
+          </Button>
+        </div>
+      }
+    >
       {company.people.length > 0 ? (
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={cn(
+            HOLDER_CLASS,
+            "grid gap-2 sm:grid-cols-2 xl:grid-cols-4",
+          )}
+        >
           {company.people.map((person) => (
-            <li
+            <div
               key={person.id}
-              className={cn(HOLDER_ITEM_CLASS, "flex flex-col gap-0.5 p-3")}
+              className={cn(
+                HOLDER_ITEM_CLASS,
+                "flex flex-col gap-0.5 px-3 py-2",
+              )}
             >
               <span className="truncate text-sm font-medium">
                 {person.name}
@@ -108,85 +115,69 @@ export function HolidaysPanel({ company }: { company: Company }) {
                       allowance: person.allowanceDays,
                     })}
               </span>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
       ) : null}
 
-      {company.leave.length === 0 ? (
-        <EmptyState
-          icon={CalendarOff}
-          title={t("emptyTitle")}
-          description={
-            company.people.length === 0 ? t("emptyNoPeople") : t("empty")
-          }
-        />
-      ) : (
-        <div className="border-border-tertiary overflow-x-auto rounded-xl border">
-          <Table className="min-w-[640px]">
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className={CELL}>{t("columns.person")}</TableHead>
-                <TableHead className={CELL}>{t("columns.from")}</TableHead>
-                <TableHead className={CELL}>{t("columns.to")}</TableHead>
-                <TableHead className={CELL}>{t("columns.kind")}</TableHead>
-                <TableHead className={cn(CELL, "text-right")}>
-                  {t("columns.days")}
-                </TableHead>
-                <TableHead className={CELL}>{t("columns.note")}</TableHead>
-                <TableHead className={cn(CELL, "w-12")} />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {company.leave.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className={cn(CELL, "font-medium")}>
+      <div className={cn(HOLDER_CLASS, "flex flex-col gap-2")}>
+        {company.leave.length === 0 ? (
+          <EmptyState
+            icon={CalendarOff}
+            title={t("emptyTitle")}
+            description={
+              company.people.length === 0 ? t("emptyNoPeople") : t("empty")
+            }
+          />
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {company.leave.map((row) => (
+              <li
+                key={row.id}
+                className={cn(
+                  HOLDER_ITEM_CLASS,
+                  "flex min-h-14 items-center gap-3 px-3 py-2",
+                )}
+              >
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-medium">
                     {personNameOf(company.people, row.personId)}
-                  </TableCell>
-                  <TableCell className={cn(CELL, "tabular-nums")}>
-                    {date(row.from)}
-                  </TableCell>
-                  <TableCell className={cn(CELL, "tabular-nums")}>
-                    {date(row.to)}
-                  </TableCell>
-                  <TableCell className={CELL}>
+                  </span>
+                  <span className="text-muted-foreground truncate text-xs">
                     {t(`kinds.${row.kind}`)}
-                  </TableCell>
-                  <TableCell className={cn(CELL, "text-right tabular-nums")}>
-                    {row.days}
-                  </TableCell>
-                  <TableCell
-                    className={cn(
-                      CELL,
-                      "text-muted-foreground max-w-64 truncate",
-                    )}
-                  >
-                    {row.note}
-                  </TableCell>
-                  <TableCell className={cn(CELL, "text-right")}>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      aria-label={tc("remove")}
-                      disabled={busy}
-                      onClick={() =>
-                        void run(() => companyService.removeLeave(row.id))
-                      }
-                    >
-                      <X aria-hidden className="size-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+                    {row.note ? ` · ${row.note}` : ""}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end text-xs tabular-nums">
+                  <span>
+                    {date(row.from)}
+                    {row.from !== row.to ? ` – ${date(row.to)}` : ""}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {t("days", { count: row.days })}
+                  </span>
+                </span>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={tc("remove")}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() => companyService.removeLeave(row.id))
+                  }
+                >
+                  <X aria-hidden className="size-4" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       {adding ? (
         <AddLeaveDialog company={company} onClose={() => setAdding(false)} />
       ) : null}
-    </div>
+    </CompanyPage>
   );
 }
 

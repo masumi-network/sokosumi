@@ -8,10 +8,17 @@ import {
   companyFromDraft,
   SECTIONS,
   toDraft,
-} from "@/app/drive/data-rooms/[id]/data-room-company";
+} from "@/app/company/data-rooms/[id]/data-room-company";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { HOLDER_CLASS } from "@/components/ui/holder-surface";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +30,7 @@ import { Field } from "./field";
 
 const EMAIL_FIELDS = new Set<string>(["contactEmail", "eu.email", "uk.email"]);
 
-/** The company's profile: the legal details every data room shows, plus how it trades. */
+/** The company's profile: how it trades, and the legal details every data room shows. */
 export function ProfilePanel({ company }: { company: Company }) {
   const t = useTranslations("App.Company.profile");
   const idPrefix = useId();
@@ -47,7 +54,7 @@ export function ProfilePanel({ company }: { company: Company }) {
 
   return (
     <form
-      className={cn(HOLDER_ITEM_CLASS, "grid gap-6 p-4")}
+      className={cn(HOLDER_CLASS, "grid gap-3 p-3 xl:grid-cols-2")}
       onSubmit={async (event) => {
         event.preventDefault();
         const legal = companyFromDraft(
@@ -70,66 +77,76 @@ export function ProfilePanel({ company }: { company: Company }) {
         if (saved) toast.success(t("saved"));
       }}
     >
-      <p className="text-muted-foreground text-sm">{t("intro")}</p>
       {source === "room" ? (
-        <p className="text-muted-foreground text-sm">{t("draftFromRoom")}</p>
+        <p className="text-muted-foreground px-1 text-sm xl:col-span-2">
+          {t("draftFromRoom")}
+        </p>
       ) : null}
       {error ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="xl:col-span-2">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <fieldset className="grid gap-4">
-        <legend className="mb-3 text-sm font-medium">
-          {t("sections.basics")}
-        </legend>
-        <Field
-          label={t("fields.tradingName")}
-          value={tradingName}
-          onChange={setTradingName}
-        />
-        <Field
-          label={t("fields.headcount")}
-          value={headcount}
-          onChange={setHeadcount}
-          type="number"
-        />
-        <Field
-          label={t("fields.description")}
-          value={description}
-          onChange={setDescription}
-          multiline
-        />
-      </fieldset>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("sections.basics")}</CardTitle>
+          <CardDescription>{t("sections.basicsHint")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <Field
+            label={t("fields.tradingName")}
+            value={tradingName}
+            onChange={setTradingName}
+          />
+          <Field
+            label={t("fields.headcount")}
+            value={headcount}
+            onChange={setHeadcount}
+            type="number"
+          />
+          <Field
+            label={t("fields.description")}
+            value={description}
+            onChange={setDescription}
+            multiline
+          />
+        </CardContent>
+      </Card>
       {SECTIONS.map((section) => (
-        <fieldset key={section.title} className="grid gap-4">
-          <legend className="mb-3 text-sm font-medium">
-            {t(
-              `sections.${section.title === "company" ? "legal" : section.title}`,
-            )}
-          </legend>
-          {section.fields.map(([field, multiline]) => {
-            const id = `${idPrefix}-${field}`;
-            const Control = multiline ? Textarea : Input;
-            return (
-              <div key={field} className="grid gap-1.5">
-                <Label htmlFor={id}>{t(`fields.${field}`)}</Label>
-                <Control
-                  id={id}
-                  rows={multiline ? 3 : undefined}
-                  type={EMAIL_FIELDS.has(field) ? "email" : undefined}
-                  required={field === "legalName"}
-                  value={draft[field]}
-                  onChange={(event) => set(field, event.target.value)}
-                />
-              </div>
-            );
-          })}
-        </fieldset>
+        <Card key={section.title}>
+          <CardHeader>
+            <CardTitle>
+              {t(
+                `sections.${section.title === "company" ? "legal" : section.title}`,
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4">
+            {section.fields.map(([field, multiline]) => {
+              const id = `${idPrefix}-${field}`;
+              const Control = multiline ? Textarea : Input;
+              return (
+                <div key={field} className="grid gap-1.5">
+                  <Label htmlFor={id}>{t(`fields.${field}`)}</Label>
+                  <Control
+                    id={id}
+                    rows={multiline ? 3 : undefined}
+                    type={EMAIL_FIELDS.has(field) ? "email" : undefined}
+                    required={field === "legalName"}
+                    value={draft[field]}
+                    onChange={(event) => set(field, event.target.value)}
+                  />
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
       ))}
-      <Button type="submit" className="justify-self-start" loading={busy}>
-        {t("save")}
-      </Button>
+      <div className="xl:col-span-2">
+        <Button type="submit" loading={busy}>
+          {t("save")}
+        </Button>
+      </div>
     </form>
   );
 }

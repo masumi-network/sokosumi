@@ -85,7 +85,7 @@ describe("DriveDataRoomDialog", () => {
     ).toBe(true);
     expect(toast.success).toHaveBeenCalledWith("made");
     expect(router.push).toHaveBeenCalledWith(
-      "/drive/data-rooms/room-1?invite=1",
+      "/company/data-rooms/room-1?invite=1",
     );
   });
 

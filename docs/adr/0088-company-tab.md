@@ -3,9 +3,11 @@
 - Status: Accepted
 - Date: 2026-11-30
 
-utxo AG keeps its legal details in a data room, its team in people's heads, holidays in a chat and the round on the Fundraising board. Patrick asked for one tab per organization that holds the company's profile, team, holidays and round, next to Contacts and Files. This record fixes who sees what and how the tab builds on what exists.
+utxo AG keeps its legal details in a data room, its team in people's heads, holidays in a chat and the round on the Fundraising board. Patrick asked for one place per organization that holds the company's profile, team, holidays, round and data rooms: a section of its own in the sidebar, beside Work, Records and Marketing. This record fixes who sees what and how the section builds on what exists.
 
 ## Decisions
+
+- **A sidebar section, not a page.** "Company" is a rail group with its own rows: Overview, Data rooms, Team, Holidays, Fundraising, Profile. The overview answers "where do we stand" (who is away, the round, the rooms, the profile's completeness) and links on; the profile is reference data behind its own row, not the landing page. Data rooms keep their storage and API under Drive; only their list and detail pages move under Company, so Files loses nothing but the entry point.
 
 - **One access rule, in Core.** `resolveCompanyActor` in `apps/core/src/services/company.service.ts` reads the caller's organization role once; every `/v1/company/*` route goes through it. The owner sees everything. Admins see everything but compensation. A member sees their own Team row and their own holidays, and may change their contact and personal details there. A personal workspace has no Company and answers 404. Agents are turned away: the records are a person's.
 - **Compensation is the owner's alone.** `company_compensation` is a separate one-to-one table, read and written only when the role is OWNER; the people list never carries it. Personal details (date of birth, ID numbers, emergency contact) sit on the person's row, for the owner, admins and the person. Neither reaches the CLI or MCP: `GET` and `PATCH /company/people/{id}` are mapped `false` in `apps/core/agent-surface/company.json`.

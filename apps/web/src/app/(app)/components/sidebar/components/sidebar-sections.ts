@@ -5,15 +5,20 @@ import {
   Briefcase,
   Building2,
   CalendarDays,
+  CalendarOff,
   Clapperboard,
   FolderArchive,
   HardDrive,
   ImagePlus,
+  Landmark,
+  LayoutDashboard,
   ListTodo,
+  LockKeyhole,
   Mail,
   Megaphone,
   PanelsTopLeft,
   Repeat,
+  ScrollText,
   SearchCheck,
   Share2,
   Users,
@@ -41,6 +46,7 @@ interface MenuItemConfig {
 export const NAV_GROUPS = [
   { id: "work", Icon: Briefcase },
   { id: "records", Icon: FolderArchive },
+  { id: "company", Icon: Building2 },
   { id: "marketing", Icon: PanelsTopLeft },
 ] as const;
 
@@ -49,6 +55,8 @@ type NavGroup = (typeof NAV_GROUPS)[number]["id"];
 /** A page the nav leads to. Each one says which heading it sits under. */
 interface NavDestination extends MenuItemConfig {
   group: NavGroup;
+  /** Current only on its own path: a section's overview, whose siblings sit under it. */
+  exact?: true;
   /** Left off the phone sheet, which reaches the page another way. */
   desktopOnly?: true;
   requiresNewsletter?: true;
@@ -92,14 +100,6 @@ export const NAV_DESTINATIONS = [
     Icon: CalendarDays,
     group: "work",
     prefetchContent: true,
-  },
-  // The organization's own records: profile, team, holidays, the round.
-  {
-    key: "company",
-    href: "/company",
-    labelKey: "company",
-    Icon: Building2,
-    group: "records",
   },
   // Workspace-wide like Files, so it is not scoped to the reader's project.
   {
@@ -180,6 +180,51 @@ export const NAV_DESTINATIONS = [
     Icon: HardDrive,
     feature: AnnouncedFeature.DRIVE,
     group: "records",
+  },
+  // The organization's own records (docs/adr/0088-company-tab.md). The
+  // overview is current on its own path only; every other row sits under it.
+  {
+    key: "company",
+    href: "/company",
+    labelKey: "companyOverview",
+    Icon: LayoutDashboard,
+    group: "company",
+    exact: true,
+  },
+  {
+    key: "company-data-rooms",
+    href: "/company/data-rooms",
+    labelKey: "companyDataRooms",
+    Icon: LockKeyhole,
+    group: "company",
+  },
+  {
+    key: "company-team",
+    href: "/company/team",
+    labelKey: "companyTeam",
+    Icon: Users,
+    group: "company",
+  },
+  {
+    key: "company-holidays",
+    href: "/company/holidays",
+    labelKey: "companyHolidays",
+    Icon: CalendarOff,
+    group: "company",
+  },
+  {
+    key: "company-fundraising",
+    href: "/company/fundraising",
+    labelKey: "companyFundraising",
+    Icon: Landmark,
+    group: "company",
+  },
+  {
+    key: "company-profile",
+    href: "/company/profile",
+    labelKey: "companyProfile",
+    Icon: ScrollText,
+    group: "company",
   },
 ] as const satisfies readonly NavDestination[];
 

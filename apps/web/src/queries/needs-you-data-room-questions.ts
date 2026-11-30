@@ -49,5 +49,5 @@ export function dataRoomQuestionHref(question: {
   roomId: string;
   id: string;
 }): string {
-  return `/drive/data-rooms/${encodeURIComponent(question.roomId)}?tab=questions&question=${encodeURIComponent(question.id)}`;
+  return `/company/data-rooms/${encodeURIComponent(question.roomId)}?tab=questions&question=${encodeURIComponent(question.id)}`;
 }
