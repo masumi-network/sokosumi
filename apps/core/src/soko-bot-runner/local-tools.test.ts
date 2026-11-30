@@ -1,6 +1,7 @@
+import { spawn } from "node:child_process";
 import { mkdir, rm, truncate, writeFile } from "node:fs/promises";
 import { SOKO_BOT_WORKSPACE_UPLOAD_MAX_BYTES } from "@sokosumi/soko-bot";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   citableSources,
@@ -14,6 +15,8 @@ import {
   WORKSPACE,
   workspacePath,
 } from "./local-tools";
+
+vi.mock(import("node:child_process"), { spy: true });
 
 describe("workspace paths", () => {
   it("resolves paths inside the workspace", () => {
@@ -113,10 +116,27 @@ describe("commands", () => {
   });
 
   it("keeps the sandbox's CA trust, so scripts can reach Core", async () => {
-    process.env.NODE_EXTRA_CA_CERTS = "/etc/sandbox-ca.pem";
-    const result = await runCommand({ command: 'echo "$NODE_EXTRA_CA_CERTS"' });
-    delete process.env.NODE_EXTRA_CA_CERTS;
-    expect(result.stdout.trim()).toBe("/etc/sandbox-ca.pem");
+    const command = { command: 'echo "$NODE_EXTRA_CA_CERTS"' };
+    // A login profile can supply a CA even when the test runner has none.
+    const caPath =
+      (await runCommand(command)).stdout.trim() || "/etc/sandbox-ca.pem";
+    vi.stubEnv("NODE_EXTRA_CA_CERTS", caPath);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const result = await runCommand(command);
+    expect(result.stdout.trim()).toBe(caPath);
+    // A host profile can set the same CA, so also verify the runner passed it.
+    expect(spawn).toHaveBeenLastCalledWith(
+      "bash",
+      expect.any(Array),
+      expect.objectContaining({
+        env: expect.objectContaining({
+          NODE_EXTRA_CA_CERTS: caPath,
+        }),
+      }),
+    );
   });
 });
 

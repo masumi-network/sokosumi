@@ -13,6 +13,7 @@ import {
   sokoBotUpdateEmailsInputSchema,
 } from "@sokosumi/soko-bot";
 import prisma from "@/lib/db/prisma";
+import { PROVIDER_INBOX_PAGE_TOKEN } from "@/lib/soko-bot/persisted-value";
 import { readSokoBotSource } from "@/lib/soko-bot/source-query";
 import {
   onlyOwnerAndBot,
@@ -226,6 +227,7 @@ export async function dispatchIntegrationsTools(
           .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))
           .slice(0, limit),
         nextPageToken,
+        [PROVIDER_INBOX_PAGE_TOKEN]: nextPageToken,
       };
     }
 
