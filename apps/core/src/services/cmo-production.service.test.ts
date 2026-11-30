@@ -1447,6 +1447,160 @@ describe("advanceCmoProduction", () => {
     expect(startTurn).toHaveBeenCalledTimes(1);
     expect(startTurn.mock.calls[0]?.[0].clientTurnId).toBe(`${RUN}:1:0`);
   });
+
+  it("with onlyForEntryIds ignores untouched pre-existing unmaterialized entries, scopes new runs strictly to patch entries, and keeps first-time approval unscoped", async () => {
+    const untouchedSearchAd = entry({
+      id: "ad-untouched",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Pre-existing search ad",
+    });
+    const untouchedSocialPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-untouched-row",
+        title: "Pre-existing undrafted post",
+      }),
+      entryId: "entry-untouched-social",
+    };
+    const draftedEditedPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-row",
+        title: "Edited post drafted in chat",
+        draft: "Updated caption written during owner chat.",
+      }),
+      entryId: "entry-edited",
+    };
+
+    // 1. Mid-month patch edited entry-edited (already drafted in chat) while
+    //    untouched pre-existing search ad & undrafted social post remain:
+    //    zero EVENT turns, zero media kicks, zero month review.
+    await advanceCmoProduction(
+      cuso([draftedEditedPost, untouchedSocialPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      { onlyIfPending: true, onlyForEntryIds: ["entry-edited"] },
+    );
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceMedia).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+
+    // 2. Mid-month patch added entry-new (not yet drafted) while untouched
+    //    pre-existing search ad & social post remain: starts production strictly
+    //    scoped to entry-new (never listing or rewriting untouched entries).
+    const addedPost: MarketingStrategyPost = {
+      ...post({ id: "post-new-row", title: "Brand-new launch post" }),
+      entryId: "entry-new",
+    };
+    const scopedStatus = await advanceCmoProduction(
+      cuso([draftedEditedPost, untouchedSocialPost, addedPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      { onlyIfPending: true, onlyForEntryIds: ["entry-new"] },
+    );
+    expect(scopedStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    const scopedTurnInput = startTurn.mock.calls[0]?.[0];
+    expect(scopedTurnInput.message).toContain("Brand-new launch post");
+    expect(scopedTurnInput.message).not.toContain("Pre-existing search ad");
+    expect(scopedTurnInput.message).not.toContain(
+      "Pre-existing undrafted post",
+    );
+    expect(scopedTurnInput.initialRuntimeEvents).toEqual([
+      expect.objectContaining({
+        type: "cmo.production.snapshot",
+        data: expect.objectContaining({
+          entryIds: ["entry-new"],
+        }),
+      }),
+    ]);
+
+    // 3. First-time strategy approval (unscoped advanceCmoProduction): still
+    //    includes every unmaterialized piece (social posts + search ads) with
+    //    no entryIds restriction on the snapshot.
+    startTurn.mockClear();
+    const initialStatus = await advanceCmoProduction(
+      cuso([untouchedSocialPost, addedPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+    );
+    expect(initialStatus.state).toBe("running");
+    expect(startTurn).toHaveBeenCalledTimes(1);
+    const initialTurnInput = startTurn.mock.calls[0]?.[0];
+    expect(initialTurnInput.message).toContain("Pre-existing search ad");
+    expect(initialTurnInput.message).toContain("Pre-existing undrafted post");
+    expect(initialTurnInput.message).toContain("Brand-new launch post");
+    expect(
+      initialTurnInput.initialRuntimeEvents?.[0]?.data?.entryIds,
+    ).toBeUndefined();
+  });
+
+  it("with onlyForEntryIds lets Core schedule or start media for already-drafted edited posts without spawning an LLM EVENT turn", async () => {
+    botFindUnique.mockResolvedValue({ versionId: "cmo-v23" });
+    listCmoChannels.mockResolvedValue([
+      { provider: "LINKEDIN", status: "ACTIVE" },
+    ]);
+    const untouchedSearchAd = entry({
+      id: "ad-untouched",
+      channel: "google_ads",
+      format: "search_ad",
+      title: "Pre-existing search ad",
+    });
+    const untouchedSocialPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-untouched-row",
+        title: "Pre-existing undrafted post",
+      }),
+      entryId: "entry-untouched-social",
+    };
+    const draftedConnectedPost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-connected",
+        channel: "linkedin",
+        format: "post",
+        status: "draft",
+        title: "Rewritten connected LinkedIn post",
+        draft: "Complete updated draft written in chat.",
+      }),
+      entryId: "entry-edited-connected",
+    };
+    const draftedImagePost: MarketingStrategyPost = {
+      ...post({
+        id: "post-edited-image",
+        channel: "instagram",
+        format: "image",
+        status: "draft",
+        title: "Rewritten Instagram image post",
+        draft: "Complete Instagram caption written in chat.",
+        visual: "Minimal studio product flatlay on warm linen",
+      }),
+      entryId: "entry-edited-image",
+    };
+
+    await advanceCmoProduction(
+      cuso([draftedConnectedPost, draftedImagePost, untouchedSocialPost], [], {
+        calendar: [untouchedSearchAd],
+      }),
+      NOW,
+      {
+        onlyIfPending: true,
+        onlyForEntryIds: ["entry-edited-connected", "entry-edited-image"],
+      },
+    );
+
+    expect(advanceMedia).toHaveBeenCalledTimes(1);
+    const mediaPieces = advanceMedia.mock.calls[0]?.[1] as Array<{
+      id: string;
+    }>;
+    expect(mediaPieces.map((item) => item.id)).toEqual([
+      "post-edited-connected",
+      "post-edited-image",
+    ]);
+    expect(startTurn).not.toHaveBeenCalled();
+    expect(advanceCmoMonthReview).not.toHaveBeenCalled();
+  });
 });
 
 describe("cmoSyncOrder", () => {

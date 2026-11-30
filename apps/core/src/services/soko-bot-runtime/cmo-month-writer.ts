@@ -81,6 +81,7 @@ import {
   cmoPraiseOnly,
   cmoProofPoints,
   cmoWriterPieces,
+  matchesCmoProductionEntryScope,
   readCmoProduction,
 } from "@/services/cmo-production.service";
 import {
@@ -662,7 +663,6 @@ export async function writeCmoMonthPieces(
     version,
     approvedAt,
     strategy,
-    pending,
     failedMedia,
     postRevisions,
     unpublishedCopyIdsByParent,
@@ -759,7 +759,20 @@ export async function writeCmoMonthPieces(
       )
       .map((entry) => entry.id),
   );
-  const allWriterPieces = cmoWriterPieces(pending);
+  const scopeIds = turnSnapshot?.entryIds
+    ? new Set(turnSnapshot.entryIds)
+    : null;
+  const scopePending = (readValue: Awaited<ReturnType<typeof read>>) =>
+    scopeIds
+      ? readValue.pending.filter((piece) =>
+          matchesCmoProductionEntryScope(
+            piece,
+            scopeIds,
+            readValue.pieceEntryIds,
+          ),
+        )
+      : readValue.pending;
+  const allWriterPieces = cmoWriterPieces(scopePending(readResult));
   const pendingIds = new Set(allWriterPieces.map((piece) => piece.id));
   const waitingOnParent = (piece: CmoPiece) =>
     Boolean(
@@ -1617,8 +1630,14 @@ export async function writeCmoMonthPieces(
 
   // Core schedules what was saved and starts the pictures now, not at the
   // next sync.
-  await startCmoProduction(cuso.sokoBotId);
-  const after = cmoWriterPieces((await read()).pending);
+  if (turnSnapshot?.entryIds) {
+    await startCmoProduction(cuso.sokoBotId, {
+      onlyForEntryIds: turnSnapshot.entryIds,
+    });
+  } else {
+    await startCmoProduction(cuso.sokoBotId);
+  }
+  const after = cmoWriterPieces(scopePending(await read()));
   const written = batch.filter(
     (piece) => !after.some((left) => left.id === piece.id),
   ).length;

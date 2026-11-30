@@ -654,7 +654,77 @@ export type CmoProductionTurnSnapshot = {
   versionId: string;
   approvedAtMs: number;
   postRevisions: Record<string, number>;
+  /** When set, scopes this production turn and its follow-ups to these calendar/post IDs. */
+  entryIds?: string[];
 };
+
+export interface AdvanceCmoProductionOptions {
+  onlyIfPending?: boolean;
+  /**
+   * When set (deferred after a mid-month owner chat strategy apply), restricts
+   * pending checks, media kicks, and any spawned production turn to pieces
+   * matching these calendar entry IDs (or social post IDs / linked video copies).
+   */
+  onlyForEntryIds?: readonly string[];
+}
+
+/** Whether a production piece (or its parent video entry) belongs to a scoped entry-ID set. */
+export function matchesCmoProductionEntryScope(
+  piece: Pick<CmoPiece, "id" | "videoOf">,
+  scopeIds: ReadonlySet<string>,
+  pieceEntryIds?: ReadonlyMap<string, string>,
+): boolean {
+  if (scopeIds.has(piece.id)) return true;
+  const entryId = pieceEntryIds?.get(piece.id);
+  if (entryId && scopeIds.has(entryId)) return true;
+  if (piece.videoOf) {
+    if (scopeIds.has(piece.videoOf)) return true;
+    const parentEntryId = pieceEntryIds?.get(piece.videoOf);
+    if (parentEntryId && scopeIds.has(parentEntryId)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a pending piece still needs Cuso (an LLM production turn) rather than
+ * Core media generation or scheduling alone. Prevents mid-month post-apply
+ * edits that already have complete copy and visual/script briefs from waking a
+ * no-op `EVENT` turn after `advanceCmoMedia` schedules or starts media in Core.
+ */
+function cmoPieceNeedsProductionRun(
+  piece: CmoPiece,
+  context: {
+    connected: ReadonlySet<string>;
+    failedMedia: ReadonlySet<string>;
+    schedulesEveryPost: boolean;
+  },
+): boolean {
+  if (isMarketingFilePiece(piece)) return !piece.fileId;
+  if (!piece.draft?.trim()) return true;
+  if (cmoPieceIsTalking(piece) && !piece.videoOf && !piece.script?.trim()) {
+    return true;
+  }
+  if (
+    cmoPieceNeedsMedia(piece) &&
+    !cmoPieceIsTalking(piece) &&
+    !piece.videoOf &&
+    !piece.visual?.trim()
+  ) {
+    return true;
+  }
+  if (context.failedMedia.has(piece.id)) return true;
+  // Legacy pre-cmo-v6 bots schedule text-only connected posts themselves.
+  if (
+    !context.schedulesEveryPost &&
+    !cmoPieceNeedsMedia(piece) &&
+    context.connected.has(piece.channel) &&
+    piece.status !== "scheduled" &&
+    !isCmoOwnerConfirmedChannel(piece.channel)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 async function startProductionRun(
   cuso: Cuso,
@@ -823,8 +893,12 @@ interface ProductionRead {
   approvedAt: Date | null;
   /** Every piece still to come, for Core's media maker. */
   pieces: CmoPiece[];
+  /** Unready pieces still missing words, pictures, or scheduling. */
+  missing: CmoPiece[];
   /** What a run still has to do: pieces missing words or a usable visual. */
   pending: CmoPiece[];
+  /** Calendar entry ID keyed by social post piece ID (`post.entry.id -> post.entryId`). */
+  pieceEntryIds: ReadonlyMap<string, string>;
   /** Post revisions captured from the exact Social rows used to build this read. */
   postRevisions: ReadonlyMap<string, number>;
   /** Unpublished (`DRAFT` / `NEEDS_APPROVAL` / `SCHEDULED`) video copy IDs keyed by parent post ID. */
@@ -871,7 +945,9 @@ export async function readCmoProduction(
       strategy: plan,
       approvedAt,
       pieces: [],
+      missing: [],
       pending: [],
+      pieceEntryIds: new Map(),
       postRevisions: new Map(),
       unpublishedCopyIdsByParent: new Map(),
       failedMedia: new Set(),
@@ -886,9 +962,13 @@ export async function readCmoProduction(
       ? planTimeZone(cuso.projectId)
       : Promise.resolve("UTC"),
   ]);
+  const pieceEntryIds = new Map<string, string>();
   const postRevisions = new Map<string, number>();
   const unpublishedCopyIdsByParent = new Map<string, string[]>();
   for (const post of posts) {
+    if (post.entryId) {
+      pieceEntryIds.set(post.entry.id, post.entryId);
+    }
     postRevisions.set(post.entry.id, post.revision);
     if (
       post.entryId &&
@@ -1039,7 +1119,9 @@ export async function readCmoProduction(
     strategy,
     approvedAt,
     pieces,
+    missing,
     pending,
+    pieceEntryIds,
     postRevisions,
     unpublishedCopyIdsByParent,
     failedMedia,
@@ -1129,7 +1211,7 @@ export async function readCmoProduction(
 export async function advanceCmoProduction(
   cuso: Cuso,
   now: Date = new Date(),
-  options: { onlyIfPending?: boolean } = {},
+  options: AdvanceCmoProductionOptions = {},
 ): Promise<CmoProductionStatus> {
   const connected = await cmoConnectedChannels(cuso.projectId);
   const {
@@ -1138,7 +1220,9 @@ export async function advanceCmoProduction(
     strategy,
     approvedAt,
     pieces,
+    missing,
     pending,
+    pieceEntryIds,
     postRevisions,
     failedMedia,
     runs,
@@ -1149,7 +1233,18 @@ export async function advanceCmoProduction(
     subscribed: await isCmoSubscribed(cuso),
     now,
   });
-  if (options.onlyIfPending && (working || pending.length === 0)) {
+  const scopeIds = options.onlyForEntryIds
+    ? new Set(options.onlyForEntryIds)
+    : null;
+  const inScope = (piece: CmoPiece) =>
+    !scopeIds || matchesCmoProductionEntryScope(piece, scopeIds, pieceEntryIds);
+  const scopedPieces = scopeIds ? pieces.filter(inScope) : pieces;
+  const scopedMissing = scopeIds ? missing.filter(inScope) : missing;
+  const scopedPending = scopeIds ? pending.filter(inScope) : pending;
+  if (
+    (scopeIds && scopedMissing.length === 0) ||
+    (options.onlyIfPending && (working || scopedMissing.length === 0))
+  ) {
     return current;
   }
   if (current.state === "planning" && version && strategy?.monthWriter) {
@@ -1161,6 +1256,9 @@ export async function advanceCmoProduction(
       await stopCmoMonthCalendar(cuso, version.id, current.level, now);
     return current;
   }
+  let coreWrites: boolean | null = null;
+  const getCoreWrites = async () =>
+    (coreWrites ??= await cmoCoreWritesMonth(cuso.sokoBotId));
   // Core makes the pictures from the visuals saved so far, runs or no runs.
   if (version && current.state !== "waiting")
     await advanceCmoMedia(
@@ -1168,10 +1266,10 @@ export async function advanceCmoProduction(
         cuso,
         versionId: version.id,
         connected,
-        schedulesEveryPost: await cmoCoreWritesMonth(cuso.sokoBotId),
+        schedulesEveryPost: await getCoreWrites(),
         picksPictures: await cmoBotPicksPictures(cuso.sokoBotId),
       },
-      pieces,
+      scopedPieces,
     ).catch((error: unknown) => {
       // Media errors can quote a prompt or a post, so only name and code.
       recordCoreWarning(
@@ -1185,12 +1283,25 @@ export async function advanceCmoProduction(
       );
     });
   if (!strategy || !approvedAt || working) return current;
+  let scopedRunPending = scopedPending;
+  if (options.onlyIfPending || scopeIds) {
+    const schedulesEveryPost = await getCoreWrites();
+    scopedRunPending = scopedPending.filter((piece) =>
+      cmoPieceNeedsProductionRun(piece, {
+        connected,
+        failedMedia,
+        schedulesEveryPost,
+      }),
+    );
+    if (scopedRunPending.length === 0) return current;
+  }
   const turnSnapshot: CmoProductionTurnSnapshot | undefined =
     version && approvedAt
       ? {
           versionId: version.id,
           approvedAtMs: approvedAt.getTime(),
           postRevisions: Object.fromEntries(postRevisions),
+          ...(scopeIds ? { entryIds: [...scopeIds] } : {}),
         }
       : undefined;
   // A made month is reviewed for its pillars, skills and voice, and the
@@ -1238,14 +1349,14 @@ export async function advanceCmoProduction(
   const message = cmoProductionMessage({
     businessName: cuso.businessName,
     strategy,
-    pending,
+    pending: scopedRunPending,
     connected,
     attempt,
     topUp: runs.some((run) => run.status === "COMPLETED"),
     proof: praise.points,
     failedMedia,
     styles: referenceLibraryAvailable(),
-    coreWrites: await cmoCoreWritesMonth(cuso.sokoBotId),
+    coreWrites: await getCoreWrites(),
   });
   const started = await onlyOnce(cuso.sokoBotId, runId, () =>
     startProductionRun(
@@ -1359,7 +1470,7 @@ async function onlyOnce(
 /** Starts production in the background; the caller's request does not wait. */
 export function kickCmoProduction(
   sokoBotId: string,
-  options?: { onlyIfPending?: boolean },
+  options?: AdvanceCmoProductionOptions,
 ): void {
   waitUntil(
     runAsBackgroundWork(() =>

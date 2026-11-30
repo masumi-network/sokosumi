@@ -724,6 +724,86 @@ describe("writeCmoMonthPieces", () => {
     expect(entry.headline).toBeUndefined();
     expect(m.findStyleReferences).not.toHaveBeenCalled();
   });
+
+  it("scopes write_month_pieces strictly to turnSnapshot.entryIds and leaves untouched pre-existing posts alone", async () => {
+    const untouched = piece("post-untouched-row", {
+      title: "Untouched pre-existing post",
+    });
+    const added = piece("post-new-row", {
+      title: "New patch post",
+    });
+    const pieceEntryIds = new Map([
+      ["post-untouched-row", "entry-untouched"],
+      ["post-new-row", "entry-new"],
+    ]);
+    m.turnFindUnique.mockResolvedValueOnce({
+      clientTurnId: "cmo:production:bot-1:1795249520088:1:0",
+    });
+    m.getSocialPost.mockResolvedValueOnce({
+      revision: 1,
+      marketingStrategyId: "ver-2",
+    });
+    m.loadCmoProductionTurnSnapshot.mockResolvedValueOnce({
+      versionId: "ver-2",
+      approvedAtMs: 1_795_249_520_088,
+      postRevisions: { "post-new-row": 1 },
+      entryIds: ["entry-new"],
+    });
+    m.readCmoProduction
+      .mockResolvedValueOnce({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: { ...strategy, calendar: [untouched, added] },
+        pending: [untouched, added],
+        pieceEntryIds,
+        postRevisions: new Map([
+          ["post-untouched-row", 1],
+          ["post-new-row", 1],
+        ]),
+        failedMedia: new Set(),
+      })
+      .mockResolvedValue({
+        version: { id: "ver-2" },
+        approvedAt: new Date(1_795_249_520_088),
+        strategy: {
+          ...strategy,
+          calendar: [untouched, { ...added, draft: "New patch draft." }],
+        },
+        pending: [untouched],
+        pieceEntryIds,
+        postRevisions: new Map([
+          ["post-untouched-row", 1],
+          ["post-new-row", 2],
+        ]),
+        failedMedia: new Set(),
+      });
+    m.generateText.mockResolvedValueOnce({
+      output: {
+        pieces: [written("post-new-row", { draft: "New patch draft." })],
+      },
+      usage: { inputTokens: 800, outputTokens: 200 },
+    });
+
+    const rt = runtime();
+    const out = await writeCmoMonthPieces(rt as never, input, authorized);
+
+    expect(out.written).toBe(1);
+    expect(out.left).toBe(0);
+    expect(m.generateText).toHaveBeenCalledTimes(1);
+    const prompt = String(m.generateText.mock.calls[0]?.[0]?.prompt ?? "");
+    expect(prompt).toContain("New patch post");
+    expect(prompt).not.toContain("Untouched pre-existing post");
+    expect(rt.executeTool).toHaveBeenCalledTimes(1);
+    expect(rt.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        capability: "update_social_post",
+        input: expect.objectContaining({ postId: "post-new-row" }),
+      }),
+    );
+    expect(m.startCmoProduction).toHaveBeenCalledWith("bot-1", {
+      onlyForEntryIds: ["entry-new"],
+    });
+  });
 });
 
 describe("writeCmoMonthPieces on cmo-v20", () => {
