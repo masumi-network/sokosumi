@@ -6,7 +6,10 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
-import { shouldUseCoworkerRoomStream } from "@/app/chat/components/room-helpers";
+import {
+  shouldShowRoomMentionShortcut,
+  shouldUseCoworkerRoomStream,
+} from "@/app/chat/components/room-helpers";
 import { buildRoomMentionIndex } from "@/app/chat/components/room-mention-index";
 import { RoomSessionComposer } from "@/app/chat/components/room-session-composer";
 import { composeDraftKey } from "@/app/chat/utils/compose-draft-storage";
@@ -91,7 +94,7 @@ export function FeedReplyComposer({
   ) : null;
   // One live region for every state before the composer, so a screen reader
   // hears the room read finish.
-  if (status) {
+  if (status || !room || room === "gone") {
     return (
       <div role="status" className="flex flex-col">
         {status}
@@ -114,6 +117,7 @@ export function FeedReplyComposer({
       pendingQuote={null}
       allowAttachments={false}
       allowSkills={false}
+      showMentionShortcut={shouldShowRoomMentionShortcut(room)}
       isSending={reply.isSending}
       onBeforeSend={reply.onBeforeSend}
       onSend={(request) => reply.send(request, mentionIndex)}
