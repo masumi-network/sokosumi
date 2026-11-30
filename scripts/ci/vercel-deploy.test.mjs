@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, vi } from "vitest";
 
 import {
   changesVercelConfig,
@@ -2019,8 +2019,8 @@ describe("the frozen Preprod", () => {
     "/deploy mainnet preprod --force",
     `/deploy all ${FORK_SHA}`,
   ]) {
-    it(`still deploys Mainnet for \`${body}\` when the frozen notice fails with a 502`, async (t) => {
-      const warn = t.mock.method(console, "warn", () => {});
+    it(`still deploys Mainnet for \`${body}\` when the frozen notice fails with a 502`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const created = [];
       const reactions = [];
       const result = await runPreviewDeployComment({
@@ -2057,14 +2057,14 @@ describe("the frozen Preprod", () => {
       );
       assert.deepEqual(reactions, ["eyes", "rocket"]);
       assert.match(
-        String(warn.mock.calls[0].arguments[0]),
+        String(warn.mock.calls[0][0]),
         /Preprod frozen comment failed: GitHub 502/,
       );
     });
   }
 
-  it("keeps the normal Mainnet guards when the frozen notice fails", async (t) => {
-    t.mock.method(console, "warn", () => {});
+  it("keeps the normal Mainnet guards when the frozen notice fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const created = [];
     const posted = [];
     const result = await runPreviewDeployComment({

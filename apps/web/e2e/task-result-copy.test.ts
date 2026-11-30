@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
-
 import { type Browser, chromium, type Page } from "playwright";
+import { afterAll, beforeAll, describe, test } from "vitest";
 
 import { resolveBaseUrl, resolvePreviewCoreUrl } from "./base-url.ts";
 import { createMailbox } from "./mailbox.ts";
@@ -21,6 +20,7 @@ const CORE = (() => {
     return { url: "", skip: (error as Error).message };
   }
 })();
+if (CORE.skip) process.stderr.write(`${CORE.skip}\n`);
 const RESULTS_DIR = new URL("./results/", import.meta.url).pathname;
 const TASK_NAME = "Spring launch email plan";
 const RESULT = `## Spring launch email plan
@@ -43,12 +43,12 @@ const PROJECTS = [
 ];
 
 let browser: Browser;
-before(async () => {
+beforeAll(async () => {
   mkdirSync(RESULTS_DIR, { recursive: true });
   console.log(`E2E_BASE_URL=${BASE_URL}`);
   browser = await chromium.launch();
 });
-after(() => browser?.close());
+afterAll(() => browser?.close());
 
 async function createApiKey(page: Page) {
   await page.goto(`${BASE_URL}/developer/api-keys`);
@@ -87,7 +87,7 @@ async function draftOwnTask(page: Page, firstName: string) {
 for (const { name: size, ...viewport } of PROJECTS) {
   describe(size, () => {
     test("Copy puts the result on the clipboard with its formatting", {
-      skip: CORE.skip,
+      skip: Boolean(CORE.skip),
     }, async () => {
       const mailbox = await createMailbox();
       const context = await browser.newContext({ viewport });
