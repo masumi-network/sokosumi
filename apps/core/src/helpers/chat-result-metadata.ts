@@ -5,6 +5,11 @@ import {
 } from "@/schemas/chat-result-preview.schema";
 
 export const RESULT_SNAPSHOTS_KEY = "result_preview_snapshots";
+
+/** A Preprod turn's message says so, so a rebuild of Preprod can remove it. */
+export function preprodTag(turn: { network: string | null }) {
+  return turn.network === "preprod" ? { network: "preprod" as const } : {};
+}
 export function readChatResultSnapshots(value: unknown): ChatResultSnapshot[] {
   if (!Array.isArray(value)) return [];
   return value.slice(0, CHAT_RESULT_PREVIEW_LIMIT).flatMap((item) => {

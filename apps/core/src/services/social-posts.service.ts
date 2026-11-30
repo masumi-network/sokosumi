@@ -92,6 +92,10 @@ import {
   socialPostStatisticsSchema,
 } from "@/schemas/social-post-statistics.schema";
 import {
+  cmoPostDestinationKey,
+  loadBlockedCandidateMonthPosts,
+} from "@/services/cmo-change-apply.service";
+import {
   requireLockedOpenProject,
   requireScopedProject,
 } from "@/services/project-social-connections.service";
@@ -347,6 +351,12 @@ export interface UpdateSocialPostInput
   forbidOverdueScheduledReset?: boolean;
   /** When set, refuse moving any direct or transitive dependent quote outside these statuses before writing. */
   allowedQuoteStatuses?: ReadonlySet<SocialPostStatus>;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at write time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface ScheduleSocialPostInput extends ProjectScope {
@@ -368,6 +378,12 @@ export interface ScheduleSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote moved. */
   onMovedQuotes?: (audits: MovedQuoteAudit[]) => void;
+  /** Optional CMO strategy version guard checked atomically alongside revision. */
+  expectedMarketingStrategyId?: string;
+  /** When true, requires the post's marketingStrategy to still be approved at schedule time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approval timestamp (ms) guard for CMO production turns. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface CancelSocialPostInput extends ProjectScope {
@@ -381,6 +397,12 @@ export interface CancelSocialPostInput extends ProjectScope {
   expectedQuoteRevisions?: Readonly<Record<string, number>>;
   /** Delivered after commit with prior/new revisions of every dependent quote flagged/failed. */
   onFlaggedQuotes?: (audits: FlaggedQuoteAudit[]) => void;
+  /** Optional strategy id guard so stale production turns never cancel a post across approvals. */
+  expectedMarketingStrategyId?: string;
+  /** When true, the post's marketing strategy must still be approved at mutation time. */
+  expectedApprovedStrategy?: boolean;
+  /** Optional approvedAt timestamp (ms) guard for direct production turns without a strategy id. */
+  expectedApprovedAtMs?: number;
 }
 
 export interface ApproveSocialPostInput extends ProjectScope {
@@ -661,6 +683,12 @@ function requireTextWithinLimit(
 }
 
 /** A Soko Bot's post that would show raw Markdown or a wall of hashtags. */
+function planningFormatOf(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const format = (raw as Record<string, unknown>).format;
+  return typeof format === "string" ? format : null;
+}
+
 function requireBotFormatting(
   provider: string,
   post: Parameters<typeof socialPostFormattingError>[1],
@@ -839,6 +867,7 @@ export async function botSocialPostUpdateProblems(input: {
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
     if (formatting) problems.push(formatting);
   }
@@ -1514,14 +1543,68 @@ function planningWithApplyOpId(
   return stored ? { planning: jsonInput({ ...stored, applyOpId }) } : {};
 }
 
+async function requireExpectedStrategy(
+  tx: Prisma.TransactionClient,
+  post: { marketingStrategyId: string | null },
+  input: {
+    expectedMarketingStrategyId?: string;
+    expectedApprovedStrategy?: boolean;
+    expectedApprovedAtMs?: number;
+  },
+): Promise<string | undefined> {
+  if (
+    input.expectedMarketingStrategyId !== undefined &&
+    post.marketingStrategyId !== input.expectedMarketingStrategyId
+  ) {
+    throw conflict(REVISION_CONFLICT_MESSAGE, {
+      kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+    });
+  }
+  let pinnedStrategyId = input.expectedMarketingStrategyId;
+  if (
+    input.expectedApprovedStrategy ||
+    input.expectedApprovedAtMs !== undefined
+  ) {
+    const strategyId =
+      input.expectedMarketingStrategyId ?? post.marketingStrategyId;
+    if (!strategyId) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    const strategy = await tx.marketingStrategy.findUnique({
+      where: { id: strategyId },
+      select: { approvedAt: true },
+    });
+    if (
+      !strategy?.approvedAt ||
+      (input.expectedApprovedAtMs !== undefined &&
+        strategy.approvedAt.getTime() !== input.expectedApprovedAtMs)
+    ) {
+      throw conflict(REVISION_CONFLICT_MESSAGE, {
+        kind: CORE_API_ERROR_KINDS.SOCIAL_POST_REVISION_CONFLICT,
+      });
+    }
+    pinnedStrategyId = strategyId;
+  }
+  return pinnedStrategyId;
+}
+
 async function writeWithRevision(
   input: GetSocialPostInput,
   revision: number,
   data: Prisma.SocialPostUncheckedUpdateManyInput,
   tx: Prisma.TransactionClient,
+  expectedMarketingStrategyId?: string,
 ): Promise<SocialPostRecord> {
   const result = await tx.socialPost.updateMany({
-    where: { id: input.postId, revision },
+    where: {
+      id: input.postId,
+      revision,
+      ...(expectedMarketingStrategyId !== undefined
+        ? { marketingStrategyId: expectedMarketingStrategyId }
+        : {}),
+    },
     data: { ...data, revision: { increment: 1 } },
   });
   if (result.count === 0) {
@@ -1939,6 +2022,7 @@ export async function updateSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   if (input.scheduledAt) requireFutureScheduledAt(input.scheduledAt, project);
 
   const now = new Date();
@@ -2118,6 +2202,7 @@ export async function updateSocialPost(
       body: text,
       firstComment,
       linkInPost: input.linkInPost,
+      format: planningFormatOf(post.planning),
     });
   if (
     input.sokoBotId &&
@@ -2200,6 +2285,7 @@ export async function updateSocialPost(
       ...planningWithApplyOpId(data.planning ?? post.planning, input.applyOpId),
     },
     tx,
+    pinnedStrategyId,
   );
   if (threadParts !== undefined) {
     return {
@@ -2271,6 +2357,7 @@ export async function scheduleSocialPost(
     throw conflict("This post can no longer be scheduled");
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
   requireFutureScheduledAt(input.scheduledAt, project);
   if (post.publishingThreadPartPosition != null) {
     throw conflict(
@@ -2377,6 +2464,7 @@ export async function scheduleSocialPost(
           ),
         },
         tx,
+        pinnedStrategyId,
       ),
     ),
     movedQuotes,
@@ -2459,6 +2547,7 @@ export async function cancelSocialPost(
     );
   }
   requireRevision(post, input.revision);
+  const pinnedStrategyId = await requireExpectedStrategy(tx, post, input);
 
   const canceled = await writeWithRevision(
     input,
@@ -2469,6 +2558,7 @@ export async function cancelSocialPost(
       ...planningWithApplyOpId(post.planning, input.applyOpId),
     },
     tx,
+    pinnedStrategyId,
   );
   const flaggedAudits: FlaggedQuoteAudit[] = [];
   await flagSocialPostQuotes(
@@ -2660,6 +2750,31 @@ export interface CreatePlannedSocialPostInput
   text?: string;
   /** The owner's change op that makes it: a retry finds it instead of making another. */
   applyOpId: string;
+  /**
+   * Approved base strategy whose non-canceled main posts must not already hold
+   * `planning.id` (prevents duplicate active drafts if production raced an apply).
+   */
+  baseMarketingStrategyId?: string;
+  /**
+   * Whether `marketingStrategyId` and `baseMarketingStrategyId` belong to the
+   * same plan month.
+   */
+  baseStrategySameMonth?: boolean;
+  /** Target month (`YYYY-MM`) of `marketingStrategyId`, for cross-month delivery checks. */
+  targetMonth?: string;
+}
+
+/**
+ * Thrown when `createPlannedSocialPost` detects that a concurrent writer
+ * already materialized a non-canceled main post for the same entry. Intentionally
+ * carries no HTTP refusal status so `applyCmoChange` rolls back instead of
+ * soft-refusing and committing a stale draft.
+ */
+export class PlannedSocialPostEntryExistsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlannedSocialPostEntryExistsError";
+  }
 }
 
 /**
@@ -2674,6 +2789,9 @@ export async function createPlannedSocialPost(
 ): Promise<SocialPostSummary> {
   return serializableTransaction(async (tx) => {
     await requireScopedProject(input, { client: tx });
+    if (input.baseMarketingStrategyId) {
+      await tx.$executeRaw`SELECT 1 FROM ${sharedTable("project")} WHERE id = ${input.projectId}::uuid FOR UPDATE`;
+    }
     const made = await tx.socialPost.findFirst({
       where: {
         projectId: input.projectId,
@@ -2683,6 +2801,52 @@ export async function createPlannedSocialPost(
       include: socialPostInclude,
     });
     if (made) return mapSocialPost(made);
+    if (input.baseMarketingStrategyId && !input.planning.videoOf) {
+      const sameMonth = input.baseStrategySameMonth ?? true;
+      const targetDestKey = cmoPostDestinationKey(
+        input.planning.id,
+        input.provider,
+        input.planning.format,
+      );
+      const existingOnCandidate = await tx.socialPost.findMany({
+        where: {
+          projectId: input.projectId,
+          marketingStrategyId: input.marketingStrategyId,
+          status: { not: "CANCELED" },
+          planning: { path: ["id"], equals: input.planning.id },
+        },
+        select: { provider: true, planning: true },
+      });
+      const candidateDup = existingOnCandidate.some((row) => {
+        const parsed = socialPostPlanningSchema.safeParse(row.planning).data;
+        return Boolean(
+          parsed &&
+            !parsed.videoOf &&
+            parsed.id === input.planning.id &&
+            cmoPostDestinationKey(parsed.id, row.provider, parsed.format) ===
+              targetDestKey,
+        );
+      });
+      const blocked = candidateDup
+        ? null
+        : await loadBlockedCandidateMonthPosts(tx, {
+            projectId: input.projectId,
+            baseVersionId: input.baseMarketingStrategyId,
+            candidateId: input.marketingStrategyId,
+            targetMonth: input.targetMonth,
+            sameMonth,
+            timeZone: input.timezone,
+          });
+      if (
+        candidateDup ||
+        blocked?.unpublishedEntryIds.has(input.planning.id) ||
+        blocked?.destinationKeys.has(targetDestKey)
+      ) {
+        throw new PlannedSocialPostEntryExistsError(
+          `Entry ${input.planning.id} already has an active post on the approved month`,
+        );
+      }
+    }
     const connection = input.socialConnectionId
       ? await requireProjectConnection(
           input.projectId,
@@ -2747,6 +2911,19 @@ export interface PlanSocialPostInput extends ProjectScope {
    * instead of overwriting the intervening edit.
    */
   expectedCopyRevisions?: Readonly<Record<string, number>>;
+  /**
+   * Optional strategy IDs searched for linked videoOf copies (defaults to the
+   * parent post's strategy; includes actionable prior same-month strategies so
+   * recovered archived copies stay in sync with talking-video updates).
+   */
+  copyStrategyIds?: readonly string[];
+  /**
+   * Optional allowed providers (lowercased) for linked copies recovered from
+   * archived prior strategies (`marketingStrategyId !== post.marketingStrategyId`),
+   * matching the approved base entry's `alsoOn` targets so unrelated dropped-channel
+   * retries on archived strategies are never touched or treated as conflicts.
+   */
+  allowedArchivedCopyProviders?: readonly string[];
 }
 
 const UNWRITE = {
@@ -2806,11 +2983,14 @@ export async function planSocialPost(
       spoken && stored && post.marketingStrategyId
         ? await respeakCopies(
             tx,
-            post.marketingStrategyId,
+            input.copyStrategyIds && input.copyStrategyIds.length > 0
+              ? input.copyStrategyIds
+              : [post.marketingStrategyId],
             stored.id,
             input.planning,
             input.applyOpId,
             input.expectedCopyRevisions,
+            input.allowedArchivedCopyProviders,
           )
         : [];
     return { ...mapSocialPost(planned), copies };
@@ -2846,21 +3026,29 @@ export type PlannedSocialPost = SocialPostSummary & {
  */
 async function respeakCopies(
   tx: Prisma.TransactionClient,
-  marketingStrategyId: string,
+  marketingStrategyIds: readonly string[],
   entryId: string,
   spoken: Pick<SocialPostPlanning, "script" | "presenter" | "voice">,
   applyOpId: string,
   expectedCopyRevisions?: Readonly<Record<string, number>>,
+  allowedArchivedCopyProviders?: readonly string[],
 ): Promise<ChangedSocialPostCopy[]> {
-  const copies = await tx.socialPost.findMany({
+  const strategyIds = [...new Set(marketingStrategyIds)];
+  const primaryStrategyId = strategyIds[0];
+  if (!primaryStrategyId) return [];
+  const rawCopies = await tx.socialPost.findMany({
     where: {
-      marketingStrategyId,
+      marketingStrategyId:
+        strategyIds.length === 1 ? strategyIds[0] : { in: strategyIds },
       planning: { path: ["videoOf"], equals: entryId },
       status: { in: [...EDITABLE_STATUSES] },
       leaseToken: null,
     },
+    orderBy: [{ id: "asc" }],
     select: {
       id: true,
+      marketingStrategyId: true,
+      provider: true,
       status: true,
       media: true,
       planning: true,
@@ -2872,6 +3060,32 @@ async function respeakCopies(
       revision: true,
     },
   });
+  let copies = rawCopies;
+  if (strategyIds.length > 1) {
+    const allowedArchived = new Set(
+      (allowedArchivedCopyProviders ?? []).map((p) => p.toLowerCase()),
+    );
+    const primaryProviders = new Set<string>();
+    for (const row of rawCopies) {
+      if (row.marketingStrategyId === primaryStrategyId) {
+        primaryProviders.add(row.provider.toLowerCase());
+      }
+    }
+    const seenArchivedProviders = new Set<string>();
+    copies = rawCopies.filter((row) => {
+      if (row.marketingStrategyId === primaryStrategyId) return true;
+      const provider = row.provider.toLowerCase();
+      if (
+        !allowedArchived.has(provider) ||
+        primaryProviders.has(provider) ||
+        seenArchivedProviders.has(provider)
+      ) {
+        return false;
+      }
+      seenArchivedProviders.add(provider);
+      return true;
+    });
+  }
   const changed: ChangedSocialPostCopy[] = [];
   for (const copy of copies) {
     if (expectedCopyRevisions !== undefined) {
@@ -2910,7 +3124,13 @@ async function respeakCopies(
       }
       continue;
     }
-    const { id, revision, ...prior } = copy;
+    const {
+      id,
+      marketingStrategyId: _marketingStrategyId,
+      provider: _provider,
+      revision,
+      ...prior
+    } = copy;
     changed.push({
       postId: id,
       prior: { ...prior, revision },

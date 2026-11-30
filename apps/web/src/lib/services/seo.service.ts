@@ -17,6 +17,7 @@ import type {
   SaveProjectSeoKeywordRequest,
   SeoConsoleExportInput,
   SeoSiteTrafficInput,
+  SetProjectSeoActionDismissedRequest,
   SyncProjectSeoStatisticsData,
   UpdateProjectSeoScopeRequest,
 } from "@sokosumi/core-client";
@@ -59,6 +60,8 @@ import {
   saveSeoAuditBrandTerms,
   saveSeoAuditCompetitor,
   saveSeoAuditKeyword,
+  setProjectSeoActionDismissed,
+  setSeoAuditActionDismissed,
   setSeoAuditArchived,
   syncProjectSeoStatistics,
   syncSeoAuditStatistics,
@@ -291,6 +294,23 @@ export const seoServiceNoRedirect = {
           body,
         }),
       "Failed to mark the SEO recommendation as reviewed",
+    );
+  },
+  async setActionDismissed(
+    owner: SeoOwner,
+    body: SetProjectSeoActionDismissedRequest,
+  ) {
+    return executeCoreOperation(
+      createCoreGeneratedClient,
+      (client) =>
+        (owner.kind === "audit"
+          ? setSeoAuditActionDismissed
+          : setProjectSeoActionDismissed)({
+          client,
+          path: { id: owner.id },
+          body,
+        }),
+      "Failed to update the SEO action dismissal",
     );
   },
   async createActionTask(

@@ -19,10 +19,19 @@ export function selectedModules(
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
+export function seoTaskName(
+  input: Pick<RequestSeoAnalysis, "kind" | "lightAudit">,
+) {
+  return input.lightAudit
+    ? "Light audit"
+    : `SEO ${input.kind.replaceAll("_", " ")}`;
+}
+
 /** The readable part of an SEO Task description, above its request line. */
 export function seoTaskSummary(
   input: Pick<
     RequestSeoAnalysis,
+    | "lightAudit"
     | "kind"
     | "keywords"
     | "countryCode"
@@ -60,7 +69,7 @@ export function seoTaskSummary(
     : [];
   return [
     // Selected pages: a full audit can add related pages as it runs.
-    `${KIND_LABELS[input.kind]} of ${count(pageUrls.length, "selected page")}:`,
+    `${input.lightAudit ? seoTaskName(input) : KIND_LABELS[input.kind]} of ${count(pageUrls.length, "selected page")}:`,
     "",
     ...pageUrls.map((url) => `- ${url}`),
     ...competitors,

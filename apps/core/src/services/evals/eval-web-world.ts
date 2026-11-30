@@ -194,11 +194,16 @@ export function evalWebFetch(input: { url: string; maxChars?: number }) {
       text: "Not found: this page does not exist.",
     };
   const text = `${page.title}\n\n${page.text}`;
+  const truncated =
+    input.maxChars !== undefined &&
+    input.maxChars > 0 &&
+    text.length > input.maxChars;
   return {
     url: page.url,
     status: 200,
     contentType: "text/html",
-    text: input.maxChars ? text.slice(0, input.maxChars) : text,
+    text: truncated ? text.slice(0, input.maxChars) : text,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 

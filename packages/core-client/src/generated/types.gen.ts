@@ -10791,6 +10791,15 @@ export type ProjectCloseRecoveryRequest = {
     reason: string;
 };
 
+export type ProjectShare = {
+    id: string;
+    token: string;
+    allowSearchIndexing: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+    projectId: string;
+};
+
 export type ProjectNeedsAttention = {
     /**
      * Linked non-archived tasks. Same meaning as ProjectListItem.taskCount.
@@ -13678,6 +13687,7 @@ export type ProjectSeoAction = {
             sessions: number;
         };
     };
+    dismissed?: boolean;
     taskId: string | null;
     status: 'recommended' | 'needs_review' | 'task_created' | 'unavailable' | 'implemented' | 'verified' | 'canceled' | 'failed';
     completedAt?: Date;
@@ -14228,6 +14238,17 @@ export type ProjectSeoRunDiff = {
             to: number;
         }>;
         moveCount: number;
+        pageLinks?: Array<{
+            pageUrl: string;
+            backlinks: {
+                from: number;
+                to: number;
+            } | null;
+            referringDomains: {
+                from: number;
+                to: number;
+            } | null;
+        }>;
     };
 };
 
@@ -14366,6 +14387,10 @@ export type RequestProjectSeoAnalysisRequest = {
     devices?: Array<'mobile' | 'desktop'>;
     competitorUrls?: Array<string>;
     analyses?: Array<'page.inspect' | 'keyword.refresh' | 'links.refresh'>;
+    /**
+     * Approve a Light audit from 150 credits per run. Use audit_lite with page.inspect and links.refresh on owned pages, with no keywords or competitors.
+     */
+    lightAudit?: true;
     maxProviderCalls?: number;
     fullAuditCredits?: 750;
     /**
@@ -14446,6 +14471,12 @@ export type AcknowledgeProjectSeoReviewRequest = {
     period?: string;
     baselineObservationId: string;
     observationId: string;
+};
+
+export type SetProjectSeoActionDismissedRequest = {
+    observationId: string;
+    actionId: string;
+    dismissed: boolean;
 };
 
 export type ProjectSeoStatisticsProperties = {
@@ -15351,7 +15382,9 @@ export type PublicSharedResourceResponse = ({
     kind: 'job';
 } & PublicSharedJobResource) | ({
     kind: 'task';
-} & PublicSharedTaskResource);
+} & PublicSharedTaskResource) | ({
+    kind: 'project';
+} & PublicSharedProjectResource);
 
 export type PublicSharedJobResource = {
     kind: 'job';
@@ -15427,6 +15460,33 @@ export type PublicSharedTaskFile = {
     mimeType: string | null;
     size: number | null;
     createdAt: Date;
+};
+
+export type PublicSharedProjectResource = {
+    kind: 'project';
+    project: PublicSharedProject;
+    share: ProjectShare;
+};
+
+export type PublicSharedProject = {
+    name: string;
+    /**
+     * Every public, unarchived Task in the Project. `tasks` lists at most the first 500.
+     */
+    taskCount: number;
+    /**
+     * Of those, the Completed and Canceled ones.
+     */
+    doneTaskCount: number;
+    tasks: Array<PublicSharedProjectTask>;
+};
+
+export type PublicSharedProjectTask = {
+    id: string;
+    name: string;
+    status: TaskStatus;
+    dueOn: string | null;
+    updatedAt: Date;
 };
 
 export type CmoCusoList = {
@@ -69358,6 +69418,281 @@ export type PostProjectsByIdCloseCancelOwedResponses = {
 
 export type PostProjectsByIdCloseCancelOwedResponse = PostProjectsByIdCloseCancelOwedResponses[keyof PostProjectsByIdCloseCancelOwedResponses];
 
+export type DeleteProjectsByIdShareData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/share';
+};
+
+export type DeleteProjectsByIdShareErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type DeleteProjectsByIdShareError = DeleteProjectsByIdShareErrors[keyof DeleteProjectsByIdShareErrors];
+
+export type DeleteProjectsByIdShareResponses = {
+    /**
+     * The link is stopped
+     */
+    200: {
+        data: {
+            [key: string]: unknown;
+        };
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type DeleteProjectsByIdShareResponse = DeleteProjectsByIdShareResponses[keyof DeleteProjectsByIdShareResponses];
+
+export type GetProjectsByIdShareData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/share';
+};
+
+export type GetProjectsByIdShareErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type GetProjectsByIdShareError = GetProjectsByIdShareErrors[keyof GetProjectsByIdShareErrors];
+
+export type GetProjectsByIdShareResponses = {
+    /**
+     * The Project's client progress link
+     */
+    200: {
+        data: ProjectShare | null;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type GetProjectsByIdShareResponse = GetProjectsByIdShareResponses[keyof GetProjectsByIdShareResponses];
+
+export type PutProjectsByIdShareData = {
+    body?: never;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/share';
+};
+
+export type PutProjectsByIdShareErrors = {
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not Found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Conflict
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type PutProjectsByIdShareError = PutProjectsByIdShareErrors[keyof PutProjectsByIdShareErrors];
+
+export type PutProjectsByIdShareResponses = {
+    /**
+     * The Project's client progress link
+     */
+    200: {
+        data: ProjectShare;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            pagination?: PaginationMetadata;
+        };
+    };
+};
+
+export type PutProjectsByIdShareResponse = PutProjectsByIdShareResponses[keyof PutProjectsByIdShareResponses];
+
 export type GetProjectsByIdNeedsAttentionData = {
     body?: never;
     headers?: {
@@ -85918,6 +86253,110 @@ export type AcknowledgeProjectSeoReviewResponses = {
 
 export type AcknowledgeProjectSeoReviewResponse = AcknowledgeProjectSeoReviewResponses[keyof AcknowledgeProjectSeoReviewResponses];
 
+export type SetProjectSeoActionDismissedData = {
+    body: SetProjectSeoActionDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/projects/{id}/seo/actions/dismissal';
+};
+
+export type SetProjectSeoActionDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetProjectSeoActionDismissedError = SetProjectSeoActionDismissedErrors[keyof SetProjectSeoActionDismissedErrors];
+
+export type SetProjectSeoActionDismissedResponses = {
+    /**
+     * Action dismissal updated
+     */
+    204: void;
+};
+
+export type SetProjectSeoActionDismissedResponse = SetProjectSeoActionDismissedResponses[keyof SetProjectSeoActionDismissedResponses];
+
 export type ListProjectSeoStatisticsPropertiesData = {
     body?: never;
     headers?: {
@@ -89259,6 +89698,110 @@ export type AcknowledgeSeoAuditReviewResponses = {
 };
 
 export type AcknowledgeSeoAuditReviewResponse = AcknowledgeSeoAuditReviewResponses[keyof AcknowledgeSeoAuditReviewResponses];
+
+export type SetSeoAuditActionDismissedData = {
+    body: SetProjectSeoActionDismissedRequest;
+    headers?: {
+        /**
+         * Optional organization slug to set the organization context.
+         */
+        'X-Organization-Slug'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/seo/audits/{id}/actions/dismissal';
+};
+
+export type SetSeoAuditActionDismissedErrors = {
+    /**
+     * Invalid SEO request
+     */
+    400: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Unauthorized
+     */
+    401: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Forbidden
+     */
+    403: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Not found
+     */
+    404: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Concurrent edit or conflicting request
+     */
+    409: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+};
+
+export type SetSeoAuditActionDismissedError = SetSeoAuditActionDismissedErrors[keyof SetSeoAuditActionDismissedErrors];
+
+export type SetSeoAuditActionDismissedResponses = {
+    /**
+     * Action dismissal updated
+     */
+    204: void;
+};
+
+export type SetSeoAuditActionDismissedResponse = SetSeoAuditActionDismissedResponses[keyof SetSeoAuditActionDismissedResponses];
 
 export type ListSeoAuditStatisticsPropertiesData = {
     body?: never;

@@ -347,6 +347,7 @@ export function LaunchStep({
   const [openTodayError, setOpenTodayError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const updateCelebrating = (next: boolean) => {
+    if (next && (pending !== null || openingToday)) return;
     setCelebrating(next);
     if (!next) setOpenTodayError(null);
     onCelebratingChange?.(next);
@@ -368,8 +369,9 @@ export function LaunchStep({
     : null;
 
   async function openToday() {
-    if (openingToday) return;
+    if (openingToday || pending !== null) return;
     setOpeningToday(true);
+    setError(null);
     setOpenTodayError(null);
     try {
       await onGoToday();
@@ -381,8 +383,10 @@ export function LaunchStep({
   }
 
   function connect(key: string) {
+    if (openingToday || pending !== null) return;
     setPending(key);
     setError(null);
+    setOpenTodayError(null);
     startTransition(async () => {
       try {
         const source = sources.find((item) => item.provider === key);
@@ -484,7 +488,7 @@ export function LaunchStep({
           <button
             type="button"
             className="button ob-wide"
-            disabled={openingToday}
+            disabled={openingToday || pending !== null}
             aria-busy={openingToday || undefined}
             onClick={() => void openToday()}
           >
@@ -577,7 +581,7 @@ export function LaunchStep({
                       <button
                         type="button"
                         className="button button-secondary"
-                        disabled={pending !== null}
+                        disabled={pending !== null || openingToday}
                         onClick={() => connect(key)}
                       >
                         {pending === key ? (
@@ -638,7 +642,7 @@ export function LaunchStep({
                   key={key}
                   type="button"
                   className="button button-secondary button-small"
-                  disabled={pending !== null}
+                  disabled={pending !== null || openingToday}
                   onClick={() => connect(key)}
                 >
                   {channelLabel(key)}
@@ -651,7 +655,7 @@ export function LaunchStep({
                 key={source.provider}
                 type="button"
                 className="button button-secondary button-small"
-                disabled={pending !== null}
+                disabled={pending !== null || openingToday}
                 onClick={() => connect(source.provider)}
               >
                 {source.name}
@@ -661,23 +665,37 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      {shownError ? (
+      {shownError || openTodayError ? (
         <p ref={alertRef} className="alert" role="alert">
-          {/configured|unavailable|set up/i.test(shownError)
-            ? "Connecting accounts isn't available here yet."
-            : shownError}
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
         </p>
       ) : null}
 
       <button
         type="button"
         className="button ob-wide"
-        disabled={waiting}
+        disabled={waiting || pending !== null || openingToday}
         onClick={() => updateCelebrating(true)}
       >
         Launch {AGENT_NAME}
         <ArrowRight size={16} aria-hidden="true" />
       </button>
+      {waiting ? (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          disabled={openingToday || pending !== null}
+          onClick={() => void openToday()}
+        >
+          {openingToday
+            ? "Opening Today…"
+            : "Skip for now, I'll connect inside"}
+        </button>
+      ) : null}
       <p className="ob-small muted">
         {waiting
           ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`

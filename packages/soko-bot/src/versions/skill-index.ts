@@ -51,7 +51,19 @@ export const SKILL_INDEX: Readonly<Record<string, SkillIndexEntry>> = {
     preloadOn: ["onboarding", "brand", "strategy"],
     requiresTools: ["save_brand_brain"],
   },
+  "cmo-brand-brain-groups-v2": {
+    useWhen:
+      "researching the business or saving the Brand Brain: the first look, a refresh, or a fact the owner corrects or adds about the business.",
+    preloadOn: ["onboarding", "brand", "strategy"],
+    requiresTools: ["save_brand_brain"],
+  },
   "cmo-strategy-v22": {
+    useWhen:
+      "writing or changing the marketing strategy or its calendar, or answering why the plan is what it is: pillars, channels, funnel, goals, weeks, pieces.",
+    preloadOn: ["strategy"],
+    requiresTools: ["save_strategy"],
+  },
+  "cmo-strategy-archetype": {
     useWhen:
       "writing or changing the marketing strategy or its calendar, or answering why the plan is what it is: pillars, channels, funnel, goals, weeks, pieces.",
     preloadOn: ["strategy"],

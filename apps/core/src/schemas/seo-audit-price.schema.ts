@@ -4,6 +4,7 @@ import {
   SEO_FULL_AUDIT_CREDITS,
   SEO_FULL_AUDIT_MARKUP_PERCENT,
   SEO_FULL_AUDIT_MAX_SECONDS,
+  SEO_LIGHT_AUDIT_MIN_CREDITS,
   SEO_MIN_AUDIT_USD,
 } from "@sokosumi/utils";
 import { seoSnapshotIdSchema } from "./seo-site-crawl.schema";
@@ -32,6 +33,17 @@ export const seoCrawlNextPriceSchema = z.strictObject({
   minimumCredits: z.literal(SEO_CRAWL_NEXT_MIN_CREDITS),
   markupPercent: z.literal(SEO_FULL_AUDIT_MARKUP_PERCENT),
 });
+
+export const seoLightAuditPriceSchema = seoCrawlNextPriceSchema.extend({
+  minimumCredits: z.literal(SEO_LIGHT_AUDIT_MIN_CREDITS),
+});
+export type SeoLightAuditPrice = z.infer<typeof seoLightAuditPriceSchema>;
+export const SEO_LIGHT_AUDIT_PRICE = {
+  kind: "cost_plus",
+  version: 1,
+  minimumCredits: SEO_LIGHT_AUDIT_MIN_CREDITS,
+  markupPercent: SEO_FULL_AUDIT_MARKUP_PERCENT,
+} as const satisfies SeoLightAuditPrice;
 
 export const storedSeoFullAuditPriceSchema = z.discriminatedUnion("kind", [
   z.strictObject({

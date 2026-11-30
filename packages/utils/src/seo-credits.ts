@@ -5,6 +5,7 @@ export const PAID_DATA_MARKUP_PERCENT = 150;
 /** Minimum charge for a completed full audit and the price of older fixed approvals. */
 export const SEO_FULL_AUDIT_CREDITS = 750;
 export const SEO_FULL_AUDIT_MARKUP_PERCENT = 50;
+export const SEO_LIGHT_AUDIT_MIN_CREDITS = 150;
 
 export function seoFullAuditPrice(maxCredits?: typeof SEO_FULL_AUDIT_CREDITS) {
   return {

@@ -1,8 +1,11 @@
 import type { ProjectSeoWorkspace } from "@sokosumi/core-client";
 import { seoFullAuditAutoPages } from "@sokosumi/utils";
 import {
+  allowedSeoChecks,
   defaultFullAuditSeconds,
-  type SeoAnalysisKind,
+  SEO_LIGHT_AUDIT_KIND,
+  type SeoCheckKind,
+  seoPrimaryCheck,
 } from "./seo-form-model";
 
 /**
@@ -127,9 +130,11 @@ function seoRunReady(workspace: ProjectSeoWorkspace) {
 }
 
 /**
- * The run of the checks card: the widest check this workspace can run on its pages.
- * A full audit needs paid search data and pages on one host. After a failed free first check, the free page check once again.
- * Null where the reader can run no check at all.
+ * A full audit is the primary run for eligible pages, else the Light audit where paid search data allows it, else
+ * the free HTML page check. After an automatic page check fails, setup also offers a free retry. The menu beside the
+ * run holds the other one-off checks: the Light audit, the custom check where paid search data gives it keywords and
+ * backlinks, and the free page check. None shows where the run already is that check. A reader without permission to
+ * run a check sees no run control.
  */
 export function seoRunAction(workspace: ProjectSeoWorkspace) {
   const { canEdit, canUsePaidSearchData, canRequestAnalysis } =
@@ -141,14 +146,7 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
   const pageIds = new Set(workspace.scope.pageIds);
   if (!canEdit || !pageIds.size || (!canRequestAnalysis && !running))
     return null;
-  const hosts = new Set(
-    workspace.pages
-      .filter((page) => pageIds.has(page.id))
-      .map((page) => new URL(page.url).host),
-  );
-  // The first check is free: after it failed, the reader gets it once again, not the paid check. The card has one
-  // run button, so after a second failed page check it offers the full audit again: a site that blocks the page
-  // fetcher can still get results from paid search data.
+  // Keep a free retry available after the automatic first check fails.
   const newest = newestAnalysis(workspace.analyses);
   const retriesFreeFirstCheck =
     !workspace.observations.length &&
@@ -157,21 +155,37 @@ export function seoRunAction(workspace: ProjectSeoWorkspace) {
     newest.kind === "page_check" &&
     workspace.analyses.filter((analysis) => analysis.kind === "page_check")
       .length === 1;
-  const full =
-    canUsePaidSearchData === true && hosts.size === 1 && !retriesFreeFirstCheck;
+  const checks = allowedSeoChecks(canUsePaidSearchData === true, workspace);
+  const kind = seoPrimaryCheck(checks);
+  const full = kind === "audit_full";
+  // Without paid search data the custom check has no keyword or backlink to choose: it would be the same HTML
+  // check under another name, so the menu holds the paid checks only where they run.
+  const menu = ([SEO_LIGHT_AUDIT_KIND, "audit_lite"] as const).filter(
+    (check) => checks.includes(check) && check !== kind,
+  );
   return {
-    kind: full ? "audit_full" : "page_check",
+    kind,
     label: queued
       ? "runs.queued"
       : running
         ? "setup.checkRunningBadge"
         : full
           ? "runFullAudit"
-          : "runPageCheck",
+          : kind === SEO_LIGHT_AUDIT_KIND
+            ? "runLightAudit"
+            : "runPageCheck",
     running,
     queued,
     ready: seoRunReady(workspace),
-  } as const satisfies { kind: SeoAnalysisKind; [key: string]: unknown };
+    /** The other one-off checks for the menu beside the run: the Light audit and the custom check. The first automatic page check and a fix can be retried in context. */
+    kinds: menu,
+    /** The free first check failed and nothing ran since: its free retry is offered once more. */
+    retriesFreeFirstCheck: full && retriesFreeFirstCheck,
+  } as const satisfies {
+    kind: SeoCheckKind;
+    kinds: readonly SeoCheckKind[];
+    [key: string]: unknown;
+  };
 }
 
 /** The filters that narrow the page or the period. Setup speaks for the whole Audit. */

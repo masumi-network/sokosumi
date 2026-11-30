@@ -934,3 +934,71 @@ describe("withSeoRunDiffs edge cases", () => {
     expect(diff).toMatchObject({ fixedCount: 0, notCheckedAgain: 1 });
   });
 });
+
+describe("page backlink comparisons", () => {
+  const earlier = "2026-11-01T09:00:00.000Z";
+  const later = "2026-11-08T09:00:00.000Z";
+  function read(
+    observedAt: string,
+    backlinks: number | null,
+    referringDomains: number | null,
+  ) {
+    const own = {
+      role: "page" as const,
+      pageUrl: PAGE,
+      observedAt,
+      sourceRef: "links",
+      backlinks,
+      referringDomains,
+    };
+    return payload({
+      kind: "audit_lite",
+      checks: [check("pass", { rowId: "O-02" })],
+      competitors: [
+        own,
+        { ...own, pageUrl: OTHER },
+        { ...own, role: "competitor", backlinks: 999 },
+      ],
+    });
+  }
+  function compare(a: PublicSeoPayload, b: PublicSeoPayload) {
+    return diffOf([
+      source(8, a, { kind: "audit_lite" }),
+      source(1, b, { kind: "audit_lite" }),
+    ])?.numbers.pageLinks;
+  }
+  it("compares a Light audit with the last Light audit across an intervening custom check", () => {
+    const diff = diffOf([
+      source(
+        8,
+        { ...read(later, 11, 3), lightAudit: true },
+        { kind: "audit_lite" },
+      ),
+      source(
+        4,
+        { ...read(earlier, 0, 0), competitors: [] },
+        { kind: "audit_lite" },
+      ),
+      source(
+        1,
+        { ...read(earlier, 7, 2), lightAudit: true },
+        { kind: "audit_lite" },
+      ),
+    ]);
+    expect(diff?.numbers.pageLinks?.[0].backlinks).toEqual({ from: 7, to: 11 });
+  });
+  it("pairs only selected own pages and distinguishes measured zero from a missing count", () => {
+    expect(compare(read(later, 0, 2), read(earlier, 7, null))).toEqual([
+      { pageUrl: PAGE, backlinks: { from: 7, to: 0 }, referringDomains: null },
+    ]);
+  });
+  it("omits a comparison for a cached read, a different market or an unavailable pair", () => {
+    expect(compare(read(earlier, 4, 2), read(earlier, 4, 2))).toBeUndefined();
+    expect(
+      compare({ ...read(later, 4, 2), countryCode: "DE" }, read(earlier, 3, 1)),
+    ).toBeUndefined();
+    expect(
+      compare(read(later, null, null), read(earlier, 3, 1)),
+    ).toBeUndefined();
+  });
+});

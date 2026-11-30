@@ -1960,6 +1960,7 @@ describe("Search Console query rows", () => {
       organizationId: null,
       projectId: state.projectId,
       assigneeId: "worker",
+      status: "RUNNING" as const,
     };
     let approved = false;
     await prepareAuditSettlement(

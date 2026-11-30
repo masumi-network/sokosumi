@@ -149,6 +149,7 @@ export {
   isSokoBotCapability,
   isSokoBotCompetitorCapability,
   isSokoBotNewsletterCapability,
+  isSokoBotPreprodCapability,
   isSokoBotSandboxCapability,
   limitSokoBotWrites,
   SOKO_BOT_ANNOUNCEMENT_CAPABILITIES,
@@ -159,6 +160,7 @@ export {
   SOKO_BOT_DIRECT_READ_CAPABILITIES,
   SOKO_BOT_MEMORY_LIMITS,
   SOKO_BOT_NEWSLETTER_CAPABILITIES,
+  SOKO_BOT_PREPROD_CAPABILITIES,
   SOKO_BOT_ROUTE_CAPABILITIES,
   SOKO_BOT_ROUTES,
   SOKO_BOT_SANDBOX_CAPABILITIES,
@@ -366,6 +368,7 @@ export {
   cmoWritingSkills,
 } from "./versions/cmo-playbooks-skill.js";
 export {
+  CMO_BRAND_BRAIN_GROUPS_V2_SKILL,
   CMO_PICKED_PIECE_WRITING_GUIDE,
   CMO_PIECE_WRITING_GUIDE,
   CMO_SCENE_PIECE_WRITING_GUIDE,
@@ -390,10 +393,14 @@ export {
   CMO_SHORTS_WRITING_GUIDE,
   CMO_SITE_PAGES_SKILL,
   CMO_V20_STRATEGY_SKILL,
+  CMO_V23_LINKEDIN_SKILL,
+  CMO_V23_SHORTS_WRITING_GUIDE,
   cmoMarksPoints,
   cmoRevisedWritingSkills,
+  cmoShortsWritingGuide,
 } from "./versions/cmo-v20-skills.js";
 export {
+  CMO_ARCHETYPE_STRATEGY_SKILL,
   CMO_V21_STRATEGY_SKILL,
   cmoReadsIndustry,
 } from "./versions/cmo-v21-skills.js";

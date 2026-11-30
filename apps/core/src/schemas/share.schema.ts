@@ -21,3 +21,9 @@ export const taskShareSchema = publicShareBaseSchema
     taskId: z.string().openapi({ example: "tsk_123" }),
   })
   .openapi("TaskShare");
+
+export const projectShareSchema = publicShareBaseSchema
+  .extend({
+    projectId: z.string().openapi({ example: "prj_123" }),
+  })
+  .openapi("ProjectShare");

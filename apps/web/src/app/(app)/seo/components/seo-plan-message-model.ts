@@ -29,9 +29,13 @@ export function seoPlanMessage(
 ) {
   const plan = report?.auditPlan;
   if (!report || !plan?.summary || !plan.steps?.length) return null;
+  // A dismissed action is no recommendation: its step stays as text, as for an action a later check replaced.
   const byId = new Map(
     workspace.actions
-      .filter((action) => action.observationId === report.id)
+      .filter(
+        (action) =>
+          action.observationId === report.id && action.dismissed !== true,
+      )
       .map((action) => [action.id, action]),
   );
   const linked = new Set<ProjectSeoAction>();
@@ -68,7 +72,10 @@ export function seoPlanMessage(
     steps,
     /** The actions that wait for the reader and that no step names. */
     rest: workspace.actions.filter(
-      (action) => WAITING.has(action.status) && !linked.has(action),
+      (action) =>
+        WAITING.has(action.status) &&
+        action.dismissed !== true &&
+        !linked.has(action),
     ).length,
   };
 }

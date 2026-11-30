@@ -95,7 +95,7 @@ export function SeoAuditIndex({
       try {
         const result = await setSeoAuditArchivedAction({
           auditId: audit.id,
-          projectId: audit.projectId,
+          projectId,
           archived: false,
         });
         if (!result.ok) {
@@ -233,7 +233,7 @@ export function SeoAuditIndex({
                     </div>
                   ) : (
                     <Link
-                      href={seoAuditHref(audit.id, audit.projectId)}
+                      href={seoAuditHref(audit.id, projectId)}
                       className={cn(
                         HOLDER_ITEM_CLASS,
                         HOLDER_ITEM_HOVER_CLASS,

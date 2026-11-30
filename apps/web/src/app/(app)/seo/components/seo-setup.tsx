@@ -261,7 +261,8 @@ export function SeoSetupCard({
               )
             }
           >
-            {goalPage ? (
+            {/* Core saves a page goal for a full audit or a page check only: the Light audit runs from the button. */}
+            {goalPage && run?.kind !== "audit_light" ? (
               <SeoSetupGoal
                 key={`${model.setupScopeKey}:${run?.kind ?? "paused"}`}
                 model={model}
@@ -291,19 +292,29 @@ export function SeoSetupCard({
                   ) : (
                     <Play />
                   )}
+                  {/* The button names the check it opens: the run's own label, or the word for a check in flight. */}
                   {t(
                     run?.queued
                       ? "runs.queued"
                       : setup.check === "running"
                         ? "setup.checkRunningBadge"
-                        : full
-                          ? "runFullAudit"
-                          : "runPageCheck",
+                        : run.label,
                   )}
                 </Button>
                 <SeoCheckRunning workspace={model.data} />
               </div>
             )}
+            {/* The free first check failed: the full audit is the primary, and the free retry stays beside it. */}
+            {run?.ready && run.retriesFreeFirstCheck ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => model.openAnalysis("page_check")}
+              >
+                <RotateCw />
+                {t("retryPageCheck")}
+              </Button>
+            ) : null}
             {pausedReason ? (
               // The reason sits right above the button it blocks; its description is the same text.
               <div className="space-y-2">

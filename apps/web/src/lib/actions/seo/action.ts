@@ -1,6 +1,9 @@
 "use server";
 
-import type { RequestProjectSeoAnalysisRequest } from "@sokosumi/core-client";
+import type {
+  ProjectSeoWorkspace,
+  RequestProjectSeoAnalysisRequest,
+} from "@sokosumi/core-client";
 import { seoCrawlNextPrice, seoFullAuditPrice } from "@sokosumi/utils";
 import { err, ok } from "neverthrow";
 import { revalidatePath } from "next/cache";
@@ -76,7 +79,7 @@ export const mutateSeo = withSession<
       sessionId?: string;
     };
   },
-  ActionResultDto<null, ActionError>
+  ActionResultDto<ProjectSeoWorkspace["analyses"] | null, ActionError>
 >(async ({ owner, command, briefViewer, session }) => {
   if (
     !z
@@ -109,6 +112,7 @@ export const mutateSeo = withSession<
     );
   }
   try {
+    let analyses: ProjectSeoWorkspace["analyses"] | null = null;
     switch (command.kind) {
       case "add_page":
         await seoServiceNoRedirect.addPage(owner, command.body);
@@ -160,12 +164,14 @@ export const mutateSeo = withSession<
           rule: command.rule,
         });
         break;
-      case "request_analysis":
-        await seoServiceNoRedirect.requestAnalysis(
+      case "request_analysis": {
+        const workspace = await seoServiceNoRedirect.requestAnalysis(
           owner,
           withFullAuditPrice(command.body),
         );
+        if (command.body.kind === "page_check") analyses = workspace.analyses;
         break;
+      }
       case "continue_crawl":
         await seoServiceNoRedirect.continueCrawl(owner, {
           continues: command.continues,
@@ -181,6 +187,13 @@ export const mutateSeo = withSession<
         break;
       case "acknowledge_review":
         await seoServiceNoRedirect.acknowledgeReview(owner, command.body);
+        break;
+      case "set_action_dismissed":
+        await seoServiceNoRedirect.setActionDismissed(owner, {
+          actionId: command.actionId,
+          observationId: command.observationId,
+          dismissed: command.dismissed,
+        });
         break;
       case "create_action_task":
         await seoServiceNoRedirect.createActionTask(owner, command.body);
@@ -200,14 +213,15 @@ export const mutateSeo = withSession<
     )
       revalidatePath("/tasks");
     if (command.kind.includes("monitor")) revalidatePath("/schedules");
-    return toActionResult(ok(null));
+    return toActionResult(ok(analyses));
   } catch (error) {
     const refusal = toCoreApiActionError(error);
     if (
       command.kind === "request_analysis" ||
       command.kind === "continue_crawl" ||
       command.kind === "create_monitor" ||
-      command.kind === "monitor_run_now"
+      command.kind === "monitor_run_now" ||
+      command.kind === "set_action_dismissed"
     )
       return toActionResult(
         err({

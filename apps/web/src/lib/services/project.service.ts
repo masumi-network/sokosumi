@@ -221,6 +221,21 @@ export const projectService = (() => {
     return result.data;
   }
 
+  /** The Project's client progress link, or null when it has none. */
+  async function getProjectShare(projectId: string) {
+    return (await coreClient.getProjectShare(projectId)).data;
+  }
+
+  /** Creates the client progress link, or returns the one the Project has. */
+  async function shareProject(projectId: string) {
+    return (await coreClient.putProjectShare(projectId)).data;
+  }
+
+  /** Stops the client progress link; the old link answers 404 at once. */
+  async function stopProjectShare(projectId: string) {
+    await coreClient.deleteProjectShare(projectId);
+  }
+
   async function showProject(projectId: string): Promise<ProjectHide> {
     const result = await coreClient.showProject(projectId);
 
@@ -750,6 +765,9 @@ export const projectService = (() => {
     listPinnedProjects,
     isProjectHidden,
     hideProject,
+    getProjectShare,
+    shareProject,
+    stopProjectShare,
     showProject,
     listRecentActivity,
     patchProject,

@@ -887,7 +887,7 @@ describe("SignUpForm email code", () => {
     render(<SignUpStep codeSent />);
 
     const code = await screen.findByRole("textbox", { name: "codeLabel" });
-    expect(code).toHaveAccessibleDescription("sent");
+    expect(code).toHaveAccessibleDescription("sentToThisAddress");
     expect(
       screen.queryByLabelText("Fields.Password.label"),
     ).not.toBeInTheDocument();
@@ -907,7 +907,9 @@ describe("SignUpForm email code", () => {
 
     await user.click(screen.getByRole("button", { name: "resend" }));
 
-    await waitFor(() => expect(code).toHaveAccessibleDescription("sent"));
+    await waitFor(() =>
+      expect(code).toHaveAccessibleDescription("sentToThisAddress"),
+    );
   });
 
   it("creates the named account with the emailed code", async () => {

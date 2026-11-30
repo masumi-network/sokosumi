@@ -118,6 +118,13 @@ describe("SidebarAccountChip", () => {
       screen.getByText("compactCredits 943580 943.5K"),
     ).toBeInTheDocument();
     expect(screen.getByText("PT")).toBeInTheDocument();
+    // The name gets the whole first line; the plan sits beside the credits.
+    expect(screen.getByText("Pro").parentElement).toContainElement(
+      screen.getByText("compactCredits 943580 943.5K"),
+    );
+    expect(screen.getByText("Pro").parentElement).not.toHaveTextContent(
+      "Patrick Tobler",
+    );
   });
 
   it("keeps the exact plan and balance in the chip's accessible name", () => {
