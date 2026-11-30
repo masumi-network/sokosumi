@@ -23,12 +23,15 @@ type RivalHost = NonNullable<Strategy["rivalKeywords"]>[number];
  */
 export function SeoKeywordReach({ strategy }: { strategy: Strategy | null }) {
   if (!strategy) return null;
-  const { featureReach, rivalKeywords, articleIdeas } = strategy;
+  const { featureReach, rivalKeywords, articleIdeas, articleIdeasCause } =
+    strategy;
   return (
     <>
       {featureReach?.length ? <FeatureReach rows={featureReach} /> : null}
       {rivalKeywords?.length ? <RivalKeywords hosts={rivalKeywords} /> : null}
-      {articleIdeas?.length ? <ArticleIdeas ideas={articleIdeas} /> : null}
+      {articleIdeas?.length ? (
+        <ArticleIdeas ideas={articleIdeas} cause={articleIdeasCause} />
+      ) : null}
     </>
   );
 }
@@ -204,8 +207,11 @@ function RivalRows({ rows, more }: { rows: RivalHost["rows"]; more: number }) {
 
 function ArticleIdeas({
   ideas,
+  cause,
 }: {
   ideas: NonNullable<Strategy["articleIdeas"]>;
+  /** The keyword verdict that started the search, when one did. */
+  cause: Strategy["articleIdeasCause"];
 }) {
   const t = useSeoResultTranslations("App.Seo.keywordReach");
   const reachLine = useReachLine();
@@ -215,6 +221,9 @@ function ArticleIdeas({
       help={t("ideas.help")}
       testId="seo-article-ideas"
     >
+      {cause ? (
+        <p className="text-muted-foreground">{t("ideas.cause", { cause })}</p>
+      ) : null}
       <ul role="list" className="space-y-2">
         {ideas.map((idea) => (
           <li key={idea.topic} className="break-words">

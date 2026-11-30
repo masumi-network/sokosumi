@@ -804,8 +804,55 @@ it("folds exactly ten of eleven keyword ideas and expands the remaining idea", a
   expect(screen.getAllByRole("button", { name: /^reader idea / })).toHaveLength(
     10,
   );
+  // Every idea waits for an estimate: a filter would show the same list.
+  expect(
+    screen.queryByRole("group", { name: "Filter keyword ideas" }),
+  ).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show 1 more idea" }));
   expect(screen.getByRole("button", { name: "reader idea 11" })).toBeVisible();
+});
+
+it("labels an empty shortlist and filters the ideas that need an assessment, folded at ten", async () => {
+  const user = userEvent.setup();
+  const ideas = keywordGroups([
+    row({ keyword: "assessed a", source: "opportunity", conversion: "low" }),
+    row({ keyword: "assessed b", source: "opportunity", conversion: "medium" }),
+    ...Array.from({ length: 11 }, (_, i) =>
+      row({ keyword: "open idea " + (i + 1), source: "opportunity" }),
+    ),
+  ]).ideas;
+  render(
+    <NextIntlClientProvider locale="en" messages={messages} timeZone="UTC">
+      <SeoKeywordIdeas ideas={ideas} model={model} />
+    </NextIntlClientProvider>,
+  );
+  // The badge carries the label; the sentence starts with the reason.
+  expect(
+    screen.getByText("Needs assessment", { selector: "[data-slot=badge]" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/^No idea is recommended, because most/),
+  ).toBeVisible();
+  const filter = screen.getByRole("group", { name: "Filter keyword ideas" });
+  const all = within(filter).getByRole("button", { name: "All 13" });
+  expect(all).toHaveAttribute("aria-pressed", "true");
+  await user.click(
+    within(filter).getByRole("button", { name: "Needs assessment 11" }),
+  );
+  expect(screen.queryByRole("button", { name: "assessed a" })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    10,
+  );
+  await user.click(screen.getByRole("button", { name: "Show 1 more idea" }));
+  expect(screen.getAllByRole("button", { name: /^open idea / })).toHaveLength(
+    11,
+  );
+  // Back to every idea: the list folds again.
+  await user.click(all);
+  expect(screen.getByRole("button", { name: "assessed a" })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Show 3 more ideas" }),
+  ).toBeVisible();
 });
 
 it("marks the recommended keyword itself and keeps group counts out of table rows", () => {

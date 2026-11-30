@@ -3,8 +3,13 @@
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HOLDER_ITEM_CLASS } from "@/components/ui/holder-surface";
+import {
+  SEGMENTED_CONTROL_CLASS_NAME,
+  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+} from "@/components/ui/segmented-control-classes";
 import {
   Table,
   TableBody,
@@ -15,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoContentPlanning } from "./seo-content-planning";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
@@ -29,6 +35,7 @@ import {
   type IdeaAssessment,
   MIN_GAIN_AT_3,
   priorityFirst,
+  type ShortlistCause,
   shortlistCause,
 } from "./seo-keyword-shortlist";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
@@ -43,6 +50,10 @@ import {
 } from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
+/** The table's two views: every idea, or only those with no conversion estimate yet. */
+const IDEA_FILTERS = ["all", "needsAssessment"] as const;
+type IdeaFilter = (typeof IDEA_FILTERS)[number];
+
 /** Keywords a check found but read no position for: one row each, a high or medium conversion estimate first, then the most searched. */
 export function SeoKeywordIdeas({
   model,
@@ -56,6 +67,7 @@ export function SeoKeywordIdeas({
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
+  const [filter, setFilter] = useState<IdeaFilter>("all");
   if (!ideas.length) return null;
   // A search already narrows the list; it shows every match.
   const assessments = assessKeywordIdeas(ideas);
@@ -64,9 +76,27 @@ export function SeoKeywordIdeas({
   const priorityCount = ordered.filter(
     (group) => assess(group).reason === "priority",
   ).length;
-  const visible = priorityCount || SEO_LIST_PAGE_SIZE;
+  const counts: Record<IdeaFilter, number> = {
+    all: ordered.length,
+    needsAssessment: ordered.filter(
+      (group) => assess(group).reason === "needsAssessment",
+    ).length,
+  };
+  // The filter splits the list only when some ideas, not all, wait for an estimate.
+  const filterable =
+    counts.needsAssessment > 0 && counts.needsAssessment < counts.all;
+  const listed =
+    filterable && filter === "needsAssessment"
+      ? ordered.filter((group) => assess(group).reason === "needsAssessment")
+      : ordered;
+  // The recommended ideas lead the full list; the filtered list holds none of them.
+  const visible = (listed === ordered && priorityCount) || SEO_LIST_PAGE_SIZE;
   const rows =
-    expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
+    expanded || model.keywordSearch ? listed : listed.slice(0, visible);
+  // A filter can hide the recommended ideas: the cause comes from the whole list.
+  const cause = priorityCount
+    ? null
+    : shortlistCause(assessKeywordIdeas(comparisonIdeas));
   const shown = {
     volume: ideas.some((group) => group.volume !== null),
     // Only a check that reads keyword difficulty fills the column.
@@ -108,14 +138,53 @@ export function SeoKeywordIdeas({
       }
       // The one Track sentence: it names the next position check, so it has no place where none can run.
       // The Keywords list has none, because a check tracks its keywords from the start.
-      description={seoShortlistSentence(
-        result,
-        priorityCount,
-        // A filter can hide the recommended ideas: the cause comes from the whole list.
-        shortlistCause(assessKeywordIdeas(comparisonIdeas)),
-      )}
+      description={
+        <>
+          {/* The label of an empty shortlist, so it reads at a glance; the sentence gives the reason. */}
+          {cause ? (
+            <Badge variant="outline" className="me-1.5 align-text-bottom">
+              {result("keywords.shortlist.badge", { cause })}
+            </Badge>
+          ) : null}
+          {seoShortlistSentence(result, priorityCount, cause)}
+        </>
+      }
     >
       <SeoContentPlanning groups={ideas} model={model} />
+      {filterable ? (
+        // The worklist's segmented control. On a phone the parts keep one line and the track scrolls.
+        <div className="flex px-2">
+          <fieldset
+            className={cn(
+              SEGMENTED_CONTROL_CLASS_NAME,
+              "min-w-0 overflow-x-auto",
+            )}
+          >
+            <legend className="sr-only">
+              {t("keywords.ideas.filter.label")}
+            </legend>
+            {IDEA_FILTERS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                data-state={filter === key ? "on" : "off"}
+                className={cn(
+                  SEGMENTED_CONTROL_ITEM_CLASS_NAME,
+                  "flex-none max-sm:h-10",
+                )}
+                onClick={() => {
+                  setFilter(key);
+                  setExpanded(false);
+                }}
+              >
+                {t(`keywords.ideas.filter.${key}`)}
+                <span className="tabular-nums">{counts[key]}</span>
+              </button>
+            ))}
+          </fieldset>
+        </div>
+      ) : null}
       <div className={HOLDER_ITEM_CLASS}>
         <Table className={SEO_COMPACT_ROWS_CLASS}>
           <TableHeader>
@@ -165,10 +234,10 @@ export function SeoKeywordIdeas({
             {result("keywords.help")}
           </p>
         )}
-      {ideas.length > visible && !model.keywordSearch ? (
+      {listed.length > visible && !model.keywordSearch ? (
         <SeoShowMore
           more={t("keywords.ideas.more", {
-            count: ideas.length - visible,
+            count: listed.length - visible,
           })}
           expanded={expanded}
           onToggle={() => setExpanded((open) => !open)}
@@ -336,7 +405,7 @@ function SeoIdeaRow({
 function seoShortlistSentence(
   result: ReturnType<typeof useSeoResultTranslations>,
   count: number,
-  cause: ReturnType<typeof shortlistCause>,
+  cause: ShortlistCause | null,
 ) {
   if (count)
     return result("keywords.shortlist.summary", { count, min: MIN_GAIN_AT_3 });

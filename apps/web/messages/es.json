@@ -13880,7 +13880,12 @@
           },
           "short": "Ideas",
           "name": "Ideas de palabras clave",
-          "more": "{count, plural, one {Mostrar # idea más} other {Mostrar # ideas más}}"
+          "more": "{count, plural, one {Mostrar # idea más} other {Mostrar # ideas más}}",
+          "filter": {
+            "label": "Filtrar ideas de palabras clave",
+            "all": "Todas",
+            "needsAssessment": "Falta evaluar"
+          }
         },
         "addButton": "Añadir una palabra clave",
         "keywordAndPage": "Palabra clave y su página",
@@ -13989,7 +13994,8 @@
           "chartKey": "Recomendada · clics adicionales estimados en la posición 10",
           "summary": "{count, plural, one {# idea recomendada} other {# ideas recomendadas}}: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
           "none": "Ninguna idea de esta vista cumple los tres criterios: alta probabilidad de conversión, baja competencia y al menos {min, number} clics adicionales al mes en la posición 3.",
-          "difficult": "{cause, select, needsAssessment {Tema difícil: no hay ideas recomendadas porque la mayoría aún no tiene una estimación de su probabilidad de conversión.} fit {Tema difícil: ninguna idea evaluada tiene una alta probabilidad de conversión. Busca búsquedas que pidan el producto en sí.} competition {Tema difícil: ninguna idea con alta probabilidad de conversión tiene una competencia baja conocida. Busca búsquedas más concretas y largas.} other {Tema difícil: para ninguna idea con alta probabilidad de conversión y baja competencia se estiman al menos {min, number} clics adicionales al mes en la posición 3. Busca búsquedas relacionadas con margen para crecer.}}",
+          "difficult": "{cause, select, needsAssessment {No hay ideas recomendadas porque la mayoría aún no tiene una estimación de su probabilidad de conversión.} fit {Ninguna idea evaluada tiene una alta probabilidad de conversión. Busca búsquedas que pidan el producto en sí.} competition {Ninguna idea con alta probabilidad de conversión tiene una competencia baja conocida. Busca búsquedas más concretas y largas.} other {Para ninguna idea con alta probabilidad de conversión y baja competencia se estiman al menos {min, number} clics adicionales al mes en la posición 3. Busca búsquedas relacionadas con margen para crecer.}}",
+          "badge": "{cause, select, needsAssessment {Falta evaluar} other {Tema difícil}}",
           "gain": "Aumento estimado en puesto 10",
           "clicks": "{count, plural, =0 {0 clics/mes} one {+# clic/mes} other {+# clics/mes}}",
           "priority": "Alta probabilidad de conversión, baja dificultad y al menos {min, number} clics adicionales al mes en la posición 3.",
@@ -15845,7 +15851,8 @@
         },
         "ideas": {
           "title": "Ideas para artículos",
-          "help": "Búsquedas que tus usuarios hacen antes de necesitar el producto. Un artículo sobre ellas trae lectores que pueden necesitarlo más tarde."
+          "help": "Búsquedas que tus usuarios hacen antes de necesitar el producto. Un artículo sobre ellas trae lectores que pueden necesitarlo más tarde.",
+          "cause": "{cause, select, fit {La auditoría buscó estos temas porque ninguna palabra clave tiene una alta probabilidad de conversión.} competition {La auditoría buscó estos temas porque ninguna palabra clave con alta probabilidad de conversión tiene poca competencia.} other {La auditoría buscó estos temas porque ninguna palabra clave con alta probabilidad de conversión y poca competencia aporta suficientes clics adicionales.}}"
         }
       },
       "pageSpeed": {
