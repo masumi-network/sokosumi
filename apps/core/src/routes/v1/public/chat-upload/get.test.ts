@@ -14,7 +14,10 @@ describe("GET /public/chat-upload", () => {
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 
     const html = await response.text();
-    const script = /<script>([\s\S]*)<\/script>/.exec(html)?.[1] ?? "";
+    const script = html.slice(
+      html.indexOf("<script>") + "<script>".length,
+      html.indexOf("</script>"),
+    );
     const hash = createHash("sha256").update(script).digest("base64");
     expect(response.headers.get("Content-Security-Policy")).toBe(
       `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${hash}'; connect-src https://vercel.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
