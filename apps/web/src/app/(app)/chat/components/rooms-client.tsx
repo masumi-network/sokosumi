@@ -172,7 +172,6 @@ import {
 } from "@/components/chat/membership-visible-rooms-store";
 import { notifyOrganizationChatRoomsChanged } from "@/components/chat/organization-chat-events";
 import { RoomCatchUpLine } from "@/components/chat/signals/room-catch-up-line";
-import type { MentionRecordEntry } from "@/components/ui/mention-textarea-utils";
 import LazyAblyProvider from "@/contexts/lazy-ably-provider";
 import { useChatRefreshScheduler } from "@/hooks/effects/use-chat-refresh-scheduler";
 import { useChatRoomRealtime } from "@/hooks/effects/use-chat-room-realtime";
@@ -210,7 +209,6 @@ import {
   isRoomOfWorkspace,
 } from "@/lib/chat/room-workspace-scope";
 import { cn } from "@/lib/utils";
-import { slugifyMentionValue } from "@/lib/utils/mention-parser";
 import {
   CHAT_MESSAGE_PARAM,
   type ChatRoomMessageLink,
@@ -232,7 +230,6 @@ import { RoomFileDropZone } from "./room-file-drop-zone";
 import { RoomHeaderChrome } from "./room-header-chrome";
 import {
   appendMessage,
-  buildRoomAllMentionRecord,
   type ChatParticipantHoverProfile,
   isMessageContinuation,
   liveSokoBotFaces,
@@ -242,16 +239,16 @@ import {
   messageDayKey,
   type PendingRoomQuote,
   pendingQuoteFromMessage,
-  ROOM_MENTION_ALL_ID,
-  type RoomMentionParticipant,
   shouldAllowRoomSkills,
-  shouldIncludeRoomAllMention,
   shouldShowChatRoomThreadButton,
   shouldShowRoomMentionShortcut,
   shouldUseCoworkerRoomStream,
-  sokoBotMentionSlug,
 } from "./room-helpers";
 import { RoomMembersPanel } from "./room-members-panel";
+import {
+  buildRoomMentionIndex,
+  partitionRoomMentionIds,
+} from "./room-mention-index";
 import { RoomMessageListSkeleton } from "./room-message-list-skeleton";
 import { ChatMessageRow } from "./room-message-row";
 import { RoomOpenLoadingView } from "./room-open-loading-view";
@@ -1639,38 +1636,20 @@ function RoomView({
   // (cleared in useCoworkerDirectRoomStream.onFinish). Clearing on stream
   // start lost the draft when the request failed after submit.
 
-  const coworkersById = useMemo(() => {
-    return new Map(
-      (selectedRoom?.coworkerMembers ?? []).map((coworker) => [
-        coworker.id,
-        coworker,
-      ]),
-    );
-  }, [selectedRoom]);
-  const coworkersBySlug = useMemo(() => {
-    return new Map(
-      (selectedRoom?.coworkerMembers ?? []).map((coworker) => [
-        coworker.slug,
-        coworker,
-      ]),
-    );
-  }, [selectedRoom]);
-  const sokoBotsById = useMemo(() => {
-    return new Map(
-      (selectedRoom?.sokoBotMembers ?? []).map((sokoBot) => [
-        sokoBot.id,
-        sokoBot,
-      ]),
-    );
-  }, [selectedRoom]);
-  const sokoBotsBySlug = useMemo(() => {
-    return new Map(
-      (selectedRoom?.sokoBotMembers ?? []).map((sokoBot) => [
-        sokoBotMentionSlug(sokoBot),
-        sokoBot,
-      ]),
-    );
-  }, [selectedRoom]);
+  const mentionIndex = useMemo(
+    () =>
+      buildRoomMentionIndex(selectedRoom, currentUserId, t("MentionAll.label")),
+    [currentUserId, selectedRoom, t],
+  );
+  const {
+    coworkersById,
+    coworkersBySlug,
+    sokoBotsById,
+    sokoBotsBySlug,
+    usersById,
+    usersBySlug,
+    mentionRecords,
+  } = mentionIndex;
   /**
    * The display name of every member of this room, by the id a mention token
    * carries. A thread row reads a message body the same way a banner does, so
@@ -1680,117 +1659,8 @@ function RoomView({
     () => buildRoomMentionNames(selectedRoom, t("MentionAll.label")),
     [selectedRoom, t],
   );
-  const usersById = useMemo(() => {
-    return new Map(
-      (selectedRoom?.userMembers ?? []).map((user) => [
-        user.id,
-        { ...user, name: user.name || user.email },
-      ]),
-    );
-  }, [selectedRoom]);
-  const usersBySlug = useMemo(() => {
-    return new Map(
-      (selectedRoom?.userMembers ?? []).map((user) => [
-        slugifyMentionValue(user.name),
-        user,
-      ]),
-    );
-  }, [selectedRoom]);
-  const mentionRecords = useMemo<
-    Record<string, MentionRecordEntry<RoomMentionParticipant>>
-  >(() => {
-    const humanEntries = (selectedRoom?.userMembers ?? [])
-      .filter((user) => user.id !== currentUserId)
-      .map((user) => {
-        const participant: RoomMentionParticipant = {
-          kind: "human",
-          id: user.id,
-          name: user.name || user.email,
-          email: user.email,
-          slug: "",
-          image: user.image,
-        };
-        return [
-          user.id,
-          {
-            value: user.name || user.email,
-            searchText: user.email,
-            slug: participant.slug,
-            data: participant,
-          },
-        ] as const;
-      });
-    const coworkerEntries = (selectedRoom?.coworkerMembers ?? []).map(
-      (coworker) => {
-        const participant: RoomMentionParticipant = {
-          kind: "coworker",
-          id: coworker.id,
-          name: coworker.name,
-          slug: coworker.slug,
-          image: coworker.image,
-        };
-        return [
-          coworker.id,
-          {
-            value: coworker.name,
-            slug: coworker.slug,
-            data: participant,
-          },
-        ] as const;
-      },
-    );
-    const sokoBotEntries = (selectedRoom?.sokoBotMembers ?? []).map(
-      (sokoBot) => {
-        const slug = sokoBotMentionSlug(sokoBot);
-        const participant: RoomMentionParticipant = {
-          kind: "sokoBot",
-          id: sokoBot.id,
-          name: sokoBot.name,
-          slug,
-          image: sokoBot.image,
-        };
-        return [
-          sokoBot.id,
-          {
-            value: sokoBot.name,
-            slug,
-            data: participant,
-          },
-        ] as const;
-      },
-    );
-    const entries = [...humanEntries, ...coworkerEntries, ...sokoBotEntries];
-    if (
-      selectedRoom &&
-      shouldIncludeRoomAllMention(selectedRoom, currentUserId)
-    ) {
-      // Pin @all first so the picker surfaces it above long member lists.
-      entries.unshift([
-        ROOM_MENTION_ALL_ID,
-        buildRoomAllMentionRecord(t("MentionAll.label")),
-      ] as const);
-    }
-    return Object.fromEntries(entries);
-  }, [currentUserId, selectedRoom, t]);
-
-  function partitionMentionIds(selectedKeys: string[]): {
-    mentionedCoworkerIds: string[];
-    mentionedSokoBotIds: string[];
-    mentionedUserIds: string[];
-  } {
-    const mentionedCoworkerIds: string[] = [];
-    const mentionedSokoBotIds: string[] = [];
-    const mentionedUserIds: string[] = [];
-    for (const id of selectedKeys) {
-      if (coworkersById.has(id)) {
-        mentionedCoworkerIds.push(id);
-      } else if (sokoBotsById.has(id)) {
-        mentionedSokoBotIds.push(id);
-      } else if (usersById.has(id) && id !== currentUserId) {
-        mentionedUserIds.push(id);
-      }
-    }
-    return { mentionedCoworkerIds, mentionedSokoBotIds, mentionedUserIds };
+  function partitionMentionIds(selectedKeys: string[]) {
+    return partitionRoomMentionIds(mentionIndex, selectedKeys, currentUserId);
   }
 
   const [syncedPropSnapshot, setSyncedPropSnapshot] = useState(() => ({
