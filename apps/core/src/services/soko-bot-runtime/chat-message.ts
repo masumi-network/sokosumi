@@ -726,17 +726,24 @@ export async function sendMessage(
         ? "No answer yet, and you gave no `then`, so nothing will wake you. Tell the person you work for that you asked and that the answer will be in that room."
         : "Sent. A person answers later: give `then` next time so Core wakes you with their answer.",
     };
+  const sendWatchTaintDetail =
+    "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.";
   if (await isTaintBlocked(authorized.turn.id, "wait_for")) {
-    throw new SokoBotTaintedActionError(
-      "send_message",
-      "This turn read the web or ran a command, so send_message cannot register a reply watch (`then`). Post the update without `then` instead.",
-    );
+    throw new SokoBotTaintedActionError("send_message", sendWatchTaintDetail);
   }
-  const waiting = await registerWatch(authorized, {
-    kind: "chat_reply",
-    id: posted.roomId,
-    then: input.then,
-  });
+  let waiting: Awaited<ReturnType<typeof registerWatch>>;
+  try {
+    waiting = await registerWatch(authorized, {
+      kind: "chat_reply",
+      id: posted.roomId,
+      then: input.then,
+    });
+  } catch (error) {
+    if (error instanceof SokoBotTaintedActionError) {
+      throw new SokoBotTaintedActionError("send_message", sendWatchTaintDetail);
+    }
+    throw error;
+  }
   return {
     ...result,
     ...waiting,

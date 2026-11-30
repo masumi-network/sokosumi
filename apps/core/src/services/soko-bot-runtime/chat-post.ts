@@ -156,9 +156,9 @@ export async function postChat(
     const chainDepth = nextChatChainDepth(authorized.turn.chainDepth);
     let webTaintedUnattended = false;
     if (authorized.turn.source !== "CHAT") {
-      const { isTainted, SokoBotTaintedActionError } = await import(
-        "@/lib/soko-bot/turn-loop"
-      );
+      const { isTainted, lockTurnRuntimeEvents, SokoBotTaintedActionError } =
+        await import("@/lib/soko-bot/turn-loop");
+      await lockTurnRuntimeEvents(tx, authorized.turn.id);
       webTaintedUnattended = await isTainted(authorized.turn.id, tx);
       if (webTaintedUnattended) {
         const { requireTaintedSchedulePostAllowed } = await import(

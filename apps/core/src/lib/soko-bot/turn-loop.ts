@@ -46,6 +46,7 @@ import {
 import {
   evaluateOwnerScheduleWebTaint,
   isVerifiedOwnerScheduleTurn,
+  type OwnerScheduleTaintClient,
   type SokoBotTurnBudgetClass,
 } from "@/lib/soko-bot/owner-schedule-taint";
 import {
@@ -223,6 +224,22 @@ export function runtimeEvent(
 const APPEND_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
 
 /**
+ * Serializes a transaction with `RuntimeEventLog` appends (including
+ * `WEB_TAINT_EVENT`) for `turnId` using the exact same transaction-scoped
+ * PostgreSQL advisory lock.
+ */
+export async function lockTurnRuntimeEvents(
+  tx: Partial<Pick<Prisma.TransactionClient, "$executeRaw">>,
+  turnId: string,
+): Promise<void> {
+  if (typeof tx.$executeRaw !== "function") return;
+  const key = `soko-bot-runtime-event:${turnId}`;
+  await tx.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))
+  `;
+}
+
+/**
  * Serverless invocations share no memory: every runtime appends here and the
  * `/sync/soko-bot-turns` drain reads it back through `streamEvents`. Separate
  * requests for one turn each build their own log, so the next slot is read
@@ -269,10 +286,7 @@ export class RuntimeEventLog {
     shouldAppend?: (tx: Prisma.TransactionClient) => Promise<boolean>,
   ): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
-      const key = `soko-bot-runtime-event:${this.turnId}`;
-      await tx.$executeRaw`
-        SELECT pg_advisory_xact_lock(hashtextextended(${key}::TEXT, 0))
-      `;
+      await lockTurnRuntimeEvents(tx, this.turnId);
       if (unless.length > 0) {
         const held = await tx.sokoBotRuntimeEvent.findFirst({
           where: { turnId: this.turnId, type: { in: [...unless] } },
@@ -847,18 +861,23 @@ export async function isOwnerDirected(
   return resolved !== null && resolved.authority.origin === "owner_chat";
 }
 
+type WebTaintEvaluationClient = OwnerAuthorityTurnClient &
+  Pick<Prisma.TransactionClient, "sokoBotRuntimeEvent"> &
+  OwnerScheduleTaintClient;
+
 async function evaluateWebTaintBlock(
   turnId: string,
   capability: SokoBotCapability,
   rawInput?: unknown,
+  client: WebTaintEvaluationClient = prisma,
 ): Promise<{ blocked: boolean; detail?: string }> {
   if (
     !isCapabilityWebTaintSensitive(capability, rawInput) ||
-    !(await isTainted(turnId))
+    !(await isTainted(turnId, client))
   ) {
     return { blocked: false };
   }
-  const resolved = await resolveTurnOwnerAuthority(turnId);
+  const resolved = await resolveTurnOwnerAuthority(turnId, client);
   if (!resolved) return { blocked: true };
   const decision = evaluateTurnWebTaint(resolved, capability, rawInput);
   if (!decision.blocked) return decision;
@@ -868,7 +887,12 @@ async function evaluateWebTaintBlock(
     resolved.turn.chainDepth === 0 &&
     resolved.turn.parentTurnId === null
   ) {
-    return evaluateOwnerScheduleWebTaint(resolved.turn, capability, rawInput);
+    return evaluateOwnerScheduleWebTaint(
+      resolved.turn,
+      capability,
+      rawInput,
+      client,
+    );
   }
   return decision;
 }
@@ -878,8 +902,10 @@ export async function isTaintBlocked(
   turnId: string,
   capability: SokoBotCapability,
   rawInput?: unknown,
+  client: WebTaintEvaluationClient = prisma,
 ): Promise<boolean> {
-  return (await evaluateWebTaintBlock(turnId, capability, rawInput)).blocked;
+  return (await evaluateWebTaintBlock(turnId, capability, rawInput, client))
+    .blocked;
 }
 
 export class SokoBotTaintedActionError extends Error {

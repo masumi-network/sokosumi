@@ -363,7 +363,10 @@ export class SokoBotSchedulesSyncService {
       data: {
         status: "CLAIMED",
         attempt: { increment: 1 },
-        prompt: pending.prompt ?? pending.schedule.prompt,
+        // Never overwrite a historical null prompt with the live schedule
+        // prompt; older occurrences without a saved prompt must not inherit a
+        // later destination edit.
+        ...(pending.prompt !== null ? { prompt: pending.prompt } : {}),
         leaseToken,
         leaseExpiresAt,
       },
@@ -375,7 +378,7 @@ export class SokoBotSchedulesSyncService {
         id: run.id,
         attempt: pending.attempt + 1,
         scheduledFor: run.scheduledFor,
-        prompt: run.prompt ?? pending.schedule.prompt,
+        prompt: run.prompt,
         turnId: run.turnId,
         leaseToken,
         leaseExpiresAt,
@@ -738,7 +741,9 @@ export class SokoBotSchedulesSyncService {
         const ownerSchedule = !systemRoute
           ? await resolvePinnedOwnerSchedulePolicy({
               schedule,
-              occurrencePrompt: message,
+              // Pin room permissions strictly from the saved occurrence prompt
+              // (never live `schedule.prompt` if a historical row had none).
+              occurrencePrompt: run.prompt,
               revoked: scheduleRevoked,
             })
           : null;

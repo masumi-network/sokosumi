@@ -473,4 +473,27 @@ describe("sendMessage", () => {
       send({ to: "Juno", message: "Ask" }, scheduleAuthorized),
     ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
   });
+
+  it("propagates serialized watch taint refusal when web taint lands before registerWatch commits", async () => {
+    const scheduleAuthorized = authorized({ source: "SCHEDULE" });
+    taint.isTaintBlocked.mockResolvedValue(false);
+    watches.registerWatch.mockRejectedValueOnce(
+      new taint.SokoBotTaintedActionError("wait_for"),
+    );
+    await expect(
+      send(
+        {
+          to: "#Launch team",
+          message: "Roundup",
+          then: "spawn follow-up",
+        },
+        scheduleAuthorized,
+      ),
+    ).rejects.toThrow(/send_message cannot register a reply watch/);
+    expect(watches.registerWatch).toHaveBeenCalledWith(scheduleAuthorized, {
+      kind: "chat_reply",
+      id: "launch",
+      then: "spawn follow-up",
+    });
+  });
 });

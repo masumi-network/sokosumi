@@ -19,6 +19,7 @@ import { SokosumiJobStatus } from "@sokosumi/utils";
 import { createNetworkScope, type NetworkScope } from "@/lib/db/network-scope";
 import {
   attenuateForChildWork,
+  isWatchClientTurnId,
   mintTurnOwnerAuthority,
   mintUiOwnerAuthority,
   type OwnerAuthorityAskedByKind,
@@ -84,11 +85,12 @@ function directOwnerChatScheduleEdit(
     askedByKind === "OWNER" &&
     (askedByUserId === null ||
       askedByUserId === authorized.turn.requestedByUserId);
-  const cmoTeammateAsked = isCmo && askedByKind === "TEAMMATE";
+  const cmoTeammateAsked = isCmo && sharedBot && askedByKind === "TEAMMATE";
   if (
     authorized.turn.source !== "CHAT" ||
     (authorized.turn.parentTurnId ?? null) !== null ||
     authorized.turn.chainDepth !== 0 ||
+    isWatchClientTurnId(authorized.turn.clientTurnId) ||
     actorUserId === null ||
     (!ownerAsked && !cmoTeammateAsked)
   ) {
@@ -154,10 +156,17 @@ export function resolveBotScheduleAuthority(
     allowScheduledPosts?: boolean;
     /** Job-specific capabilities requested on create/update, when updating job scope. */
     capabilities?: readonly SokoBotCapability[];
+    /** True when this edit mutates `prompt` or `name`. */
+    editsInstructions?: boolean;
   },
-  options: { isUpdate: boolean },
+  options: { isUpdate: boolean; tainted?: boolean },
 ): ResolveScheduleAuthority {
   return (context) => {
+    if (options.tainted === true) {
+      throw new OwnerAuthorityError(
+        "A tainted turn cannot create or edit owner-authorized schedules",
+      );
+    }
     const isCmo =
       getSokoBotVersion(authorized.turn.versionId ?? context.botVersionId)
         .profile === "cmo";
@@ -168,18 +177,32 @@ export function resolveBotScheduleAuthority(
     const wantsAuthorityEdit =
       input.stopRule !== undefined || input.allowScheduledPosts !== undefined;
     const wantsCapabilitiesEdit = input.capabilities !== undefined;
+    const editsInstructions = input.editsInstructions === true;
     const upgradesSystemToOwner =
-      wantsCapabilitiesEdit &&
+      (wantsCapabilitiesEdit || editsInstructions) &&
       scheduleEdit !== undefined &&
       context.existingAuthority?.origin === "system";
     const initializesLegacyCapabilities =
-      wantsCapabilitiesEdit && context.existingAuthority === null;
+      (wantsCapabilitiesEdit ||
+        (editsInstructions && scheduleEdit !== undefined)) &&
+      context.existingAuthority === null;
+    // Any prompt/name mutation outside a direct untainted top-level owner chat
+    // turn (teammate on a personal bot, chat_reply watch wake, background run,
+    // EVENT turn, etc.) must not retain owner_ui/owner_chat authority; it falls
+    // through and downgrades the schedule to read-only system authority until
+    // the owner explicitly re-saves or confirms it.
+    const downgradesNonOwnerInstructionEdit =
+      editsInstructions &&
+      scheduleEdit === undefined &&
+      context.existingAuthority !== null &&
+      context.existingAuthority.origin !== "system";
 
     if (options.isUpdate || context.existingAuthority !== null) {
       if (
         !wantsAuthorityEdit &&
         !upgradesSystemToOwner &&
-        !initializesLegacyCapabilities
+        !initializesLegacyCapabilities &&
+        !downgradesNonOwnerInstructionEdit
       ) {
         return undefined;
       }
@@ -189,6 +212,7 @@ export function resolveBotScheduleAuthority(
         );
       }
       if (
+        !downgradesNonOwnerInstructionEdit &&
         context.existingAuthority !== null &&
         context.existingAuthority.origin !== "system"
       ) {
@@ -228,13 +252,16 @@ export function resolveBotScheduleAuthority(
 
     const askedByKind = resolveAskedByKind(authorized, context.sharedBot);
     const projectId = context.botProjectId ?? authorized.turn.botProjectId;
+    const forceSystem =
+      downgradesNonOwnerInstructionEdit ||
+      isWatchClientTurnId(authorized.turn.clientTurnId);
     const parent = mintTurnOwnerAuthority({
       turn: {
         id: authorized.turn.id,
         sokoBotId: context.sokoBotId,
         workspaceId: context.workspaceId,
         versionId: authorized.turn.versionId ?? context.botVersionId,
-        source: authorized.turn.source,
+        source: forceSystem ? "EVENT" : authorized.turn.source,
         parentTurnId: authorized.turn.parentTurnId ?? null,
         chainDepth: authorized.turn.chainDepth,
         askedByUserId: authorized.turn.askedByUserId ?? null,
@@ -270,6 +297,7 @@ export function resolveBotScheduleAuthority(
 export function resolveUiScheduleAuthority(
   userId: string,
   stopRule?: OwnerAuthorityStopRuleInput,
+  options?: { editsInstructions?: boolean },
 ): ResolveScheduleAuthority {
   return (context) => {
     const uiEdit: DirectOwnerScheduleEdit = {
@@ -280,11 +308,16 @@ export function resolveUiScheduleAuthority(
       allowWorkspaceMember: context.sharedBot,
     };
     if (context.existingAuthority !== null) {
-      if (stopRule === undefined) return undefined;
+      const upgradesSystemOnInstructionSave =
+        options?.editsInstructions === true &&
+        context.existingAuthority.origin === "system";
+      if (stopRule === undefined && !upgradesSystemOnInstructionSave) {
+        return undefined;
+      }
       if (context.existingAuthority.origin !== "system") {
         return bindScheduleStopRule(context.existingAuthority, {
           scheduleId: context.scheduleId,
-          stopRule,
+          stopRule: stopRule!,
           edit: uiEdit,
         });
       }

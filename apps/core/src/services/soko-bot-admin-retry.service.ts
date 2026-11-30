@@ -205,17 +205,21 @@ export async function scheduleRetryInput(
           ...(revoked ? { revoked: true } : {}),
         })
       : undefined);
-  const occurrencePrompt = run.prompt ?? run.schedule.prompt;
+  // Recover the original frozen occurrence instruction (`run.prompt` or the
+  // failed turn's immutable `userMessage`). Never fall back to live
+  // `run.schedule.prompt` when computing room permissions: a later schedule
+  // edit must not redirect an earlier occurrence.
+  const savedOccurrencePrompt = run.prompt ?? run.turn?.userMessage ?? null;
   const ownerSchedule = !systemRoute
     ? await resolvePinnedOwnerSchedulePolicy({
         schedule: { ...run.schedule, sokoBot: { userId: bot.userId } },
-        occurrencePrompt,
+        occurrencePrompt: savedOccurrencePrompt,
         revoked,
         existingPolicy: storedOwnerSchedulePolicy(run.turn?.classification),
       })
     : null;
   return {
-    message: occurrencePrompt,
+    message: savedOccurrencePrompt ?? run.schedule.prompt,
     presetRoute,
     ...(ownerSchedule ? { ownerSchedule } : {}),
   };
@@ -392,7 +396,9 @@ export async function failedRetryInput(
         if (scheduleRow) {
           ownerSchedule = await resolvePinnedOwnerSchedulePolicy({
             schedule: { ...scheduleRow, sokoBot: { userId: bot.userId } },
-            occurrencePrompt: failed.userMessage,
+            occurrencePrompt: failed.userMessage.trim()
+              ? failed.userMessage
+              : null,
             revoked: origin.scheduleAuthority.revoked,
             existingPolicy: storedOwnerSchedulePolicy(failed.classification),
           });

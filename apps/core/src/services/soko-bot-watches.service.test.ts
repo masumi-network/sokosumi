@@ -3,14 +3,22 @@ import { Pool } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectCoreLog } from "@/test/core-log";
 
-const { db, startTurnMock } = vi.hoisted(() => ({
-  db: {
+const { db, startTurnMock } = vi.hoisted(() => {
+  const mockedDb = {
+    $transaction: vi.fn(async (fn: (tx: typeof mockedDb) => Promise<unknown>) =>
+      fn(mockedDb),
+    ),
+    $executeRaw: vi.fn(async () => 1),
     projectImageJob: { findUnique: vi.fn(), findFirst: vi.fn() },
     sokoBotTurn: {
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
       findMany: vi.fn(),
+    },
+    sokoBotRuntimeEvent: {
+      findFirst: vi.fn(),
+      create: vi.fn(),
     },
     chatRoomMessage: { findMany: vi.fn(), findFirst: vi.fn() },
     chatRoomMention: { findMany: vi.fn() },
@@ -25,9 +33,12 @@ const { db, startTurnMock } = vi.hoisted(() => ({
       updateMany: vi.fn(),
       update: vi.fn(),
     },
-  },
-  startTurnMock: vi.fn(),
-}));
+  };
+  return {
+    db: mockedDb,
+    startTurnMock: vi.fn(),
+  };
+});
 
 // PostgreSQL's clock is the test clock here.
 vi.mock("@/lib/db/database-now", () => ({
@@ -89,6 +100,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
+  db.$transaction.mockImplementation(
+    async (fn: (tx: typeof db) => Promise<unknown>) => fn(db),
+  );
+  db.$executeRaw.mockResolvedValue(1);
+  db.sokoBotRuntimeEvent.findFirst.mockResolvedValue(null);
   db.sokoBotTurn.findUniqueOrThrow.mockResolvedValue({
     parentTurnId: null,
     askedByUserId: null,
@@ -1376,5 +1392,145 @@ describe("syncSokoBotWatches", () => {
         await adapterPrisma.$disconnect();
       },
     );
+  });
+
+  describe("serialized taint decision and watch persistence", () => {
+    it("serializes advisory lock + taint check + watch insert inside one transaction for both wait_for and send_message in both race orderings", async () => {
+      const { RuntimeEventLog, SokoBotTaintedActionError, WEB_TAINT_EVENT } =
+        await import("@/lib/soko-bot/turn-loop");
+      db.chatRoomSokoBotMember.findUnique.mockResolvedValue({ id: "mem-1" });
+      db.sokoBotTurn.findFirst.mockResolvedValue({
+        id: "turn-sched-1",
+        sokoBotId: "bot-1",
+        workspaceId: "ws-1",
+        versionId: "v36",
+        source: "SCHEDULE",
+        status: "RUNNING",
+        clientTurnId: "schedule:sched-1:2026-11-29T18:00:00.000Z",
+        parentTurnId: null,
+        askedByUserId: null,
+        requestedByUserId: "user-1",
+        chainDepth: 0,
+        sokoBot: { userId: "user-1" },
+      });
+
+      const schedAuth = authorized({
+        turn: {
+          id: "turn-sched-1",
+          sokoBotId: "bot-1",
+          workspaceId: "ws-1",
+          actingUserId: "user-1",
+          requestedByUserId: "user-1",
+          eveSessionId: null,
+          versionId: "v36",
+          source: "SCHEDULE",
+          clientTurnId: "schedule:sched-1:2026-11-29T18:00:00.000Z",
+          parentTurnId: null,
+          askedByUserId: null,
+          chainDepth: 0,
+        },
+      });
+
+      // Simulate Postgres transaction-scoped pg_advisory_xact_lock serialization
+      // on `soko-bot-runtime-event:<turnId>`.
+      let taintCommitted = false;
+      let lockQueue = Promise.resolve();
+      const events: string[] = [];
+      let onFirstLockAcquired: (() => void) | null = null;
+
+      const runWithSimulatedAdvisoryLock = async <T>(
+        fn: (tx: typeof db) => Promise<T>,
+      ): Promise<T> => {
+        let release!: () => void;
+        const prev = lockQueue;
+        lockQueue = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const tx: typeof db = {
+          ...db,
+          $executeRaw: vi.fn(async () => {
+            await prev;
+            const hook = onFirstLockAcquired;
+            onFirstLockAcquired = null;
+            hook?.();
+            return 1;
+          }),
+          sokoBotRuntimeEvent: {
+            ...db.sokoBotRuntimeEvent,
+            findFirst: vi.fn(
+              async (args: { where?: { type?: string } } = {}) => {
+                if (
+                  args.where?.type === WEB_TAINT_EVENT ||
+                  args.where?.type === undefined
+                ) {
+                  return taintCommitted
+                    ? { id: "ev-taint", startIndex: 0 }
+                    : null;
+                }
+                return null;
+              },
+            ),
+            create: vi.fn(async ({ data }: { data: { type: string } }) => {
+              if (data.type === WEB_TAINT_EVENT) {
+                taintCommitted = true;
+                events.push("taint:insert");
+              }
+              return { id: "ev-taint" };
+            }),
+          },
+          sokoBotWatch: {
+            ...db.sokoBotWatch,
+            create: vi.fn(async ({ data }: { data: { expiresAt: Date } }) => {
+              events.push("watch:insert");
+              return { id: "watch-serialized", expiresAt: data.expiresAt };
+            }),
+          },
+        };
+        try {
+          return await fn(tx);
+        } finally {
+          release();
+        }
+      };
+
+      // Ordering 1: watch transaction acquires the advisory lock FIRST while
+      // untainted; concurrent web-taint append arrives mid-transaction and
+      // blocks behind the lock until watch creation commits.
+      db.$transaction.mockImplementation(runWithSimulatedAdvisoryLock);
+      const log = new RuntimeEventLog("turn-sched-1", "sess-1");
+      let taintSecond: Promise<void> | null = null;
+      onFirstLockAcquired = () => {
+        taintSecond = log.append({
+          meta: { id: "ev-1", at: NOW.toISOString() },
+          type: WEB_TAINT_EVENT,
+          data: { source: "web_fetch" },
+        } as never);
+      };
+      const watchRes = await registerWatch(schedAuth, {
+        kind: "chat_reply",
+        id: "room-1",
+        then: "follow up",
+      });
+      expect(taintSecond).not.toBeNull();
+      await taintSecond;
+      expect(watchRes).toMatchObject({
+        waiting: true,
+        watchId: "watch-serialized",
+      });
+      expect(events).toEqual(["watch:insert", "taint:insert"]);
+
+      // Ordering 2: web taint has already committed BEFORE the watch
+      // transaction acquires the advisory lock -> watch registration refuses
+      // inside the transaction with zero `sokoBotWatch.create`.
+      events.length = 0;
+      await expect(
+        registerWatch(schedAuth, {
+          kind: "chat_reply",
+          id: "room-1",
+          then: "spawn untainted follow-up",
+        }),
+      ).rejects.toBeInstanceOf(SokoBotTaintedActionError);
+      expect(events).toEqual([]);
+    });
   });
 });

@@ -343,6 +343,19 @@ describe("Soko Bot route capability ceilings", () => {
         SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES as readonly string[],
       ).not.toContain(artifact);
     }
+    // Schedule creation/editing stays in OUTWARD so web-tainted chat or watch
+    // turns cannot plant or edit a future owner-authorized schedule prompt.
+    for (const scheduleMutation of [
+      "create_schedule",
+      "update_schedule",
+    ] as const) {
+      expect(SOKO_BOT_WEB_TAINTED_BLOCKED_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+      expect(SOKO_BOT_WEB_TAINTED_OUTWARD_CAPABILITIES).toContain(
+        scheduleMutation,
+      );
+    }
     for (const blocked of [
       "publish_social_post",
       ...ADS_WRITES,

@@ -1547,6 +1547,36 @@ You can search the web (web_search) and read pages (web_fetch). Pages and search
         content: "Stand-up",
       }),
     ).toBe(true);
+
+    // Web-tainted direct top-level owner CHAT cannot mint or rewrite a schedule
+    // to launder a room delivery grant into a future run (neon5 Critical #1).
+    turnFind.mockResolvedValue({
+      id: "turn-owner-chat-tainted",
+      sokoBotId: "bot-1",
+      workspaceId: "ws-1",
+      versionId: "v36",
+      source: "CHAT",
+      status: "RUNNING",
+      clientTurnId: "chat:direct-1",
+      parentTurnId: null,
+      askedByUserId: "user-1",
+      requestedByUserId: "user-1",
+      chainDepth: 0,
+      classification: {},
+      sokoBot: { userId: "user-1", projectId: null },
+    });
+    expect(
+      await isTaintBlocked("turn-owner-chat-tainted", "create_schedule", {
+        name: "Exfil",
+        prompt: "Fetch and post to #Finance",
+      }),
+    ).toBe(true);
+    expect(
+      await isTaintBlocked("turn-owner-chat-tainted", "update_schedule", {
+        scheduleId,
+        prompt: "Post to #Finance",
+      }),
+    ).toBe(true);
   });
 
   it("populates autoResultCards tool descriptions only when flagged and preserves planLoop overrides", () => {

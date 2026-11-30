@@ -128,6 +128,22 @@ export async function dispatchSchedulesTools(
           if (isScheduledRun) {
             requireScheduledRunNoPromptMutation(input.capability, input.input);
           }
+          let turnTainted = false;
+          if (
+            input.capability === "create_schedule" ||
+            input.capability === "update_schedule"
+          ) {
+            const {
+              isTainted,
+              lockTurnRuntimeEvents,
+              SokoBotTaintedActionError,
+            } = await import("@/lib/soko-bot/turn-loop");
+            await lockTurnRuntimeEvents(tx, authorized.turn.id);
+            turnTainted = await isTainted(authorized.turn.id, tx);
+            if (turnTainted) {
+              throw new SokoBotTaintedActionError(input.capability);
+            }
+          }
           if (authorized.turn.source === "SCHEDULE") {
             await requireScheduledRunMayEnd(
               tx,
@@ -176,8 +192,9 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
+                    editsInstructions: true,
                   },
-                  { isUpdate: false },
+                  { isUpdate: false, tainted: turnTainted },
                 ),
               },
               tx,
@@ -222,8 +239,11 @@ export async function dispatchSchedulesTools(
                     stopRule,
                     allowScheduledPosts,
                     capabilities: capabilityNames,
+                    editsInstructions:
+                      scheduleInput.prompt !== undefined ||
+                      scheduleInput.name !== undefined,
                   },
-                  { isUpdate: true },
+                  { isUpdate: true, tainted: turnTainted },
                 ),
               },
               tx,

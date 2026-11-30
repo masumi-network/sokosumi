@@ -193,6 +193,7 @@ function authorizedTurn(
   overrides: Partial<{
     id: string;
     source: string | null;
+    clientTurnId: string | null;
     parentTurnId: string | null;
     chainDepth: number;
     actingUserId: string | null;
@@ -212,6 +213,8 @@ function authorizedTurn(
     },
     turn: {
       id: overrides.id ?? ROOT_TURN_ID,
+      clientTurnId:
+        "clientTurnId" in overrides ? (overrides.clientTurnId ?? null) : null,
       sokoBotId: BOT_ID,
       workspaceId: WORKSPACE_ID,
       actingUserId:
@@ -1448,6 +1451,120 @@ describe("resolveRequestedScheduleCapabilities and capability-aware authority ed
       ownerUserId: OWNER_ID,
       scope: "owner_writes",
       socialMode: "draft_only",
+    });
+  });
+
+  it("downgrades owner authority when a teammate, watch wake, background run, or EVENT edits a schedule prompt, and restores it only on subsequent untainted direct owner confirmation", () => {
+    const existingOwnerAuthority = scheduleAuthority({
+      stopRule: { mode: "ends_after_runs", maxRuns: 4 },
+    });
+    const nonOwnerEditors = [
+      [
+        "teammate personal-bot chat",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          askedByUserId: TEAMMATE_ID,
+          askedByKind: "TEAMMATE",
+          botProjectId: null,
+        }),
+      ],
+      [
+        "chat_reply watch wake",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          parentTurnId: ROOT_TURN_ID,
+          clientTurnId: "watch:01960000-0000-7000-8000-000000000099",
+          botProjectId: null,
+        }),
+      ],
+      [
+        "background CHAT run",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "CHAT",
+          parentTurnId: ROOT_TURN_ID,
+          botProjectId: null,
+        }),
+      ],
+      [
+        "EVENT turn",
+        authorizedTurn({
+          id: LATER_TURN_ID,
+          source: "EVENT",
+          botProjectId: null,
+        }),
+      ],
+    ] as const;
+
+    for (const [_label, editor] of nonOwnerEditors) {
+      const downgraded = resolveBotScheduleAuthority(
+        editor,
+        { editsInstructions: true },
+        { isUpdate: true },
+      )({ ...baseContext, existingAuthority: existingOwnerAuthority });
+      expect(downgraded).toMatchObject({
+        origin: "system",
+        ownerUserId: null,
+        scheduleId: OWN,
+        scope: "read_only",
+        socialMode: "none",
+        stopRule: { mode: "never" },
+      });
+    }
+
+    // Tainted direct owner chat cannot mint or preserve owner authority.
+    const directOwnerTurn = authorizedTurn({
+      id: ROOT_TURN_ID,
+      parentTurnId: null,
+      botProjectId: null,
+    });
+    expect(() =>
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsInstructions: true },
+        { isUpdate: false, tainted: true },
+      )(baseContext),
+    ).toThrow(OwnerAuthorityError);
+    expect(() =>
+      resolveBotScheduleAuthority(
+        directOwnerTurn,
+        { editsInstructions: true },
+        { isUpdate: true, tainted: true },
+      )({ ...baseContext, existingAuthority: existingOwnerAuthority }),
+    ).toThrow(OwnerAuthorityError);
+
+    // After a teammate edit downgraded the schedule to `system`, subsequent
+    // untainted direct owner chat confirmation restores `owner_chat`, and an
+    // authenticated owner UI save restores `owner_ui`.
+    const downgradedByTeammate = resolveBotScheduleAuthority(
+      nonOwnerEditors[0][1],
+      { editsInstructions: true },
+      { isUpdate: true },
+    )({ ...baseContext, existingAuthority: existingOwnerAuthority })!;
+    expect(downgradedByTeammate.origin).toBe("system");
+
+    const confirmedInChat = resolveBotScheduleAuthority(
+      directOwnerTurn,
+      { editsInstructions: true },
+      { isUpdate: true, tainted: false },
+    )({ ...baseContext, existingAuthority: downgradedByTeammate });
+    expect(confirmedInChat).toMatchObject({
+      origin: "owner_chat",
+      ownerUserId: OWNER_ID,
+      scheduleId: OWN,
+      scope: "owner_writes",
+    });
+
+    const confirmedInUi = resolveUiScheduleAuthority(OWNER_ID, undefined, {
+      editsInstructions: true,
+    })({ ...baseContext, existingAuthority: downgradedByTeammate });
+    expect(confirmedInUi).toMatchObject({
+      origin: "owner_ui",
+      ownerUserId: OWNER_ID,
+      scheduleId: OWN,
+      scope: "owner_writes",
     });
   });
 });

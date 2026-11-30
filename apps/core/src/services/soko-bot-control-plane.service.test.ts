@@ -105,6 +105,8 @@ const {
   turnUpdateManyMock,
   turnUpdateMock,
   workspaceFindFirstMock,
+  workspaceFindUniqueMock,
+  chatRoomFindManyMock,
   availabilityMock,
 } = vi.hoisted(() => ({
   adminActionCreateMock: vi.fn(),
@@ -172,6 +174,10 @@ const {
   turnUpdateManyMock: vi.fn(),
   turnUpdateMock: vi.fn().mockResolvedValue({}),
   workspaceFindFirstMock: vi.fn(),
+  workspaceFindUniqueMock: vi
+    .fn()
+    .mockResolvedValue({ organizationId: "org_1" }),
+  chatRoomFindManyMock: vi.fn().mockResolvedValue([]),
   availabilityMock: vi.fn(),
 }));
 
@@ -276,7 +282,7 @@ vi.mock("@/lib/db/prisma", () => ({
     },
     chatRoom: {
       findFirst: chatRoomFindFirstMock,
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: chatRoomFindManyMock,
       findUnique: vi.fn().mockResolvedValue({
         userMembers: [],
         coworkerMembers: [],
@@ -345,7 +351,7 @@ vi.mock("@/lib/db/prisma", () => ({
     member: { findFirst: memberFindFirstMock, findMany: memberFindManyMock },
     workspace: {
       findFirst: workspaceFindFirstMock,
-      findUnique: vi.fn().mockResolvedValue({ organizationId: "org_1" }),
+      findUnique: workspaceFindUniqueMock,
     },
   },
 }));
@@ -3291,6 +3297,78 @@ describe("SokoBotControlPlane lifecycle", () => {
     );
     expect(byRunRevoked).not.toHaveProperty("ownerSchedule");
     expect(byFailedRevoked).not.toHaveProperty("ownerSchedule");
+
+    // 3. Historical run with missing `run.prompt` and no turn must NOT inherit
+    //    rooms from a later live edit to `schedule.prompt`, whereas a saved
+    //    `run.turn.userMessage` recovers the original room instead of the edit.
+    const financeRoomId = "01960000-0000-7000-8000-000000000033";
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: roomId,
+        name: "Everyone",
+        slug: "everyone",
+        kind: "channel",
+        discoverability: "public",
+        sokoBotMembers: [{ sokoBotId: bot.id }],
+      },
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: bot.id }],
+      },
+    ]);
+    try {
+      const editedLaterSchedule = {
+        ...schedule,
+        prompt: "Later owner edit: post roundup to #Finance.",
+      };
+      const historicalNoPrompt = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_hist_1",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: null,
+          schedule: editedLaterSchedule,
+          turn: null,
+        } as never,
+        null,
+      );
+      expect(historicalNoPrompt).toMatchObject({
+        ownerSchedule: {
+          scheduleId: scheduleId,
+          allowedRoomIds: [],
+        },
+      });
+      const historicalWithTurnMessage = await scheduleRetryInput(
+        bot as never,
+        {
+          id: "run_hist_2",
+          scheduledFor: new Date("2026-11-28T18:00:00.000Z"),
+          prompt: null,
+          schedule: editedLaterSchedule,
+          turn: {
+            ...failedTurn,
+            classification: {},
+            userMessage: "Post today's roundup to #Everyone.",
+          },
+        } as never,
+        null,
+      );
+      expect(historicalWithTurnMessage).toMatchObject({
+        message: "Post today's roundup to #Everyone.",
+        ownerSchedule: {
+          scheduleId: scheduleId,
+          allowedRoomIds: [roomId],
+        },
+      });
+    } finally {
+      chatRoomFindManyMock.mockResolvedValue([]);
+      workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    }
   });
 
   it("gives a step a person pressed a button for the hour a person gets", async () => {
@@ -5084,6 +5162,7 @@ describe("SokoBotControlPlane lifecycle", () => {
     scheduleFindFirstMock.mockResolvedValue({
       id: "schedule_1",
       sokoBotId: BOT_ID,
+      workspaceId: "workspace_1",
       requestedByUserId: "user_1",
       enabled: true,
       consecutiveFailures: 0,

@@ -37,6 +37,14 @@ import {
   SokoBotRefusedUnsentError,
   SokoBotRuntimeValidationError,
 } from "../soko-bot-runtime.service";
+import { unsafeSvgReason } from "../soko-bot-svg";
+import { driveFolderFor } from "./acting-scope";
+import {
+  dataRoomRefusal,
+  isTextMimeType,
+  SVG_MIME_TYPE,
+} from "./drive-reading";
+import { type RuntimeOperations } from "./operations";
 
 async function requiresTaintedCreateOnlyUpload(
   authorized: AuthorizedSokoBotRuntime,
@@ -48,15 +56,6 @@ async function requiresTaintedCreateOnlyUpload(
   if (!(await isTainted(authorized.turn.id))) return false;
   return !(await isOwnerDirected(authorized.turn.id));
 }
-
-import { unsafeSvgReason } from "../soko-bot-svg";
-import { driveFolderFor } from "./acting-scope";
-import {
-  dataRoomRefusal,
-  isTextMimeType,
-  SVG_MIME_TYPE,
-} from "./drive-reading";
-import { type RuntimeOperations } from "./operations";
 
 export async function newsletterImageFileUrl(
   runtime: RuntimeOperations,

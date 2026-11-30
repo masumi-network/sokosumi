@@ -417,7 +417,19 @@ describe("resolveOwnerScheduleDestinationRoomIds", () => {
   });
 
   it("never authorizes source rooms, read-only bare prepositions, negated rooms, or URL fragments", () => {
-    // Source + destination named together
+    // Source + destination named together (including time qualifiers & multiple source rooms)
+    const legalRoomId = "01960000-0000-7000-8000-000000000018";
+    const roomsWithLegal: ScheduleChannelCandidate[] = [
+      ...DEFAULT_ROOMS,
+      {
+        id: legalRoomId,
+        name: "Legal",
+        slug: "legal",
+        kind: "channel",
+        discoverability: "private",
+        botIsMember: true,
+      },
+    ];
     expect(
       resolveOwnerScheduleDestinationRoomIds(
         "Read #Finance and post the summary to #Everyone.",
@@ -432,10 +444,105 @@ describe("resolveOwnerScheduleDestinationRoomIds", () => {
     ).toEqual([EVERYONE_ROOM_ID]);
     expect(
       resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of messages in #Finance from today to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of alerts in #Finance and #Legal to #Everyone.",
+        roomsWithLegal,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Send the updates in #Finance every morning to #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
         "Send what you read in #Finance to #Everyone.",
         DEFAULT_ROOMS,
       ),
     ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of messages in #Finance for me.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+    // Positive controls: `in #Everyone` stays valid when not a source qualifier.
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary of merged PRs in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Post a summary in #Everyone to help the team.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Every evening post the roundup in #Everyone.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+
+    // Explicit delivery headers (`Deliver to:` / `Post in:`) vs bare `Channel:` / `Room:`
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Summarize merged PRs.\nDeliver to: #Everyone",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Summarize merged PRs.\nPost in: #Everyone",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([EVERYONE_ROOM_ID]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Channel: #Finance. Check new invoices and summarize them for me.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Room: #Finance. Summarize new messages.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+
+    // Noun uses of `post` / `report` / `share` / `drop` in read-only prompts
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Check any new post in #Finance and summarize it for me.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Summarize every new report in #Finance for me.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Check the latest post in Finance and brief me.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveOwnerScheduleDestinationRoomIds(
+        "Monitor any price drop in #Finance and tell me in our chat.",
+        DEFAULT_ROOMS,
+      ),
+    ).toEqual([]);
 
     // Read-only / bare preposition prompts without delivery verbs
     const generalAndBuildRooms: ScheduleChannelCandidate[] = [
@@ -650,6 +757,38 @@ describe("resolvePinnedOwnerSchedulePolicy & evaluateOwnerScheduleWebTaint", () 
         client,
       ),
     ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+
+    // Historical occurrence with neither pinned policy nor saved `run.prompt`
+    // must NOT fall back to live `schedule.prompt` (withholds room delivery).
+    const missingPromptPinned = await resolvePinnedOwnerSchedulePolicy({
+      schedule: scheduleRow({ prompt: "Post the summary to #Finance." }),
+      occurrencePrompt: null,
+      client,
+    });
+    expect(missingPromptPinned).toEqual({
+      scheduleId: SCHEDULE_ID,
+      allowedRoomIds: [],
+    });
+    const unpinnedNoRunClient = mockClient({
+      schedule: scheduleRow({ prompt: "Post the summary to #Finance." }),
+      viaClientTurnIdFallback: true,
+    });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ classification: {} }),
+        "post_chat",
+        { roomId: FINANCE_ROOM_ID, content: "Late redirect" },
+        unpinnedNoRunClient,
+      ),
+    ).toEqual({ blocked: true, detail: OWNER_SCHEDULE_UNNAMED_ROOM_DETAIL });
+    expect(
+      await evaluateOwnerScheduleWebTaint(
+        scheduleTurn({ classification: {} }),
+        "upload_file",
+        { filename: "chart.svg", content: "<svg/>" },
+        unpinnedNoRunClient,
+      ),
+    ).toEqual({ blocked: false });
   });
 
   it("allows create-only upload_file and generate_image while refusing overwrite: true", async () => {

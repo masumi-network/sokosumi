@@ -1,3 +1,4 @@
+import type { Prisma } from "@sokosumi/database";
 import {
   isOwnerAuthorityExpired,
   parseOwnerAuthority,
@@ -347,8 +348,26 @@ const AFFIRMATIVE_CONTRAST_RE =
 
 const DIRECT_DELIVERY_VERBS =
   "post|posting|send|sending|share|sharing|publish|publishing|deliver|delivering|drop|dropping|put|putting|report|reporting|broadcast|broadcasting|announce|announcing";
+const AMBIGUOUS_NOUN_DELIVERY_WORDS: ReadonlySet<string> = new Set([
+  "post",
+  "report",
+  "share",
+  "drop",
+]);
 const SOURCE_OR_NEGATION_WORD_RE =
   /^(?:from|read|reading|check|checking|fetch|fetching|pull|pulling|scan|scanning|review|reviewing|inspect|inspecting|monitor|monitoring|watch|watching|not|never|avoid|skip|without|except|instead|rather|don't|don’t)$/i;
+const READ_OR_SOURCE_VERB_RE =
+  /^(?:check|checking|read|reading|summarize|summarizing|review|reviewing|scan|scanning|fetch|fetching|pull|pulling|inspect|inspecting|monitor|monitoring|watch|watching|track|tracking|find|finding|search|searching|list|listing|count|counting|collect|collecting|gather|gathering|extract|extracting|look|looking|see|seeing|spot|spotting|catch|catching|detect|detecting|analyze|analyzing|audit|auditing|log|logging|note|noting)$/i;
+const VERB_INTRODUCER_RE =
+  /^(?:to|will|would|should|shall|can|could|must|may|might|please|always|also|just|simply|directly|automatically|then|immediately|only|go|help|try)$/i;
+const NOUN_PRECEDING_WORD_RE =
+  /^(?:a|an|the|any|every|each|all|some|no|this|that|these|those|my|our|your|their|his|her|its|another|other|of|new|latest|recent|last|first|next|previous|prior|open|unread|pending|price|stock|market|revenue|sales|status|weekly|daily|monthly|hourly|quarterly|annual|final|draft|full|short|brief|slack|chat|channel|room|team|user|customer|client|internal|external|big|sudden|major|minor|single)$/i;
+const CADENCE_ADVERBIAL_TAIL_RE =
+  /\b(?:every|each)\s+(?:morning|evening|afternoon|night|day|weekday|week|month|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?$/i;
+const ROOM_CONTENT_NOUN_RE =
+  /^(?:messages?|posts?|threads?|replies|reply|alerts?|activity|conversations?|discussions?|mentions?|chats?|comments?|notes?|invoices?|tickets?|issues?|updates?|items?)$/i;
+const DOWNSTREAM_RECIPIENT_AFTER_TO_RE =
+  /^(?:me|us|him|her|them|owner|dm|dms|chat|slack|email|inbox|channel|room|@[\p{L}\p{N}_-])(?![\p{L}\p{N}\p{M}])/iu;
 
 const DELIVERY_VERB_RE = new RegExp(
   `(?<![\\p{L}\\p{N}\\p{M}])(${DIRECT_DELIVERY_VERBS}|write|writing)(?![\\p{L}\\p{N}\\p{M}])`,
@@ -356,7 +375,30 @@ const DELIVERY_VERB_RE = new RegExp(
 );
 const TARGET_PREPOSITION_RE = /\b(to|in|into)\b(?:\s+the)?\s+/giu;
 const DELIVERY_HEADER_RE =
-  /(?:^|[\n.;])\s*(?:(?:delivery|destination|target)\s*(?:channel|room)?|(?:channel|room))\s*[:=]\s*/giu;
+  /(?:^|[\n.;])\s*(?:(?:delivery|destination|target)\s*(?:channel|room)?|(?:post|deliver|send|share|publish|report)\s+(?:to|in|into))\s*[:=]\s*/giu;
+
+function isLikelyNounOccurrence(
+  clause: string,
+  verbStart: number,
+  verb: string,
+): boolean {
+  if (!AMBIGUOUS_NOUN_DELIVERY_WORDS.has(verb)) return false;
+  const before = clause.slice(0, verbStart);
+  const subPrefix = (
+    before.split(/(?:,|;|:|\band\b|\bthen\b|\bbut\b|\bor\b)/i).at(-1) ?? ""
+  ).trim();
+  if (!subPrefix) return false;
+  if (CADENCE_ADVERBIAL_TAIL_RE.test(subPrefix)) return false;
+  const words = subPrefix
+    .split(/[\s()[\]{}"“”]+/)
+    .filter((word) => word.length > 0);
+  if (words.length === 0) return false;
+  const prevWord = words[words.length - 1]!;
+  if (VERB_INTRODUCER_RE.test(prevWord)) return false;
+  if (NOUN_PRECEDING_WORD_RE.test(prevWord)) return true;
+  if (words.some((word) => READ_OR_SOURCE_VERB_RE.test(word))) return true;
+  return false;
+}
 
 function matchChannelAt(
   lowerText: string,
@@ -472,24 +514,11 @@ function collectTargetListAt(
   allowedRoomIds: Set<string>,
 ): void {
   let cursor = startPos;
-  let first = true;
   while (cursor < lowerText.length) {
     const matched = matchChannelAt(lowerText, cursor, catalog, {
       requireExplicitFormat: options.requireExplicitFormat,
     });
     if (!matched) break;
-    // "Post a summary of messages in #Finance to #Everyone": when `in <room>`
-    // is immediately followed by `to <target>`, `<room>` is the source
-    // qualifier rather than the delivery destination.
-    if (
-      first &&
-      options.preposition === "in" &&
-      /^\s+to\s+(?:the\s+)?(?:#|["“]|[\p{L}\p{N}])/u.test(
-        lowerText.slice(matched.endPos),
-      )
-    ) {
-      break;
-    }
     if (matched.rooms.length === 1) {
       const room = matched.rooms[0]!;
       if (
@@ -500,7 +529,6 @@ function collectTargetListAt(
         allowedRoomIds.add(room.id);
       }
     }
-    first = false;
     const sep = /^\s*(?:,\s*(?:and\s+)?|\band\s+|&\s+)/u.exec(
       lowerText.slice(matched.endPos),
     );
@@ -569,20 +597,31 @@ export function resolveOwnerScheduleDestinationRoomIds(
     const verbMatches: Array<{ verb: string; start: number; end: number }> = [];
     let verbMatch: RegExpExecArray | null;
     while ((verbMatch = DELIVERY_VERB_RE.exec(clause)) !== null) {
+      const verb = verbMatch[1]!.toLowerCase();
+      if (isLikelyNounOccurrence(clause, verbMatch.index, verb)) continue;
       verbMatches.push({
-        verb: verbMatch[1]!.toLowerCase(),
+        verb,
         start: verbMatch.index,
         end: verbMatch.index + verbMatch[0].length,
       });
     }
     for (let index = 0; index < verbMatches.length; index++) {
       const current = verbMatches[index]!;
+      const requireExplicitFormat =
+        current.verb === "write" || current.verb === "writing";
       const scopeEnd = Math.min(
         verbMatches[index + 1]?.start ?? clause.length,
         current.end + 160,
       );
       const scope = clause.slice(current.end, scopeEnd);
       TARGET_PREPOSITION_RE.lastIndex = 0;
+      const prepMatches: Array<{
+        preposition: string;
+        index: number;
+        middleWords: string[];
+        targetStart: number;
+        hasChannelTarget: boolean;
+      }> = [];
       let prepMatch: RegExpExecArray | null;
       while ((prepMatch = TARGET_PREPOSITION_RE.exec(scope)) !== null) {
         const middle = scope.slice(0, prepMatch.index);
@@ -590,7 +629,23 @@ export function resolveOwnerScheduleDestinationRoomIds(
         const middleWords = middle
           .split(/[\s,()[\]{}:"“”]+/)
           .filter((word) => word.length > 0);
-        if (middleWords.length > 12) continue;
+        const targetStart = current.end + prepMatch.index + prepMatch[0].length;
+        const hasChannelTarget =
+          matchChannelAt(clause, targetStart, catalog, {
+            requireExplicitFormat,
+          }) !== null;
+        prepMatches.push({
+          preposition,
+          index: prepMatch.index,
+          middleWords,
+          targetStart,
+          hasChannelTarget,
+        });
+      }
+      for (const prep of prepMatches) {
+        const { preposition, middleWords, targetStart } = prep;
+        const maxMiddleWords = preposition === "in" ? 12 : 18;
+        if (middleWords.length > maxMiddleWords) continue;
         if (
           preposition === "in" &&
           middleWords.some((word) => SOURCE_OR_NEGATION_WORD_RE.test(word))
@@ -607,14 +662,39 @@ export function resolveOwnerScheduleDestinationRoomIds(
         ) {
           continue;
         }
-        const targetStart = current.end + prepMatch.index + prepMatch[0].length;
+        if (preposition === "in") {
+          // Suppress `in <targetList>` whenever this same verb scope has a
+          // downstream `to`/`into` delivery target (even with time qualifiers
+          // or multiple source rooms in between, e.g. "Post a summary of alerts
+          // in #Finance and #Legal from today to #Everyone" or "Send the
+          // updates in #Finance every morning to #Everyone").
+          const hasDownstreamDeliveryTarget = prepMatches.some((other) => {
+            if (other.index <= prep.index) return false;
+            if (other.preposition !== "to" && other.preposition !== "into") {
+              return false;
+            }
+            if (other.hasChannelTarget) return true;
+            return DOWNSTREAM_RECIPIENT_AFTER_TO_RE.test(
+              clause.slice(other.targetStart),
+            );
+          });
+          if (hasDownstreamDeliveryTarget) continue;
+          // Also suppress partitive `of ... <room-content> in <room>` when no
+          // delivery target follows (e.g. "Post a summary of messages in #Finance").
+          const wordBeforeIn = middleWords[middleWords.length - 1] ?? "";
+          if (
+            middleWords.includes("of") &&
+            ROOM_CONTENT_NOUN_RE.test(wordBeforeIn)
+          ) {
+            continue;
+          }
+        }
         collectTargetListAt(
           clause,
           targetStart,
           catalog,
           {
-            requireExplicitFormat:
-              current.verb === "write" || current.verb === "writing",
+            requireExplicitFormat,
             preposition,
           },
           globalExcluded,
@@ -672,10 +752,11 @@ interface OrgChannelRow {
 type QueryMethod = (args: never) => PromiseLike<unknown>;
 
 /**
- * Minimal structural Prisma subset so production `prisma` / `tx` AND unit-test
- * stubs satisfy the client without casts at call sites.
+ * Minimal structural Prisma subset so unit-test stubs satisfy the client
+ * without casts, unioned with real `prisma` / `Prisma.TransactionClient` so
+ * authority bridge helpers need zero `as unknown as` casts.
  */
-export interface OwnerScheduleTaintClient {
+export interface StructuralOwnerScheduleTaintClient {
   sokoBotTurn?: {
     findFirst?: QueryMethod;
     findUnique?: QueryMethod;
@@ -698,6 +779,11 @@ export interface OwnerScheduleTaintClient {
     findFirst?: QueryMethod;
   };
 }
+
+export type OwnerScheduleTaintClient =
+  | Prisma.TransactionClient
+  | typeof prisma
+  | StructuralOwnerScheduleTaintClient;
 
 interface StoredTurnRow {
   id: string;
@@ -813,7 +899,18 @@ export async function resolvePinnedOwnerSchedulePolicy(input: {
     };
   }
   const client: OwnerScheduleTaintClient = input.client ?? prisma;
-  const frozenPrompt = input.occurrencePrompt ?? input.schedule.prompt;
+  // Never fall back to live `schedule.prompt` when an occurrence has neither a
+  // pinned policy nor a saved occurrence prompt: withhold room delivery for
+  // that historical occurrence so later schedule edits cannot redirect it.
+  if (
+    typeof input.occurrencePrompt !== "string" ||
+    input.occurrencePrompt.trim().length === 0
+  ) {
+    return {
+      scheduleId: input.schedule.id,
+      allowedRoomIds: [],
+    };
+  }
   const channels = await loadOrgChannelsForScheduleResolution(
     input.schedule.workspaceId,
     input.schedule.sokoBotId,
@@ -822,7 +919,7 @@ export async function resolvePinnedOwnerSchedulePolicy(input: {
   return {
     scheduleId: input.schedule.id,
     allowedRoomIds: resolveOwnerScheduleDestinationRoomIds(
-      frozenPrompt,
+      input.occurrencePrompt,
       channels,
     ),
   };
@@ -928,7 +1025,7 @@ async function resolveOwnerScheduleGrantForTurn(
         source: turn.source,
         clientTurnId: turn.clientTurnId,
       },
-      client as unknown as ScheduleSocialAuthorityClient,
+      client as ScheduleSocialAuthorityClient,
     );
     if (
       origin.source === "SCHEDULE" &&
@@ -968,7 +1065,7 @@ async function resolveOwnerScheduleGrantForTurn(
   }
   const revoked = await isScheduleAuthorityRevoked(
     schedule,
-    client as unknown as OwnerAuthorityRevocationClient,
+    client as OwnerAuthorityRevocationClient,
   );
   if (!isOwnerAuthoredCustomSchedule(schedule, { revoked })) {
     return null;
@@ -977,9 +1074,13 @@ async function resolveOwnerScheduleGrantForTurn(
   if (pinned) {
     return { schedule, allowedRoomIds: pinned.allowedRoomIds };
   }
-  // Fallback only for pre-pin turns or unit tests that construct runs without
-  // turn classification: resolve strictly from the occurrence's frozen prompt
-  // (never live schedule.name).
+  // Fallback only for pre-pin turns that still have a saved occurrence prompt:
+  // when both `turn.classification.ownerSchedule` and `run.prompt` are missing,
+  // fail closed and withhold room delivery rather than reading live
+  // `schedule.prompt` (a later edit must never redirect an earlier occurrence).
+  if (!occurrencePrompt || occurrencePrompt.trim().length === 0) {
+    return { schedule, allowedRoomIds: [] };
+  }
   const channels = await loadOrgChannelsForScheduleResolution(
     turn.workspaceId,
     turn.sokoBotId,
@@ -988,7 +1089,7 @@ async function resolveOwnerScheduleGrantForTurn(
   return {
     schedule,
     allowedRoomIds: resolveOwnerScheduleDestinationRoomIds(
-      occurrencePrompt ?? schedule.prompt,
+      occurrencePrompt,
       channels,
     ),
   };

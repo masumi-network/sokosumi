@@ -453,6 +453,63 @@ describe("SokoBotSchedulesSyncService", () => {
     );
   });
 
+  it("withholds room delivery and does not overwrite a historical null prompt on pending-run recovery", async () => {
+    const financeRoomId = "01960000-0000-7000-8000-000000000022";
+    workspaceFindUniqueMock.mockResolvedValue({ organizationId: "org_1" });
+    chatRoomFindManyMock.mockResolvedValue([
+      {
+        id: financeRoomId,
+        name: "Finance",
+        slug: "finance",
+        kind: "channel",
+        discoverability: "private",
+        sokoBotMembers: [{ sokoBotId: dueSchedule.sokoBotId }],
+      },
+    ]);
+    const historicalRun = expiredClaimedRun({
+      prompt: null,
+      turnId: null,
+      schedule: {
+        ...dueSchedule,
+        prompt: "Later edit: post the roundup to #Finance.",
+        authority: {
+          version: 1,
+          grantId: "grant-owner-ui",
+          origin: "owner_ui",
+          sokoBotId: dueSchedule.sokoBotId,
+          workspaceId: dueSchedule.workspaceId,
+          ownerUserId: dueSchedule.requestedByUserId,
+          rootTurnId: null,
+          scheduleId: dueSchedule.id,
+          targetScope: { kind: "workspace" },
+          scope: "owner_writes",
+          socialMode: "draft_only",
+          stopRule: { mode: "never" },
+        },
+      },
+    });
+    runFindFirstMock.mockResolvedValue(historicalRun);
+    dueScheduleFindFirstMock.mockResolvedValue(null);
+
+    await new SokoBotSchedulesSyncService().syncDueSchedules({
+      shouldContinue: continueFor(1),
+    });
+
+    // Pending-run recovery must not copy the live edited prompt into the historical row.
+    const updateCall = runUpdateManyMock.mock.calls[0]?.[0];
+    expect(updateCall?.data).not.toHaveProperty("prompt");
+    // Room delivery is strictly withheld for the historical occurrence.
+    expect(startTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: "SCHEDULE",
+        ownerSchedule: {
+          scheduleId: dueSchedule.id,
+          allowedRoomIds: [],
+        },
+      }),
+    );
+  });
+
   it("immediately enqueues a fresh turn for reconciliation", async () => {
     const enqueueReconciliation = vi.fn();
     startTurnMock.mockResolvedValue({

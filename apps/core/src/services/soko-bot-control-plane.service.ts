@@ -4605,8 +4605,14 @@ export class SokoBotControlPlane {
     const { stopRule, ...rest } = input;
     const resolveAuthority =
       rest.resolveAuthority ??
-      (rest.userId !== null && stopRule !== undefined
-        ? resolveUiScheduleAuthority(rest.userId, stopRule)
+      (rest.userId !== null &&
+      (stopRule !== undefined ||
+        rest.prompt !== undefined ||
+        rest.name !== undefined)
+        ? resolveUiScheduleAuthority(rest.userId, stopRule, {
+            editsInstructions:
+              rest.prompt !== undefined || rest.name !== undefined,
+          })
         : undefined);
     return translateScheduleErrors(() =>
       updateSokoBotSchedule({
