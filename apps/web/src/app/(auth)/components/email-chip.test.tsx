@@ -24,7 +24,15 @@ describe("EmailChip", () => {
   it("shows a cut-off address whole on hover", () => {
     render(<EmailChip email={EMAIL} onChange={vi.fn()} />);
 
-    expect(screen.getByText(EMAIL)).toHaveAttribute("title", EMAIL);
+    expect(screen.getByTitle(EMAIL)).toHaveTextContent(EMAIL);
+  });
+
+  // A long address is cut in the middle: the name is cut, the domain stays.
+  it("keeps the domain whole when the address is cut", () => {
+    render(<EmailChip email={EMAIL} onChange={vi.fn()} />);
+
+    expect(screen.getByText("ada.lovelace")).toHaveClass("truncate");
+    expect(screen.getByText("@example.com")).toHaveClass("shrink-0");
   });
 
   it("stays put while the step is busy", () => {

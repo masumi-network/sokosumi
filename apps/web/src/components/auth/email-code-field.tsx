@@ -140,8 +140,8 @@ interface EmailCodeFieldProps {
   autoFocus?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   /**
-   * Centers the field's lines on the auth pages: where the code went sits
-   * above the label, and a quiet "Didn't get it?" line with "Send a new code"
+   * Centers the field's lines on the auth pages, under the address chip: a
+   * line saying the code went to that address sits above the label, and a quiet "Didn't get it?" line with "Send a new code"
    * sits under the field instead of beside the label.
    */
   centered?: boolean;
@@ -187,10 +187,15 @@ export function EmailCodeField({
       isSending={isResending || Boolean(disabled)}
     />
   );
-  // Without an address the page shows it above the field, and the slots show
-  // the length, so the line only tells a screen reader a code went out. A long
-  // address wraps instead of being cut off.
-  const hint = unsent ? null : (
+  // The auth pages show the address in a chip above, so the line points at it
+  // instead of repeating it. Elsewhere without an address the page shows it,
+  // and the slots show the length, so the line only tells a screen reader a
+  // code went out. A long address wraps instead of being cut off.
+  const hint = unsent ? null : centered ? (
+    <p id={hintId} className="text-muted-foreground text-sm">
+      {t("sentToThisAddress")}
+    </p>
+  ) : (
     <p
       id={hintId}
       className={

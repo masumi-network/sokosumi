@@ -18,11 +18,12 @@ const CHIP_CLASS =
 /**
  * The address a step acts on, as a rounded chip under the step's header.
  * Pressing it goes back to change the address; an invitation's fixed address
- * is a static chip without the pencil. A long address is cut off and shows
- * whole on hover.
+ * is a static chip without the pencil. A long address is cut in the middle,
+ * so its start and its domain stay readable, and shows whole on hover.
  */
 export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
   const t = useTranslations("Auth.Email.Form");
+  const at = email.lastIndexOf("@");
   const content = (
     <>
       <span
@@ -31,8 +32,20 @@ export function EmailChip({ email, onChange, disabled }: EmailChipProps) {
       >
         {email.charAt(0).toUpperCase()}
       </span>
-      <span className="min-w-0 truncate font-medium" title={email}>
-        {email}
+      {/* Read whole: split spans would add a space to the address. */}
+      <span className="sr-only">{email}</span>
+      <span aria-hidden className="flex min-w-0 font-medium" title={email}>
+        {at > 0 ? (
+          <>
+            <span className="min-w-0 truncate">{email.slice(0, at)}</span>
+            {/* Cut only when the domain alone is wider than the chip. */}
+            <span className="max-w-full shrink-0 truncate">
+              {email.slice(at)}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 truncate">{email}</span>
+        )}
       </span>
     </>
   );
