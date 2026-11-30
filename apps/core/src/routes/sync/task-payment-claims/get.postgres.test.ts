@@ -737,7 +737,10 @@ function runs() {
   );
 }
 
-/** What PostgreSQL plans for a statement: the tables it writes and reads. */
+/**
+ * What PostgreSQL plans for a statement: the tables it writes and reads, and
+ * each write's operation.
+ */
 async function planOf(text: string) {
   const client = new Client({ connectionString: database.url });
   await client.connect();
@@ -747,19 +750,22 @@ async function planOf(text: string) {
     );
     const writes: string[] = [];
     const reads: string[] = [];
+    const modifies: { operation: string; table: string }[] = [];
     const walk = (plan: Record<string, unknown>) => {
       const relation = plan["Relation Name"];
       if (typeof relation === "string") {
         const name = `${String(plan.Schema)}.${relation}`;
-        if (plan["Node Type"] === "ModifyTable") writes.push(name);
-        else reads.push(name);
+        if (plan["Node Type"] === "ModifyTable") {
+          writes.push(name);
+          modifies.push({ operation: String(plan.Operation), table: name });
+        } else reads.push(name);
       }
       for (const child of (plan.Plans as Record<string, unknown>[]) ?? [])
         walk(child);
     };
     for (const entry of rows[0]["QUERY PLAN"] as { Plan: object }[])
       walk(entry.Plan as Record<string, unknown>);
-    return { writes, reads };
+    return { writes, reads, modifies };
   } finally {
     await client.end();
   }
@@ -774,7 +780,9 @@ const preprodClaim = (n: number, seed: Omit<ClaimSeed, "n" | "network"> = {}) =>
   seedClaim({ n, network: "preprod", ...seed });
 
 describe.runIf(enabled)("Preprod's tick before it runs", () => {
-  it("does nothing while the switch is off: no statement, no Lock row, no node call (row 1)", async () => {
+  // The switch is the deployment's, read once per invocation and cached
+  // (`getEnv()`): each row holds for a whole invocation.
+  it("does nothing in an invocation whose switch is off: no statement, no Lock row, no node call (row 1)", async () => {
     state.on = false;
     await seedPayer();
     await seedClaim({ n: 1 });
@@ -791,7 +799,7 @@ describe.runIf(enabled)("Preprod's tick before it runs", () => {
     ]);
   });
 
-  it("does nothing when the switch is on in the environment and a Preprod payment variable is missing (row 2)", async () => {
+  it("does nothing in an invocation whose environment has the switch on and a Preprod payment variable missing (row 2)", async () => {
     const production = {
       NODE_ENV: "production",
       VERCEL_ENV: "production",
@@ -900,6 +908,15 @@ describe.runIf(enabled)("Preprod's tick before it runs", () => {
     it("takes its own Lock row while open, and answers 409 while that row is held (row 5)", async () => {
       await setControl("open", "1");
       expect((await tick("preprod")).status).toBe(200);
+      expect(state.checkIn).toHaveBeenCalledWith(
+        {
+          monitorSlug: "preprod-task-payment-claims-sync",
+          status: "in_progress",
+        },
+        expect.objectContaining({
+          schedule: { type: "crontab", value: "* * * * *" },
+        }),
+      );
       expect(
         await prisma.lock.findMany({ select: { key: true, isLocked: true } }),
       ).toEqual([{ key: PREPROD_LOCK_KEY, isLocked: false }]);
@@ -915,7 +932,7 @@ describe.runIf(enabled)("Preprod's tick before it runs", () => {
     });
 
     it.each(["pause", "raise"] as const)(
-      "ends the run skipped when a %s commits between the response and the run's start (row 6)",
+      "ends the run skipped when a %s commits after the tick's admission, while it takes its Lock row (row 6)",
       async (action) => {
         await seedPayer();
         await preprodClaim(1);
@@ -1431,6 +1448,20 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
     });
   });
 
+  it("buys at generation 0: open, its generation row never written", async () => {
+    await setControl("open", null);
+    await preprodClaim(1);
+    node.create.preprod = "ok";
+    expect((await tick("preprod")).status).toBe(200);
+    expect(await claimOf("preprod", 1)).toMatchObject({
+      status: "PURCHASED",
+      externalPurchaseId: `purchase-${reference(1)}`,
+      attemptCount: 1,
+      processingToken: null,
+    });
+    expect(node.calls.map(({ call }) => call)).toEqual(["create"]);
+  });
+
   it("selects no claim that is parked, closed, leased or not yet due (row 14)", async () => {
     const now = Date.now();
     await preprodClaim(1, { reviewRequiredAt: new Date(now - MINUTE) });
@@ -1530,9 +1561,23 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
     const writes = (entry: Sent) => plans.get(entry.text)?.writes ?? [];
     const binds = (entry: Sent, value: string) => entry.values.includes(value);
 
-    const unfenced: string[] = [];
+    /** Each write without the fence: where it ran, what it did, on what. */
+    const unfenced: {
+      at: string;
+      operation: string;
+      table: string;
+      lockKey: boolean;
+    }[] = [];
+    const unfencedIn = (at: string, entry: Sent) =>
+      unfenced.push(
+        ...(plans.get(entry.text)?.modifies ?? []).map((write) => ({
+          at,
+          ...write,
+          lockKey: binds(entry, PREPROD_LOCK_KEY),
+        })),
+      );
     let fenced = 0;
-    for (const transaction of transactions) {
+    for (const [index, transaction] of transactions.entries()) {
       const first = transaction.findIndex((entry) => writes(entry).length > 0);
       if (first === -1) continue;
       const pauseAt = transaction.findIndex((entry) =>
@@ -1542,17 +1587,43 @@ describe.runIf(enabled && onSplitLayout)("Preprod's tick at work", () => {
         binds(entry, PREPROD_LOCK_KEY),
       );
       if (pauseAt === 1 && leaseAt > pauseAt && leaseAt < first) fenced += 1;
-      else unfenced.push(...transaction.flatMap((entry) => writes(entry)));
+      else
+        for (const entry of transaction)
+          unfencedIn(`transaction ${index + 1}`, entry);
     }
-    unfenced.push(...outside.flatMap((entry) => writes(entry)));
-    // The only writes without the fence: the handler takes the cron's lock
-    // (one transaction) and releases it (one statement) on the shared Lock
-    // table, before and after the run; neither writes Preprod's rows.
-    const NOT_FENCED: Record<string, string> = {
-      [`${testSchemaNames().DATABASE_SCHEMA_SHARED}.Lock`]:
-        "the handler takes and releases the cron's lock",
-    };
-    expect([...new Set(unfenced)]).toEqual(Object.keys(NOT_FENCED));
+    for (const entry of outside)
+      unfencedIn(
+        entry === log.at(-1)
+          ? "the last statement"
+          : `statement ${log.indexOf(entry) + 1}`,
+        entry,
+      );
+    // The only writes without the fence, on the shared Lock table under the
+    // cron's key: the handler takes the lock in the tick's first transaction,
+    // before any claim is read, and releases it in the tick's last statement.
+    // Neither writes Preprod's rows.
+    const lockTable = `${testSchemaNames().DATABASE_SCHEMA_SHARED}.Lock`;
+    // `acquireLock`: the row's upsert, then the update that takes it.
+    const ACQUISITION_WRITES = ["Insert", "Update"];
+    expect(unfenced).toEqual([
+      ...ACQUISITION_WRITES.map((operation) => ({
+        at: "transaction 1",
+        operation,
+        table: lockTable,
+        lockKey: true,
+      })),
+      {
+        at: "the last statement",
+        operation: "Update",
+        table: lockTable,
+        lockKey: true,
+      },
+    ]);
+    const claimTable = `${testSchemaNames().DATABASE_SCHEMA_PREPROD}.task_payment_claim`;
+    const acquired = log.indexOf(transactions[0]!.at(-1)!);
+    expect(acquired).toBeLessThan(
+      log.findIndex(({ text }) => plans.get(text)?.reads.includes(claimTable)),
+    );
     // Leases of six claims, five writes after the node, the refund, the
     // escalation of the throw and the parked payload.
     expect(fenced).toBeGreaterThanOrEqual(12);
@@ -1646,6 +1717,62 @@ describe.runIf(enabled && onSplitLayout)(
             ({ key }) => key,
           ),
         ).toEqual([PREPROD_LOCK_KEY, "task-payment-claims-sync"]);
+      },
+      60_000,
+    );
+
+    it.each([0, 1, 10])(
+      "buys ten Mainnet claims a round for four rounds beside %i older due Preprod claims that each Preprod tick refuses after a raise at its admission",
+      async (due) => {
+        // Every Preprod claim is due before every Mainnet claim.
+        for (let n = 10; n < 10 + due; n += 1)
+          await preprodClaim(n, {
+            nextAttemptAt: new Date(NOW.getTime() - (200 - n) * MINUTE),
+          });
+        const mainnetDue = (await rowsOf("mainnet")).claims.map(
+          ({ nextAttemptAt }) => nextAttemptAt.getTime(),
+        );
+        for (const { nextAttemptAt } of (await rowsOf("preprod")).claims)
+          expect(nextAttemptAt.getTime()).toBeLessThan(Math.min(...mainnetDue));
+        const preprodBefore = await rowsOf("preprod");
+        if (due > 0) expectCoreLog("warn", REFUSAL_LOG, 4 * due);
+        for (let round = 0; round < 4; round += 1) {
+          node.calls.length = 0;
+          // Preprod's tick starts first, so the hook is its own: Mainnet's
+          // starts once Preprod's is admitted, then the raise commits.
+          const entered = Promise.withResolvers<void>();
+          const go = Promise.withResolvers<void>();
+          hooks.beforeSync = async () => {
+            entered.resolve();
+            await go.promise;
+            await control.raisePreprodGeneration();
+          };
+          const preprod = inFlow("preprod", () => start("preprod"));
+          await entered.promise;
+          const mainnet = inFlow("mainnet", () => start("mainnet"));
+          go.resolve();
+          const [p, m] = await Promise.all([preprod, mainnet]);
+          await Promise.all([p.done(), m.done()]);
+          expect([m.response.status, p.response.status]).toEqual([200, 200]);
+          expect(node.calls).toEqual(
+            MAINNET_CLAIMS.slice(round * 10, round * 10 + 10).map((n) => ({
+              network: "mainnet",
+              call: "create",
+              reference: reference(n),
+            })),
+          );
+          expect(
+            (await rowsOf("mainnet")).claims.filter(
+              ({ status }) => status === "PURCHASED",
+            ),
+          ).toHaveLength(10 * (round + 1));
+          // Refused at the lease every round: no attempt, nothing written.
+          expect(await rowsOf("preprod")).toEqual(preprodBefore);
+        }
+        expect(await control.readPreprodControl()).toEqual({
+          state: "open",
+          generation: 5,
+        });
       },
       60_000,
     );
