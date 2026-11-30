@@ -3,6 +3,7 @@ import {
   type CmoCalendarEntry,
   cmoAppliesChanges,
   getSokoBotVersion,
+  type MarketingStrategyPlan,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
   type SokoBotVersion,
@@ -330,7 +331,7 @@ export function buildCmoStrategyChangeBrief(
   const brief = [
     `Change ${businessName}'s marketing strategy. The owner asked: ${change}`,
     "Change only the strategy fields and calendar entries this touches, and nothing else: answer with each field you change, whole, and each calendar entry you change or add under its id (status skipped drops one). Leave out every field and entry you keep; they stay exactly as they are. List each difference in changes, in plain words.",
-    "When the request corrects a fact, change every field and entry that rests on it, and never name what it corrected.",
+    "When the request corrects a fact, change every field and entry that rests on it (only the strategy fields and upcoming entries whose content actually states or relies on that outdated fact; leave unrelated briefs and entries untouched), and never name what it corrected.",
     "Only when the owner asks to plan or build a launch or campaign around a milestone date (for example, 'plan a December 15 launch'), treat that date as the campaign milestone—not a restriction limiting publication to that single day—and plan a full arc (a teaser before the milestone, a launch-day announcement on it, and a follow-up after it) across the active connected social channels (still respecting any explicit channel or date boundaries the owner sets). Otherwise, when the owner asks to edit, move, or add specific posts, channels, or publication dates (not a campaign arc), keep the change strictly to those named posts, channels, and dates.",
     "Include key owner-supplied facts, figures, and proof points in each added or rewritten entry's brief so newly created drafts carry them immediately.",
     "Do not write a new strategy or touch the Brand Brain.",
@@ -750,6 +751,7 @@ export async function cmoSaveAnswer(
 async function calendarChecks(
   context: StepContext,
   versionId: string,
+  earlier: MarketingStrategyPlan | null = null,
 ): Promise<string[]> {
   const version = await prisma.marketingStrategy.findUnique({
     where: { id: versionId },
@@ -761,9 +763,9 @@ async function calendarChecks(
     getSokoBotVersion(context.authorized.turn.versionId).skills,
   );
   const [language, fit] = await Promise.all([
-    cmoCalendarLanguage(strategy, null),
+    cmoCalendarLanguage(strategy, earlier),
     rules.weekly
-      ? cmoSideChannelFit(strategy)
+      ? cmoSideChannelFit(strategy, earlier)
       : Promise.resolve({ problems: [], costUsd: 0 }),
   ]);
   await chargeCheck(
@@ -929,7 +931,7 @@ async function runStep(context: StepContext): Promise<StepEnd> {
         change ? "patch" : "all",
         strategy,
         issues,
-        undefined,
+        (versionId) => calendarChecks(context, versionId, change ? plan : null),
         candidateId,
       ),
     mayRepair: () =>

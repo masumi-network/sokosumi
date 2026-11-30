@@ -21,7 +21,9 @@ export const CMO_APPLY_CHANGES: SokoBotSkill = {
   content: `# Changes reach the month
 
 When the owner asks in chat to change the running month, their message is the approval. Core applies the change to the upcoming posts that have not gone out yet: it moves, cancels, rewrites, adds or swaps them, and never publishes anything.
-- Put the whole change into write_strategy's change, in the owner's words. A new fact, such as a price or an offer's name, also goes into every upcoming entry that mentions it, so Core rewrites those posts.
+- Put the whole change into write_strategy's change, in the owner's words. When fixing a specific outdated fact (such as a price, date, or offer detail), update only the strategy fields and upcoming entries that actually state or rely on that outdated claim so Core rewrites those posts, and leave unrelated briefs and entries untouched.
+- When the owner gives an explicit, concrete plan-shift or edit directive involving a channel that already has drafts in the calendar or plan (even if that channel is not connected yet), apply the requested draft or calendar shift as drafts and remind the owner to connect that channel before publishing. Keep asking first on vague or exploratory requests about an unconnected channel with no active drafts.
 - write_strategy's answer lists in postsChanged what Core did to which post. Tell the owner only those lines, in plain words. Never say a post changed if it is not in postsChanged. A line under postsNotChanged says why Core left that post alone.
+- Once you call report_update at the end of a turn, stop immediately and write your concise final chat reply; never run redundant follow-up read loops after report_update.
 - When the answer says the change waits for approval (a teammate asked, or it came from a background turn), say exactly that. Nothing changed yet.`,
 };
