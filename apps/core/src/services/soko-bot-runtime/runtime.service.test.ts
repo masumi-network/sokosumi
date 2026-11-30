@@ -539,6 +539,19 @@ vi.mock("@/services/cmo-media-maker.service", () => ({
     problems
       ? `${prompt.split(" Previous attempt failed QA for: ")[0]} Previous attempt failed QA for: ${problems}. Fix those issues while keeping every rule above.`
       : prompt,
+  cmoRetryFeedback: (reasons: readonly (string | null | undefined)[]) => {
+    const parts = [
+      ...new Set(
+        reasons
+          .flatMap((reason) => (reason ?? "").split(/\s*;\s*/))
+          .map((part) => part.replace(/\s+/g, " ").trim())
+          .filter(
+            (part) => part.length > 0 && part.toLowerCase() !== "did not pass",
+          ),
+      ),
+    ];
+    return parts.length > 0 ? parts.join("; ").slice(0, 240) : null;
+  },
   loadStyleBrand: async () => ({
     colours: [],
     logo: null,
@@ -561,6 +574,7 @@ vi.mock("@/services/cmo-cuso.service", async (importOriginal) => {
   };
 });
 vi.mock("@/services/image-studio-jobs.service", () => ({
+  CMO_MONTH_JOB_KEY_PREFIX: "cmo-media",
   createImageJob: images.create,
   createVideoJob: images.createVideo,
   createTalkingVideoJob: images.createTalkingVideo,
@@ -15781,6 +15795,139 @@ describe("Content Studio image tools", () => {
       await expect(
         generate(ownerChat, { ...request, styleReferenceId: STYLE }, "call-s0"),
       ).rejects.toThrow("only Cuso makes pictures in a library style");
+    });
+
+    it("does not inject an unrelated seeded medium from toolCallId on an explicit photographic chat brief", async () => {
+      const maker = await import("@/services/cmo-media-maker.service");
+      const actual = await vi.importActual<
+        typeof import("@/services/cmo-media-maker.service")
+      >("@/services/cmo-media-maker.service");
+      const promptSpy = vi
+        .spyOn(maker, "cmoLayoutPrompt")
+        .mockImplementation(actual.cmoLayoutPrompt);
+      try {
+        images.create.mockResolvedValue({ id: "photo", status: "QUEUED" });
+        const brief = {
+          ...request,
+          prompt:
+            "Photograph the coffee bag in morning light. Use the poster only for layout.",
+          styleReferenceId: STYLE,
+        };
+        const prompts: string[] = [];
+        for (const id of [
+          "chat-photo-a",
+          "chat-photo-b",
+          "chat-photo-c",
+          "chat-photo-d",
+        ]) {
+          await generate(cusoChat, brief, id);
+          prompts.push(images.create.mock.calls.at(-1)![0].prompt);
+        }
+        expect(
+          prompts
+            .map((p) => p.match(/Draw it as a ([^.]+)\./)?.[1])
+            .filter((x) => x && x !== "photographic scene"),
+        ).toEqual([]);
+      } finally {
+        promptSpy.mockRestore();
+      }
+    });
+
+    it("does not run or bill cold-cache style analysis when Studio refuses admission", async () => {
+      const style = await import("@/services/cmo-picture-style.service");
+      const billing = await import("@/services/soko-bot-billing.service");
+      const { HTTPException } = await import("hono/http-exception");
+      const composition = vi
+        .spyOn(style, "referenceComposition")
+        .mockResolvedValue({ text: "a header", costUsd: 0.02 });
+      const brandStyle = vi
+        .spyOn(style, "cmoPictureStyle")
+        .mockResolvedValue({ text: "modern", costUsd: 0.01 });
+      vi.mocked(billing.recordSokoBotCheckUsage).mockClear();
+      try {
+        images.create.mockRejectedValue(
+          new HTTPException(429, { message: "Studio hourly limit" }),
+        );
+        await expect(
+          generate(
+            cusoChat,
+            { ...request, styleReferenceId: STYLE },
+            "limited",
+          ),
+        ).rejects.toThrow("Studio hourly limit");
+        expect(composition).not.toHaveBeenCalled();
+        expect(brandStyle).not.toHaveBeenCalled();
+        expect(billing.recordSokoBotCheckUsage).not.toHaveBeenCalled();
+      } finally {
+        composition.mockRestore();
+        brandStyle.mockRestore();
+      }
+    });
+
+    it("leaves prompt untouched on provider FAILED and preserves prior QA feedback on non-QA retry failures", async () => {
+      // Provider FAILED on attempt 1: no synthetic QA clause appended.
+      images.getJob.mockResolvedValue({
+        id: "job-s1",
+        status: "FAILED",
+        assetId: null,
+      });
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        brandReferenceCount: 1,
+        referenceFileIds: ["logo-file-1"],
+      });
+      images.create.mockResolvedValue({ id: "job-s2", status: "QUEUED" });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f1",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: styledJob.prompt,
+          brandReferenceCount: 1,
+          referenceFileIds: ["logo-file-1"],
+        }),
+      );
+
+      // Provider FAILED on attempt 2 after attempt 1 failed QA: keep attempt 1's QA feedback.
+      const withAttempt1Qa = `${styledJob.prompt} Previous attempt failed QA for: headline misspelled. Fix those issues while keeping every rule above.`;
+      images.create.mockClear();
+      images.jobFindUnique.mockResolvedValue({
+        ...styledJob,
+        idempotencyKey: `${styledJob.idempotencyKey}:style:2`,
+        prompt: withAttempt1Qa,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
+
+      // Drive save failure (`qaProblems: null`): keep prior QA feedback intact.
+      images.create.mockClear();
+      images.getJob.mockResolvedValue({
+        id: "job-s2",
+        status: "SUCCEEDED",
+        assetId: "asset-s2",
+      });
+      images.finishChatPicture.mockResolvedValue({
+        passed: false,
+        problems: "its file could not be saved",
+        qaProblems: null,
+      });
+      await service["getStudioJob"](cusoChat as never, {
+        projectId: "project-1",
+        jobId: "01960001-0001-7001-8001-00000000a0f2",
+      });
+      expect(images.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prompt: withAttempt1Qa,
+        }),
+      );
     });
 
     it("starts a styled picture on the first style model with the reference", async () => {

@@ -107,17 +107,22 @@ export async function cmoBrandVisual(
  */
 export function siteDesignMd(site: BrandVisual, websiteUrl: string): string {
   const quote = (value: string) => JSON.stringify(value);
+  const background = site.backgroundColor
+    ? normalizeHex(site.backgroundColor)
+    : null;
+  const brandColors = site.colors.filter(
+    (color) => normalizeHex(color) !== background,
+  );
+  const colorLines = [
+    ...brandColors.map(
+      (color, index) => `  brand-${index + 1}: ${quote(color)}`,
+    ),
+    ...(background ? [`  background: ${quote(background)}`] : []),
+  ];
   return [
     "---",
     ...(site.siteName ? [`name: ${quote(site.siteName)}`] : []),
-    ...(site.colors.length
-      ? [
-          "colors:",
-          ...site.colors.map(
-            (color, index) => `  brand-${index + 1}: ${quote(color)}`,
-          ),
-        ]
-      : []),
+    ...(colorLines.length ? ["colors:", ...colorLines] : []),
     ...(site.fonts.length
       ? [
           "typography:",

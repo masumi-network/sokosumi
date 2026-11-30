@@ -60,7 +60,7 @@ import {
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
 import {
-  cmoBrandVisual,
+  brandLookFromDesignMd,
   designMdIsDarkSurface,
 } from "@/services/cmo-brand-visual.service";
 import type { Cuso } from "@/services/cmo-cuso.service";
@@ -1350,6 +1350,11 @@ export function cmoLayoutPrompt(input: {
   screen?: boolean;
   /** Why a previous attempt failed QA, so this remake fixes it. */
   previousFailure?: string | null;
+  /**
+   * When false (e.g. an explicit Chat brief), do not inject a seeded medium
+   * derived from `piece.id` when `piece.pictureKind` is omitted.
+   */
+  allowDefaultKind?: boolean;
 }): string {
   const { piece } = input;
   const slides = piece.slides?.length ?? 0;
@@ -1357,6 +1362,15 @@ export function cmoLayoutPrompt(input: {
   const headline = cmoStyleHeadline(piece, input.slot);
   const own = input.brandPictures ?? 0;
   const firstOwn = input.logo ? 3 : 2;
+  const kind =
+    piece.pictureKind ??
+    (input.allowDefaultKind === false ? null : cmoPictureKind(piece));
+  const mediumLine = [
+    kind ? `Draw it as a ${kind}.` : "",
+    input.pictureStyle.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ");
   const besides = [
     own > 0 ? "what stands in the brand's own picture" : "",
     input.logo ? "the logo" : "",
@@ -1369,7 +1383,7 @@ export function cmoLayoutPrompt(input: {
   return withStyleRetryFeedback(
     [
       `Image 1 is a block map of a layout: grey shapes mark where the headline, the subject and the empty space sit. Follow its arrangement only; it has no style.${input.composition ? ` Composition: ${input.composition}` : ""}`,
-      `Draw it as a ${cmoPictureKind(piece)}. ${input.pictureStyle}`,
+      mediumLine,
       input.logo
         ? `Image 2 is ${input.businessName}'s logo. Place it exactly as drawn, exactly once, as part of the design (a masthead, a header or a footer); never redraw, restyle or recolour it, and never repeat it on signs or objects in the scene.`
         : "",
@@ -1546,6 +1560,10 @@ interface StyleBrand {
    * drawn into the design. Null when only the Project's icon is known.
    */
   logoFileId: string | null;
+  /** Saved light-surface logo file id, when present. */
+  lightLogoFileId?: string | null;
+  /** Saved dark-surface logo file id, when present. */
+  darkLogoFileId?: string | null;
   /** True when `logoFileId` points to `darkLogo` rather than `logo`. */
   logoFileIsDark?: boolean;
   /** True when DESIGN.md declares a dark surface or only a light-on-dark logo exists. */
@@ -1558,8 +1576,7 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
     where: { id: projectId },
     select: { logo: true, designMdUrl: true },
   });
-  const [visual, designMd, saved] = await Promise.all([
-    project ? cmoBrandVisual(project, []) : null,
+  const [designMd, saved] = await Promise.all([
     project?.designMdUrl ? readDesignMdContent(project.designMdUrl) : null,
     readCmoBrandLogo(projectId),
   ]);
@@ -1584,10 +1601,12 @@ export async function loadStyleBrand(projectId: string): Promise<StyleBrand> {
     darkSurface && saved.dark && saved.darkFileId,
   );
   return {
-    colours: visual?.colors ?? [],
+    colours: designMd ? brandLookFromDesignMd(designMd).colors : [],
     logo,
     darkLogo: saved.dark,
     logoFileId: useDarkLogoFile ? (saved.darkFileId ?? null) : saved.fileId,
+    lightLogoFileId: saved.fileId,
+    darkLogoFileId: saved.darkFileId ?? null,
     logoFileIsDark: useDarkLogoFile || (!logo && Boolean(saved.dark)),
     darkSurface,
   };
@@ -1893,7 +1912,18 @@ async function pickPicture(
   look: string,
 ): Promise<{ chosen: CmoMediaJob | null; rejectionReasons: string[] }> {
   const visualKey = cmoVisualKey(piece);
-  const screen = await pieceScreen(context, drive, piece);
+  const screens = new Map<boolean, Promise<Uint8Array | null>>();
+  const screenFor = (jobPrompt: string | null | undefined) => {
+    const legacy = jobUsesLegacyScreenPanel(jobPrompt);
+    let cached = screens.get(legacy);
+    if (!cached) {
+      cached = pieceScreen(context, drive, piece, {
+        includeLegacyPhoto: legacy,
+      });
+      screens.set(legacy, cached);
+    }
+    return cached;
+  };
   const rejectionReasons: string[] = [];
   const judged = await Promise.all(
     alternatives.map(async (job) => {
@@ -1905,12 +1935,12 @@ async function pickPicture(
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, slot) ?? undefined,
           visual: piece.slides?.[slot]?.trim() || piece.visual,
-          lines: [context.cuso.businessName],
+          lines: jobStyleLines(job.prompt, [context.cuso.businessName]),
           layoutOnly: true,
         },
         job,
         style,
-        screen,
+        await screenFor(job.prompt),
       );
       if ("rejected" in finished) {
         if (finished.reason) rejectionReasons.push(finished.reason);
@@ -2255,6 +2285,7 @@ async function start(
         aspectRatio: aspectRatio(piece),
       },
       referenceAssetIds: [],
+      ...(logoFileId ? { brandReferenceCount: 1 } : {}),
       referenceFileIds: logoFileId
         ? [logoFileId, ...input.references]
         : input.references,
@@ -2350,14 +2381,21 @@ async function attachFile(
           styleReferenceId: piece.styleReferenceId,
           headline: cmoStyleHeadline(piece, job.slot) ?? undefined,
           visual: piece.slides?.[job.slot]?.trim() || piece.visual,
-          lines: layoutOnly
-            ? [context.cuso.businessName]
-            : cmoStyleLines(piece, context.cuso.businessName),
+          lines: jobStyleLines(
+            job.prompt,
+            layoutOnly
+              ? [context.cuso.businessName]
+              : cmoStyleLines(piece, context.cuso.businessName),
+          ),
           layoutOnly,
         },
         job,
         style,
-        job.step === "image" ? await pieceScreen(context, drive, piece) : null,
+        job.step === "image"
+          ? await pieceScreen(context, drive, piece, {
+              includeLegacyPhoto: jobUsesLegacyScreenPanel(job.prompt),
+            })
+          : null,
       )
     : null;
   if (finished && "rejected" in finished) return false;
@@ -2440,6 +2478,47 @@ async function attachFile(
   return true;
 }
 
+const SCREEN_PANEL_PROMPT_MARKER =
+  "the brand's real screen is placed there afterwards";
+const OWN_PICTURE_PROMPT_RE = /\bown pictures? of its site or product\b/i;
+const LOGO_SECOND_IMAGE_PROMPT_RE = /\bImage 2 is [^\n]+?'s logo\./i;
+const LOGO_OMITTED_PROMPT_RE =
+  /\bKeep one corner plain(?: and every word clear of it)?: the brand's logo is placed there afterwards\./i;
+
+/**
+ * Whether a stored styled job asked the model to leave a blank panel for Core
+ * to composite without sending brand photos as references (pre-deploy photo
+ * recipe, preserved so in-flight jobs never save a blank white panel).
+ */
+function jobUsesLegacyScreenPanel(prompt: string | null | undefined): boolean {
+  return Boolean(
+    prompt?.includes(SCREEN_PANEL_PROMPT_MARKER) &&
+      !OWN_PICTURE_PROMPT_RE.test(prompt),
+  );
+}
+
+/**
+ * Extra lines a stored styled job was explicitly instructed to letter besides
+ * its headline, so QA grades older generations against the text contract they
+ * were actually generated under instead of rejecting valid in-flight art.
+ */
+function jobStyleLines(
+  prompt: string | null | undefined,
+  baseLines: readonly string[],
+): string[] {
+  const lines = [...baseLines];
+  if (!prompt) return lines;
+  const secondPatterns = [
+    /spelled exactly,\s+"([^"]+)"\s+in a smaller slot/i,
+    /spelled exactly,\s+the second line\s+"([^"]+)"\s+smaller/i,
+  ];
+  for (const pattern of secondPatterns) {
+    const second = pattern.exec(prompt)?.[1]?.trim();
+    if (second && !lines.includes(second)) lines.unshift(second);
+  }
+  return lines;
+}
+
 /**
  * Checks a styled picture next to its reference and the brand pictures it
  * was made from (headline, nothing copied, nothing invented on the brand's
@@ -2455,7 +2534,7 @@ async function checkAndBrand(
     /** It borrowed only the reference's layout (cmo-v11). */
     layoutOnly?: boolean;
   },
-  job: Pick<CmoMediaJob, "id" | "assetId">,
+  job: Pick<CmoMediaJob, "id" | "assetId"> & { prompt?: string | null },
   style: StyleBrand,
   /** The brand's real screen, placed on the picture's panel before the check. */
   screen: Uint8Array | null = null,
@@ -2482,13 +2561,9 @@ async function checkAndBrand(
           .jpeg({ quality: 92 })
           .toBuffer()
     : made;
-  // Sent as the second image only when it is the saved logo file.
-  const logoSent = style.logoFileId
-    ? style.logoFileIsDark
-      ? (style.darkLogo ?? style.logo)
-      : (style.logo ?? style.darkLogo)
-    : null;
   if (judged === null) {
+    const { logoSent, brandPictures: jobPictures } =
+      await jobSubmittedReferences(job, style);
     const check = await checkStyledPicture({
       picture,
       reference: reference.bytes,
@@ -2500,10 +2575,7 @@ async function checkAndBrand(
         ? `${piece.visual ?? ""} ${PLACED_SCREEN_NOTE}`.trim()
         : (piece.visual ?? null),
       colours: style.colours,
-      brandPictures: [
-        ...(screen ? [screen] : []),
-        ...(await jobBrandPictures(job.id, style.logoFileId)),
-      ],
+      brandPictures: [...(screen ? [screen] : []), ...jobPictures],
     });
     await recordSokoBotCheckUsage({
       sokoBotId: context.cuso.sokoBotId,
@@ -2592,11 +2664,12 @@ async function pieceScreen(
   context: MediaContext,
   drive: CusoDrive,
   piece: CmoMediaPiece,
+  options?: { includeLegacyPhoto?: boolean },
 ): Promise<Uint8Array | null> {
-  const [fileId] = styleBrandMedia(
-    piece,
-    await listCmoBrandPictures(context.cuso.projectId),
-  ).screens;
+  const brandPictures = await listCmoBrandPictures(context.cuso.projectId);
+  const fileId = options?.includeLegacyPhoto
+    ? namedShots(piece, brandPictures)[0]
+    : styleBrandMedia(piece, brandPictures).screens[0];
   if (!fileId) return null;
   return downloadStudioFileReference(drive.workspaceId, fileId, {
     userId: drive.userId,
@@ -2607,37 +2680,85 @@ async function pieceScreen(
     .catch(() => null);
 }
 
-/** The brand's own pictures a styled job was made from (not its logo), for its check. */
-async function jobBrandPictures(
-  jobId: string,
-  logoFileId: string | null,
-): Promise<Uint8Array[]> {
-  const job = await prisma.projectImageJob.findUnique({
-    where: { id: jobId },
+/**
+ * The exact logo and brand-picture references a styled job was submitted with,
+ * so changing the Project logo mid-job never grades pending artwork against a
+ * replacement logo or leaks the original logo into `brandPictures`.
+ */
+async function jobSubmittedReferences(
+  job: Pick<CmoMediaJob, "id"> & { prompt?: string | null },
+  style: StyleBrand,
+): Promise<{ logoSent: Uint8Array | null; brandPictures: Uint8Array[] }> {
+  const currentLogo = style.logoFileId
+    ? style.logoFileIsDark
+      ? (style.darkLogo ?? style.logo)
+      : (style.logo ?? style.darkLogo)
+    : null;
+  const row = await prisma.projectImageJob.findUnique({
+    where: { id: job.id },
     select: {
       workspaceId: true,
       requestedByUserId: true,
+      prompt: true,
       referenceFileIds: true,
+      brandReferenceCount: true,
       workspace: { select: { organizationId: true } },
     },
   });
-  if (!job?.referenceFileIds?.length) return [];
-  const pictures = await Promise.all(
-    job.referenceFileIds
-      .filter((fileId) => fileId !== logoFileId)
-      .map((fileId) =>
-        downloadStudioFileReference(job.workspaceId, fileId, {
-          userId: job.requestedByUserId,
-          organizationId: job.workspace.organizationId,
-          kind: "soko_bot",
-        })
-          .then((file) => file.bytes)
-          // A picture deleted since is not shown to the check, which is then
-          // the stricter one: words from it count as extra.
-          .catch(() => null),
-      ),
-  );
-  return pictures.filter((bytes) => bytes !== null);
+  const effectivePrompt = row?.prompt ?? job.prompt ?? "";
+  const promptUsedLogo = LOGO_SECOND_IMAGE_PROMPT_RE.test(effectivePrompt);
+  const promptOmittedLogo = LOGO_OMITTED_PROMPT_RE.test(effectivePrompt);
+  if (!row) {
+    return {
+      logoSent: promptOmittedLogo ? null : currentLogo,
+      brandPictures: [],
+    };
+  }
+  const refs = row.referenceFileIds ?? [];
+  const submittedLogoFileId =
+    (row.brandReferenceCount ?? 0) > 0
+      ? (refs[0] ?? null)
+      : promptUsedLogo
+        ? (refs[0] ?? null)
+        : promptOmittedLogo
+          ? null
+          : style.logoFileId && refs.includes(style.logoFileId)
+            ? style.logoFileId
+            : null;
+  const download = (fileId: string) =>
+    downloadStudioFileReference(row.workspaceId, fileId, {
+      userId: row.requestedByUserId,
+      organizationId: row.workspace.organizationId,
+      kind: "soko_bot",
+    })
+      .then((file) => file.bytes)
+      .catch(() => null);
+  let logoSent: Uint8Array | null = null;
+  if (submittedLogoFileId) {
+    if (submittedLogoFileId === style.lightLogoFileId && style.logo) {
+      logoSent = style.logo;
+    } else if (submittedLogoFileId === style.darkLogoFileId && style.darkLogo) {
+      logoSent = style.darkLogo;
+    } else if (submittedLogoFileId === style.logoFileId && currentLogo) {
+      logoSent = currentLogo;
+    } else {
+      // The Project logo changed after this job was submitted: grade against
+      // the exact file that was submitted, never the replacement logo.
+      logoSent = await download(submittedLogoFileId);
+    }
+  }
+  const pictureIds = submittedLogoFileId
+    ? refs[0] === submittedLogoFileId
+      ? refs.slice(1)
+      : refs.filter((fileId) => fileId !== submittedLogoFileId)
+    : refs;
+  // A picture deleted since is not shown to the check, which is then the
+  // stricter one: words from it count as extra.
+  const pictures = await Promise.all(pictureIds.map(download));
+  return {
+    logoSent,
+    brandPictures: pictures.filter((bytes) => bytes !== null),
+  };
 }
 
 /**
@@ -2659,14 +2780,17 @@ export async function finishCmoChatPicture(input: {
   layoutOnly?: boolean;
 }): Promise<
   | { passed: true; file: { id: string; name: string } }
-  | { passed: false; problems: string }
+  | { passed: false; problems: string; qaProblems: string | null }
 > {
   const { job, drive } = input;
-  if (job.error?.startsWith(CMO_STYLE_REJECTED))
+  if (job.error?.startsWith(CMO_STYLE_REJECTED)) {
+    const raw = job.error.slice(CMO_STYLE_REJECTED.length);
     return {
       passed: false,
-      problems: job.error.slice(CMO_STYLE_REJECTED.length),
+      problems: raw,
+      qaProblems: cmoRetryFeedback([raw]),
     };
+  }
   const finished = cmoStylePassed(job.error)
     ? null
     : await checkAndBrand(
@@ -2675,23 +2799,35 @@ export async function finishCmoChatPicture(input: {
           styleReferenceId: input.styleReferenceId,
           headline: input.headline ?? undefined,
           visual: input.scene ?? undefined,
-          lines: [input.cuso.businessName],
+          lines: jobStyleLines(job.prompt, [input.cuso.businessName]),
           layoutOnly: input.layoutOnly ?? false,
         },
         job,
         await loadStyleBrand(input.cuso.projectId),
       );
   if (finished && "rejected" in finished) {
-    if (finished.reason) return { passed: false, problems: finished.reason };
+    if (finished.reason)
+      return {
+        passed: false,
+        problems: finished.reason,
+        qaProblems: cmoRetryFeedback([finished.reason]),
+      };
     const row = await prisma.projectImageJob.findUnique({
       where: { id: job.id },
       select: { error: true },
     });
+    if (row?.error?.startsWith(CMO_STYLE_REJECTED)) {
+      const raw = row.error.slice(CMO_STYLE_REJECTED.length);
+      return {
+        passed: false,
+        problems: raw,
+        qaProblems: cmoRetryFeedback([raw]),
+      };
+    }
     return {
       passed: false,
-      problems: row?.error?.startsWith(CMO_STYLE_REJECTED)
-        ? row.error.slice(CMO_STYLE_REJECTED.length)
-        : "the picture or its reference could not be read",
+      problems: "the picture or its reference could not be read",
+      qaProblems: null,
     };
   }
   const file = await ensureStudioAssetDriveFile({
@@ -2701,7 +2837,12 @@ export async function finishCmoChatPicture(input: {
     prompt: job.prompt,
     jobId: job.id,
   });
-  if (!file) return { passed: false, problems: "its file could not be saved" };
+  if (!file)
+    return {
+      passed: false,
+      problems: "its file could not be saved",
+      qaProblems: null,
+    };
   if (finished) {
     // The logo goes onto the Files copy; the pass is kept only once it is there.
     const saved = await writeOwnerDriveFile({
@@ -2712,7 +2853,11 @@ export async function finishCmoChatPicture(input: {
       contentType: finished.contentType,
     });
     if (!saved)
-      return { passed: false, problems: "its file could not be saved" };
+      return {
+        passed: false,
+        problems: "its file could not be saved",
+        qaProblems: null,
+      };
     await prisma.projectImageJob.update({
       where: { id: job.id },
       data: { error: finished.verdict },

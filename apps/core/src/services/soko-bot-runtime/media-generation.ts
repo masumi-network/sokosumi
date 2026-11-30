@@ -15,6 +15,7 @@ import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
 import {
   cmoLayoutPrompt,
+  cmoRetryFeedback,
   finishCmoChatPicture,
   loadStyleBrand,
   REFERENCE_STYLE_MODELS,
@@ -118,47 +119,67 @@ export async function generateImage(
   if (style && !cuso)
     throw new SokoBotImageRefusedError("This bot has no CMO Project.");
   const brand = style && cuso ? await loadStyleBrand(cuso.projectId) : null;
-  let styledPrompt: string | null = null;
-  if (style && cuso) {
-    const [composition, pictureStyle] = await Promise.all([
-      referenceComposition(style.referenceId),
-      cmoPictureStyle(
-        cuso.projectId,
-        brand?.colours ?? [],
-        brand?.darkSurface === true,
-      ),
-    ]);
-    await Promise.all([
-      composition.costUsd > 0
-        ? recordSokoBotCheckUsage({
-            sokoBotId: cuso.sokoBotId,
-            key: `cmo-reference-composition:${style.referenceId}`,
-            costUsd: composition.costUsd,
-          })
-        : Promise.resolve(),
-      pictureStyle.costUsd > 0
-        ? recordSokoBotCheckUsage({
-            sokoBotId: cuso.sokoBotId,
-            key: `cmo-picture-style:${cuso.projectId}`,
-            costUsd: pictureStyle.costUsd,
-          })
-        : Promise.resolve(),
-    ]);
-    styledPrompt = cmoLayoutPrompt({
-      piece: {
-        id: `${authorized.turn.id}:${toolCallId}`,
-        visual: input.prompt,
-        title: input.prompt,
-        headline: style.headline ?? undefined,
-      },
-      slot: 0,
-      businessName: cuso.businessName,
-      composition: composition.text,
-      pictureStyle: pictureStyle.text,
-      brandPictures: referenceFileIds.length,
-      logo: Boolean(brand?.logoFileId),
-    });
-  }
+  const layoutInput =
+    style && cuso
+      ? {
+          piece: {
+            id: `${authorized.turn.id}:${toolCallId}`,
+            visual: input.prompt,
+            title: input.prompt,
+            headline: style.headline ?? undefined,
+          },
+          slot: 0,
+          businessName: cuso.businessName,
+          brandPictures: referenceFileIds.length,
+          logo: Boolean(brand?.logoFileId),
+          // Chat requests describe their own medium ("Photograph...", "Illustrate...");
+          // never override them with a seeded medium derived from toolCallId.
+          allowDefaultKind: false,
+        }
+      : null;
+  const basePrompt = layoutInput
+    ? cmoLayoutPrompt({
+        ...layoutInput,
+        composition: null,
+        pictureStyle: "",
+      })
+    : input.prompt;
+  // Defer billable style/composition analysis until after Studio reserves and
+  // claims the job, so admission refusals (429/422) and replays bill nothing.
+  const preparePrompt =
+    style && cuso && layoutInput
+      ? async () => {
+          const [composition, pictureStyle] = await Promise.all([
+            referenceComposition(style.referenceId),
+            cmoPictureStyle(
+              cuso.projectId,
+              brand?.colours ?? [],
+              brand?.darkSurface === true,
+            ),
+          ]);
+          await Promise.all([
+            composition.costUsd > 0
+              ? recordSokoBotCheckUsage({
+                  sokoBotId: cuso.sokoBotId,
+                  key: `cmo-reference-composition:${style.referenceId}`,
+                  costUsd: composition.costUsd,
+                })
+              : Promise.resolve(),
+            pictureStyle.costUsd > 0
+              ? recordSokoBotCheckUsage({
+                  sokoBotId: cuso.sokoBotId,
+                  key: `cmo-picture-style:${cuso.projectId}`,
+                  costUsd: pictureStyle.costUsd,
+                })
+              : Promise.resolve(),
+          ]);
+          return cmoLayoutPrompt({
+            ...layoutInput,
+            composition: composition.text,
+            pictureStyle: pictureStyle.text,
+          });
+        }
+      : undefined;
   const job = await startStudioImage({
     projectId: input.projectId,
     workspaceId: authorized.turn.workspaceId,
@@ -167,11 +188,15 @@ export async function generateImage(
     ...(style && cuso ? { styleLayoutOnly: true } : {}),
     // A styled picture borrows the reference's layout in the brand's own look,
     // matching how a CMO month's layout-only pictures are generated.
-    prompt: styledPrompt ?? input.prompt,
+    prompt: basePrompt,
+    ...(preparePrompt ? { preparePrompt } : {}),
     modelId: model.id,
     settings,
     referenceAssetIds: [],
-    // A styled picture's second image is the brand's logo, drawn in.
+    // A styled picture's leading file reference is the brand's logo when
+    // present; brandReferenceCount persists that slot for QA and retries even
+    // if the Project logo changes before grading.
+    ...(brand?.logoFileId ? { brandReferenceCount: 1 } : {}),
     referenceFileIds: brand?.logoFileId
       ? [brand.logoFileId, ...referenceFileIds]
       : referenceFileIds,
@@ -240,6 +265,7 @@ async function styledChatPicture(
       idempotencyKey: true,
       referenceLibraryIds: true,
       referenceFileIds: true,
+      brandReferenceCount: true,
       styleLayoutOnly: true,
       prompt: true,
       error: true,
@@ -259,6 +285,7 @@ async function styledChatPicture(
   const asked = generateImageInputSchema.safeParse(call?.input);
   const drive = await runtime.ownerDrive(authorized);
   let problems = "the model could not make it";
+  let qaProblems: string | null = null;
   if (job.status === "SUCCEEDED" && job.assetId) {
     const finished = await finishCmoChatPicture({
       cuso,
@@ -283,6 +310,10 @@ async function styledChatPicture(
         note: "Made in the reference's look, checked, with the brand's logo. Put this fileId on the post as its media.",
       };
     problems = finished.problems;
+    qaProblems =
+      finished.qaProblems !== undefined
+        ? finished.qaProblems
+        : cmoRetryFeedback([finished.problems]);
   }
   const attempt = Number(tried ?? 1);
   const nextModel = REFERENCE_STYLE_MODELS[attempt];
@@ -299,7 +330,9 @@ async function styledChatPicture(
     userId: actingMemberOf(authorized),
     sessionId: null,
     ...(row.styleLayoutOnly ? { styleLayoutOnly: true } : {}),
-    prompt: withStyleRetryFeedback(row.prompt, problems),
+    prompt: qaProblems
+      ? withStyleRetryFeedback(row.prompt, qaProblems)
+      : row.prompt,
     modelId: nextModel,
     settings: {
       ...DEFAULT_SETTINGS,
@@ -309,6 +342,9 @@ async function styledChatPicture(
         : {}),
     },
     referenceAssetIds: [],
+    ...(row.brandReferenceCount
+      ? { brandReferenceCount: row.brandReferenceCount }
+      : {}),
     referenceFileIds: row.referenceFileIds,
     referenceLibraryIds: [referenceId],
     parentAssetId: null,

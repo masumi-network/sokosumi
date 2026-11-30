@@ -144,7 +144,7 @@ vi.mock("@/services/cuso-project-files.service", () => ({
     userId: "runner-1",
     projectId: "project-1",
   }),
-  saveCusoProjectFile: async () => true,
+  saveCusoProjectFile: vi.fn(async () => true),
 }));
 vi.mock("@/services/reference-library.service", () => ({
   referenceLibraryAvailable: () => true,
@@ -171,6 +171,7 @@ vi.mock("@/services/soko-bot-billing.service", () => ({
   recordSokoBotCheckUsage: vi.fn(),
 }));
 vi.mock("@/services/cmo-brand-visual.service", () => ({
+  brandLookFromDesignMd: () => ({ colors: [], fonts: [], siteName: null }),
   cmoBrandVisual: async () => null,
   designMdIsDarkSurface: () => false,
 }));
@@ -210,6 +211,8 @@ import {
   cmoStylePrompt,
   cmoVisualKey,
   cmoWritesSceneVisuals,
+  finishCmoChatPicture,
+  loadStyleBrand,
   logoForPicture,
   PLACED_SCREEN_NOTE,
   REFERENCE_STYLE_MODELS,
@@ -2140,6 +2143,213 @@ describe("a cmo-v11 picture", () => {
       createImageJob.mockResolvedValue({ id: "new" });
       picks.findMany.mockResolvedValue([]);
       brandLogo.mockResolvedValue({ logo: null, dark: null, fileId: null });
+    });
+
+    function pendingPicture(
+      made: CmoMediaPiece,
+      prompt: string,
+      refs: string[],
+      verdict: string | null,
+    ) {
+      const key = cmoVisualKey(made);
+      jobFindMany.mockResolvedValue([
+        {
+          id: "legacy-job",
+          idempotencyKey: `cmo-media:version-1:post-1:0:image:${key}:p1`,
+          status: "SUCCEEDED",
+          prompt,
+          error: verdict,
+          styleLayoutOnly: true,
+          createdAt: new Date(1000),
+          asset: { id: "legacy-asset" },
+        },
+      ]);
+      picks.findMany.mockResolvedValue([
+        {
+          pieceId: made.id,
+          slot: 0,
+          visualKey: key,
+          chosenJobId: "legacy-job",
+        },
+      ]);
+      jobs.findUnique.mockResolvedValue({
+        error: verdict,
+        workspaceId: "ws-1",
+        requestedByUserId: "runner-1",
+        referenceFileIds: refs,
+        workspace: { organizationId: "org-1" },
+      });
+      jobs.updateMany.mockResolvedValue({ count: 1 });
+      checkStyledPicture.mockResolvedValue({
+        passes: true,
+        costUsd: 0,
+        verdict: { problems: [], logo: "absent", plainCorner: "bottom-right" },
+      });
+      ensureDriveFile.mockResolvedValue({
+        id: "delivered",
+        name: "post.png",
+        pathname: "post.png",
+        mimeType: "image/png",
+      });
+    }
+
+    it("preserves legacy composited product photos on outstanding approved artwork", async () => {
+      const made = styledPiece({
+        visualFileIds: ["photo-id"],
+        socialPostId: undefined,
+      });
+      brandPictures.mockResolvedValue([
+        { fileId: "photo-id", kind: "photo", alt: "Product" },
+      ]);
+      const oldPrompt = cmoLayoutPrompt({
+        piece: made,
+        slot: 0,
+        screen: true,
+        businessName: "nmkr.io",
+        composition: null,
+        pictureStyle: "Studio",
+      });
+      pendingPicture(made, oldPrompt, [], "Style passed: logo drawn");
+      await advanceCmoMedia(context, [made]);
+      const { saveCusoProjectFile } = await import(
+        "@/services/cuso-project-files.service"
+      );
+      const saved = vi.mocked(saveCusoProjectFile).mock.calls.at(-1);
+      expect(saved).toBeDefined();
+      const center = await sharp(saved![2])
+        .extract({ left: 50, top: 65, width: 1, height: 1 })
+        .removeAlpha()
+        .raw()
+        .toBuffer();
+      expect([...center]).toEqual([0, 255, 0]);
+    });
+
+    it("honors a second line explicitly requested in a stored layout generation during QA", async () => {
+      const made = styledPiece({
+        headline: "Mint now",
+        title: "Tokens for everyone",
+      });
+      const oldPrompt = cmoLayoutPrompt({
+        piece: made,
+        slot: 0,
+        businessName: "nmkr.io",
+        composition: null,
+        pictureStyle: "Studio",
+      }).replace(
+        "spelled exactly, and",
+        'spelled exactly, "Tokens for everyone" in a smaller slot and',
+      );
+      expect(oldPrompt).toContain('"Tokens for everyone" in a smaller slot');
+      pendingPicture(made, oldPrompt, [], null);
+      ensureDriveFile.mockResolvedValue(null);
+      await advanceCmoMedia(context, [made]);
+      expect(checkStyledPicture.mock.calls[0]?.[0].lines).toContain(
+        "Tokens for everyone",
+      );
+    });
+
+    it("judges a pending image against its submitted logo after the Project logo changes mid-job", async () => {
+      const made = styledPiece({ visualFileIds: ["product"] });
+      brandPictures.mockResolvedValue([
+        { fileId: "product", kind: "photo", alt: "Bag" },
+      ]);
+      const replacement = await sharp({
+        create: { width: 4, height: 4, channels: 4, background: "#ffffff" },
+      })
+        .png()
+        .toBuffer();
+      brandLogo.mockResolvedValue({
+        logo: null,
+        dark: replacement,
+        fileId: "replacement-logo",
+      });
+      pendingPicture(
+        made,
+        cmoLayoutPrompt({
+          piece: made,
+          slot: 0,
+          businessName: "nmkr.io",
+          composition: null,
+          pictureStyle: "Studio",
+          logo: true,
+          brandPictures: 1,
+        }),
+        ["original-logo", "product"],
+        null,
+      );
+      ensureDriveFile.mockResolvedValue(null);
+      await advanceCmoMedia(context, [made]);
+      const input = checkStyledPicture.mock.calls[0]?.[0];
+      expect(input.brandPictures).toHaveLength(1);
+      expect(input.logo).not.toEqual(replacement);
+    });
+
+    it("loads DESIGN.md only once in loadStyleBrand", async () => {
+      const prisma = (await import("@/lib/db/prisma")).default;
+      const design = await import("@/lib/design-md-blob");
+      const readSpy = vi
+        .spyOn(design, "readDesignMdContent")
+        .mockResolvedValue("---\ncolors:\n  primary: '#ff6a00'\n---");
+      const projectSpy = vi
+        .spyOn(prisma.project, "findUnique")
+        .mockResolvedValueOnce({
+          logo: null,
+          designMdUrl: "https://blob.example/DESIGN.md",
+        } as never);
+      try {
+        await loadStyleBrand("project-1");
+        expect(readSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        readSpy.mockRestore();
+        projectSpy.mockRestore();
+      }
+    });
+
+    it("returns null qaProblems from finishCmoChatPicture on Drive save failure and non-null on QA rejection", async () => {
+      const qaFail = await finishCmoChatPicture({
+        cuso: context.cuso,
+        drive: {
+          workspaceId: "ws-1",
+          organizationId: "org-1",
+          userId: "runner-1",
+        },
+        job: {
+          id: "chat-job-1",
+          assetId: "asset-1",
+          prompt: "layout",
+          error: "Style check: extra words beyond the headline",
+        },
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Mint now",
+      });
+      expect(qaFail).toEqual({
+        passed: false,
+        problems: "extra words beyond the headline",
+        qaProblems: "extra words beyond the headline",
+      });
+
+      ensureDriveFile.mockResolvedValueOnce(null);
+      const saveFail = await finishCmoChatPicture({
+        cuso: context.cuso,
+        drive: {
+          workspaceId: "ws-1",
+          organizationId: "org-1",
+          userId: "runner-1",
+        },
+        job: {
+          id: "chat-job-2",
+          assetId: "asset-2",
+          prompt: "layout",
+          error: "Style passed: logo drawn",
+        },
+        styleReferenceId: "01a1e700-0000-7000-8000-000000000001",
+        headline: "Mint now",
+      });
+      expect(saveFail).toEqual({
+        passed: false,
+        problems: "its file could not be saved",
+        qaProblems: null,
+      });
     });
 
     it("starts all five alternatives at once, layout only", async () => {

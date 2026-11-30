@@ -194,6 +194,53 @@ describe("brand capture", () => {
     });
   });
 
+  it("preserves an explicitly dark surface in local fallback brand capture", async () => {
+    const { readBrandVisual } =
+      await vi.importActual<typeof import("@/lib/brand-visual")>(
+        "@/lib/brand-visual",
+      );
+    mocks.fetch.mockImplementation(
+      async () =>
+        new Response(
+          '<html><head><meta name="theme-color" content="#111111"><style>:root{--background:#111111;--text:#ffffff;--accent:#11f250}body{background:var(--background);color:var(--text)}</style><title>Dark Goods</title></head></html>',
+          { headers: { "Content-Type": "text/html" } },
+        ),
+    );
+    const site = await readBrandVisual("https://acme.io", {
+      includeDeclaredNeutrals: true,
+    });
+    expect(site.colors).toContain("#111111");
+    expect(site.backgroundColor).toBe("#111111");
+    mocks.readBrandVisual.mockResolvedValue(site);
+    await learnCmoBrandVisual(cuso);
+    expect(designMdIsDarkSurface(mocks.upload.mock.calls[0]?.[0].content)).toBe(
+      true,
+    );
+  });
+
+  it("keeps a light-default site light even with a prefers-color-scheme dark block", async () => {
+    const { readBrandVisual } =
+      await vi.importActual<typeof import("@/lib/brand-visual")>(
+        "@/lib/brand-visual",
+      );
+    mocks.fetch.mockImplementation(
+      async () =>
+        new Response(
+          "<html><head><style>:root{--background:#ffffff}body{background:var(--background)}@media (prefers-color-scheme: dark){body{background:#111111}}</style><title>Light Goods</title></head></html>",
+          { headers: { "Content-Type": "text/html" } },
+        ),
+    );
+    const site = await readBrandVisual("https://acme.io", {
+      includeDeclaredNeutrals: true,
+    });
+    expect(site.backgroundColor).toBe("#ffffff");
+    mocks.readBrandVisual.mockResolvedValue(site);
+    await learnCmoBrandVisual(cuso);
+    expect(designMdIsDarkSurface(mocks.upload.mock.calls[0]?.[0].content)).toBe(
+      false,
+    );
+  });
+
   it("reads back what it wrote as the brand's look", async () => {
     await learnCmoBrandVisual(cuso);
     const written = mocks.upload.mock.calls[0]?.[0].content as string;

@@ -251,6 +251,12 @@ export interface CreateImageJobInput {
   userId: string;
   sessionId: string | null;
   prompt: string;
+  /**
+   * Optional billable prompt builder run only after Studio reserves and claims
+   * the job for submission (never on admission refusals or idempotent replays).
+   * Persists the resolved prompt on the job row before sending to the provider.
+   */
+  preparePrompt?: () => Promise<string>;
   product?: StudioProductIdentity;
   batchId?: string;
   templateId?: string;
@@ -2059,14 +2065,20 @@ async function storeTalkingVideoSitePage(
     projectId: string;
   },
   device: "phone" | "desktop" = "phone",
+  knownWebsiteUrl?: string | null,
 ): Promise<string | null> {
   try {
-    const project = await prisma.project.findUnique({
-      where: { id: job.projectId },
-      select: { websiteUrl: true },
-    });
-    if (!project?.websiteUrl) return null;
-    const page = await captureTalkingVideoSitePage(project.websiteUrl, device);
+    const websiteUrl =
+      knownWebsiteUrl !== undefined
+        ? knownWebsiteUrl
+        : (
+            await prisma.project.findUnique({
+              where: { id: job.projectId },
+              select: { websiteUrl: true },
+            })
+          )?.websiteUrl;
+    if (!websiteUrl) return null;
+    const page = await captureTalkingVideoSitePage(websiteUrl, device);
     if (!page) return null;
     const stored = await studioPut(
       `projects/${job.projectId}/image-studio/${job.id}-site${device === "desktop" ? "-desktop" : ""}.jpg`,
@@ -2143,7 +2155,11 @@ async function reserveAndSend(input: ReserveImageJobInput) {
     }))!;
   }
 
-  return await sendClaimedJob(job.id, input.organizationId);
+  return await sendClaimedJob(
+    job.id,
+    input.organizationId,
+    input.preparePrompt,
+  );
 }
 
 /**
@@ -2180,7 +2196,11 @@ async function sendToEvalStub(job: { id: string; kind: ProjectImageJobKind }) {
 }
 
 /** Sends a job whose lease this caller already holds. */
-async function sendClaimedJob(jobId: string, organizationId: string | null) {
+async function sendClaimedJob(
+  jobId: string,
+  organizationId: string | null,
+  preparePrompt?: () => Promise<string>,
+) {
   const job = await prisma.projectImageJob.findUniqueOrThrow({
     where: { id: jobId },
   });
@@ -2232,6 +2252,19 @@ async function sendClaimedJob(jobId: string, organizationId: string | null) {
     ? "product_cutout_unavailable"
     : "reference_not_sendable";
   try {
+    if (preparePrompt) {
+      preflightReason = "request_not_supported";
+      const prepared = await preparePrompt();
+      job.prompt = prepared;
+      await prisma.projectImageJob.update({
+        where: { id: job.id },
+        data: { prompt: prepared },
+        select: { id: true },
+      });
+      preflightReason = job.useProductCutout
+        ? "product_cutout_unavailable"
+        : "reference_not_sendable";
+    }
     if (job.useProductCutout) {
       const { checksum } = await readProductCutout(job, organizationId);
       if (job.productCutoutChecksum && job.productCutoutChecksum !== checksum)
@@ -2295,9 +2328,10 @@ async function sendClaimedJob(jobId: string, organizationId: string | null) {
         job.useProductCutout || styled
           ? 0
           : job.referenceFileIds.length - (job.brandReferenceCount ?? 0);
-      const brandGuidance = job.brandReferenceCount
-        ? "\n\nUse the supplied brand images as visual references for the subjects in the brief. Preserve their identifying shapes, colors, and details."
-        : "";
+      const brandGuidance =
+        !styled && job.brandReferenceCount
+          ? "\n\nUse the supplied brand images as visual references for the subjects in the brief. Preserve their identifying shapes, colors, and details."
+          : "";
       const productPhotoGuidance = photoCount
         ? `\n\nUse the ${photoCount === 1 ? "last reference image" : `last ${photoCount} reference images`} for the advertised product's appearance. Keep its shape, colors, materials, packaging, and any legible label text unless the brief explicitly asks to change them.`
         : "";
@@ -3897,32 +3931,42 @@ export async function requestVideoShape(
     (!talking.format && talking.words.length === 0)
   )
     return false;
+  // Already requested: skip launching Playwright or rewriting settings.
+  const existing = await prisma.projectImageJob.count({
+    where: {
+      projectId: job.projectId,
+      idempotencyKey: videoShapeJobKey(job.id, shape),
+    },
+  });
+  if (existing > 0) return true;
   let nextTalking = talking;
-  if (
-    shape === "16:9" &&
-    talking.siteShots &&
-    !talking.siteDesktopPagePathname
-  ) {
-    const siteDesktopPagePathname = await storeTalkingVideoSitePage(
-      job,
-      "desktop",
-    );
-    if (siteDesktopPagePathname) {
-      nextTalking = { ...talking, siteDesktopPagePathname };
-      await prisma.projectImageJob.update({
-        where: { id: job.id },
-        data: { settings: jsonInput(nextTalking) },
-        select: { id: true },
-      });
-    }
-  } else if (
-    shape !== "16:9" &&
-    talking.siteShots &&
-    !talking.sitePagePathname
-  ) {
-    const sitePagePathname = await storeTalkingVideoSitePage(job, "phone");
-    if (sitePagePathname) {
-      nextTalking = { ...talking, sitePagePathname };
+  const neededDevice =
+    talking.siteShots && shape === "16:9" && !talking.siteDesktopPagePathname
+      ? ("desktop" as const)
+      : talking.siteShots && shape !== "16:9" && !talking.sitePagePathname
+        ? ("phone" as const)
+        : null;
+  if (neededDevice) {
+    const project = await prisma.project.findUnique({
+      where: { id: job.projectId },
+      select: { websiteUrl: true },
+    });
+    if (project?.websiteUrl) {
+      const captured = await storeTalkingVideoSitePage(
+        job,
+        neededDevice,
+        project.websiteUrl,
+      );
+      if (!captured) {
+        // Transient capture failure: do not reserve a RUNNING shape job that
+        // would permanently settle without its site shots; let the next tick
+        // retry before creating the shape child.
+        return true;
+      }
+      nextTalking =
+        neededDevice === "desktop"
+          ? { ...talking, siteDesktopPagePathname: captured }
+          : { ...talking, sitePagePathname: captured };
       await prisma.projectImageJob.update({
         where: { id: job.id },
         data: { settings: jsonInput(nextTalking) },

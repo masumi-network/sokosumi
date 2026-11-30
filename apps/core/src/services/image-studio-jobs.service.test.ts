@@ -280,6 +280,56 @@ describe("image studio job submission", () => {
     });
   });
 
+  describe("deferred preparePrompt after reservation", () => {
+    it("skips preparePrompt on hourly-limit refusal and idempotent replay, and persists resolved prompt after reservation", async () => {
+      const preparePrompt = vi.fn(async () => "Resolved styled layout prompt");
+
+      // Hourly limit refusal (HTTP 429): preparePrompt must never run.
+      jobCountMock.mockImplementation(
+        async (args: { where: { createdAt?: unknown } }) =>
+          args.where.createdAt ? 100 : 0,
+      );
+      await expect(
+        createImageJob({ ...BASE_INPUT, preparePrompt }),
+      ).rejects.toMatchObject({ status: 429 });
+      expect(preparePrompt).not.toHaveBeenCalled();
+
+      // Idempotent replay: existing job returned without running preparePrompt.
+      jobCountMock.mockResolvedValue(0);
+      jobFindUniqueMock.mockResolvedValueOnce(jobRow({ id: "existing-job" }));
+      const replayed = await createImageJob({ ...BASE_INPUT, preparePrompt });
+      expect(replayed.id).toBe("existing-job");
+      expect(preparePrompt).not.toHaveBeenCalled();
+
+      // Accepted new job: runs preparePrompt after reservation, updates job.prompt, and submits it to fal.
+      jobFindUniqueMock.mockResolvedValue(null);
+      submitToQueueMock.mockResolvedValue({ requestId: "fal-req-1" });
+      await createImageJob({
+        ...BASE_INPUT,
+        referenceLibraryIds: ["01a1e700-0000-7000-8000-000000000001"],
+        referenceFileIds: ["11111111-1111-4111-8111-111111111111"],
+        brandReferenceCount: 1,
+        styleLayoutOnly: true,
+        preparePrompt,
+      });
+      expect(preparePrompt).toHaveBeenCalledTimes(1);
+      expect(jobUpdateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            prompt: "Resolved styled layout prompt",
+          }),
+        }),
+      );
+      expect(submitToQueueMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: expect.objectContaining({
+            prompt: "Resolved styled layout prompt",
+          }),
+        }),
+      );
+    });
+  });
+
   describe("in a benchmark lane", () => {
     beforeEach(() => {
       isEvalWorkspaceMock.mockResolvedValue(true);

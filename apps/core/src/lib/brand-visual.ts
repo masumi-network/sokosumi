@@ -15,6 +15,8 @@ export interface BrandVisual {
   logoUrl: string | null;
   /** Brand colours, most used first; neutrals (white, black, greys) left out. */
   colors: string[];
+  /** Explicit page background/surface colour observed from CSS or theme-color. */
+  backgroundColor?: string | null;
   /** Font families the site uses, most used first. */
   fonts: string[];
   /** The site's own name, from og:site_name or the title. */
@@ -140,6 +142,89 @@ export function siteNameFrom(html: string, base: string): string | null {
   return named ?? parts[0] ?? null;
 }
 
+function parseCssColorToken(raw: string): string | null {
+  const hex = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/.exec(raw)?.[0];
+  if (hex) return normalizeHex(hex);
+  const rgb = /rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\b/i.exec(raw);
+  if (rgb) {
+    const channel = (value: string) =>
+      Math.max(0, Math.min(255, Number(value)))
+        .toString(16)
+        .padStart(2, "0");
+    return `#${channel(rgb[1]!)}${channel(rgb[2]!)}${channel(rgb[3]!)}`;
+  }
+  if (/\bblack\b/i.test(raw)) return "#000000";
+  if (/\bwhite\b/i.test(raw)) return "#ffffff";
+  return null;
+}
+
+/** Remove `@media (... prefers-color-scheme: dark ...) { ... }` blocks so light sites stay light. */
+function stripDarkColorSchemeMedia(css: string): string {
+  const marker = /@media[^{]*prefers-color-scheme\s*:\s*dark[^{]*\{/gi;
+  let result = "";
+  let cursor = 0;
+  for (const match of css.matchAll(marker)) {
+    const start = match.index ?? 0;
+    if (start < cursor) continue;
+    result += css.slice(cursor, start);
+    let depth = 1;
+    let index = start + match[0].length;
+    while (index < css.length && depth > 0) {
+      if (css[index] === "{") depth += 1;
+      else if (css[index] === "}") depth -= 1;
+      index += 1;
+    }
+    cursor = index;
+  }
+  return result + css.slice(cursor);
+}
+
+/** Observed page surface/background colour from default CSS rules or theme-color. */
+export function findBackgroundColor(html: string, css: string): string | null {
+  const defaultCss = stripDarkColorSchemeMedia(css);
+  const vars = new Map<string, string>();
+  for (const match of defaultCss.matchAll(
+    /(?<![\w-])(--[\w-]+)\s*:\s*([^;}{]+)/g,
+  )) {
+    const name = match[1]?.toLowerCase();
+    const color = parseCssColorToken(match[2] ?? "");
+    if (name && color && !vars.has(name)) vars.set(name, color);
+  }
+  const resolveValue = (value: string): string | null => {
+    const varMatch = /var\(\s*(--[\w-]+)(?:\s*,\s*([^)]+))?\s*\)/i.exec(value);
+    if (varMatch) {
+      return (
+        vars.get(varMatch[1]!.toLowerCase()) ??
+        (varMatch[2] ? parseCssColorToken(varMatch[2]) : null)
+      );
+    }
+    return parseCssColorToken(value);
+  };
+  for (const match of defaultCss.matchAll(
+    /(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{([^}]*)\}/gi,
+  )) {
+    const decls = match[1] ?? "";
+    const bgProp =
+      /(?:^|;)\s*background-color\s*:\s*([^;]+)/i.exec(decls) ??
+      /(?:^|;)\s*background\s*:\s*([^;]+)/i.exec(decls);
+    const resolved = bgProp?.[1] ? resolveValue(bgProp[1]) : null;
+    if (resolved) return resolved;
+  }
+  for (const key of [
+    "--background",
+    "--bg",
+    "--surface",
+    "--page-bg",
+    "--body-bg",
+    "--color-background",
+    "--color-surface",
+  ]) {
+    const value = vars.get(key);
+    if (value) return value;
+  }
+  return normalizeHex(metaContent(html, "theme-color") ?? "");
+}
+
 async function fetchText(url: string, maxBytes: number): Promise<string> {
   const response = await ssrfSafeFetch(url, {
     headers: HEADERS,
@@ -209,6 +294,7 @@ export async function readBrandVisual(
   ).join("\n");
   const css = `${inline}\n${styleAttrs}\n${linked}`;
   const themeColor = normalizeHex(metaContent(html, "theme-color") ?? "");
+  const backgroundColor = findBackgroundColor(html, css);
   const colors = brandColors(css, 5, { includeDeclaredNeutrals });
   return {
     logoUrl: findLogo(html, page.toString()),
@@ -218,6 +304,7 @@ export async function readBrandVisual(
         : []),
       ...colors,
     ]).slice(0, 5),
+    ...(backgroundColor ? { backgroundColor } : {}),
     fonts: brandFonts(css),
     siteName: siteNameFrom(html, page.toString()),
     images: findImages(html, page.toString()),

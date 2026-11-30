@@ -17,6 +17,21 @@ async function pixel(bytes: Buffer, x: number, y: number) {
 }
 
 describe("placeScreen", () => {
+  it.each([1350, 1920])(
+    "keeps complete phone artwork including shadow inside SCREEN_PANEL on a %ipx canvas",
+    async (height) => {
+      const placed = await placeScreen(
+        await solid(1080, height, "#ffffff"),
+        await solid(390, 844, "#00ff00"),
+      );
+      const firstOutside = Math.ceil(height * 0.76);
+      expect(await pixel(placed, 540, firstOutside)).toEqual([255, 255, 255]);
+      expect(await pixel(placed, 540, firstOutside + 1)).toEqual([
+        255, 255, 255,
+      ]);
+    },
+  );
+
   it("puts the real screenshot on the panel and leaves the rest of the picture alone", async () => {
     const picture = await solid(1000, 1250, "#ff0000");
     const placed = await placeScreen(

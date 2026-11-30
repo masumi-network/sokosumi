@@ -23,6 +23,7 @@ import {
 import {
   CMO_BRAND_MEDIA_FOLDER,
   captureCmoHomepage,
+  listCmoBrandPictures,
   readCmoBrandLogo,
 } from "@/services/cmo-brand-media.service";
 import { findCusoForBot } from "@/services/cmo-cuso.service";
@@ -965,12 +966,25 @@ async function monthPictureChecks(
   const placed = showsPage.filter(
     (post) => Array.isArray(post.media) && post.media.length > 0,
   );
-  // The brand's logo is a styled picture's second image; a page is not.
-  const { fileId: logoFileId } = await readCmoBrandLogo(lane.cusoProjectId);
+  // Logos (light or dark) and real brand photos may go to the image model as
+  // references; page and section screenshots must be placed by Core instead.
+  const [{ fileId: logoFileId, darkFileId }, brandPictures] = await Promise.all(
+    [
+      readCmoBrandLogo(lane.cusoProjectId),
+      listCmoBrandPictures(lane.cusoProjectId),
+    ],
+  );
+  const allowedRefs = new Set<string>([
+    ...(logoFileId ? [logoFileId] : []),
+    ...(darkFileId ? [darkFileId] : []),
+    ...brandPictures
+      .filter((picture) => picture.kind === "photo")
+      .map((picture) => picture.fileId),
+  ]);
   const sentPage = jobs.filter(
     (job) =>
       job.referenceLibraryIds.length > 0 &&
-      job.referenceFileIds.some((fileId) => fileId !== logoFileId),
+      job.referenceFileIds.some((fileId) => !allowedRefs.has(fileId)),
   );
   const carousels = posts.flatMap((post) => {
     const planning = parseSocialPostPlanning(post.planning);

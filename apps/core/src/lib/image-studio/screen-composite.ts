@@ -128,16 +128,16 @@ async function placePhone(
     shotSize.height,
     Math.round(shotSize.width * PHONE_SCREEN),
   );
-  const maxWidth = Math.round(
-    size.width * (SCREEN_PANEL.right - SCREEN_PANEL.left),
-  );
-  const maxHeight = Math.round(
-    size.height * (PHONE_PANEL.bottom - PHONE_PANEL.top),
-  );
-  // Fit the phone (screen + bezel on all four sides) inside `SCREEN_PANEL`.
+  const panelLeft = Math.ceil(size.width * SCREEN_PANEL.left);
+  const panelRight = Math.floor(size.width * SCREEN_PANEL.right);
+  const panelTop = Math.ceil(size.height * PHONE_PANEL.top);
+  const panelBottom = Math.floor(size.height * PHONE_PANEL.bottom);
+  const maxWidth = Math.max(1, panelRight - panelLeft);
+  const maxHeight = Math.max(1, panelBottom - panelTop);
+  // Fit the phone (screen + bezel + drop-shadow offset) strictly inside `SCREEN_PANEL`.
   const maxScreenHeight =
-    maxHeight / (1 + (2 * BEZEL * shotSize.width) / shownHeight);
-  const maxScreenWidth = maxWidth / (1 + 2 * BEZEL);
+    maxHeight / (1 + (3 * BEZEL * shotSize.width) / shownHeight);
+  const maxScreenWidth = maxWidth / (1 + 3 * BEZEL);
   const scale = Math.min(
     maxScreenHeight / shownHeight,
     maxScreenWidth / shotSize.width,
@@ -146,13 +146,20 @@ async function placePhone(
   const screenWidth = Math.max(1, Math.round(shotSize.width * scale));
   const bezel = Math.max(2, Math.round(screenWidth * BEZEL));
   const phone = {
-    width: screenWidth + 2 * bezel,
-    height: screenHeight + 2 * bezel,
+    width: Math.min(maxWidth, screenWidth + 2 * bezel),
+    height: Math.min(maxHeight, screenHeight + 2 * bezel),
   };
-  const left = Math.round((size.width - phone.width) / 2);
-  const panelTop = Math.round(size.height * PHONE_PANEL.top);
+  const blur = Math.max(1, Math.round(bezel * 0.8));
+  const shadowMarginX = Math.min(blur, Math.max(0, maxWidth - phone.width));
+  const shadowMarginY = Math.min(blur, Math.max(0, maxHeight - phone.height));
+  const left =
+    panelLeft +
+    Math.max(0, Math.floor((maxWidth - phone.width - shadowMarginX) / 2));
   const top =
-    panelTop + Math.max(0, Math.round((maxHeight - phone.height) / 2));
+    panelTop +
+    Math.max(0, Math.floor((maxHeight - phone.height - shadowMarginY) / 2));
+  const shadowLeft = Math.min(panelRight - phone.width, left + shadowMarginX);
+  const shadowTop = Math.min(panelBottom - phone.height, top + shadowMarginY);
   const radius = Math.round(phone.width * 0.12);
   const body = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${phone.width}" height="${phone.height}"><rect width="${phone.width}" height="${phone.height}" rx="${radius}" fill="#151515"/></svg>`,
@@ -160,13 +167,14 @@ async function placePhone(
   const shadow = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${phone.width}" height="${phone.height}"><rect width="${phone.width}" height="${phone.height}" rx="${radius}" fill="#000" fill-opacity="0.25"/></svg>`,
   );
-  const blur = Math.max(1, Math.round(bezel * 0.8));
+  const innerWidth = Math.max(1, phone.width - 2 * bezel);
+  const innerHeight = Math.max(1, phone.height - 2 * bezel);
   const mask = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${screenWidth}" height="${screenHeight}"><rect width="${screenWidth}" height="${screenHeight}" rx="${Math.round(radius * 0.7)}" fill="#fff"/></svg>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${innerWidth}" height="${innerHeight}"><rect width="${innerWidth}" height="${innerHeight}" rx="${Math.round(radius * 0.7)}" fill="#fff"/></svg>`,
   );
   const shown = await shot
     .extract({ left: 0, top: 0, width: shotSize.width, height: shownHeight })
-    .resize(screenWidth, screenHeight)
+    .resize(innerWidth, innerHeight)
     .ensureAlpha()
     .composite([{ input: mask, blend: "dest-in" }])
     .png()
@@ -175,8 +183,8 @@ async function placePhone(
     .composite([
       {
         input: await sharp(shadow).blur(blur).png().toBuffer(),
-        left: Math.min(size.width - phone.width, left + blur),
-        top: Math.min(size.height - phone.height, top + blur),
+        left: shadowLeft,
+        top: shadowTop,
       },
       { input: body, left, top },
       { input: shown, left: left + bezel, top: top + bezel },
