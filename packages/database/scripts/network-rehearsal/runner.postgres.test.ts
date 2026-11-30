@@ -353,9 +353,15 @@ describe.skipIf(!databaseUrl)(
         const directory = join(output, kind);
         expect(await execute("run", database, directory)).toBe(0);
         if (kind === "foreign") {
-          const replacement = await copy(`${prefix}_replacement`, database);
-          await admin.query(`DROP DATABASE ${quote(database)}`);
-          await copy(database, replacement);
+          // The fixture must reappear at the same URL with a different database
+          // OID. Keep the original as the template and account for both names
+          // in cleanup even if creating its replacement fails.
+          const original = `${prefix}_original`;
+          databases.add(original);
+          await admin.query(
+            `ALTER DATABASE ${quote(database)} RENAME TO ${quote(original)}`,
+          );
+          await copy(database, original);
         }
         await withDatabase(database, (db) => db.query(fault));
         expect(await execute("rollback", database, directory)).toBe(1);
