@@ -39,7 +39,7 @@ vi.mock("@/services/soko-bot-version.service", async (importOriginal) => {
     ...actual,
     resolveSokoBotVersion: async (id: string | null) => ({
       ...(await actual.resolveSokoBotVersion(id)),
-      ...(e3.enabled ? { completionDecider: true as const } : {}),
+      completionDecider: e3.enabled ? (true as const) : undefined,
       planLoop: true,
     }),
     resolveRunnableSokoBotVersion: async (
@@ -47,6 +47,7 @@ vi.mock("@/services/soko-bot-version.service", async (importOriginal) => {
       shared?: boolean,
     ) => ({
       ...(await actual.resolveRunnableSokoBotVersion(id, shared)),
+      completionDecider: e3.enabled ? (true as const) : undefined,
       planLoop: true,
     }),
   };

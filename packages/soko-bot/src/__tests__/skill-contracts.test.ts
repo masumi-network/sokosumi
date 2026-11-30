@@ -12,6 +12,8 @@ import {
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
 } from "../tool-contracts.js";
 import {
+  CMO_SOKO_BOT_VERSION_ID,
+  DEFAULT_SOKO_BOT_VERSION_ID,
   getSokoBotVersion,
   SOKO_BOT_PRODUCT_VERSIONS,
   SOKO_BOT_VERSIONS,
@@ -81,14 +83,14 @@ describe("skill and tool contract self-consistency (B4 / R5-B)", () => {
   });
 
   it("Check 1b catches a registered tool named in a live version that is not offered to it", () => {
-    const v36 = getSokoBotVersion("v36");
+    const live = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const broken = {
-      ...v36,
-      systemPrompt: `${v36.systemPrompt}\nUse \`open_direct_chat\` to message teammates.`,
+      ...live,
+      systemPrompt: `${live.systemPrompt}\nUse \`open_direct_chat\` to message teammates.`,
     };
     const findings = checkVersionToolReferences([broken]);
     expect(findings.map((f) => f.key)).toContain(
-      "check1b:v36:systemPrompt:open_direct_chat",
+      `check1b:${live.id}:systemPrompt:open_direct_chat`,
     );
   });
 
@@ -196,7 +198,7 @@ describe("skill and tool contract self-consistency (B4 / R5-B)", () => {
   });
 
   it("catches an unknown tool referenced only in a rendered description", () => {
-    const version = getSokoBotVersion("v36");
+    const version = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
     const old = SOKO_BOT_TOOL_DESCRIPTIONS.search_inbox;
     const unknownTool = "get_missing_inbox_thread";
     try {
@@ -214,12 +216,12 @@ describe("skill and tool contract self-consistency (B4 / R5-B)", () => {
   });
 
   it("Check 4 catches universal-rule regressions", () => {
-    const v36 = getSokoBotVersion("v36");
-    const cmoV24 = getSokoBotVersion("cmo-v24");
-    const findings = checkUniversalRuleContracts([v36, cmoV24], {
+    const liveDefault = getSokoBotVersion(DEFAULT_SOKO_BOT_VERSION_ID);
+    const liveCmo = getSokoBotVersion(CMO_SOKO_BOT_VERSION_ID);
+    const findings = checkUniversalRuleContracts([liveDefault, liveCmo], {
       skills: [
         {
-          id: "result-cards-messaging",
+          id: "result-cards-send-message",
           content: "Call `preview_result` for every created item.",
         },
         {
@@ -235,7 +237,7 @@ describe("skill and tool contract self-consistency (B4 / R5-B)", () => {
       generateImageSchema: z.object({ prompt: z.string() }),
     });
     expect(findings.map((f) => f.key)).toEqual([
-      "check4:result-cards-no-card-boundary:skill:result-cards-messaging",
+      "check4:result-cards-no-card-boundary:skill:result-cards-send-message",
       "check4:result-cards-no-card-boundary:desc:preview_result",
       "check4:cuso-no-preview-card:skill:cmo-launch-video",
       "check4:generate-image-constraints-exposed:schema:generate_image",
