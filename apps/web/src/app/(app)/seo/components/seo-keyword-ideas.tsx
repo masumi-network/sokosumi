@@ -84,15 +84,22 @@ const IDEA_SORT_QUERY = {
   rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
 };
 
-// A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
-// minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
-const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[43rem]";
-const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-32 sm:whitespace-normal";
+// A table of fixed columns keeps every width while rows swap on a sort. From md the fixed columns take 33rem, so
+// the minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column. From
+// 640 to 767 px the box is about 36rem wide, less a classic scrollbar: 12 px of cell padding and narrower columns
+// (28rem) fit a 35rem table without a sideways scroll; headings wrap to more lines there.
+const SEO_IDEA_TABLE_CLASS =
+  "sm:table-fixed sm:min-w-[35rem] md:min-w-[43rem] sm:max-md:[&_th]:px-3 sm:max-md:[&_td]:px-3";
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-24 md:w-32 sm:whitespace-normal";
+// The gain reads "+2 Klicks/Monat" beside the action: it keeps its width, so the two never touch. From lg it
+// takes 2rem more, so "Geschätztes Plus auf Platz 10" wraps to two lines, like the other headings.
+const SEO_IDEA_GAIN_CLASS = "text-right sm:w-32 lg:w-40 sm:whitespace-normal";
 const SEO_IDEA_DIFFICULTY_CLASS = cn(
   SEO_DIFFICULTY_COLUMN_CLASS,
-  "sm:w-40 sm:whitespace-normal",
+  // A smaller indent there leaves "Schwierigkeit", one word, room inside its column.
+  "sm:w-32 md:w-40 sm:max-md:ps-8! sm:whitespace-normal",
 );
-const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
+const SEO_IDEA_ACTIONS_CLASS = "sm:w-24 md:w-28";
 
 /**
  * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
@@ -406,7 +413,7 @@ export function SeoKeywordIdeas({
               ) : null}
               {shown.gain ? (
                 <SeoSortHead
-                  className={SEO_IDEA_NUMBER_CLASS}
+                  className={SEO_IDEA_GAIN_CLASS}
                   label={t("keywords.shortlist.gain")}
                   {...headSort("gain")}
                 />
@@ -565,8 +572,9 @@ function SeoIdeaRow({
               <Button
                 variant="ghost"
                 size="sm"
-                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over.
-                className="h-auto min-h-8 text-right whitespace-normal"
+                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over. A row
+                // action on every row: muted until the pointer or focus reaches it, so the keywords lead.
+                className="text-muted-foreground hover:text-foreground focus-visible:text-foreground h-auto min-h-8 text-right whitespace-normal"
                 disabled={model.pending}
                 onClick={() => {
                   void model.toggleKeyword(lead);
