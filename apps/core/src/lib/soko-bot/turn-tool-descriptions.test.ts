@@ -30,6 +30,7 @@ vi.mock("@/services/soko-bot-runtime.service", () => ({
     authorize: async () => ({
       askedByKind: "OWNER",
       complexity: "SIMPLE",
+      scope: { network: "mainnet" as const },
       grant: { capabilities: fixture.capabilities },
       turn: {
         versionId: fixture.versionId,
