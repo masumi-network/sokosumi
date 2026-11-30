@@ -434,7 +434,8 @@ it("opens with the sort a shared link names, and restoring clears it from the li
     onUrlUpdate.mock.lastCall?.[0].searchParams.get("ideaSort"),
   ).toBeNull();
   await user.click(sortButton(table, SEARCHES));
-  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("ideaSort")).toBe(
-    "volume:desc",
-  );
+  const link = onUrlUpdate.mock.lastCall?.[0].searchParams;
+  expect(link.get("ideaSort")).toBe("volume:desc");
+  // The sort names its section: a tracked idea must not turn the link into one for Keywords.
+  expect(link.get("rankings")).toBe("ideas");
 });

@@ -2,7 +2,7 @@
 
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { parseAsStringLiteral, useQueryState } from "nuqs";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,6 +54,7 @@ import {
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
   SEO_COMPACT_ROWS_CLASS,
+  SEO_RANKINGS_SECTIONS,
   SeoBarNumber,
   SeoPageText,
   SeoSection,
@@ -72,10 +73,16 @@ const FILTER_REASON = {
   needsAssessment: "needsAssessment",
 } as const satisfies Record<Exclude<IdeaFilter, "all">, string>;
 
-/** The column sort lives in the URL, so a shared link opens the same order. */
-const parseIdeaSort = parseAsStringLiteral(
-  SEO_IDEA_SORT_OPTIONS.map(({ value }) => value),
-);
+/**
+ * The column sort lives in the URL, so a shared link opens the same order. A sort also names the Ideas section:
+ * an ideas-only audit opens on Ideas without a link, but a tracked idea makes Keywords the default.
+ */
+const IDEA_SORT_QUERY = {
+  ideaSort: parseAsStringLiteral(
+    SEO_IDEA_SORT_OPTIONS.map(({ value }) => value),
+  ),
+  rankings: parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
+};
 
 // A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
 // minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
@@ -108,13 +115,17 @@ export function SeoKeywordIdeas({
   const [expanded, setExpanded] = useState(false);
   const [filter, setFilter] = useState<IdeaFilter>("all");
   // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
-  const [sortValue, setSortValue] = useQueryState("ideaSort", parseIdeaSort);
+  const [{ ideaSort }, setQuery] = useQueryStates(IDEA_SORT_QUERY);
   const sort =
-    SEO_IDEA_SORT_OPTIONS.find(({ value }) => value === sortValue)?.sort ??
-    null;
+    SEO_IDEA_SORT_OPTIONS.find(({ value }) => value === ideaSort)?.sort ?? null;
   const setSort = (next: SeoIdeaSort | null) =>
-    void setSortValue(
-      next ? `${next.key}:${next.ascending ? "asc" : "desc"}` : null,
+    void setQuery(
+      next
+        ? {
+            ideaSort: `${next.key}:${next.ascending ? "asc" : "desc"}`,
+            rankings: "ideas",
+          }
+        : { ideaSort: null },
     );
   const sortId = useId();
   const keywordHeader = useRef<HTMLButtonElement>(null);
