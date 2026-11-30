@@ -95,7 +95,7 @@ function KeywordWorkspace({ workspace }: { workspace: ProjectSeoWorkspace }) {
     </>
   );
 }
-function renderWorkspace(workspace: ProjectSeoWorkspace) {
+function renderWorkspace(workspace: ProjectSeoWorkspace, searchParams = "") {
   // The workspace reads the Audit on mount; never let it reach a real server.
   if (!vi.isMockFunction(globalThis.fetch))
     vi.stubGlobal(
@@ -117,7 +117,7 @@ function renderWorkspace(workspace: ProjectSeoWorkspace) {
         formats={createFormats()}
         messages={messages}
       >
-        <NuqsTestingAdapter hasMemory>
+        <NuqsTestingAdapter hasMemory searchParams={searchParams}>
           <KeywordWorkspace workspace={workspace} />
         </NuqsTestingAdapter>
       </NextIntlClientProvider>
@@ -188,6 +188,25 @@ it("opens Rankings on Ideas when seasonal research is the only result", () => {
   expect(
     screen.getByRole("heading", { name: "winter sail cover" }),
   ).toBeVisible();
+});
+
+it("opens a shared link to sorted ideas on Ideas, though checked keywords exist", () => {
+  const { workspace } = savedKeywordWorkspace();
+  workspace.keywords.push(
+    seoTestKeyword({
+      id: "idea",
+      keyword: "stablecoin payments",
+      saved: false,
+      source: "opportunity",
+      position: null,
+      positionStatus: "unavailable",
+    }),
+  );
+  renderWorkspace(workspace, "?rankings=ideas&ideaSort=volume:desc");
+  expect(screen.getByRole("button", { name: "Ideas" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("leads from a difficult keyword topic to the audit's article ideas, open under the Keywords list", async () => {

@@ -105,7 +105,12 @@ export function seoMarketName(
 }
 
 /** The lists of the Rankings tab; one shows at a time. */
-export type SeoRankingsSection = "keywords" | "ideas" | "competitors";
+export const SEO_RANKINGS_SECTIONS = [
+  "keywords",
+  "ideas",
+  "competitors",
+] as const;
+export type SeoRankingsSection = (typeof SEO_RANKINGS_SECTIONS)[number];
 
 /** Hides a list of the Rankings tab while another one is chosen. */
 export function seoSectionClass(shown: boolean) {

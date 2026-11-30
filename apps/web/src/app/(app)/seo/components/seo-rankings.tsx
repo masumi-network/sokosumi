@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { parseAsStringLiteral, useQueryState } from "nuqs";
 import { flushSync } from "react-dom";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
@@ -16,7 +16,11 @@ import { SeoKeywords } from "./seo-keywords";
 import { SeoMarkets } from "./seo-markets";
 import { SeoQueryFilter } from "./seo-query-filter";
 import { SeoShareOfVoice } from "./seo-share-of-voice";
-import { type SeoRankingsSection, seoSectionClass } from "./seo-shared";
+import {
+  SEO_RANKINGS_SECTIONS,
+  type SeoRankingsSection,
+  seoSectionClass,
+} from "./seo-shared";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
 /**
@@ -28,10 +32,14 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const groups = workspaceKeywordGroups(model.data);
   const filtered = workspaceKeywordGroups(model.data, model.filteredKeywords);
   const ideas = groups.ideas.length + (model.data.seasonalIdeas?.length ?? 0);
-  // With ideas and no checked keyword, the Keywords list is empty: the tab opens on the ideas.
-  const [chosen, setSection] = useState<SeoRankingsSection>(() =>
-    ideas && !groups.checked.length ? "ideas" : "keywords",
+  // The section lives in the URL, so a shared link to sorted ideas opens on the ideas. Without one, a list of
+  // ideas and no checked keyword opens on the ideas: the Keywords list is empty.
+  const [linked, setSection] = useQueryState(
+    "rankings",
+    parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
   );
+  const chosen: SeoRankingsSection =
+    linked ?? (ideas && !groups.checked.length ? "ideas" : "keywords");
   const sections: { id: SeoRankingsSection; label: string }[] = [
     { id: "keywords", label: t("keywords.title") },
     ...(ideas
