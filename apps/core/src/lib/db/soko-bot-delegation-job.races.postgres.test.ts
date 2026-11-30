@@ -17,7 +17,7 @@ import {
   networks,
   seed,
   shared,
-} from "../../../fixtures/delegation-job";
+} from "@/test-fixtures/delegation-job";
 
 const orders = ["snapshot first", "writer in flight", "deleter first"] as const;
 const levels = ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"] as const;

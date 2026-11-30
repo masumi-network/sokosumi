@@ -10,7 +10,7 @@ import {
   networks,
   seed,
   shared,
-} from "../../../fixtures/delegation-job";
+} from "@/test-fixtures/delegation-job";
 
 const parentKey = "soko_bot_delegation_job_delegationId_network_fkey";
 const check = "soko_bot_delegation_job_network_check";
@@ -243,7 +243,7 @@ describe.runIf(
     },
   );
   /**
-   * What is wrong with the CHECKs of the networks Networks' tables: each table
+   * What is wrong with the CHECKs of the enabled Networks' tables: each table
    * must hold exactly one, its own Network as a literal, and no tag may pass
    * two tables' CHECKs. Two tables that accept one tag could each hold a link
    * for the same shared delegation.

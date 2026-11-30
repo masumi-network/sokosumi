@@ -247,6 +247,7 @@ export async function linkNetworkCheckGate(
     [table],
   );
   // Every tag a link could carry: the Networks' names and every shared parent's tag.
+  // The parent adds candidates only if its own Network CHECK is widened.
   const {
     rows: [{ tags }],
   } = await db.query<{ tags: string[] }>(`
