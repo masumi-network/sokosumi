@@ -123,3 +123,57 @@ it("shows one short video on TikTok, Reels and Shorts, each named in its own wor
   expect(html).toContain("<figcaption>Reels");
   expect(html).toContain("<figcaption>YouTube Shorts");
 });
+
+it("never renders a duplicate phone when a proposal repeats a planned channel", () => {
+  const overview = cmoOverview();
+  const strategy = overview.strategy;
+  if (!strategy) throw new Error("The fixture has a strategy");
+  const html = renderToStaticMarkup(
+    <PhoneFeeds
+      overview={overview}
+      strategy={{
+        ...strategy,
+        calendar: [
+          piece("ig-1", { channel: "instagram", format: "carousel" }),
+          piece("gads-1", { channel: "google_ads", format: "search_ad" }),
+        ],
+        proposals: [
+          {
+            channel: "instagram",
+            what: "Reels",
+            perMonth: 8,
+            why: "Duplicate proposal",
+          },
+          {
+            channel: "google_ads",
+            what: "Search ads",
+            perMonth: 4,
+            why: "Duplicate ad proposal",
+          },
+          {
+            channel: "meta_ads",
+            what: "Feed ads",
+            perMonth: 4,
+            why: "Distinct ad platform",
+          },
+          {
+            channel: "tiktok",
+            what: "Short videos",
+            perMonth: 8,
+            why: "Optional social",
+          },
+          {
+            channel: "tiktok",
+            what: "Short videos",
+            perMonth: 4,
+            why: "Duplicate optional social",
+          },
+        ],
+      }}
+    />,
+  );
+  expect(html.match(/<b>Instagram<\/b>/g)).toHaveLength(1);
+  expect(html.match(/<b>Google Ads<\/b>/g)).toHaveLength(1);
+  expect(html.match(/<b>Meta ads<\/b>/g)).toHaveLength(1);
+  expect(html.match(/<b>TikTok<\/b>/g)).toHaveLength(1);
+});

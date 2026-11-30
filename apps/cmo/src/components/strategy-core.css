@@ -267,22 +267,28 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--border);
+  border: var(--line-width-small) solid var(--line);
   border-radius: var(--radius-control);
+  background: var(--card);
 }
 
 .sc-budget-input input {
-  width: 96px;
+  width: 84px;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
+  box-shadow: none;
   color: var(--foreground);
   font: inherit;
+  font-size: 1rem;
 }
 
 .sc-budget-input:focus-within {
-  border-color: var(--foreground);
+  outline: 2px solid var(--line);
+  outline-offset: 2px;
 }
 
 .sc-link {

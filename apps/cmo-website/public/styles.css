@@ -682,9 +682,9 @@ h3 { font-size: var(--text-h3); }
   .proof { top: 6%; right: calc(100% + 2 * var(--gutter) - 100vw); max-width: 9.5em; padding: 10px 12px; font-size: var(--text-micro); }
   .proof::after { right: auto; left: -11px; transform: rotate(-135deg); }
   .hero__note { font-size: var(--text-micro); }
-  .nav__bar { padding: 0 8px 0 12px; gap: var(--s-2); }
+  .nav__bar { padding: 0 8px 0 10px; gap: var(--s-1); }
   .nav__actions { gap: var(--s-1); }
-  .nav__login { display: none; }
+  .nav__login { padding: 8px 10px; font-size: 14px; }
   .nav .btn { padding: 0.75em 0.8em; font-size: 14px; }
   .rows li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .rows__when { grid-column: 1 / -1; }

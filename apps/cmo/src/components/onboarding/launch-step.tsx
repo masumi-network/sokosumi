@@ -661,11 +661,13 @@ export function LaunchStep({
         </div>
       ) : null}
 
-      {shownError ? (
+      {shownError || openTodayError ? (
         <p ref={alertRef} className="alert" role="alert">
-          {/configured|unavailable|set up/i.test(shownError)
-            ? "Connecting accounts isn't available here yet."
-            : shownError}
+          {shownError
+            ? /configured|unavailable|set up/i.test(shownError)
+              ? "Connecting accounts isn't available here yet."
+              : shownError
+            : openTodayError}
         </p>
       ) : null}
 
@@ -678,6 +680,18 @@ export function LaunchStep({
         Launch {AGENT_NAME}
         <ArrowRight size={16} aria-hidden="true" />
       </button>
+      {waiting ? (
+        <button
+          type="button"
+          className="button button-ghost button-small"
+          disabled={openingToday}
+          onClick={() => void openToday()}
+        >
+          {openingToday
+            ? "Opening Today…"
+            : "Skip for now, I'll connect inside"}
+        </button>
+      ) : null}
       <p className="ob-small muted">
         {waiting
           ? `Connect ${joinNames(required.map(channelLabel), "or")} to launch.`

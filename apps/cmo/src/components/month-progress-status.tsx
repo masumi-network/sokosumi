@@ -128,16 +128,16 @@ interface MonthProgressWidgetProps {
 }
 
 /**
- * Persistent, collapsible live month-generation panel docked bottom-right
+ * Persistent, collapsible live month-generation panel docked top-right
  * inside the app while initial month planning or production is running.
- * Starts expanded on arrival so ongoing work is immediately clear.
+ * Starts collapsed to a compact pill so it never covers page CTAs; one tap expands it.
  */
 export function MonthProgressWidget({
   progress,
   view,
   onOpen,
 }: MonthProgressWidgetProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   // Restore keyboard focus to the replacement toggle after user-initiated collapse/expand.
   const restoreFocusRef = useRef(false);
   const toggleRef = useCallback((node: HTMLButtonElement | null) => {
@@ -165,7 +165,7 @@ export function MonthProgressWidget({
           <span className="num" aria-live="polite">
             {progress.pill}
           </span>
-          <ChevronUp size={14} aria-hidden="true" />
+          <ChevronDown size={14} aria-hidden="true" />
         </button>
       </div>
     );
@@ -187,7 +187,7 @@ export function MonthProgressWidget({
             aria-expanded={true}
             onClick={toggle}
           >
-            <ChevronDown size={14} aria-hidden="true" />
+            <ChevronUp size={14} aria-hidden="true" />
           </button>
         </div>
         {progress.countLabel ? (

@@ -42,14 +42,16 @@ export function Analytics({ consent, signedIn, readUser }: AnalyticsProps) {
   };
   return (
     <section className="cookie-panel" aria-label="Your privacy choices">
-      <h2>Your privacy choices</h2>
-      <p>
-        Google Analytics helps us see which pages people visit. Allow it or turn
-        it off. You can change this any time on www.cmo.xyz.{" "}
-        <a href="https://www.cmo.xyz/privacy#cookies-and-similar-storage">
-          How we use cookies
-        </a>
-      </p>
+      <div className="cookie-copy">
+        <h2>Your privacy choices</h2>
+        <p>
+          Google Analytics helps us see which pages people visit. Allow it or
+          turn it off. You can change this any time on www.cmo.xyz.{" "}
+          <a href="https://www.cmo.xyz/privacy#cookies-and-similar-storage">
+            How we use cookies
+          </a>
+        </p>
+      </div>
       <div className="cookie-actions">
         <button
           type="button"

@@ -43,9 +43,6 @@ function planLine(tier: string): string {
   return `About ${Math.round(total / 10) * 10} posts a month on six networks`;
 }
 
-/** The top plan's extra, as the landing page says it. */
-const TEAM_CHECK = "Our team checks every post before it goes out.";
-
 /**
  * How a plan is framed beside its name: Growth as the start, Scale as the
  * plan with everything. Judgements, not counts: nothing says how many pick
@@ -222,9 +219,9 @@ export function CheckoutStep({
   onShowPlans,
   skip = null,
 }: CheckoutStepProps) {
-  // Yearly first, as it costs less a month; monthly is one tap away.
+  // Monthly first so founders are not met with an annual lump sum; yearly is one tap away.
   const [interval, setInterval] = useState<Interval>(() =>
-    plans.some((plan) => plan.interval === "year") ? "year" : "month",
+    plans.some((plan) => plan.interval === "month") ? "month" : "year",
   );
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -269,12 +266,12 @@ export function CheckoutStep({
   const whole = planned
     ? offered.find((plan) => makes.get(plan.tier) === most)?.tier
     : undefined;
-  // That plan until the person picks one; a pick carries over to the other
-  // interval, which sells the same tiers.
+  // Default to Growth (the recommended start) until the person picks another
+  // plan; a pick carries over to the other interval, which sells the same tiers.
+  const defaultTier =
+    offered.find((plan) => plan.tier === "growth")?.tier ?? offered[0]?.tier;
   const tier =
-    offered.find((plan) => plan.tier === picked)?.tier ??
-    whole ??
-    offered[0]?.tier;
+    offered.find((plan) => plan.tier === picked)?.tier ?? defaultTier;
   const chosen = offered.find((plan) => plan.tier === tier);
   const yearly = yearlyLabel(plans);
   const networks = strategyNetworks(strategy);
@@ -452,12 +449,6 @@ export function CheckoutStep({
                     <span className="ob-small muted">
                       {creditsLine(plan.credits)}
                     </span>
-                    {top ? (
-                      <span className="ob-small ob-plan-extra">
-                        <Check size={14} aria-hidden="true" />
-                        {TEAM_CHECK}
-                      </span>
-                    ) : null}
                   </span>
                 </button>
               );

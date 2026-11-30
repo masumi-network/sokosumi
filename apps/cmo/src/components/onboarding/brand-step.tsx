@@ -20,12 +20,7 @@ import { channelLabel, isSocialProvider } from "../../lib/calendar";
 import { channelKey } from "../../lib/channels";
 import type { CusoMessage } from "../../lib/chat-messages";
 import { joinNames } from "../../lib/names";
-import {
-  CompetitorCards,
-  SiteGallery,
-  SiteShowcase,
-  siteFinds,
-} from "../brand-media";
+import { CompetitorCards, SiteGallery, siteFinds } from "../brand-media";
 import {
   Accounts,
   AskForm,
@@ -458,9 +453,6 @@ export function BrandStep({
     (question) => question.answer === "no" && question.corrected === false,
   ).length;
   const lead = corrections > 0 ? undefined : ahead;
-  const hasShot = overview.brandMedia?.pages.some(
-    (page) => page.device === "desktop" && page.label === "Home",
-  );
   const insights = brain.reveal?.insights ?? [];
   const busy = approving || fixing || finishing;
 
@@ -487,14 +479,13 @@ export function BrandStep({
 
       <div className="ob-brand-panel">
         <div className="ob-brand-main">
-          <div className={hasShot ? "ob-hero-row has-site" : "ob-hero-row"}>
+          <div className="ob-hero-row">
             <PromiseCard
               overview={overview}
               brain={brain}
               site={site}
               onSave={(next) => edit(next, "positioning")}
             />
-            {hasShot ? <SiteCard overview={overview} host={site} /> : null}
           </div>
 
           {left.length > 0 ? (
@@ -524,21 +515,27 @@ export function BrandStep({
           ) : null}
 
           <div className="ob-tiles">
-            {tiles.map((tile) => (
-              <Tile
-                key={tile.id}
-                label={tile.label}
-                value={tile.value}
-                detail={tile.detail}
-                source={
-                  tile.section && fixPending(profile[tile.section])
-                    ? `Your fix is waiting for ${AGENT_NAME}`
-                    : `Source: ${sourceHost(tileSource(tile, profile, overview.websiteUrl))}`
-                }
-                open={open === tile.id}
-                onToggle={() => setOpen(open === tile.id ? null : tile.id)}
-              />
-            ))}
+            {tiles.map((tile) => {
+              const pending = Boolean(
+                tile.section && fixPending(profile[tile.section]),
+              );
+              return (
+                <Tile
+                  key={tile.id}
+                  label={tile.label}
+                  value={tile.value}
+                  detail={tile.detail}
+                  pending={pending}
+                  source={
+                    pending
+                      ? `Your fix is waiting for ${AGENT_NAME}`
+                      : `Source: ${sourceHost(tileSource(tile, profile, overview.websiteUrl))}`
+                  }
+                  open={open === tile.id}
+                  onToggle={() => setOpen(open === tile.id ? null : tile.id)}
+                />
+              );
+            })}
           </div>
 
           {insights.length > 0 ? (
@@ -748,21 +745,6 @@ function TileDetail({ section, body, onSave }: TileDetailProps) {
         </button>
       ) : null}
     </>
-  );
-}
-
-interface SiteCardProps {
-  overview: CmoOverview;
-  host: string;
-}
-
-/** The homepage as visitors see it; its colours are in "Your look". */
-function SiteCard({ overview, host }: SiteCardProps) {
-  return (
-    <div className="card ob-sitecard">
-      <h2>Your site</h2>
-      <SiteShowcase media={overview.brandMedia} host={host} />
-    </div>
   );
 }
 

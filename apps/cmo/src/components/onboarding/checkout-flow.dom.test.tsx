@@ -110,7 +110,7 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   expect(
     container.querySelector(".ob-checkout .ob-lead .cuso-avatar"),
   ).toBeTruthy();
-  expect(text()).toContain("$417 a month");
+  expect(text()).toContain("Start Growth for $500 a month");
   expect(text()).not.toContain("Launch Cuso");
   const startEl = container.querySelector(".ob-start");
   const quoteEl = container.querySelector(".ob-quote");
@@ -124,7 +124,7 @@ it("shows Subscribe as the fourth step, before Launch, and starts Polar's checko
   ).toBe(true);
   await press("Scale");
   await press("Start Scale");
-  expect(startPlanCheckout).toHaveBeenCalledWith("year", "scale");
+  expect(startPlanCheckout).toHaveBeenCalledWith("month", "scale");
   expect(assign).toHaveBeenCalledWith("https://polar.sh/checkout/c_1");
 });
 
@@ -250,5 +250,22 @@ it("goes back to the plans for a person who has not paid", async () => {
     ),
   );
   await press("I haven't paid");
-  expect(text()).toContain("Start Starter");
+  expect(text()).toContain("Start Growth");
+});
+
+it("lets a founder skip connecting accounts on Launch and open Today directly", async () => {
+  const overview = paid();
+  const finishAccounts = vi.fn(() => new Promise<never>(() => {}));
+  await act(async () =>
+    root.render(
+      <OnboardingFlow
+        overview={overview}
+        messages={[]}
+        actions={actionsFor(overview, { finishAccounts })}
+      />,
+    ),
+  );
+  expect(currentStep()).toContain("Launch");
+  await press("Skip for now, I'll connect inside");
+  expect(finishAccounts).toHaveBeenCalledTimes(1);
 });
