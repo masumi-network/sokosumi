@@ -422,12 +422,15 @@ export function evaluateLockedOrganizationDeletion(
     actorUserId,
     tx,
     {
-      claimReviewStates: () =>
-        Promise.all(
-          networks.map((network) =>
-            organizationClaimReviewStates(tx, network, organizationId),
-          ),
-        ),
+      claimReviewStates: async () => {
+        const states = [];
+        for (const network of networks) {
+          states.push(
+            await organizationClaimReviewStates(tx, network, organizationId),
+          );
+        }
+        return states;
+      },
       inFlight: () =>
         onAnyNetwork(networks, async (network) => {
           const [job] = await tx.$queryRaw<{ id: string }[]>`

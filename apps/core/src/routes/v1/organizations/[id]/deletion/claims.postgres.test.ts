@@ -1,10 +1,11 @@
 import "@hono/zod-openapi";
 
-import type { TaskPaymentClaimStatus } from "@sokosumi/database";
+import type { Prisma, TaskPaymentClaimStatus } from "@sokosumi/database";
 import { workspaceRepository } from "@sokosumi/database/repositories";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { evaluateLockedOrganizationDeletion } from "@/helpers/deletion-evaluate";
 import { createPersonalWorkspace } from "@/helpers/personal-workspace";
 import { createNetworkScope, type NetworkDb } from "@/lib/db/network-scope";
 import prisma from "@/lib/db/prisma";
@@ -287,6 +288,41 @@ describe.runIf(enabled)(
         });
       }
     });
+
+    it.runIf(onSplitLayout)(
+      "rechecks each Network's claims in sequence on the deletion transaction",
+      async () => {
+        const org = await organization();
+        await claim(org, "PENDING", false, "mainnet");
+        await claim(org, "PENDING", true, "preprod");
+
+        const completedReads: unknown[] = [];
+        let reading = false;
+        const db = prisma.$extends({
+          query: {
+            async $queryRaw({ args, query }) {
+              expect(reading).toBe(false);
+              reading = true;
+              const rows = await query(args);
+              reading = false;
+              completedReads.push(rows);
+              return rows;
+            },
+          },
+        });
+        const evaluation = await db.$transaction((tx) =>
+          evaluateLockedOrganizationDeletion(
+            org,
+            userId,
+            tx as Prisma.TransactionClient,
+          ),
+        );
+        expect(completedReads).toEqual(
+          expect.arrayContaining([[{ review: false }], [{ review: true }]]),
+        );
+        expect(evaluation.blockers).toEqual([review, pending]);
+      },
+    );
 
     it.runIf(onSplitLayout)(
       "uses the debit on each claim's own Network",
