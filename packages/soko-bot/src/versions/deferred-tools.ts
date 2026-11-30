@@ -9,10 +9,11 @@ export const FIND_TOOL_NAME = "find_tool" as const;
 export const CALL_TOOL_NAME = "call_tool" as const;
 
 /**
- * Core Soko Bot tools kept loaded directly (28 offered on v35+, 27 on pre-v35):
- * covers the highest-frequency turn operations while deferring the ~134-tool
- * long tail behind `find_tool` and `call_tool`. Filtered by `offeredCapabilities`
- * so a version never receives a core tool it would not otherwise be offered.
+ * Core Soko Bot tools kept loaded directly (30 offered on v35+, 29 on pre-v35):
+ * covers the highest-frequency turn operations — including live tables and
+ * raster image generation — while deferring the ~131-tool long tail behind
+ * `find_tool` and `call_tool`. Filtered by `offeredCapabilities` so a version
+ * never receives a core tool it would not otherwise be offered.
  */
 export const SOKO_BOT_CORE_CAPABILITIES = [
   // Context, skills, planning and memory
@@ -44,10 +45,13 @@ export const SOKO_BOT_CORE_CAPABILITIES = [
   "create_schedule",
   "update_schedule",
   "wait_for",
-  // Files and web
+  // Files, tables, images and web
   "list_files",
   "read_file",
   "upload_file",
+  "create_table",
+  "write_table_rows",
+  "generate_image",
   "web_search",
   "web_fetch",
 ] as const satisfies readonly SokoBotCapability[];
@@ -164,6 +168,7 @@ export function deferredToolsPromptSection(
     `The tools below are available on demand through \`${FIND_TOOL_NAME}\` and \`${CALL_TOOL_NAME}\` with the same permissions and receipts as your direct tools.`,
     `- Before calling a deferred tool for the first time in a turn, call \`${FIND_TOOL_NAME}\` with its exact name(s) in \`names\` (up to 5 at once) or keywords in \`query\` to load its full description and input schema.`,
     `- Then invoke it via \`${CALL_TOOL_NAME}\` with \`{"name": "<tool_name>", "input": { ... }}\`.`,
+    "- Use the matching specialized tool below via `find_tool` and `call_tool` (for example reading tables, checking generated images, social posts, or newsletters) rather than falling back to plain chat text or manual file workarounds.",
     "- Tools not listed in your direct tools or below are not available on this turn.",
     "",
     ...lines,

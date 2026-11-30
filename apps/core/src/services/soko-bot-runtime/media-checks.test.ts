@@ -45,8 +45,15 @@ vi.mock("@/lib/db/prisma", () => ({
 vi.mock("@/lib/image-studio/access", () => ({
   requireProjectAccess: requireProjectAccessMock,
 }));
+vi.mock("@/lib/image-studio/fal-catalog-refresh", () => ({
+  ensureImageCatalogFresh: vi.fn(async () => undefined),
+}));
 
-import { checkTalkingVideoRequest, mayMakeMediaForOwner } from "./media-checks";
+import {
+  checkImageRequest,
+  checkTalkingVideoRequest,
+  mayMakeMediaForOwner,
+} from "./media-checks";
 import type { RuntimeOperations } from "./operations";
 
 const runtime = {
@@ -54,10 +61,16 @@ const runtime = {
   refuseCmoRunMedia: vi.fn(),
   mediaPerTurn: vi.fn(),
   requireImageProject: vi.fn(),
+  imageReferenceFiles: vi.fn(async () => []),
 } as unknown as RuntimeOperations;
 
 const authorized = {
-  turn: { id: "turn-1", workspaceId: "workspace-1", userId: "user-1" },
+  turn: {
+    id: "turn-1",
+    workspaceId: "workspace-1",
+    userId: "user-1",
+    versionId: "v36",
+  },
 } as unknown as Parameters<typeof checkTalkingVideoRequest>[1];
 
 const SCRIPT =
@@ -1043,5 +1056,51 @@ describe("mayMakeMediaForOwner", () => {
     expect(siblingAllowance?.images).toBe(2);
     expect(siblingAllowance?.grants).toHaveLength(1);
     expect(siblingAllowance?.grants?.[0]?.grantId).toBe("del-live-grant");
+  });
+});
+
+describe("checkImageRequest model pricing and default fallback guidance", () => {
+  const imageRequest = (input: Record<string, unknown> = {}) =>
+    checkImageRequest(
+      runtime,
+      authorized,
+      {
+        projectId: "project-1",
+        prompt: "Minimalist square graphic on light background",
+        maxCredits: 2,
+        ...input,
+      },
+      "img-call-1",
+    );
+
+  it("succeeds on omitted model (default muse-image, 1 credit) within a 2-credit cap", async () => {
+    const checked = await imageRequest({ maxCredits: 2 });
+    expect(checked.model.id).toBe("muse-image");
+    expect(checked.credits).toBe(1);
+  });
+
+  it("succeeds on ideogram-v3 (3 credits) within a 3-credit cap", async () => {
+    const checked = await imageRequest({ model: "ideogram-v3", maxCredits: 3 });
+    expect(checked.model.id).toBe("ideogram-v3");
+    expect(checked.credits).toBe(3);
+  });
+
+  it("refuses gemini-pro (15 credits) above maxCredits and points to omitting model for the 1-credit default", async () => {
+    await expect(
+      imageRequest({ model: "gemini-pro", maxCredits: 2 }),
+    ).rejects.toThrow(
+      "This image costs 15 credits, more than the 2 allowed. Omit model for the default (muse-image, 1 credit), or ask your owner before spending more.",
+    );
+  });
+
+  it("keeps the plain refusal when no cheaper default fits or model was already omitted", async () => {
+    await expect(
+      imageRequest({ model: "gemini-pro", maxCredits: 0.5 }),
+    ).rejects.toThrow(
+      "This image costs 15 credits, more than the 0.5 allowed. Ask your owner before spending more.",
+    );
+    await expect(imageRequest({ maxCredits: 0.5 })).rejects.toThrow(
+      "This image costs 1 credits, more than the 0.5 allowed. Ask your owner before spending more.",
+    );
   });
 });

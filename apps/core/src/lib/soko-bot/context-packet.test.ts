@@ -1229,4 +1229,34 @@ describe("triggerHints", () => {
       ),
     ).toEqual([]);
   });
+
+  it("adds the owner-report hint on non-meeting-prep SCHEDULE turns only", async () => {
+    const { SCHEDULED_RUN_OWNER_REPORT_HINT, scheduledRunOwnerReportHint } =
+      await import("./context-packet");
+
+    expect(scheduledRunOwnerReportHint("SCHEDULE")).toBe(
+      SCHEDULED_RUN_OWNER_REPORT_HINT,
+    );
+    expect(
+      scheduledRunOwnerReportHint("SCHEDULE", { meetingPrep: true }),
+    ).toBeNull();
+    expect(scheduledRunOwnerReportHint("CHAT")).toBeNull();
+    expect(scheduledRunOwnerReportHint("EVENT")).toBeNull();
+
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+      }),
+    ).toEqual([SCHEDULED_RUN_OWNER_REPORT_HINT]);
+    expect(
+      triggerHints({
+        ...buildInput(),
+        source: "SCHEDULE",
+        personAsked: false,
+        meetingPrep: true,
+      }),
+    ).toEqual([]);
+  });
 });

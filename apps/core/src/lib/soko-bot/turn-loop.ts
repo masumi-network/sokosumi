@@ -61,6 +61,10 @@ import {
 } from "./action-response";
 import * as answerClaims from "./answer-claims";
 import { citationsIn, dropUnverifiedLinks } from "./citations";
+import {
+  SCHEDULED_RUN_OWNER_REPORT_HINT,
+  scheduledRunOwnerReportHint,
+} from "./context-packet";
 import { emitStoredRouteDecisionReceipt } from "./decision-receipts";
 import type { PreparedDeferredTools } from "./deferred-tools";
 import { evaluationBinding } from "./evaluation-dispatch";
@@ -580,6 +584,21 @@ export function turnToolDescriptions(
   };
 }
 
+function packetHasScheduledOwnerReportHint(packet: unknown): boolean {
+  if (!packet || typeof packet !== "object") return false;
+  const trigger = (packet as { trigger?: unknown }).trigger;
+  if (!trigger || typeof trigger !== "object") return false;
+  const hints = (trigger as { hints?: unknown }).hints;
+  return (
+    Array.isArray(hints) &&
+    hints.some(
+      (hint) =>
+        typeof hint === "string" &&
+        hint.includes(SCHEDULED_RUN_OWNER_REPORT_HINT),
+    )
+  );
+}
+
 export async function prepareTurn(
   sessionId: string,
   turnId: string,
@@ -620,6 +639,16 @@ export async function prepareTurn(
         fixed: await modelContextBlock(context.packet, meetingPrep),
         perTurn: [],
       };
+  const scheduleReportHint = !packetHasScheduledOwnerReportHint(context.packet)
+    ? scheduledRunOwnerReportHint(authorized.turn.source, { meetingPrep })
+    : null;
+  if (scheduleReportHint) {
+    if (stable) {
+      contextParts.perTurn.push("", scheduleReportHint);
+    } else {
+      contextParts.fixed.push("", scheduleReportHint);
+    }
+  }
   const allowsTaintedOwnerPostOps =
     sokoBotAllowsTaintedOwnerPostOps(version) &&
     Boolean(authorized.turn.botProjectId);

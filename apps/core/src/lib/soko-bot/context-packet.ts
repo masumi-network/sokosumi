@@ -124,6 +124,8 @@ export interface BuildContextPacketInput extends ContextPacketReaderInput {
   referencedTaskIds?: readonly string[];
   /** A person typed this turn: it holds every tool, and the route is a guess. */
   personAsked?: boolean;
+  /** Meeting-prep scheduled turns keep their compact prompt without scheduled-run hints. */
+  meetingPrep?: boolean;
   /** State Core holds for this turn, such as an open account question. */
   extraHints?: readonly string[];
   /** The lasting preference saved from this message before the turn. */
@@ -141,12 +143,33 @@ const UNLIKELY_SIGNAL = 0.2;
 /** Tasks a typed turn carries when it is not about the board. */
 const OFF_TOPIC_TASKS = 8;
 
+export const SCHEDULED_RUN_OWNER_REPORT_HINT =
+  "To report to your owner on a scheduled run, write the report directly in your final reply — it is delivered to your owner's chat automatically. Do not call send_message with your owner's name.";
+
+/**
+ * Clarifies owner reporting on non-meeting-prep SCHEDULE turns so the run
+ * delivers its report in the final reply instead of calling `send_message`
+ * addressed to the owner's own name.
+ */
+export function scheduledRunOwnerReportHint(
+  source: string | null | undefined,
+  options?: { meetingPrep?: boolean },
+): string | null {
+  if (source !== "SCHEDULE" || options?.meetingPrep) return null;
+  return SCHEDULED_RUN_OWNER_REPORT_HINT;
+}
+
 /**
  * What Core noticed about a typed message, in plain words. Each hint adds
  * context; none narrows the turn, which holds every tool whatever Jev said.
  */
 export function triggerHints(input: BuildContextPacketInput): string[] {
-  if (!input.personAsked) return [];
+  if (!input.personAsked) {
+    const reportHint = scheduledRunOwnerReportHint(input.source, {
+      meetingPrep: input.meetingPrep,
+    });
+    return reportHint ? [reportHint] : [];
+  }
   const { signals } = input.classification;
   return [
     ...((signals?.refersToEarlier ?? 0) >= LIKELY_SIGNAL

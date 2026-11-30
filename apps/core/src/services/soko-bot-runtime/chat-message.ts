@@ -239,8 +239,25 @@ export async function resolveRecipient(
   authorized: AuthorizedSokoBotRuntime,
   to: string,
 ): Promise<SokoBotRecipient> {
+  const matches = await matchDirectoryRecipients(runtime, authorized, to);
+  return unwrapMatchedRecipient(runtime, authorized, to, matches);
+}
+
+async function matchDirectoryRecipients(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+): Promise<SokoBotRecipient[]> {
   const found = await directory(runtime, authorized, searchWords(to));
-  const matches = matching(found, to);
+  return matching(found, to);
+}
+
+async function unwrapMatchedRecipient(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+  matches: SokoBotRecipient[],
+): Promise<SokoBotRecipient> {
   if (matches.length === 1) return matches[0]!;
   if (matches.length > 1)
     throw new SokoBotRuntimeValidationError(
@@ -252,6 +269,50 @@ export async function resolveRecipient(
       everyone.slice(0, 30).map(describe).join("; ") || "nobody yet"
     }.`,
   );
+}
+
+/**
+ * When `send_message` finds no directory match on a personal bot's scheduled
+ * run or owner direct chat, checks whether `to` names the acting owner so
+ * Core can steer the reply back into the turn's final answer without a tool
+ * error or duplicate post.
+ */
+async function matchActingOwnerForDirectReply(
+  runtime: RuntimeOperations,
+  authorized: AuthorizedSokoBotRuntime,
+  to: string,
+): Promise<{ userId: string; name: string; email: string } | null> {
+  const { actingUserId, source, workspaceId, id: turnId } = authorized.turn;
+  if (!actingUserId || authorized.reader.sharedScope) return null;
+  if (source !== "SCHEDULE" && source !== "CHAT") return null;
+  if (source === "CHAT" && authorized.askedByKind !== "OWNER") return null;
+  const candidates = await runtime.findTeammates(workspaceId, searchWords(to));
+  const owner = candidates.find((person) => person.userId === actingUserId);
+  if (!owner) return null;
+  const ownerRecipient: SokoBotRecipient = {
+    kind: "person",
+    userId: owner.userId,
+    name: owner.name ?? owner.email,
+    email: owner.email,
+  };
+  if (matching([ownerRecipient], to).length !== 1) return null;
+  if (source === "CHAT") {
+    const origin = await prisma.sokoBotTurn.findUnique({
+      where: { id: turnId },
+      select: {
+        chatMention: {
+          select: { message: { select: { room: { select: { kind: true } } } } },
+        },
+      },
+    });
+    const roomKind = origin?.chatMention?.message?.room?.kind ?? null;
+    if (roomKind !== null && roomKind !== "direct") return null;
+  }
+  return {
+    userId: owner.userId,
+    name: owner.name ?? owner.email,
+    email: owner.email,
+  };
 }
 
 /**
@@ -615,7 +676,28 @@ export async function sendMessage(
     throw new SokoBotRuntimeAuthorizationError(
       "Messaging others is for the requests of the person you work for. Say who you would ask and what.",
     );
-  const recipient = await resolveRecipient(runtime, authorized, input.to);
+  const matches = await matchDirectoryRecipients(runtime, authorized, input.to);
+  if (matches.length === 0) {
+    const owner = await matchActingOwnerForDirectReply(
+      runtime,
+      authorized,
+      input.to,
+    );
+    if (owner) {
+      return {
+        deliveredInFinalReply: true,
+        to: `${owner.name} (owner)`,
+        waiting: false,
+        note: "Your final reply on this turn is already delivered to your owner's chat automatically. Do not call send_message to your owner — include the full report directly in your final reply.",
+      };
+    }
+  }
+  const recipient = await unwrapMatchedRecipient(
+    runtime,
+    authorized,
+    input.to,
+    matches,
+  );
   if (recipient.kind === "person" || recipient.kind === "room") {
     const { isTaintBlocked } = await import("@/lib/soko-bot/turn-loop");
     if (await isTaintBlocked(authorized.turn.id, "post_chat"))

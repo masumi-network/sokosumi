@@ -411,4 +411,65 @@ describe("sendMessage", () => {
     await send();
     expect(runtime.askCoworker).toHaveBeenCalled();
   });
+
+  it("redirects self-targeted owner reports on scheduled runs into the final reply without a tool error", async () => {
+    const result = await send(
+      { to: "Robin Keller", message: "Weekly report: all clear." },
+      authorized({ source: "SCHEDULE" }),
+    );
+    expect(result).toMatchObject({
+      deliveredInFinalReply: true,
+      to: "Robin Keller (owner)",
+      waiting: false,
+      note: expect.stringMatching(/final reply/i),
+    });
+    expect(runtime.openDirectChat).not.toHaveBeenCalled();
+    expect(runtime.postChat).not.toHaveBeenCalled();
+    expect(runtime.askCoworker).not.toHaveBeenCalled();
+
+    const byEmail = await send(
+      { to: "robin@x.test", message: "Weekly report." },
+      authorized({ source: "SCHEDULE" }),
+    );
+    expect(byEmail).toMatchObject({ deliveredInFinalReply: true });
+  });
+
+  it("redirects owner self-target in direct owner chat, but not in group channels, shared bots, or non-person queries", async () => {
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      chatMention: { message: { room: { kind: "direct" } } },
+    });
+    const directResult = await send(
+      { to: "Robin", message: "Here is your summary." },
+      authorized({ source: "CHAT" }),
+    );
+    expect(directResult).toMatchObject({
+      deliveredInFinalReply: true,
+      waiting: false,
+    });
+
+    db.sokoBotTurn.findUnique.mockResolvedValueOnce({
+      chatMention: { message: { room: { kind: "channel" } } },
+    });
+    await expect(
+      send({ to: "Robin Keller" }, authorized({ source: "CHAT" })),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    await expect(
+      send(
+        { to: "Robin Keller" },
+        authorized(
+          { source: "SCHEDULE" },
+          { reader: { sharedScope: { kind: "workspace" } } },
+        ),
+      ),
+    ).rejects.toThrow(/Nobody here is called "Robin Keller"/);
+
+    await expect(
+      send({ to: "#Robin" }, authorized({ source: "SCHEDULE" })),
+    ).rejects.toThrow(/Nobody here is called "#Robin"/);
+
+    await expect(
+      send({ to: "Robin's assistant" }, authorized({ source: "SCHEDULE" })),
+    ).rejects.toThrow(/Nobody here is called "Robin's assistant"/);
+  });
 });

@@ -3360,6 +3360,9 @@ export class SokoBotControlPlane {
       clientTurnId,
       classification: classification.classification,
       personAsked,
+      ...(input.presetRoute?.systemKey === "meeting-prep"
+        ? { meetingPrep: true }
+        : {}),
       extraHints: accountQuestion ? [accountQuestionHint(accountQuestion)] : [],
       capturedPreference,
       turnMessage: input.chat?.said ?? input.chat?.classifyMessage ?? message,
