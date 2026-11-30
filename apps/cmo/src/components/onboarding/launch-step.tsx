@@ -14,9 +14,13 @@ import {
 } from "../../lib/calendar";
 import { channelInfo, channelKey } from "../../lib/channels";
 import { joinNames } from "../../lib/names";
-import { liveMonthGeneration } from "../../lib/production";
+import {
+  liveMonthGeneration,
+  monthGivenUp,
+  retryWhen,
+  stoppedNote,
+} from "../../lib/production";
 import { calendarIsExamples } from "../../lib/strategy";
-import { monthMade } from "../../lib/today";
 import type { AdActions } from "../ads";
 import { ChannelIcon } from "../channel-icon";
 import { cusoArt } from "../cuso";
@@ -245,21 +249,40 @@ export function LaunchStep({
 
   if (celebrating) {
     const ads = plan?.ads;
+    const { production } = overview;
     const planningMonth =
-      Boolean(monthFloor) || overview.production.state === "planning";
-    const floorTotal =
-      monthFloor?.total ?? overview.production.floor?.promised ?? 0;
-    const liveProgress = liveMonthGeneration(overview, monthMade(overview));
+      Boolean(monthFloor) || production.state === "planning";
+    const floorTotal = monthFloor?.total || production.floor?.promised || 0;
+    const liveProgress = liveMonthGeneration(overview);
+    const stoppedDetail =
+      production.state === "stuck"
+        ? monthGivenUp(production)
+          ? stoppedNote(production, production.total, overview.timeZone)
+          : planningMonth
+            ? `Planning stopped before your month was written. ${AGENT_NAME} tries again ${retryWhen(production.retryAt, overview.timeZone)}.`
+            : stoppedNote(production, production.total, overview.timeZone)
+        : production.state === "blocked"
+          ? `Could not start your month yet. ${AGENT_NAME} keeps trying every ten minutes.`
+          : null;
+    const thisMonthValue = planningMonth
+      ? production.state === "stuck"
+        ? floorTotal > 0
+          ? `At least ${floorTotal.toLocaleString("en-US")} posts (stopped)`
+          : "Stopped before planning finished"
+        : production.state === "blocked"
+          ? floorTotal > 0
+            ? `At least ${floorTotal.toLocaleString("en-US")} posts (waiting to start)`
+            : "Waiting to start planning"
+          : floorTotal > 0
+            ? `At least ${floorTotal.toLocaleString("en-US")} posts (planning now)`
+            : "Planning your month now"
+      : production.total > 0
+        ? `${production.total} posts and ads${production.beyondPlan.length > 0 ? `, ${production.beyondPlan.length} more with a bigger plan` : ""}${production.state === "stuck" ? " (stopped)" : production.state === "blocked" ? " (waiting to start)" : ""}`
+        : "";
     const summary = [
       {
         term: "This month",
-        value: planningMonth
-          ? floorTotal > 0
-            ? `At least ${floorTotal.toLocaleString("en-US")} posts (planning now)`
-            : "Planning your month now"
-          : overview.production.total > 0
-            ? `${overview.production.total} posts and ads${overview.production.beyondPlan.length > 0 ? `, ${overview.production.beyondPlan.length} more with a bigger plan` : ""}`
-            : "",
+        value: thisMonthValue,
       },
       {
         term: "Ad budget",
@@ -294,7 +317,24 @@ export function LaunchStep({
             {AGENT_NAME} makes your month now and posts on your strategy's
             schedule. Pause or change any post from the calendar.
           </p>
-          {liveProgress ? <MonthProgressBox progress={liveProgress} /> : null}
+          {liveProgress ? (
+            <MonthProgressBox progress={liveProgress} />
+          ) : stoppedDetail ? (
+            <div className="card live-gen-inline" role="status">
+              <div className="live-gen-head">
+                <span className="live-gen-title">
+                  <b>
+                    {production.state === "blocked"
+                      ? "Waiting to start your month"
+                      : monthGivenUp(production)
+                        ? "Month planning stopped"
+                        : "Month generation paused"}
+                  </b>
+                </span>
+              </div>
+              <p className="ob-small muted">{stoppedDetail}</p>
+            </div>
+          ) : null}
           {summary.length > 0 ? (
             <dl className="ob-summary">
               {summary.map((row) => (
@@ -320,7 +360,7 @@ export function LaunchStep({
             {openingToday ? (
               <>
                 <Loader2 size={16} className="spin" aria-hidden="true" />
-                Opening Today...
+                Opening Today…
               </>
             ) : (
               <>

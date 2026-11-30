@@ -449,10 +449,7 @@ export function CmoApp({
   const outOfCredits =
     strategyApproved(overview) && overview.billing.availableCredits <= 0;
   const pause = strategyApproved(overview) ? cmoPause(overview) : null;
-  const liveProgress =
-    !pause && !outOfCredits
-      ? liveMonthGeneration(overview, monthMade(overview))
-      : null;
+  const liveProgress = liveMonthGeneration(overview);
 
   return (
     <div className="app">

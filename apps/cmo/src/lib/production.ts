@@ -101,7 +101,7 @@ export function planningLine(production: Production): string | null {
     : "Your month is being planned.";
 }
 
-export type LiveMonthStage = "planning" | "writing" | "media";
+export type LiveMonthStage = "planning" | "writing" | "media" | "scheduling";
 
 export interface LiveMonthGeneration {
   stage: LiveMonthStage;
@@ -111,17 +111,23 @@ export interface LiveMonthGeneration {
   /** Determinate percent (0..100), or null while planning (indeterminate bar). */
   percent: number | null;
   countLabel: string | null;
+  /** Whether the month includes visual/video work (controls the Visuals stage indicator). */
+  hasVisuals: boolean;
 }
 
 /**
  * Live ongoing month-generation status shared by the Launch success page and
  * the in-app progress widget. Null once the month is ready, paused, or stopped.
+ * Uses the active approved strategy even when a newer unapproved draft exists,
+ * and derives counts from Core's active production cohort so unscheduled drafts
+ * on connected accounts never read as ready.
  */
 export function liveMonthGeneration(
   overview: CmoOverview,
-  month: { ready: number; total: number },
 ): LiveMonthGeneration | null {
-  if (!strategyApproved(overview) || !overview.subscriptionActive) return null;
+  const hasApproved =
+    Boolean(overview.approvedStrategy) || strategyApproved(overview);
+  if (!hasApproved || !overview.subscriptionActive) return null;
   if (overview.billing.availableCredits <= 0) return null;
 
   const { production } = overview;
@@ -155,6 +161,7 @@ export function liveMonthGeneration(
         floorTotal > 0
           ? `At least ${floorTotal.toLocaleString("en-US")} posts`
           : null,
+      hasVisuals: true,
     };
   }
 
@@ -162,39 +169,50 @@ export function liveMonthGeneration(
     return null;
   }
 
-  const total = Math.max(month.total, production.total);
+  const total = production.total;
   if (total === 0) return null;
   const share = productionShare(production);
-  const doneBefore = Math.max(0, month.total - production.total);
-  const writtenCount = Math.min(total, production.written + doneBefore);
-  const countLabel = `${month.ready} of ${total} ready`;
+  const readyCount = Math.min(total, production.ready);
+  const writtenCount = Math.min(total, production.written);
+  const countLabel = `${readyCount} of ${total} ready`;
+  const hasVisuals = production.needPictures > 0;
 
-  if (production.written < production.total) {
+  if (production.written < total) {
     return {
       stage: "writing",
       title: "Writing your posts",
       pill: `Writing posts (${writtenCount} of ${total})`,
       detail:
         production.state === "starting" && production.written === 0
-          ? "Starting now: writing every post first, then making visuals and videos. Posts appear on Calendar as they are ready."
-          : `${productionSteps(production, month.total)}. Posts appear on Calendar as they are ready.`,
+          ? hasVisuals
+            ? "Starting now: writing every post first, then making visuals and scheduling. Posts appear on Calendar as they are ready."
+            : "Starting now: writing every post first, then scheduling them. Posts appear on Calendar as they are ready."
+          : `${productionSteps(production)}. Posts appear on Calendar as they are ready.`,
       percent: share,
       countLabel,
+      hasVisuals,
+    };
+  }
+
+  if (production.pictured < production.needPictures) {
+    return {
+      stage: "media",
+      title: "Making visuals and videos",
+      pill: `Making visuals (${production.pictured} of ${production.needPictures})`,
+      detail: `${productionSteps(production)}. Posts appear on Calendar as each visual finishes.`,
+      percent: share,
+      countLabel,
+      hasVisuals: true,
     };
   }
 
   return {
-    stage: "media",
-    title: "Making visuals and videos",
-    pill:
-      production.needPictures > 0
-        ? `Making visuals (${production.pictured} of ${production.needPictures})`
-        : `Making your month (${month.ready} of ${total})`,
-    detail:
-      production.needPictures > 0
-        ? `${productionSteps(production, month.total)}. Posts appear on Calendar as each visual finishes.`
-        : `${month.ready} of ${total} posts ready. Posts appear on Calendar as they finish.`,
+    stage: "scheduling",
+    title: "Scheduling your posts",
+    pill: `Scheduling posts (${readyCount} of ${total})`,
+    detail: `${readyCount} of ${total} ready. Posts are being scheduled on your connected accounts.`,
     percent: share,
     countLabel,
+    hasVisuals,
   };
 }

@@ -60,7 +60,7 @@ function render(
   );
 }
 
-it("shows the live progress widget expanded on arrival while planning, updates across stages, collapses to a pill across pages, and hides when ready", async () => {
+it("shows the live progress widget expanded on arrival, preserves focus on toggle, updates across stages, and hides when ready", async () => {
   const planning = cmoOverview({
     ...approved,
     channels: [connectedChannel],
@@ -93,9 +93,11 @@ it("shows the live progress widget expanded on arrival while planning, updates a
   let polledOverview: CmoOverview = planning;
   render(planning, async () => ({ overview: polledOverview, messages: [] }));
 
-  // Expanded by default on Today.
-  const panel = host.querySelector(".live-gen");
+  // Expanded by default on Today; aside keeps its landmark role while title is aria-live.
+  const panel = host.querySelector("aside.live-gen");
   expect(panel).not.toBeNull();
+  expect(panel?.getAttribute("role")).toBeNull();
+  expect(panel?.querySelector('[aria-live="polite"]')).not.toBeNull();
   expect(panel?.textContent).toContain("Planning your month, topic by topic");
   expect(panel?.querySelector('[role="progressbar"]')).not.toBeNull();
   // Sidebar Cuso shows the active working pose, not the confused thinking pose.
@@ -111,30 +113,50 @@ it("shows the live progress widget expanded on arrival while planning, updates a
   act(() => calButton?.click());
   expect(host.querySelector(".page-calendar")).not.toBeNull();
 
-  // Collapsing turns the panel into a compact pill that persists across views.
+  // Collapsing turns the panel into a compact pill and moves focus onto the pill button.
   const toggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
-  act(() => toggle?.click());
+  act(() => {
+    toggle?.focus();
+    toggle?.click();
+  });
   expect(host.querySelector(".live-gen")).toBeNull();
   const pill = host.querySelector<HTMLButtonElement>(".live-gen-pill");
   expect(pill?.textContent).toContain("Planning your month");
+  expect(document.activeElement).toBe(pill);
 
-  // Re-expanding brings the full panel back.
+  // Re-expanding brings the full panel back and moves focus onto the minimize toggle button.
   act(() => pill?.click());
+  const nextToggle = host.querySelector<HTMLButtonElement>(".live-gen-toggle");
   expect(host.querySelector(".live-gen")).not.toBeNull();
+  expect(document.activeElement).toBe(nextToggle);
 
-  // Polling into writing updates the live panel with determinate progress.
+  // Polling into scheduling (connected text draft awaiting scheduling) stays honest.
   polledOverview = cmoOverview({
     ...approved,
     channels: [connectedChannel],
     botStatus: "RUNNING",
+    strategy: {
+      ...cmoStrategy,
+      calendar: [
+        {
+          id: "t1",
+          date: "2026-11-15",
+          channel: "linkedin",
+          format: "text",
+          title: "Launch note",
+          status: "draft",
+          draft: "Ready words awaiting schedule.",
+        },
+      ],
+    },
     production: {
       ...planning.production,
       state: "running",
-      ready: 4,
-      total: 20,
-      written: 8,
+      ready: 0,
+      total: 1,
+      written: 1,
       pictured: 0,
-      needPictures: 10,
+      needPictures: 0,
     },
   });
   await act(async () => {
@@ -142,11 +164,14 @@ it("shows the live progress widget expanded on arrival while planning, updates a
     await Promise.resolve();
   });
   expect(host.querySelector(".live-gen")?.textContent).toContain(
-    "Writing your posts",
+    "Scheduling your posts",
   );
-  expect(
-    host.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
-  ).not.toBeNull();
+  expect(host.querySelector(".live-gen")?.textContent).toContain(
+    "0 of 1 ready",
+  );
+  expect(host.querySelector(".live-gen")?.textContent).not.toContain(
+    "Making visuals",
+  );
 
   // Ready month hides the widget completely.
   polledOverview = cmoOverview({
@@ -165,4 +190,44 @@ it("shows the live progress widget expanded on arrival while planning, updates a
     await Promise.resolve();
   });
   expect(host.querySelector(".live-gen-wrap")).toBeNull();
+});
+
+it("keeps the live progress widget visible while an approved strategy produces even if a newer unapproved draft exists", () => {
+  const newerDraft = cmoStrategyVersion(null);
+  const overview = cmoOverview({
+    ...newerDraft,
+    channels: [connectedChannel],
+    strategy: { ...cmoStrategy, summary: "Unapproved draft edit" },
+    approvedStrategy: {
+      ...cmoStrategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 0 },
+    },
+    production: {
+      state: "planning",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: false,
+      floor: null,
+    },
+  });
+  render(overview);
+  expect(host.querySelector(".live-gen")?.textContent).toContain(
+    "Planning your month, topic by topic",
+  );
+  expect(host.querySelector(".live-gen")?.textContent).toContain(
+    "At least 196 posts",
+  );
 });

@@ -1483,7 +1483,7 @@ it("shows the real plan floor and live status box on Launch success while planni
   await act(async () => goButton?.click());
   expect(goToday).toHaveBeenCalledTimes(1);
   expect(goButton?.disabled).toBe(true);
-  expect(goButton?.textContent).toContain("Opening Today...");
+  expect(goButton?.textContent).toContain("Opening Today…");
 
   // If finishAccounts rejects with a real error, button resets and shows alert.
   await act(async () => rejectGoToday(new Error("Network offline")));
@@ -1492,6 +1492,54 @@ it("shows the real plan floor and live status box on Launch success while planni
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not open Today",
   );
+});
+
+it("shows stopped status instead of planning now on Launch when Core's writer stopped", async () => {
+  const stoppedOverview = draft({
+    ...cmoStrategyVersion(new Date()),
+    channels: [active],
+    strategy: {
+      ...strategy,
+      channels: [
+        { channel: "x", cadence: "6 a day" },
+        { channel: "linkedin", cadence: "1 a day" },
+      ],
+      monthWriter: { state: "examples", attempts: 3 },
+    },
+    production: {
+      state: "stuck",
+      ready: 0,
+      total: 6,
+      written: 0,
+      pictured: 0,
+      needPictures: 0,
+      finishedAt: null,
+      pillars: null,
+      level: "all_in",
+      beyondPlan: [],
+      withoutPicture: [],
+      retryAt: null,
+      writerFailed: true,
+      floor: { promised: 196, made: 0 },
+    },
+  });
+  await act(async () =>
+    root.render(
+      <LaunchStep
+        overview={stoppedOverview}
+        onConnect={async () => ({ url: null, error: null })}
+        onConnectAds={async () => ({ url: null, error: null })}
+        onSetPresenter={async () => ({ error: null })}
+        onClearPresenter={async () => ({ error: null })}
+        onGoToday={() => {}}
+      />,
+    ),
+  );
+  await press("Launch Cuso");
+  expect(text()).toContain("At least 196 posts (stopped)");
+  expect(text()).not.toContain("(planning now)");
+  expect(text()).toContain("Month planning stopped");
+  expect(text()).toContain("Our team has been told");
 });
 
 it("shows a connected handle that already starts with @ once", async () => {

@@ -203,7 +203,7 @@ it("celebrates on Launch once paid and connected, and stays there", async () => 
   await press("Go to Today");
   expect(finishAccounts).toHaveBeenCalledTimes(1);
   expect(goButton?.disabled).toBe(true);
-  expect(goButton?.textContent).toContain("Opening Today...");
+  expect(goButton?.textContent).toContain("Opening Today…");
 });
 
 it("skips Subscribe for a Cuso with Tester credits", async () => {

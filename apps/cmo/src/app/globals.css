@@ -6028,7 +6028,7 @@ button.week-more {
   position: fixed;
   right: 24px;
   bottom: 24px;
-  z-index: 15;
+  z-index: 5;
   max-width: calc(100vw - 32px);
 }
 
@@ -6038,8 +6038,8 @@ button.week-more {
   bottom: auto;
 }
 
-/* Step back while a modal sheet or dialog is open. */
-.app:has(.sheet-scrim, [role="dialog"]) .live-gen-wrap {
+/* Step back while a modal sheet, dialog, or brand menu is open. */
+.app:has(.sheet-scrim, [role="dialog"], .brand-menu) .live-gen-wrap {
   display: none;
 }
 

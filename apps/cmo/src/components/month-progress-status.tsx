@@ -7,21 +7,27 @@ import {
   ChevronUp,
   MessageSquare,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { LiveMonthGeneration, LiveMonthStage } from "../lib/production";
 import type { View } from "../lib/views";
 
-const STAGES: { key: LiveMonthStage; label: string }[] = [
+const ALL_STAGES: { key: LiveMonthStage; label: string }[] = [
   { key: "planning", label: "Plan" },
   { key: "writing", label: "Write" },
   { key: "media", label: "Visuals" },
+  { key: "scheduling", label: "Schedule" },
 ];
 
 function stageState(
   step: LiveMonthStage,
   current: LiveMonthStage,
 ): "done" | "working" | "next" {
-  const order: LiveMonthStage[] = ["planning", "writing", "media"];
+  const order: LiveMonthStage[] = [
+    "planning",
+    "writing",
+    "media",
+    "scheduling",
+  ];
   const stepIdx = order.indexOf(step);
   const currentIdx = order.indexOf(current);
   if (stepIdx < currentIdx) return "done";
@@ -29,10 +35,19 @@ function stageState(
   return "next";
 }
 
-function StageSteps({ stage }: { stage: LiveMonthStage }) {
+function StageSteps({
+  stage,
+  hasVisuals,
+}: {
+  stage: LiveMonthStage;
+  hasVisuals: boolean;
+}) {
+  const stages = hasVisuals
+    ? ALL_STAGES
+    : ALL_STAGES.filter((item) => item.key !== "media");
   return (
     <ol className="live-gen-stages" aria-label="Generation stages">
-      {STAGES.map((item) => {
+      {stages.map((item) => {
         const state = stageState(item.key, stage);
         return (
           <li
@@ -99,7 +114,7 @@ export function MonthProgressBox({
           <span className="ob-small muted num">{progress.countLabel}</span>
         ) : null}
       </div>
-      <StageSteps stage={progress.stage} />
+      <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
       <ProgressTrack progress={progress} />
       <p className="ob-small muted">{progress.detail}</p>
     </div>
@@ -123,18 +138,33 @@ export function MonthProgressWidget({
   onOpen,
 }: MonthProgressWidgetProps) {
   const [collapsed, setCollapsed] = useState(false);
+  // Restore keyboard focus to the replacement toggle after user-initiated collapse/expand.
+  const restoreFocusRef = useRef(false);
+  const toggleRef = useCallback((node: HTMLButtonElement | null) => {
+    if (node && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      node.focus({ preventScroll: true });
+    }
+  }, []);
+  const toggle = () => {
+    restoreFocusRef.current = true;
+    setCollapsed((current) => !current);
+  };
 
   if (collapsed) {
     return (
       <div className="live-gen-wrap" data-view={view}>
         <button
+          ref={toggleRef}
           type="button"
           className="button button-secondary button-small live-gen-pill"
           aria-expanded={false}
-          onClick={() => setCollapsed(false)}
+          onClick={toggle}
         >
           <span className="live-gen-dot" aria-hidden="true" />
-          <span className="num">{progress.pill}</span>
+          <span className="num" aria-live="polite">
+            {progress.pill}
+          </span>
           <ChevronUp size={14} aria-hidden="true" />
         </button>
       </div>
@@ -143,22 +173,19 @@ export function MonthProgressWidget({
 
   return (
     <div className="live-gen-wrap" data-view={view}>
-      <aside
-        className="live-gen"
-        aria-label="Month generation progress"
-        role="status"
-      >
+      <aside className="live-gen" aria-label="Month generation progress">
         <div className="live-gen-head">
-          <span className="live-gen-title">
+          <span className="live-gen-title" aria-live="polite">
             <span className="live-gen-dot" aria-hidden="true" />
             <b>{progress.title}</b>
           </span>
           <button
+            ref={toggleRef}
             type="button"
             className="button button-secondary button-small live-gen-toggle"
             aria-label="Minimize month progress"
             aria-expanded={true}
-            onClick={() => setCollapsed(true)}
+            onClick={toggle}
           >
             <ChevronDown size={14} aria-hidden="true" />
           </button>
@@ -166,7 +193,7 @@ export function MonthProgressWidget({
         {progress.countLabel ? (
           <p className="note num live-gen-count">{progress.countLabel}</p>
         ) : null}
-        <StageSteps stage={progress.stage} />
+        <StageSteps stage={progress.stage} hasVisuals={progress.hasVisuals} />
         <ProgressTrack progress={progress} />
         <p className="note live-gen-detail">{progress.detail}</p>
         <div className="live-gen-actions">

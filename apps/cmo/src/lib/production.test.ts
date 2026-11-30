@@ -138,18 +138,45 @@ describe("liveMonthGeneration", () => {
         level: "all_in",
       },
     });
-    const live = liveMonthGeneration(overview, { ready: 0, total: 6 });
+    const live = liveMonthGeneration(overview);
     expect(live).toMatchObject({
       stage: "planning",
       title: "Planning your month, topic by topic",
       pill: "Planning your month",
       percent: null,
+      hasVisuals: true,
     });
     expect(live?.countLabel).toBe("At least 196 posts");
     expect(live?.detail).not.toMatch(/\b6 posts\b/);
   });
 
-  it("reports writing then visuals stages with determinate percent while production runs", () => {
+  it("keeps showing active production for the approved strategy even when a newer unapproved draft exists", () => {
+    const newerDraft = cmoStrategyVersion(null);
+    const overview = cmoOverview({
+      ...newerDraft,
+      strategy: { ...cmoStrategy, summary: "Unapproved draft edit" },
+      approvedStrategy: {
+        ...cmoStrategy,
+        channels: [
+          { channel: "x", cadence: "6 a day" },
+          { channel: "linkedin", cadence: "1 a day" },
+        ],
+        monthWriter: { state: "examples", attempts: 0 },
+      },
+      production: {
+        ...production,
+        state: "planning",
+        total: 6,
+        level: "all_in",
+      },
+    });
+    expect(liveMonthGeneration(overview)).toMatchObject({
+      stage: "planning",
+      countLabel: "At least 196 posts",
+    });
+  });
+
+  it("reports writing, visuals, and scheduling stages using Core's active production cohort", () => {
     const writing = cmoOverview({
       ...approved,
       production: {
@@ -162,14 +189,13 @@ describe("liveMonthGeneration", () => {
         ready: 4,
       },
     });
-    expect(liveMonthGeneration(writing, { ready: 4, total: 20 })).toMatchObject(
-      {
-        stage: "writing",
-        title: "Writing your posts",
-        pill: "Writing posts (8 of 20)",
-        countLabel: "4 of 20 ready",
-      },
-    );
+    expect(liveMonthGeneration(writing)).toMatchObject({
+      stage: "writing",
+      title: "Writing your posts",
+      pill: "Writing posts (8 of 20)",
+      countLabel: "4 of 20 ready",
+      hasVisuals: true,
+    });
 
     const visuals = cmoOverview({
       ...approved,
@@ -183,13 +209,34 @@ describe("liveMonthGeneration", () => {
         ready: 14,
       },
     });
-    expect(
-      liveMonthGeneration(visuals, { ready: 14, total: 20 }),
-    ).toMatchObject({
+    expect(liveMonthGeneration(visuals)).toMatchObject({
       stage: "media",
       title: "Making visuals and videos",
       pill: "Making visuals (6 of 10)",
       countLabel: "14 of 20 ready",
+      hasVisuals: true,
+    });
+
+    // Connected text post written and awaiting scheduling: never claims "1 of 1 ready" or "Making visuals".
+    const awaitingSchedule = cmoOverview({
+      ...approved,
+      production: {
+        ...production,
+        state: "running",
+        total: 1,
+        written: 1,
+        pictured: 0,
+        needPictures: 0,
+        ready: 0,
+      },
+    });
+    expect(liveMonthGeneration(awaitingSchedule)).toMatchObject({
+      stage: "scheduling",
+      title: "Scheduling your posts",
+      pill: "Scheduling posts (0 of 1)",
+      countLabel: "0 of 1 ready",
+      percent: 50,
+      hasVisuals: false,
     });
   });
 
@@ -200,7 +247,6 @@ describe("liveMonthGeneration", () => {
           ...approved,
           production: { ...production, state: "ready" },
         }),
-        { ready: 10, total: 10 },
       ),
     ).toBeNull();
     expect(
@@ -209,7 +255,6 @@ describe("liveMonthGeneration", () => {
           ...approved,
           production: { ...production, state: "stuck" },
         }),
-        { ready: 4, total: 10 },
       ),
     ).toBeNull();
     expect(
@@ -219,15 +264,14 @@ describe("liveMonthGeneration", () => {
           subscriptionActive: false,
           production: { ...production, state: "running" },
         }),
-        { ready: 4, total: 10 },
       ),
     ).toBeNull();
     expect(
       liveMonthGeneration(
         cmoOverview({
+          approvedStrategy: null,
           production: { ...production, state: "running" },
         }),
-        { ready: 4, total: 10 },
       ),
     ).toBeNull();
   });
