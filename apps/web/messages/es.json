@@ -928,6 +928,7 @@
       "viewDocument": "Ver documento {fileName}",
       "download": "Descargar",
       "openInNewTab": "Abrir en una pestaña nueva",
+      "more": "Más acciones",
       "loading": "Cargando documento…",
       "fetchError": "No se pudo cargar este documento."
     },
@@ -12238,7 +12239,7 @@
       "sheetEmpty": "Esta hoja no tiene filas para importar. Elige otra hoja.",
       "workbookEmpty": "Este libro no tiene filas para importar.",
       "untitledColumn": "Columna {number}",
-      "whatsappEmpty": "No se encontraron mensajes de WhatsApp. Elige un chat guardado con «Exportar chat» de WhatsApp.",
+      "whatsappEmpty": "No se encontraron mensajes de WhatsApp en este archivo. En WhatsApp, usa «Exportar chat» y luego abre aquí ese archivo .txt.",
       "whatsappDate": "Fecha",
       "whatsappTime": "Hora",
       "whatsappSender": "Remitente",
@@ -12275,7 +12276,7 @@
       "archivedRowsBadge": "Filas archivadas",
       "empty": "Aún no hay tablas",
       "emptyDescription": "Crea una tabla para organizar el trabajo con tu equipo y tus agentes.",
-      "columnCount": "{count, plural, one {# columna} other {# columnas}}",
+      "columnCount": "{count, plural, one {# columna} other {# columnas}}",
       "firstPage": "Primera página",
       "nextPage": "Página siguiente",
       "unknown": "Desconocido",
@@ -12472,7 +12473,7 @@
         "loadMore": "Mostrar más tablas",
         "loadMoreError": "No se pudieron cargar más tablas. Inténtalo de nuevo."
       },
-      "rowCount": "{count, plural, one {# fila} other {# filas}}",
+      "rowCount": "{count, plural, one {# fila} other {# filas}}",
       "columns": "Columnas",
       "examples": "Ejemplos"
     },

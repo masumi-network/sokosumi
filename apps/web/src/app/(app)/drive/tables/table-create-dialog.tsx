@@ -10,7 +10,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Table, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { type ComponentProps, useRef, useState } from "react";
 import { DRIVE_HEADER_CONTROL_CLASS } from "@/app/drive/components/drive-view-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -207,6 +207,7 @@ export function TableCreateDialog({
   attachment?: boolean;
 }) {
   const t = useTranslations("App.Tables");
+  const format = useFormatter();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const projects = useQuery({
@@ -303,6 +304,7 @@ export function TableCreateDialog({
         const rows = whatsappChatRows(await file.text());
         if (!rows.length) throw new Error(t("whatsappEmpty"));
         // The latest messages are the ones a team still works from.
+        const kept = rows.slice(-SHEET_DATA_ROWS);
         mapRows([
           [
             t("whatsappDate"),
@@ -310,7 +312,7 @@ export function TableCreateDialog({
             t("whatsappSender"),
             t("whatsappMessage"),
           ],
-          ...rows.slice(-SHEET_DATA_ROWS),
+          ...kept,
         ]);
         setChatCut(rows.length > SHEET_DATA_ROWS ? rows.length : 0);
         // Dates come as YYYY-MM-DD, so the Table sorts by them; messages run long.
@@ -323,6 +325,25 @@ export function TableCreateDialog({
                 : column,
           ),
         );
+        // Samples read as the Table will show them: the chat's span of days,
+        // and each message's own lines.
+        const days = [...new Set(kept.map((row) => row[0]))];
+        const spread = [
+          ...new Set([days[0], days[days.length >> 1], days[days.length - 1]]),
+        ];
+        setSamples(([, time, sender, message]) => [
+          spread.map((day) =>
+            format.dateTime(new Date(day), {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "UTC",
+            }),
+          ),
+          time,
+          sender,
+          message.map((text) => text.replace(/\n+/g, " / ")),
+        ]);
       } else mapRows(parseTableCsv(await file.text()));
       setCsvName(file.name);
     } catch (error) {
@@ -438,7 +459,11 @@ export function TableCreateDialog({
     <Dialog open={open} onOpenChange={(value) => void handleOpenChange(value)}>
       <DialogTrigger asChild>
         {sourceFile ? (
-          <OpenAsTableButton label={t("openAsTable")} attachment={attachment} />
+          <OpenAsTableButton
+            // A chat export has no table to open: the button makes one.
+            label={sourceKind === "whatsapp" ? t("create") : t("openAsTable")}
+            attachment={attachment}
+          />
         ) : (
           /* The Files toolbar states the house rule for this row: 32px
         controls, and the view's own create action is the solid one. */

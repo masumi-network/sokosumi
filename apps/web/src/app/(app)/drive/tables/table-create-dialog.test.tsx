@@ -19,6 +19,9 @@ const f = vi.hoisted(() => ({
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key} ${JSON.stringify(values)}` : key,
+  useFormatter: () => ({
+    dateTime: (date: Date) => `day ${date.toISOString().slice(0, 10)}`,
+  }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: f.push }) }));
 vi.mock("@/lib/services/data-table.client", () => ({
@@ -58,7 +61,11 @@ function openFromFiles(
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "openAsTable" }));
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: kind === "whatsapp" ? "create" : "openAsTable",
+    }),
+  );
   return fetch;
 }
 
@@ -453,6 +460,11 @@ describe("TableCreateDialog from a WhatsApp chat export", () => {
     expect(screen.getByLabelText("title")).toHaveValue(
       "WhatsApp Chat with Bakery",
     );
+    // Samples read as the Table shows them: formatted days, lines kept apart.
+    expect(screen.getByText("day 2026-11-28")).toBeTruthy();
+    expect(
+      screen.getByText("Flour order is in / second line · Thanks"),
+    ).toBeTruthy();
     expect(names.map((input) => (input as HTMLInputElement).value)).toEqual([
       "whatsappDate",
       "whatsappTime",

@@ -83,9 +83,9 @@ for (const { name: size, isMobile, ...viewport } of PROJECTS) {
       const viewer = page.getByTestId("document-viewer");
       await shot(page, size, "1-viewer");
 
-      await viewer.getByRole("button", { name: "Open as table" }).click();
+      await viewer.getByRole("button", { name: "Create table" }).click();
       const create = page.getByRole("dialog", { name: "New table" });
-      await create.getByText("2 rows", { exact: false }).waitFor();
+      await create.getByText(/2\srows/).waitFor();
       assert.equal(
         await create.getByLabel("Title").inputValue(),
         "WhatsApp Chat with Bakery crew",
