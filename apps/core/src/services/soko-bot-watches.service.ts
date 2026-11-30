@@ -9,6 +9,7 @@ import type { z } from "zod";
 import { jsonInput } from "@/helpers/prisma-json";
 import { databaseNow } from "@/lib/db/database-now";
 import prisma from "@/lib/db/prisma";
+import { serializableTransaction } from "@/lib/db/transaction";
 import {
   createCoreLogger,
   logCoreWarning,
@@ -458,35 +459,47 @@ export async function registerWatch(
     (input.kind === "app_connected"
       ? APP_CONNECTED_TIMEOUT_MINUTES
       : DEFAULT_TIMEOUT_MINUTES);
-  const watchAuthority = await deriveWatchAuthority(
-    {
-      id: authorized.turn.id,
-      sokoBotId: authorized.turn.sokoBotId,
-      workspaceId: authorized.turn.workspaceId,
-      versionId: authorized.turn.versionId,
-      source: authorized.turn.source,
-      clientTurnId: authorized.turn.clientTurnId ?? null,
-      parentTurnId: authorized.turn.parentTurnId ?? null,
-      askedByUserId: authorized.turn.askedByUserId ?? null,
-      requestedByUserId: authorized.turn.requestedByUserId,
-      actingUserId: authorized.turn.actingUserId,
-      chainDepth: authorized.turn.chainDepth,
-      askedByKind: authorized.askedByKind,
-      botProjectId: authorized.turn.botProjectId ?? null,
-    },
-    { kind: input.kind, projectId: input.projectId ?? null },
-    prisma,
-  );
-  const watch = await prisma.sokoBotWatch.create({
-    data: {
-      ...draft,
-      turnId: originTurnId,
-      then: input.then,
-      expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000),
-      authority: jsonInput(watchAuthority),
-    },
-    select: { id: true, expiresAt: true },
-  });
+  const { isTaintBlocked, lockTurnRuntimeEvents, SokoBotTaintedActionError } =
+    await import("@/lib/soko-bot/turn-loop");
+  // Serialize the taint check, authority derivation, and watch insert under
+  // the turn's runtime-event advisory lock inside one serializable transaction
+  // so a concurrent web read cannot race watch creation for either `wait_for`
+  // or `send_message(..., { then })`.
+  const watch = await serializableTransaction(async (tx) => {
+    await lockTurnRuntimeEvents(tx, authorized.turn.id);
+    if (await isTaintBlocked(authorized.turn.id, "wait_for", undefined, tx)) {
+      throw new SokoBotTaintedActionError("wait_for");
+    }
+    const watchAuthority = await deriveWatchAuthority(
+      {
+        id: authorized.turn.id,
+        sokoBotId: authorized.turn.sokoBotId,
+        workspaceId: authorized.turn.workspaceId,
+        versionId: authorized.turn.versionId,
+        source: authorized.turn.source,
+        clientTurnId: authorized.turn.clientTurnId ?? null,
+        parentTurnId: authorized.turn.parentTurnId ?? null,
+        askedByUserId: authorized.turn.askedByUserId ?? null,
+        requestedByUserId: authorized.turn.requestedByUserId,
+        actingUserId: authorized.turn.actingUserId,
+        chainDepth: authorized.turn.chainDepth,
+        askedByKind: authorized.askedByKind,
+        botProjectId: authorized.turn.botProjectId ?? null,
+      },
+      { kind: input.kind, projectId: input.projectId ?? null },
+      tx,
+    );
+    return tx.sokoBotWatch.create({
+      data: {
+        ...draft,
+        turnId: originTurnId,
+        then: input.then,
+        expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000),
+        authority: jsonInput(watchAuthority),
+      },
+      select: { id: true, expiresAt: true },
+    });
+  }, "Watch creation collided with a concurrent turn update");
   return {
     waiting: true,
     watchId: watch.id,

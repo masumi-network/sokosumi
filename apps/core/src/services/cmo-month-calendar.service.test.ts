@@ -19,12 +19,24 @@ vi.mock("@/services/brand-brain.service", () => ({
   parseBrandBrain: () => null,
 }));
 vi.mock("@/services/cmo-industry.service", () => ({
+  cmoIndustryBalancedSlice: <T>(items: readonly T[], limit: number) =>
+    items.slice(0, limit),
   cmoIndustryLine: (item: { id: string; point: string }) =>
     `${item.id} · ${item.point}`,
   readCmoIndustry: async () => ({
     items: [
-      { id: "i1", point: "Royalties moved on-chain" },
-      { id: "i2", point: "Mint fees fell" },
+      { id: "i1", bucket: "news_shifts", point: "Royalties moved on-chain" },
+      { id: "i2", bucket: "buyer_debates", point: "Mint fees fell" },
+      {
+        id: "i3",
+        bucket: "practical_craft",
+        point: "Allowlists cut bot traffic on drop day",
+      },
+      {
+        id: "i4",
+        bucket: "stats_benchmarks",
+        point: "72 percent of drops announce timing 14 days ahead",
+      },
     ],
     topics: [],
   }),
@@ -43,6 +55,7 @@ import {
   CMO_MONTH_CALENDAR_MODEL,
   CMO_MONTH_CALENDAR_RETRY_MS,
   CMO_MONTH_CALENDAR_STALE_MS,
+  cmoIndustrySeedPool,
   cmoMonthCalendarDue,
   cmoMonthCalendarOutOfTries,
   cmoMonthCalendarProblems,
@@ -475,6 +488,143 @@ describe("cmoPillarSeeds", () => {
       "Fees and costs": ["i3: three"],
     });
   });
+
+  it("exposes the full deep research pool in cmoIndustrySeedPool rather than only pillar.why IDs", () => {
+    const items = Array.from({ length: 40 }, (_, index) => ({
+      id: `i${index + 1}`,
+      kind: "trend" as const,
+      bucket: (
+        [
+          "news_shifts",
+          "buyer_debates",
+          "practical_craft",
+          "stats_benchmarks",
+        ] as const
+      )[index % 4],
+      point: `Unique insight ${index + 1} about fees and launches`,
+      date: null,
+      sourceTitle: "Src",
+      sourceUrl: `https://example.test/${index + 1}`,
+    }));
+    const pool = cmoIndustrySeedPool(
+      plan({
+        pillars: [
+          { name: "Launch planning", share: 50, why: "Rests on i1 and i2" },
+          { name: "Fees and costs", share: 50, why: "i2" },
+        ],
+      }),
+      { items, topics: [] },
+    );
+    expect(pool).toHaveLength(40);
+    expect(pool.find((item) => item.id === "i1")?.pillars).toContain(
+      "Launch planning",
+    );
+  });
+
+  it("filters stop words and uses whole-token matching in cmoIndustrySeedPool keyword fallback", () => {
+    const pool = cmoIndustrySeedPool(
+      plan({
+        pillars: [
+          {
+            name: "Espresso Roasting",
+            share: 50,
+            why: "Help buyers with dark roasts from small farms",
+          },
+          {
+            name: "Machine Care",
+            share: 50,
+            why: "Teach buyers how to descale that boiler with care",
+          },
+        ],
+      }),
+      {
+        items: [
+          {
+            id: "i1",
+            kind: "trend",
+            bucket: "news_shifts",
+            point:
+              "Cold brew concentrates are growing fast with younger shoppers from urban cafes.",
+            date: null,
+            sourceTitle: "Src",
+            sourceUrl: "https://example.test/1",
+          },
+          {
+            id: "i2",
+            kind: "problem",
+            bucket: "practical_craft",
+            point:
+              "How to descale an espresso boiler every quarter to prevent scale buildup.",
+            date: null,
+            sourceTitle: "Src",
+            sourceUrl: "https://example.test/2",
+          },
+        ],
+        topics: [],
+      },
+    );
+    // Stop words ("with", "from") must not match unrelated cold brew to either pillar.
+    expect(pool.find((item) => item.id === "i1")?.pillars).toBeUndefined();
+    // Whole domain tokens ("espresso", "descale", "boiler") match cleanly.
+    expect(pool.find((item) => item.id === "i2")?.pillars).toEqual([
+      "Espresso Roasting",
+      "Machine Care",
+    ]);
+  });
+});
+
+describe("cmoSpreadPoints wiring on persistent calendar repeats", () => {
+  it("reassigns fresh industry seeds on repair and runs cmoSpreadPoints with industry facts when claim repeats persist", async () => {
+    answerEvery();
+    findRepeats.mockImplementation(async (texts: string[], kind: string) => {
+      if (kind === "claim" && texts.length >= 5) {
+        // Five pieces share point 0 (exceeding MAX_CLAIM_POSTS = 3) across both repair rounds.
+        return {
+          repeats: texts.map((_, index) =>
+            index >= 1 && index <= 4 ? 0 : null,
+          ),
+          costUsd: 0.001,
+        };
+      }
+      return { repeats: texts.map(() => null), costUsd: 0 };
+    });
+    const spreadPoints = vi.fn(
+      async (
+        calendar: MarketingStrategyPlan["calendar"],
+        facts: readonly string[],
+      ) => {
+        const target = calendar.find((entry) => entry.id.startsWith("m-"));
+        expect(
+          facts.some((fact) => fact.includes("Allowlists cut bot traffic")),
+        ).toBe(true);
+        return {
+          pieces: target
+            ? new Map([
+                [
+                  target.id,
+                  {
+                    title: "Fresh spread title",
+                    brief: "Fresh spread brief (i3)",
+                    claim: "Allowlists cut bot traffic on drop day.",
+                  },
+                ],
+              ])
+            : new Map(),
+          costUsd: 0.002,
+        };
+      },
+    );
+
+    const result = await writeCmoMonthCalendar({
+      ...context(),
+      spreadPoints,
+    });
+
+    expect(spreadPoints).toHaveBeenCalledTimes(1);
+    expect(
+      result.entries.some((entry) => entry.title === "Fresh spread title"),
+    ).toBe(true);
+  });
 });
 
 describe("the brief", () => {
@@ -509,5 +659,68 @@ describe("the brief", () => {
     expect(repair).toContain(
       "Points the month already makes as often as it may, which these must not argue again:\n- A clear mint day sells",
     );
+  });
+
+  it("passes campaigns, weeks and start holiday notes into the brief and preserves campaignId", () => {
+    const system = cmoMonthCalendarSystem({
+      businessName: "Hiltl",
+      websiteUrl: "https://hiltl.ch",
+      plan: plan({
+        campaigns: [
+          {
+            id: "winter-buffet",
+            name: "Winter Buffet",
+            message: "Warm seasonal dishes in Zurich",
+            channels: ["instagram"],
+            assets: [],
+            start: "2026-12-08",
+            end: "2026-12-14",
+            metric: "Bookings",
+          },
+        ],
+        weeks: [
+          {
+            focus: "Week 1: Winter warmers",
+            tasks: [
+              {
+                task: "Keep Dec 8 quiet.",
+                owner: "cuso",
+                due: "2026-12-08",
+                approval: false,
+              },
+            ],
+          },
+        ],
+        start: {
+          working: [
+            { text: "Dec 8: Public holiday, stay quiet.", basis: "fact" },
+          ],
+          gaps: [],
+          resources: [],
+        },
+      }),
+      brain: null,
+      proof: [],
+      industry: [],
+    });
+    expect(system).toContain("winter-buffet");
+    expect(system).toContain("Week 1: Winter warmers");
+    expect(system).toContain("Dec 8: Public holiday, stay quiet.");
+
+    const prompt = cmoMonthChunkPrompt(
+      [slot("m-1", { campaignId: "winter-buffet" })],
+      [],
+    );
+    expect(prompt).toContain("campaign winter-buffet");
+
+    const entry = cmoSlotEntry(slot("m-1", { campaignId: "winter-buffet" }), {
+      id: "m-1",
+      title: "Warm winter buffet dishes",
+      brief: "Show the seasonal buffet counter.",
+      why: "Drives dinner visits",
+      claim: "Fresh winter dishes rotate daily.",
+      story: null,
+    });
+    expect(entry?.campaignId).toBe("winter-buffet");
   });
 });

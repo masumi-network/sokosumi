@@ -209,6 +209,79 @@ export function sokoBotCatchUpGate(db: Client, { shared }: Layout) {
   );
 }
 
+// Ticket 54: each physical `task_event_charge` accepts only its own Network's
+// tag, a fixed literal in its one CHECK. Two tables that accepted a common tag
+// could each hold a link for the same shared event.
+export const chargeNetworkCheck = (network: string) =>
+  `CHECK (network = '${network}'::text)`;
+
+export async function chargeNetworkCheckGate(db: Client): Promise<Check> {
+  const { rows } = await db.query<{
+    network: string;
+    found: boolean;
+    definitions: string[];
+    expressions: string[];
+  }>(`
+    SELECT n.network, t.oid IS NOT NULL AS found,
+      coalesce(array_agg(pg_catalog.pg_get_constraintdef(c.oid, true) ORDER BY c.conname)
+        FILTER (WHERE c.oid IS NOT NULL), '{}') AS definitions,
+      coalesce(array_agg(pg_catalog.pg_get_expr(c.conbin, c.conrelid) ORDER BY c.conname)
+        FILTER (WHERE c.oid IS NOT NULL), '{}') AS expressions
+    FROM unnest(ARRAY['mainnet', 'preprod']) AS n(network)
+    LEFT JOIN pg_catalog.pg_class t ON t.relname = 'task_event_charge' AND t.relkind = 'r'
+      AND t.relnamespace = to_regnamespace(n.network)
+    LEFT JOIN pg_catalog.pg_constraint c ON c.conrelid = t.oid AND c.contype = 'c'
+    GROUP BY n.network, t.oid
+    ORDER BY n.network
+  `);
+  // Every tag a link could carry: the Networks' names and every event's tag.
+  const {
+    rows: [{ tags }],
+  } = await db.query<{ tags: string[] }>(`
+    SELECT array_agg(DISTINCT tag) AS tags FROM (
+      SELECT unnest(ARRAY['mainnet', 'preprod']) AS tag
+      UNION SELECT network FROM shared."taskEvent" WHERE network IS NOT NULL
+    ) AS candidates
+  `);
+  const accepted = new Map<string, Set<string>>();
+  for (const { network, found, expressions } of rows) {
+    if (!found) continue;
+    // A CHECK refuses only a false result; no CHECK accepts every tag. Each
+    // tag is the table's own row type, so the column's type and collation
+    // decide equality as they do for a write: a nondeterministic collation
+    // can widen a CHECK whose text is unchanged.
+    const { rows: tagRows } = await db.query<{ tag: string }>(
+      `SELECT tag FROM unnest($1::text[]) AS candidates(tag),
+         jsonb_populate_record(NULL::${qualified(network, "task_event_charge")},
+           jsonb_build_object('network', tag)) AS row
+       WHERE ${expressions.map((expression) => `(${expression}) IS NOT FALSE`).join(" AND ") || "true"}`,
+      [tags],
+    );
+    accepted.set(network, new Set(tagRows.map((row) => row.tag)));
+  }
+  const [mainnet, preprod] = [accepted.get("mainnet"), accepted.get("preprod")];
+  const counts = {
+    missing_tables: rows.filter(({ found }) => !found).length,
+    wrong_checks: rows.filter(
+      ({ network, found, definitions }) =>
+        found &&
+        JSON.stringify(definitions) !==
+          JSON.stringify([chargeNetworkCheck(network)]),
+    ).length,
+    shared_tags:
+      mainnet && preprod
+        ? [...mainnet].filter((tag) => preprod.has(tag)).length
+        : 0,
+  };
+  return {
+    name: "Each Network's task_event_charge CHECK accepts only its own tag",
+    pass: Object.values(counts).every((count) => count === 0),
+    detail: `Expected zero. ${Object.entries(counts)
+      .map(([label, count]) => `${label} = ${count}`)
+      .join(", ")}`,
+  };
+}
+
 export function orphanGate(db: Client, keys: CatalogObject[]) {
   const parts = keys.map(({ schema, table, name, details }) => {
     const ref = details.reference;

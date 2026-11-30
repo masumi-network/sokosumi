@@ -18,7 +18,15 @@ const { db, watches, taint, deliver } = vi.hoisted(() => ({
     chatReplyOutcome: vi.fn(),
     registerWatch: vi.fn(),
   },
-  taint: { isTaintBlocked: vi.fn() },
+  taint: {
+    isTaintBlocked: vi.fn(),
+    SokoBotTaintedActionError: class SokoBotTaintedActionError extends Error {
+      constructor(capability: string, detail?: string) {
+        super(detail ?? `${capability} blocked after read the web`);
+        this.name = "SokoBotTaintedActionError";
+      }
+    },
+  },
   deliver: { deliverSokoBotEffect: vi.fn() },
 }));
 
@@ -53,6 +61,7 @@ vi.mock("../soko-bot-runtime.service", () => ({
   SokoBotRuntimeValidationError: class extends Error {},
 }));
 
+import { SokoBotRuntimeValidationError } from "../soko-bot-runtime.service";
 import {
   resolveRecipient,
   sendMessage,
@@ -410,5 +419,168 @@ describe("sendMessage", () => {
     expect(runtime.openDirectChat).not.toHaveBeenCalled();
     await send();
     expect(runtime.askCoworker).toHaveBeenCalled();
+  });
+
+  it("allows owner-named workspace room posts on tainted SCHEDULE turns while refusing unnamed rooms, people, Coworkers, and assistants", async () => {
+    const scheduleAuthorized = authorized({ source: "SCHEDULE" });
+    taint.isTaintBlocked.mockImplementation(
+      async (
+        _turnId: string,
+        capability: string,
+        rawInput?: { roomId?: string },
+      ) => !(capability === "post_chat" && rawInput?.roomId === "launch"),
+    );
+
+    // Owner-named room passes roomId to isTaintBlocked("post_chat", { roomId }) and posts.
+    await send({ to: "#Launch team", message: "Roundup" }, scheduleAuthorized);
+    expect(taint.isTaintBlocked).toHaveBeenCalledWith("turn-1", "post_chat", {
+      roomId: "launch",
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+
+    // Non-empty `then` watch is blocked before posting or registering a watch (Critical #2).
+    await expect(
+      send(
+        {
+          to: "#Launch team",
+          message: "Roundup",
+          then: "spawn untainted follow-up",
+        },
+        scheduleAuthorized,
+      ),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(taint.isTaintBlocked).toHaveBeenCalledWith("turn-1", "wait_for");
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(watches.registerWatch).not.toHaveBeenCalled();
+
+    // Unnamed room is refused with SokoBotTaintedActionError.
+    db.chatRoom.findMany.mockResolvedValue([
+      { id: "room-finance", name: "Finance", groupName: null },
+    ]);
+    await expect(
+      send({ to: "#Finance", message: "Leaked" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+
+    // Person, Coworker, and assistant are all refused on a tainted SCHEDULE turn.
+    await expect(
+      send({ to: "Hannah", message: "DM" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    await expect(
+      send({ to: "Mira", message: "Brief" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+    expect(runtime.askCoworker).not.toHaveBeenCalled();
+    await expect(
+      send({ to: "Juno", message: "Ask" }, scheduleAuthorized),
+    ).rejects.toBeInstanceOf(taint.SokoBotTaintedActionError);
+  });
+
+  it("returns the committed message without creating a watch when web taint lands after posting", async () => {
+    const scheduleAuthorized = authorized({ source: "SCHEDULE" });
+    // Case 1: taint lands between postToRecipient and registerWatch (registerWatch
+    // rejects with SokoBotTaintedActionError under the serialized lock).
+    taint.isTaintBlocked.mockResolvedValue(false);
+    watches.registerWatch.mockRejectedValueOnce(
+      new taint.SokoBotTaintedActionError("wait_for"),
+    );
+    const raceResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup",
+        then: "spawn follow-up",
+      },
+      scheduleAuthorized,
+    );
+    expect(raceResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(/Do not resend/i),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(watches.registerWatch).toHaveBeenCalledWith(scheduleAuthorized, {
+      kind: "chat_reply",
+      id: "launch",
+      then: "spawn follow-up",
+    });
+
+    // Case 2: taint flips true right after postToRecipient before registerWatch runs.
+    runtime.postChat.mockClear();
+    watches.registerWatch.mockClear();
+    taint.isTaintBlocked
+      .mockResolvedValueOnce(false) // pre-send wait_for check
+      .mockResolvedValueOnce(false) // pre-send post_chat check
+      .mockResolvedValueOnce(true); // post-send wait_for check
+    const postCheckResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup 2",
+        then: "spawn follow-up",
+      },
+      scheduleAuthorized,
+    );
+    expect(postCheckResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(/Do not resend/i),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(watches.registerWatch).not.toHaveBeenCalled();
+    expect(db.sokoBotToolCall.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          result: expect.objectContaining({
+            messageId: "m-2",
+            roomId: "launch",
+            waiting: false,
+            note: expect.stringMatching(/Do not resend/i),
+          }),
+        },
+      }),
+    );
+
+    // Case 3: full watch queue throws SokoBotRuntimeValidationError AFTER the
+    // message has already committed — return & persist the committed message ID
+    // with waiting: false and a definitive watch refusal without throwing.
+    runtime.postChat.mockClear();
+    watches.registerWatch.mockClear();
+    db.sokoBotToolCall.update.mockClear();
+    taint.isTaintBlocked.mockResolvedValue(false);
+    watches.registerWatch.mockRejectedValueOnce(
+      new SokoBotRuntimeValidationError(
+        "10 background checks are already waiting; let one finish first.",
+      ),
+    );
+    const fullQueueResult = await send(
+      {
+        to: "#Launch team",
+        message: "Roundup 3",
+        then: "wait for replies",
+      },
+      scheduleAuthorized,
+    );
+    expect(fullQueueResult).toMatchObject({
+      messageId: "m-2",
+      roomId: "launch",
+      waiting: false,
+      note: expect.stringMatching(
+        /10 background checks are already waiting.*Do not resend/i,
+      ),
+    });
+    expect(runtime.postChat).toHaveBeenCalledTimes(1);
+    expect(db.sokoBotToolCall.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          result: expect.objectContaining({
+            messageId: "m-2",
+            waiting: false,
+            note: expect.stringMatching(
+              /10 background checks are already waiting.*Do not resend/i,
+            ),
+          }),
+        },
+      }),
+    );
   });
 });

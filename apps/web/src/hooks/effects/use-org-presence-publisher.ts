@@ -15,13 +15,7 @@ import {
   ORG_PRESENCE_PUBLISH_MIN_INTERVAL_MS,
   shouldPublishOrgPresenceUpdate,
 } from "@/lib/ably/should-publish-org-presence";
-
-const ACTIVITY_EVENTS = [
-  "pointerdown",
-  "keydown",
-  "wheel",
-  "touchstart",
-] as const;
+import { CHAT_ACTIVITY_EVENTS } from "@/lib/chat/reader-activity";
 
 /** Local recheck only; unchanged payloads still do not publish. */
 const PRESENCE_IDLE_TICK_MS = 30_000;
@@ -233,7 +227,7 @@ export function useOrgPresencePublisher(organizationId: string | null): void {
       void syncChannels();
     };
 
-    for (const event of ACTIVITY_EVENTS) {
+    for (const event of CHAT_ACTIVITY_EVENTS) {
       window.addEventListener(event, handleActivity, { passive: true });
     }
     window.addEventListener("focus", handleActivity);
@@ -252,7 +246,7 @@ export function useOrgPresencePublisher(organizationId: string | null): void {
       cancelled = true;
       syncQueued = false;
       syncRef.current = () => undefined;
-      for (const event of ACTIVITY_EVENTS) {
+      for (const event of CHAT_ACTIVITY_EVENTS) {
         window.removeEventListener(event, handleActivity);
       }
       window.removeEventListener("focus", handleActivity);

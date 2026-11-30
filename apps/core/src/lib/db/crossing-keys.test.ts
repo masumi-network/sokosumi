@@ -104,23 +104,24 @@ it("inventories every foreign key that crosses between shared and a Network", ()
         continue;
 
       const key = `${child.name}.${field.name}`;
-      expect(childColumns, key).toHaveLength(1);
-      const column = sqlColumn(child, childColumns[0]);
+      const columns = childColumns.map((name) => sqlColumn(child, name));
+      const names = columns.map((column) => column.dbName ?? column.name);
+      // The parent's "id", then the child's further columns by name.
       expect(
         field.relationToFields?.map((name) => {
           const target = sqlColumn(parent, name);
           return target.dbName ?? target.name;
         }),
         key,
-      ).toEqual(["id"]);
+      ).toEqual(["id", ...names.slice(1)]);
       const row = [
         child.dbName ?? child.name,
-        column.dbName ?? column.name,
+        names,
         parent.dbName ?? parent.name,
         // PostgreSQL defaults for Prisma relations with no explicit action.
         field.relationOnDelete ?? (field.isRequired ? "Restrict" : "SetNull"),
         field.relationOnUpdate ?? "Cascade",
-        !column.isRequired,
+        columns.some((column) => !column.isRequired),
       ];
       if (childIsNetwork) {
         networkToShared.push(row);
@@ -139,9 +140,9 @@ it("inventories every foreign key that crosses between shared and a Network", ()
 
   expect(networkToShared.sort()).toEqual(
     NETWORK_TO_SHARED_KEYS.map(
-      ([child, column, parent, onDelete, onUpdate, nullable]) => [
+      ([child, columns, parent, onDelete, onUpdate, nullable]) => [
         child,
-        column,
+        columns,
         parent,
         onDelete,
         onUpdate,
@@ -151,9 +152,9 @@ it("inventories every foreign key that crosses between shared and a Network", ()
   );
   expect(sharedToNetwork.sort()).toEqual(
     SHARED_TO_NETWORK_KEYS.map(
-      ([child, column, parent, onDelete, onUpdate, nullable, , routing]) => [
+      ([child, columns, parent, onDelete, onUpdate, nullable, , routing]) => [
         child,
-        column,
+        columns,
         parent,
         onDelete,
         onUpdate,

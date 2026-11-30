@@ -65,6 +65,7 @@ import { CMO_EVAL_CASES } from "./eval-cmo-cases";
 import {
   changeRequestPlan,
   commentChecks,
+  monthPictureChecks,
   monthPlanFromTomorrow,
   monthProductionTurns,
   newsletterIssueCheck,
@@ -75,6 +76,97 @@ import {
 import type { EvalLaneRecord } from "./eval-lanes.service";
 
 describe("strategy eval cases", () => {
+  it("requires a planned page or section screenshot rather than a product photo for homepage placement checks", async () => {
+    const ref = "0199c1f0-0000-7000-8000-000000000001";
+    const photoPlanning = {
+      id: "p1",
+      title: "A bag of coffee",
+      format: "image",
+      styleReferenceId: ref,
+      visualFileIds: ["bag-photo"],
+    };
+    const pagePlanning = {
+      id: "p2",
+      title: "Homepage showcase",
+      format: "image",
+      styleReferenceId: ref,
+      visualFileIds: ["home-page"],
+    };
+    const lib = await import("@/services/reference-library.service");
+    const brand = await import("@/services/cmo-brand-media.service");
+    const available = vi
+      .spyOn(lib, "referenceLibraryAvailable")
+      .mockReturnValue(true);
+    const logos = vi.spyOn(brand, "readCmoBrandLogo").mockResolvedValue({
+      logo: null,
+      dark: null,
+      fileId: null,
+      darkFileId: null,
+    });
+    const pictures = vi
+      .spyOn(brand, "listCmoBrandPictures")
+      .mockResolvedValue([
+        { fileId: "bag-photo", kind: "photo", alt: "bag" } as never,
+        { fileId: "home-page", kind: "page", alt: "home" } as never,
+      ]);
+    const originalProjectImageJob = Reflect.get(prisma, "projectImageJob");
+    const originalSocialPostFindMany = Reflect.get(
+      prisma.socialPost,
+      "findMany",
+    );
+    Object.assign(prisma, {
+      projectImageJob: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            idempotencyKey: "cmo-media:version:p1:0:image:key:p1",
+            referenceLibraryIds: [ref],
+            referenceFileIds: ["bag-photo"],
+          },
+        ]),
+      },
+    });
+    Object.assign(prisma.socialPost, {
+      findMany: vi
+        .fn()
+        .mockResolvedValueOnce([
+          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+        ])
+        .mockResolvedValueOnce([
+          { planning: photoPlanning, media: [{ pathname: "bag.png" }] },
+          { planning: pagePlanning, media: [{ pathname: "home.png" }] },
+        ]),
+    });
+    try {
+      const photoOnly = await monthPictureChecks(
+        { cusoProjectId: "project-1" } as EvalLaneRecord,
+        "version",
+        true,
+      );
+      expect(
+        photoOnly.find((check) => check.label.includes("homepage's screenshot"))
+          ?.pass,
+      ).toBe(false);
+
+      const withScreenshot = await monthPictureChecks(
+        { cusoProjectId: "project-1" } as EvalLaneRecord,
+        "version",
+        true,
+      );
+      expect(
+        withScreenshot.find((check) =>
+          check.label.includes("homepage's screenshot"),
+        )?.pass,
+      ).toBe(true);
+    } finally {
+      available.mockRestore();
+      logos.mockRestore();
+      pictures.mockRestore();
+      Object.assign(prisma, { projectImageJob: originalProjectImageJob });
+      Object.assign(prisma.socialPost, {
+        findMany: originalSocialPostFindMany,
+      });
+    }
+  });
   const lane = {
     userId: "user-1",
     cusoBotId: "cuso-1",

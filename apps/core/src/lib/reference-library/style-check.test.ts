@@ -138,4 +138,35 @@ describe("checkStyledPicture", () => {
       "missing them never counts against the picture",
     );
   });
+
+  it("flattens a transparent white logo onto a dark surface so QA can see it", async () => {
+    const opaque = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: "#222" },
+    })
+      .png()
+      .toBuffer();
+    const whiteLogo = await sharp(
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect x="10" y="5" width="20" height="10" fill="#ffffff"/></svg>',
+      ),
+    )
+      .png()
+      .toBuffer();
+    await checkStyledPicture({
+      picture: new Uint8Array(opaque),
+      reference: new Uint8Array(opaque),
+      headline: "Mint now",
+      colours: ["#11f250"],
+      logo: new Uint8Array(whiteLogo),
+    });
+    const logoPart = generateText.mock.calls[0]?.[0].messages[0].content[3];
+    const { data, info } = await sharp(logoPart.data)
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    // Corner (0,0) was transparent -> flattened onto #111111 dark charcoal.
+    expect(data[0]).toBeLessThan(35);
+    // Center (20,10) holds the white wordmark -> stays bright.
+    const center = (10 * info.width + 20) * info.channels;
+    expect(data[center]).toBeGreaterThan(220);
+  });
 });

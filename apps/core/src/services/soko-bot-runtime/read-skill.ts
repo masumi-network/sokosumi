@@ -1,5 +1,6 @@
 import {
   applyAutoResultCardsSkill,
+  cmoRevisedWritingSkills,
   renderWritingSkill,
   SOKO_BOT_SKILLS,
   SOKO_BOT_TOOL_INPUT_SCHEMAS,
@@ -12,8 +13,16 @@ import {
 } from "../soko-bot-runtime.service";
 
 /** One writing skill in full: how to write a network or kind of piece. */
-export function readWritingSkill(id: string) {
-  const skill = WRITING_SKILLS.find((candidate) => candidate.id === id);
+export function readWritingSkill(
+  id: string,
+  versionSkills?: readonly string[],
+) {
+  const revised = versionSkills
+    ? cmoRevisedWritingSkills(versionSkills, WRITING_SKILLS)
+    : [];
+  const skill =
+    revised.find((candidate) => candidate.id === id) ??
+    WRITING_SKILLS.find((candidate) => candidate.id === id);
   if (!skill) return null;
   return {
     skill: skill.id,
@@ -41,7 +50,11 @@ export async function readSkillAgain(
   if (capability === "read_skill") return readSkill(authorized, input);
   const { skill: id } =
     SOKO_BOT_TOOL_INPUT_SCHEMAS.read_writing_skill.parse(input);
-  const skill = readWritingSkill(id);
+  const version = await resolveSokoBotVersion(authorized.turn.versionId);
+  const skill = readWritingSkill(
+    id,
+    version.profile === "cmo" ? version.skills : undefined,
+  );
   if (!skill) throw new SokoBotRuntimeValidationError("No such writing skill.");
   return skill;
 }
@@ -67,7 +80,8 @@ export async function readSkill(
       };
     }
   }
-  const writing = version.profile === "cmo" ? readWritingSkill(id) : null;
+  const writing =
+    version.profile === "cmo" ? readWritingSkill(id, version.skills) : null;
   if (writing) return writing;
   const writingIds =
     version.profile === "cmo" ? WRITING_SKILLS.map((skill) => skill.id) : [];

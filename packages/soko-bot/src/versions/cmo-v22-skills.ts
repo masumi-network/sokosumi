@@ -1,3 +1,4 @@
+import { CMO_ARCHETYPE_STRATEGY_SKILL } from "./cmo-v21-skills.js";
 import type { SokoBotSkill } from "./skills.js";
 
 /**
@@ -9,9 +10,12 @@ export const CMO_V22_STRATEGY_SKILL = "cmo-strategy-v22";
 /** How many example posts a cmo-v22 strategy shows before payment. */
 export const CMO_STRATEGY_EXAMPLES = { min: 3, max: 5 } as const;
 
-/** Whether a Cuso version leaves the month's calendar to Core after payment (cmo-v22). */
+/** Whether a Cuso version leaves the month's calendar to Core after payment (cmo-v22+). */
 export function cmoWritesExamplesOnly(skills: readonly string[]): boolean {
-  return skills.includes(CMO_V22_STRATEGY_SKILL);
+  return (
+    skills.includes(CMO_V22_STRATEGY_SKILL) ||
+    skills.includes(CMO_ARCHETYPE_STRATEGY_SKILL)
+  );
 }
 
 const CALENDAR_START = "- calendar: every piece, day by day, for four weeks";

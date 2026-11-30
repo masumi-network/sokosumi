@@ -43,6 +43,7 @@ import {
   cmoSpreadPoints,
   cmoStrategyRules,
   cmoTopVolumeProblems,
+  cmoTouchedEntryIds,
   cmoWeekGaps,
   cmoWithOwnerPace,
   funnelStageProblems,
@@ -368,6 +369,281 @@ describe("cmoPlanProblemsSince", () => {
         six,
       ).join("\n"),
     ).toMatch(formats);
+  });
+
+  it("ignores untouched pre-existing missing claims/stories/stages/hedged titles on mid-month patches while catching newly added or regressed entries", () => {
+    const before = plan({
+      calendar: [
+        {
+          ...entry("legacy-ad", "google_ads", "search"),
+          date: "2026-11-16",
+          title: "Compare details for teams",
+        },
+        {
+          ...entry("legacy-li", "linkedin", "text"),
+          date: "2026-12-01",
+          approach: "social-proof",
+          title: "Launch note",
+        },
+        {
+          ...entry("good-x", "x", "post"),
+          date: "2026-12-03",
+          title: "Clear claim post",
+          claim: "Direct sync saves two hours a week",
+          stage: "action",
+        },
+      ],
+    });
+    const opts = {
+      claims: true,
+      channelFit: true,
+      stageSpread: true,
+      weekly: true,
+    };
+
+    // Fixing legacy-li's claim/story/stage changes the missing counts & IDs;
+    // untouched legacy-ad must NOT block the mid-month patch.
+    const patchedClean = plan({
+      calendar: [
+        before.calendar[0]!,
+        {
+          ...before.calendar[1]!,
+          claim: "First customer cut onboarding in half",
+          story: "A 12-person ops team switched in one afternoon.",
+          stage: "interest",
+        },
+        before.calendar[2]!,
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(patchedClean, before, opts).filter((problem) =>
+        /have no claim|have no story|have no stage|check details|no piece serves|calendar covers/.test(
+          problem,
+        ),
+      ),
+    ).toEqual([]);
+
+    // Adding a brand-new entry missing claim/stage/story with a hedged title
+    // MUST still report ONLY the new entry (never naming untouched legacy-ad).
+    const patchedNewBad = plan({
+      calendar: [
+        ...patchedClean.calendar,
+        {
+          ...entry("new-bad", "x", "post"),
+          date: "2026-12-05",
+          approach: "social-proof",
+          title: "Check details on our product page",
+        },
+      ],
+    });
+    const newBadProblems = cmoPlanProblemsSince(patchedNewBad, before, opts);
+    expect(newBadProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).not.toContain("legacy-ad");
+    expect(newBadProblems.join("\n")).toContain(
+      "1 calendar entries have no stage (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).toContain(
+      "1 LinkedIn or social-proof pieces have no story (new-bad)",
+    );
+    expect(newBadProblems.join("\n")).toContain(
+      '1 calendar titles only tell people to check details ("Check details on our product page")',
+    );
+
+    // Clearing an existing claim or stage on a previously valid entry MUST fail.
+    const regressed = plan({
+      calendar: [
+        before.calendar[0]!,
+        before.calendar[1]!,
+        {
+          ...before.calendar[2]!,
+          claim: undefined,
+          stage: undefined,
+        },
+      ],
+    });
+    const regressedProblems = cmoPlanProblemsSince(regressed, before, opts);
+    expect(regressedProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (good-x)",
+    );
+    expect(regressedProblems.join("\n")).toContain(
+      "1 calendar entries have no stage (good-x)",
+    );
+
+    // fresh: true keeps full strict checks on all entries & week coverage.
+    const freshProblems = cmoPlanProblemsSince(patchedClean, before, {
+      ...opts,
+      fresh: true,
+    });
+    expect(freshProblems.join("\n")).toContain(
+      "1 calendar entries have no claim (legacy-ad)",
+    );
+    expect(freshProblems.join("\n")).toContain("calendar covers ");
+  });
+
+  it("ignores pre-existing missing AIDA stages on mid-month patches (even when shadowed by untagged entries or partially filled) while catching newly emptied stages", () => {
+    const opts = { channelFit: true, stageSpread: true, claims: true };
+    // Before has untagged entry + only action tagged -> awareness, interest, desire all missing.
+    const before = plan({
+      calendar: [
+        {
+          ...entry("u1", "x", "post"),
+          date: "2026-12-01",
+          claim: "Claim u1",
+        },
+        {
+          ...entry("a1", "linkedin", "post"),
+          date: "2026-12-02",
+          stage: "action",
+          claim: "Claim a1",
+        },
+      ],
+    });
+
+    // Patch tags u1 as interest -> untagged drops to 0 and empty stages narrow
+    // to "awareness or desire", which were ALREADY missing in before.
+    const filledInterest = plan({
+      calendar: [
+        { ...before.calendar[0]!, stage: "interest" },
+        before.calendar[1]!,
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(filledInterest, before, opts).filter((problem) =>
+        /no piece serves|have no stage/.test(problem),
+      ),
+    ).toEqual([]);
+
+    // Patch rewrites the only action piece to interest -> newly empties action!
+    const emptiedAction = plan({
+      calendar: [
+        { ...before.calendar[0]!, stage: "interest" },
+        { ...before.calendar[1]!, stage: "interest" },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(emptiedAction, before, opts).filter((problem) =>
+        /no piece serves/.test(problem),
+      ),
+    ).toEqual([
+      "no piece serves action; give every step pieces across the networks.",
+    ]);
+  });
+
+  it("ignores pre-existing single-stage networks, picture ratios, cadence shortfalls, and untouched shared titles on mid-month patches", () => {
+    const channels = [
+      { channel: "x", cadence: "3 a day", role: "main" as const },
+      { channel: "linkedin", cadence: "2 a day", role: "main" as const },
+    ];
+    const before = plan({
+      channels,
+      calendar: [
+        ...Array.from({ length: 8 }, (_, index) => ({
+          ...entry(`x${index}`, "x", "post"),
+          date: `2026-11-${String(2 + index * 3).padStart(2, "0")}`,
+          title: index < 3 ? "Repeated title" : `Unique X title ${index}`,
+          claim: `Unique X claim ${index}`,
+          stage: "awareness" as const,
+        })),
+        {
+          ...entry("li1", "linkedin", "post"),
+          date: "2026-11-28",
+          title: "LinkedIn note",
+          claim: "LinkedIn claim",
+          stage: "action" as const,
+        },
+      ],
+    });
+    const opts = {
+      weekly: true,
+      channelFit: true,
+      stageSpread: true,
+      claims: true,
+    };
+
+    // Patch edits x2 (fixing one of 3 repeated titles, leaving untouched x0 & x1)
+    // and adds 1 more X text post (all 9 X posts still awareness, picture share still 0/9).
+    const patched = plan({
+      channels,
+      calendar: [
+        ...before.calendar.map((item) =>
+          item.id === "x2"
+            ? { ...item, title: "Distinct updated title" }
+            : item,
+        ),
+        {
+          ...entry("x8", "x", "post"),
+          date: "2026-11-29",
+          title: "Fresh X angle",
+          claim: "Fresh X claim",
+          stage: "awareness" as const,
+        },
+      ],
+    });
+    expect(
+      cmoPlanProblemsSince(patched, before, opts).filter((problem) =>
+        /serve awareness|posts with a picture|calendar pieces, but its cadence|share a title|no piece serves/.test(
+          problem,
+        ),
+      ),
+    ).toEqual([]);
+    expect([...cmoTouchedEntryIds(patched, before)].sort()).toEqual([
+      "x2",
+      "x8",
+    ]);
+  });
+
+  it("scopes cmoNewNetworkProblems and cmoSideChannelFit to changes when earlier is given", async () => {
+    const brain: BrandBrain = {
+      summary: "Ops platform",
+      voice: { tone: "Direct", do: [], dont: [], examples: [] },
+      audience: ["Ops leads"],
+      products: ["OpsApp"],
+      offers: [],
+      competitors: [],
+      alternatives: [],
+      channels: [],
+      profile: {},
+      questions: [],
+    };
+    const before = plan({
+      channels: [
+        {
+          channel: "x",
+          cadence: "1 a day",
+          role: "side",
+          buyer: "Ops leads",
+          why: "Reach ops leads",
+        },
+      ],
+      calendar: [entry("x1", "x", "post")],
+    });
+    expect(cmoNewNetworkProblems(before, brain, [], before)).toEqual([]);
+    const withAdded = plan({
+      channels: [
+        ...before.channels,
+        {
+          channel: "tiktok",
+          cadence: "1 a day",
+          role: "side",
+          buyer: "Ops leads",
+          why: "Short product demos",
+        },
+      ],
+      calendar: before.calendar,
+    });
+    expect(cmoNewNetworkProblems(withAdded, brain, [], before)).toEqual([
+      'the Brand Brain shows no profile on tiktok; start its why with "New:" and say the owner opens the account.',
+    ]);
+
+    jev.answer = async () => {
+      throw new Error("should not call Jev for untouched side channel");
+    };
+    await expect(cmoSideChannelFit(before, before)).resolves.toEqual({
+      problems: [],
+      costUsd: 0,
+    });
   });
 });
 
@@ -1058,6 +1334,70 @@ describe("cmoDraftProblems", () => {
       "c tells people to check the details instead of giving one: name the product, its price or a real detail of the business.",
       "d uses \"it's not X, it's Y\".",
     ]);
+  });
+
+  it("scopes MAX_DRAFT_PROBLEMS to options.only while still checking against earlier batches", async () => {
+    const priorProblems = Array.from({ length: 7 }, (_, index) =>
+      piece(
+        `b1-${index}`,
+        `Prior draft ${index}: It's not a shoe, it's a lifestyle for daily studio travel.`,
+      ),
+    );
+    const { problems } = await cmoDraftProblems(
+      [
+        // Batch 2 piece placed earlier in calendar order than prior opening match.
+        piece("b2-open", "Before picking a boot, pack your rain jacket."),
+        ...priorProblems,
+        piece("b1-open", "Before picking a boot, inspect the stitched welt."),
+        piece("b1-topic", "The $110 Wool Mule keeps toes warm in winter."),
+        piece(
+          "b2-banned",
+          "Check the product page for our new launch materials.",
+        ),
+        piece(
+          "b2-phrase",
+          "Fresh drop: a lifestyle for daily studio travel starts at $98.",
+        ),
+        piece("b2-repeat", "Winter errands stay cozy in the $110 Wool Mule."),
+      ],
+      topicEmbed([/Wool Mule/i]),
+      { only: new Set(["b2-open", "b2-banned", "b2-phrase", "b2-repeat"]) },
+    );
+
+    expect(problems).toEqual([
+      'b2-open opens like b1-open ("before picking a boot…"); give it its own first line.',
+      "b2-banned tells people to check the details instead of giving one: name the product, its price or a real detail of the business.",
+      '"a lifestyle for daily studio" is in 8 drafts (b1-0, b1-1, b2-phrase); keep it in at most 2 and say something new in the rest.',
+      "b2-repeat says nearly what b1-topic says; give it its own message from its pillar.",
+    ]);
+  });
+
+  it("returns every affected entry id in problemById even when display problems are capped at 6", async () => {
+    const anchor = piece(
+      "older",
+      "Our studio prints on paper made from cotton. A visit to the kiln.",
+    );
+    const entries = [
+      anchor,
+      ...Array.from({ length: 5 }, (_, index) =>
+        piece(
+          `p${index + 1}`,
+          `Our studio prints on paper made from cotton in run p${index + 1}.`,
+        ),
+      ),
+      piece("p6", "Cotton paper comes from the mill and goes to the kiln."),
+    ];
+    const result = await cmoDraftProblems(entries, topicEmbed([/kiln/i]), {
+      only: new Set(["p1", "p2", "p3", "p4", "p5", "p6"]),
+    });
+
+    expect(result.problems).toHaveLength(6);
+    expect(result.problemById.get("p6")).toBe(
+      "p6 says nearly what older says; give it its own message from its pillar.",
+    );
+    for (const id of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+      expect(result.problemById.has(id)).toBe(true);
+    }
   });
 });
 
