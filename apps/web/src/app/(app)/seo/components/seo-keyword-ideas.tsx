@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,19 +15,32 @@ import {
 } from "@/components/ui/table";
 import { SEO_RESULT_LOCALE } from "@/i18n/seo-result-messages";
 import { useSeoResultTranslations } from "@/i18n/use-seo-result-translations";
+import { cn } from "@/lib/utils";
 import { SeoContentPlanning } from "./seo-content-planning";
 import { SeoExportMenu } from "./seo-export-menu";
 import { seoKeywordIdeasExport } from "./seo-export-model";
+import { SeoField, SeoSelect } from "./seo-form-fields";
 import {
   SEO_DIFFICULTY_COLUMN_CLASS,
   SeoDifficultyCell,
 } from "./seo-keyword-difficulty";
 import { SeoKeywordDraftDetails } from "./seo-keyword-draft-details";
+import {
+  nextIdeaSort,
+  orderKeywordIdeas,
+  SEO_IDEA_RECOMMENDED_VALUE,
+  SEO_IDEA_SORT_OPTIONS,
+  type SeoIdeaSort,
+  type SeoIdeaSortKey,
+} from "./seo-keyword-idea-sort";
+import {
+  SeoKeywordRecommendationHelp,
+  SeoRecommendedBadge,
+} from "./seo-keyword-recommendation-help";
 import { type SeoKeywordGroup } from "./seo-keyword-rows-model";
 import {
   assessKeywordIdeas,
   type IdeaAssessment,
-  priorityFirst,
 } from "./seo-keyword-shortlist";
 import { SEO_LIST_PAGE_SIZE } from "./seo-list-model";
 import {
@@ -39,9 +52,23 @@ import {
   seoIsOnlyPrimary,
   seoMarketName,
 } from "./seo-shared";
+import { SeoSortHead } from "./seo-sort-head";
 import type { SeoWorkspaceModel } from "./use-seo-workspace";
 
-/** Keywords a check found but read no position for: one row each, a high or medium conversion estimate first, then the most searched. */
+// A table of fixed columns keeps every width while rows swap on a sort. The fixed columns take 33rem, so the
+// minimum leaves the keyword column 10rem; long German headings and actions wrap inside their column.
+const SEO_IDEA_TABLE_CLASS = "sm:table-fixed sm:min-w-[43rem]";
+const SEO_IDEA_NUMBER_CLASS = "text-right sm:w-32 sm:whitespace-normal";
+const SEO_IDEA_DIFFICULTY_CLASS = cn(
+  SEO_DIFFICULTY_COLUMN_CLASS,
+  "sm:w-40 sm:whitespace-normal",
+);
+const SEO_IDEA_ACTIONS_CLASS = "sm:w-28";
+
+/**
+ * Keywords a check found but read no position for: one row each, recommended ideas first, then the most extra
+ * clicks at position 10. A column header sorts the whole matching list; the fold applies after the sort.
+ */
 export function SeoKeywordIdeas({
   model,
   ideas,
@@ -54,36 +81,78 @@ export function SeoKeywordIdeas({
   const t = useTranslations("App.Seo");
   const result = useSeoResultTranslations("App.Seo");
   const [expanded, setExpanded] = useState(false);
+  // `null` is the recommended order; a search keeps the sort, and the sort keeps the search.
+  const [sort, setSort] = useState<SeoIdeaSort | null>(null);
+  const sortId = useId();
+  const keywordHeader = useRef<HTMLButtonElement>(null);
   if (!ideas.length) return null;
   // A search already narrows the list; it shows every match.
   const assessments = assessKeywordIdeas(ideas, comparisonIdeas);
   const assess = (group: SeoKeywordGroup) => assessments.get(group.lead.id)!;
-  const ordered = ideas.toSorted((a, b) => priorityFirst(assess(a), assess(b)));
+  const ordered = orderKeywordIdeas(ideas, assessments, sort);
   const priorityCount = ordered.filter(
     (group) => assess(group).reason === "priority",
   ).length;
+  // The fold counts rows, not which rows: a sort or a reset swaps the rows and keeps how many show.
   const visible = priorityCount || SEO_LIST_PAGE_SIZE;
   const rows =
     expanded || model.keywordSearch ? ordered : ordered.slice(0, visible);
+  const hasClickEstimates = ideas.some((group) => group.clicks != null);
+  // Columns follow the whole market, so a search or a sort never hides one and moves the others. The active
+  // column also stays when tracking leaves only rows with missing values.
   const shown = {
-    volume: ideas.some((group) => group.volume !== null),
+    volume:
+      sort?.key === "volume" ||
+      comparisonIdeas.some((group) => group.volume !== null),
     // Only a check that reads keyword difficulty fills the column.
-    difficulty: ideas.some((group) => group.difficulty !== null),
+    difficulty:
+      sort?.key === "difficulty" ||
+      comparisonIdeas.some((group) => group.difficulty !== null),
     // Only a check that estimates conversion fills the column.
-    gain: ideas.some((group) => group.clicks != null),
+    gain:
+      sort?.key === "gain" ||
+      comparisonIdeas.some((group) => group.clicks != null),
     // One reason on every row in view tells no idea from another: "Related search" stood on ten of ten rows.
   };
-  // A row names its page only when it is not the primary page: the header says "and its page" only when a row in
-  // view names one.
+  // A row names its page only when it is not the primary page: the header says "and its page" only when a row
+  // names one. It reads every idea, so a sort does not rename the heading.
   const manyPages = model.data.scope.pageIds.length > 1;
   const pageNamed =
     manyPages &&
-    rows.some(
+    comparisonIdeas.some(
       ({ lead }) => lead.pageUrl && !seoIsOnlyPrimary(model.data, lead.pageUrl),
     );
   // The bars set each idea against the most searched row in view: the list leads with the best ideas, not the
   // most searched, so a scale from beyond the fold left the bars in view near empty.
   const mostSearched = Math.max(0, ...rows.map((group) => group.volume ?? 0));
+  const headSort = (key: SeoIdeaSortKey) => ({
+    active: sort?.key === key,
+    ascending: sort?.ascending ?? false,
+    onSort: () => setSort(nextIdeaSort(sort, key)),
+  });
+  const sortColumns: Record<SeoIdeaSortKey, string | null> = {
+    keyword: t("keywords.keyword"),
+    volume: shown.volume ? t("keywords.volume") : null,
+    difficulty: shown.difficulty ? t("keywords.difficulty.title") : null,
+    gain: shown.gain ? t("keywords.shortlist.gain") : null,
+  };
+  const sortOptions = [
+    {
+      value: SEO_IDEA_RECOMMENDED_VALUE,
+      label: t("keywords.sort.recommended"),
+    },
+    ...SEO_IDEA_SORT_OPTIONS.flatMap(({ value, sort: option, order }) => {
+      const column = sortColumns[option.key];
+      if (column === null) return [];
+      const key =
+        order === "highest"
+          ? "queries.sortHighest"
+          : order === "lowest"
+            ? "queries.sortLowest"
+            : (`keywords.sort.${order}` as const);
+      return [{ value, label: t(key, { column }) }];
+    }),
+  ];
   // "Track" saves the row's market: with several, each row names its own.
   const manyMarkets =
     new Set(ideas.map(({ lead }) => `${lead.countryCode}:${lead.languageCode}`))
@@ -94,7 +163,8 @@ export function SeoKeywordIdeas({
       // The three lists of the switch start with a title of one size.
       strong
       actions={
-        // Every idea the search matches, not only the rows in view, with the difficulty of each.
+        // Every idea the search matches, not only the rows in view, with the difficulty of each. The file keeps
+        // the order on screen, so a column sort sorts the export too.
         <SeoExportMenu
           name="keyword-ideas"
           titleKey="keywords.ideas.name"
@@ -109,33 +179,87 @@ export function SeoKeywordIdeas({
       description={
         priorityCount
           ? result("keywords.shortlist.summary", { count: priorityCount })
-          : result("keywords.shortlist.none")
+          : result(
+              hasClickEstimates
+                ? "keywords.shortlist.none"
+                : "keywords.shortlist.noEstimates",
+            )
       }
     >
       <SeoContentPlanning groups={ideas} model={model} />
+      <div className="flex items-start justify-between gap-2 px-2">
+        <SeoKeywordRecommendationHelp />
+        {/* Always in the layout, so the toolbar keeps its height; hidden and out of the tab order without a sort. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn("hidden shrink-0 sm:inline-flex", !sort && "invisible")}
+          disabled={!sort}
+          aria-hidden={!sort || undefined}
+          tabIndex={sort ? undefined : -1}
+          onClick={() => {
+            keywordHeader.current?.focus();
+            setSort(null);
+          }}
+        >
+          <RotateCcw />
+          {t("keywords.sort.reset")}
+        </Button>
+      </div>
+      {/* Stacked rows hide the sortable header on a phone; sort from here instead. */}
+      <div className="px-2 sm:hidden">
+        <SeoField id={sortId} label={t("queries.sortBy")}>
+          <SeoSelect
+            id={sortId}
+            value={
+              sort
+                ? `${sort.key}:${sort.ascending ? "asc" : "desc"}`
+                : SEO_IDEA_RECOMMENDED_VALUE
+            }
+            onValueChange={(value) =>
+              setSort(
+                SEO_IDEA_SORT_OPTIONS.find((option) => option.value === value)
+                  ?.sort ?? null,
+              )
+            }
+            options={sortOptions}
+          />
+        </SeoField>
+      </div>
       <div className={HOLDER_ITEM_CLASS}>
-        <Table className={SEO_COMPACT_ROWS_CLASS}>
+        <Table className={cn(SEO_COMPACT_ROWS_CLASS, SEO_IDEA_TABLE_CLASS)}>
           <TableHeader>
             <TableRow>
-              <TableHead>
-                {t(pageNamed ? "keywords.keywordAndPage" : "keywords.keyword")}
-              </TableHead>
+              <SeoSortHead
+                className="sm:whitespace-normal"
+                label={t(
+                  pageNamed ? "keywords.keywordAndPage" : "keywords.keyword",
+                )}
+                ref={keywordHeader}
+                {...headSort("keyword")}
+              />
               {shown.volume ? (
-                <TableHead className="text-right">
-                  {t("keywords.volume")}
-                </TableHead>
+                <SeoSortHead
+                  className={SEO_IDEA_NUMBER_CLASS}
+                  label={t("keywords.volume")}
+                  {...headSort("volume")}
+                />
               ) : null}
               {shown.difficulty ? (
-                <TableHead className={SEO_DIFFICULTY_COLUMN_CLASS}>
-                  {t("keywords.difficulty.title")}
-                </TableHead>
+                <SeoSortHead
+                  className={SEO_IDEA_DIFFICULTY_CLASS}
+                  label={t("keywords.difficulty.title")}
+                  {...headSort("difficulty")}
+                />
               ) : null}
               {shown.gain ? (
-                <TableHead className="text-right">
-                  {t("keywords.shortlist.gain")}
-                </TableHead>
+                <SeoSortHead
+                  className={SEO_IDEA_NUMBER_CLASS}
+                  label={t("keywords.shortlist.gain")}
+                  {...headSort("gain")}
+                />
               ) : null}
-              <TableHead>
+              <TableHead className={SEO_IDEA_ACTIONS_CLASS}>
                 <span className="sr-only">{t("queries.rowActions")}</span>
               </TableHead>
             </TableRow>
@@ -217,7 +341,7 @@ function SeoIdeaRow({
           setOpen((value) => !value);
         }}
       >
-        <TableCell className="min-w-48 whitespace-normal">
+        <TableCell className="min-w-48 whitespace-normal break-words">
           <button
             ref={toggle}
             type="button"
@@ -225,7 +349,7 @@ function SeoIdeaRow({
             aria-controls={open ? id : undefined}
             onClick={() => setOpen((value) => !value)}
             // 32 px to hit around a 14 px icon, pulled back so the row keeps its height.
-            className="focus-visible:ring-ring inline-flex min-h-8 items-center gap-2 rounded-sm text-start font-medium focus-visible:ring-2"
+            className="focus-visible:ring-ring inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-sm text-start font-medium [overflow-wrap:anywhere] focus-visible:ring-2"
           >
             <ChevronDown
               aria-hidden
@@ -236,8 +360,8 @@ function SeoIdeaRow({
             <bdi lang={lead.languageCode ?? ""}>{lead.keyword}</bdi>
           </button>
           {assessment.reason === "priority" && (
-            <span className="ms-2 inline-block text-xs font-medium text-muted-foreground">
-              {t("keywords.shortlist.label")}
+            <span className="ms-2 inline-flex align-middle">
+              <SeoRecommendedBadge />
             </span>
           )}
           {manyMarkets ? (
@@ -289,6 +413,8 @@ function SeoIdeaRow({
               <Button
                 variant="ghost"
                 size="sm"
+                // "Nicht mehr verfolgen" is wider than the fixed column: it wraps instead of spilling over.
+                className="h-auto min-h-8 text-right whitespace-normal"
                 disabled={model.pending}
                 onClick={() => {
                   void model.toggleKeyword(lead);

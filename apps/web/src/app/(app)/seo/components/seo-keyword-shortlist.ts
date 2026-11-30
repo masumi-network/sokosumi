@@ -18,7 +18,6 @@ export type IdeaAssessment = {
   extra: number | null;
   lift: number | null;
   order: number;
-  medianExtra: number;
 };
 
 function estimate(group: SeoKeywordGroup) {
@@ -80,7 +79,6 @@ export function assessKeywordIdeas(
       extra,
       lift,
       order,
-      medianExtra: threshold?.extra ?? 0,
     });
   }
   return assessments;

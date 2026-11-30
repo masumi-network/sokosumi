@@ -79,10 +79,8 @@ it("includes measured zeros in the median and keeps audit order for tied priorit
     idea("large", 0, 8),
   ]);
   const assessments = assessKeywordIdeas(ideas);
-  expect(assessments.get("middle")).toMatchObject({
-    reason: "priority",
-    medianExtra: 1,
-  });
+  // Counting both zero gains gives a median of 1. Dropping them gives 5 and excludes this idea.
+  expect(assessments.get("middle")?.reason).toBe("priority");
   const tied = [idea("z", 0, 5), idea("a", 0, 5)];
   const ordered = keywordGroups(tied).ideas;
   const decision = assessKeywordIdeas(ordered);
