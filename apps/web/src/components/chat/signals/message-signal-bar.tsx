@@ -51,6 +51,7 @@ import {
   type TagConfidence,
   tagEditorRows,
 } from "@/components/chat/signals/signal-chips";
+import { useCorrectedSignal } from "@/components/chat/signals/use-corrected-signal";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -145,14 +146,7 @@ export function MessageSignalBar({
 }: MessageSignalBarProps) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
-  // The answer to a correction, until the room's next read brings it, and
-  // the message's signal it answered. `ownsLoop` marks an answer that closed
-  // the loop itself (a Task made here), which no older read reopens.
-  const [override, setOverride] = useState<{
-    signal: ChatMessageSignal | null;
-    from: ChatMessageSignal | null;
-    ownsLoop: boolean;
-  } | null>(null);
+  const { signal, answer } = useCorrectedSignal(message.signal ?? null);
   const [isSaving, startSaving] = useTransition();
   const wizard = useOptionalNewTaskWizard();
   const touch = useMediaQuery("(hover: none)");
@@ -175,17 +169,6 @@ export function MessageSignalBar({
   // Where focus goes after a removal: a row control that outlives the bar,
   // which goes with its last chip.
   const restoreRef = useRef<HTMLElement | null>(null);
-  const base = message.signal ?? null;
-  // A correction answers for the tags. The loop comes from the message once
-  // the message changed since (a newer read, or the Feed's Done).
-  const signal =
-    override?.signal && base && override.from !== base && !override.ownsLoop
-      ? {
-          ...override.signal,
-          loopClosedAt: base.loopClosedAt,
-          loopTaskId: base.loopTaskId,
-        }
-      : (override?.signal ?? base);
   if (!signal) return null;
   const chips = signalChips(signal, currentUserId);
   const loopClosed = signal.loopClosedAt != null;
@@ -197,11 +180,7 @@ export function MessageSignalBar({
     result: Awaited<ReturnType<typeof correctChatSignalTagAction>>,
     ownsLoop = false,
   ) {
-    if (!result.ok) {
-      toast.error(t("error"));
-      return;
-    }
-    setOverride({ signal: result.value.signal ?? null, from: base, ownsLoop });
+    if (!answer(result, ownsLoop)) toast.error(t("error"));
   }
 
   function correct(tags: readonly ChatSignalTag[], applies: boolean) {
