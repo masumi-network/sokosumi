@@ -121,14 +121,24 @@ function resolveTargetFromApiUrl(apiUrl: string): CliTarget {
   return "custom";
 }
 
+function originOf(apiUrl: string): string | undefined {
+  try {
+    return new URL(trimUrl(apiUrl)).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The Network a `/v1` request names (`X-Sokosumi-Network`), from
  * `SOKOSUMI_NETWORK`. Exact match, no trimming, no case folding: Core's
  * `namedNetwork` is exact. `undefined` means the request names none.
+ * The old Preprod host is told by the parsed origin of the destination, not
+ * by the target label or the written string.
  */
 export function resolveRequestNetwork(
   value: string | undefined,
-  target: CliTargetConfig["target"],
+  apiUrl: string,
 ): RequestNetwork | undefined {
   if (value === undefined || value === "") return undefined;
   if (value !== "mainnet" && value !== "preprod") {
@@ -138,7 +148,7 @@ export function resolveRequestNetwork(
     );
   }
   // On the old Preprod host the host is the Network.
-  if (target !== "preprod") return value;
+  if (originOf(apiUrl) !== originOf(PREPROD_API_URL)) return value;
   if (value === "mainnet") {
     throw new CliError(
       "VALIDATION",

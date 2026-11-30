@@ -97,10 +97,10 @@ const NETWORK_KINDS = [
   ],
   [
     "mainnet_only_feature",
-    403,
-    "PERMISSION_DENIED",
-    4,
-    "This feature is Mainnet only",
+    422,
+    "VALIDATION",
+    2,
+    "This feature is available on Mainnet only.",
   ],
 ] as const;
 
@@ -160,4 +160,31 @@ test("a kind on a local error or on a non-API error adds no field", () => {
     error: "odd",
     code: "UNKNOWN",
   });
+});
+
+// What `origin/main` prints for an error response with no body or a JSON
+// `null` body: no Network reading may change it, set or not.
+test("an error response with an empty or null body prints what it printed before", () => {
+  for (const [body, text] of [
+    [undefined, "no response body"],
+    [null, "null"],
+  ] as const) {
+    for (const network of [undefined, "mainnet", "preprod"] as const) {
+      const error = createApiError(403, body, [], network);
+      assert.equal(
+        error.message,
+        `Core API request failed with status 403: ${text}`,
+      );
+      assert.deepEqual(classifyError(error), {
+        code: "PERMISSION_DENIED",
+        exitCode: 4,
+        status: 403,
+      });
+      assert.deepEqual(buildJsonError(error.message, error), {
+        error: error.message,
+        code: "PERMISSION_DENIED",
+        status: 403,
+      });
+    }
+  }
 });

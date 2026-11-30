@@ -338,16 +338,22 @@ export async function runCli(
   const commandRow = COMMAND_ROWS.get(positionals.slice(0, 2).join(" "));
   if (options.help) {
     if (commandRow && positionals.length >= 2) {
-      const apiUrl = commandRow.operation
-        ? bootstrapCliSession({
+      let apiUrl = "";
+      try {
+        if (commandRow.operation)
+          apiUrl = bootstrapCliSession({
             environment: dependencies.env || process.env,
             loadFiles: dependencies.env === undefined,
             preprod: options.preprod,
             preprodDefault: coworkerRegistration || adminOnboarding,
             apiUrl: options["api-url"],
             authManager: dependencies.authManager,
-          }).config.apiUrl
-        : "";
+          }).config.apiUrl;
+      } catch (error) {
+        if (options.json)
+          writeJsonError(stdout, error, dependencies.env || process.env);
+        throw error;
+      }
       await printCommandHelp({ row: commandRow, apiUrl, stdout });
     } else stdout.write(formatHelpText());
     return { help: true };
@@ -542,7 +548,6 @@ export async function runCli(
         clientIdOverride: options["client-id"],
         targetExplicit,
         networkSelectionLocked,
-        network: session.network,
         ...(dependencies.coreClient
           ? { coreClient: dependencies.coreClient }
           : {}),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { type Instance, render as inkRender } from "ink";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import type { CoreHttpClient } from "../../src/api/http-client.js";
 import {
@@ -12,6 +12,8 @@ import {
 import {
   assertApiKeyTarget,
   type CliTargetConfig,
+  MAINNET_API_URL,
+  PREPROD_API_URL,
 } from "../../src/auth/config.js";
 import {
   type BrowserLoginOptions,
@@ -713,4 +715,118 @@ test("hosted TUI selection preserves an explicit client ID", () => {
   );
 
   assert.equal(config.clientId, "flag-client");
+});
+
+// The original SOKOSUMI_NETWORK value is resolved against the host the screen
+// has selected, every time it changes, before a login or a resource read.
+async function driveStatusScreen(options: {
+  startHost: string;
+  network: string;
+  finish: (screen: {
+    output: () => string;
+    terminal: ReturnType<typeof createTestTerminal>;
+  }) => Promise<void>;
+}) {
+  const terminal = createTestTerminal();
+  let output = "";
+  terminal.stdout.on("data", (chunk) => {
+    output += String(chunk);
+  });
+  const requests: { host: string; network: string | null }[] = [];
+  let logins = 0;
+  const fetchSpy = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (input, init) => {
+      requests.push({
+        host: new URL(String(input)).hostname,
+        network: new Headers(init?.headers).get("x-sokosumi-network"),
+      });
+      return Response.json({ data: [] });
+    });
+  const manager = createTestAuthManager();
+  let instance: Instance | undefined;
+  const cliPromise = runCli([], {
+    env: {
+      SOKOSUMI_NETWORK: options.network,
+      SOKOSUMI_API_URL: options.startHost,
+    },
+    authManager: manager,
+    loginFn: async () => {
+      logins += 1;
+      return {
+        authToken: "fixture-access",
+        refreshToken: "fixture-refresh",
+        expiresAt: "2035-01-01T00:00:00.000Z",
+      };
+    },
+    tuiFn: (tuiOptions) =>
+      renderStatusApp({
+        ...tuiOptions,
+        authManagerFactory: () => manager,
+        render: (node) => {
+          instance = inkRender(node, {
+            debug: true,
+            stdin: terminal.stdin,
+            stdout: terminal.stdout,
+            exitOnCtrlC: false,
+            patchConsole: false,
+            interactive: true,
+          });
+          return instance;
+        },
+      }),
+  });
+  try {
+    await waitForOutput(terminal.stdout, () => output, "Browser OAuth");
+    await waitForNextImmediate();
+    await sendInput(terminal.stdin, "\t");
+    await waitForNextImmediate();
+    await sendInput(terminal.stdin, "\r");
+    await waitForOutput(terminal.stdout, () => output, "Open browser sign-in?");
+    await waitForNextImmediate();
+    await sendInput(terminal.stdin, "\r");
+    await options.finish({ output: () => output, terminal });
+    await sendInput(terminal.stdin, "q");
+    await cliPromise;
+  } finally {
+    instance?.unmount();
+    await cliPromise;
+    instance?.cleanup();
+    fetchSpy.mockRestore();
+  }
+  return { requests, logins: () => logins, output };
+}
+
+test("a host changed with Tab names the original Network on the new host", async () => {
+  const { requests } = await driveStatusScreen({
+    startHost: PREPROD_API_URL,
+    network: "preprod",
+    finish: async ({ output, terminal }) => {
+      await waitForOutput(terminal.stdout, output, "Developer CLI");
+      await waitForNextImmediate();
+      await sendInput(terminal.stdin, "\r");
+      await waitForOutput(terminal.stdout, output, "No vendors found.");
+    },
+  });
+  assert.ok(requests.length > 0);
+  assert.deepEqual(
+    requests,
+    requests.map(() => ({ host: "api.sokosumi.com", network: "preprod" })),
+  );
+});
+
+test("a host changed with Tab onto the old Preprod host refuses mainnet before a login or a read", async () => {
+  const { requests, logins } = await driveStatusScreen({
+    startHost: MAINNET_API_URL,
+    network: "mainnet",
+    finish: async ({ output, terminal }) => {
+      await waitForOutput(
+        terminal.stdout,
+        output,
+        "contradicts the Preprod host",
+      );
+    },
+  });
+  assert.deepEqual(requests, []);
+  assert.equal(logins(), 0);
 });

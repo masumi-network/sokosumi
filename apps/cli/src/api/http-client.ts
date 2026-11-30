@@ -70,9 +70,9 @@ function networkRefusalMessage(
   body: unknown,
   network: RequestNetwork | undefined,
 ): string | undefined {
+  if (networkErrorKind(body) === undefined) return undefined;
   const message = (body as { message?: unknown }).message;
-  if (networkErrorKind(body) === undefined || typeof message !== "string")
-    return undefined;
+  if (typeof message !== "string") return undefined;
   return `${message}\n${network ? `SOKOSUMI_NETWORK=${network}` : "SOKOSUMI_NETWORK is not set."}`;
 }
 
@@ -151,7 +151,20 @@ function createHttpClient({
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
         ...(rejectRedirects ? { redirect: "error" as const } : {}),
+        // fetch keeps custom headers across origins, so a request that
+        // names a Network is never redirected.
+        ...(network ? { redirect: "manual" as const } : {}),
       });
+      if (
+        network &&
+        response.status >= 300 &&
+        response.status < 400 &&
+        response.headers.has("location")
+      ) {
+        throw new Error(
+          `Core answered with a redirect (status ${response.status}). A request that names a Network (SOKOSUMI_NETWORK=${network}) is not sent anywhere else.`,
+        );
+      }
       if (
         rejectRedirects &&
         (response.redirected ||

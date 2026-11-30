@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, vi } from "vitest";
 
@@ -7,7 +8,11 @@ import { AuthManager } from "../../src/auth/auth-manager.js";
 import { PREPROD_API_URL } from "../../src/auth/config.js";
 import { CLI_COMMAND_CATALOG } from "../../src/cli/commands/catalog.js";
 import { classifyError } from "../../src/cli/errors.js";
-import { parseArgv, runCli } from "../../src/cli/index.js";
+import {
+  type CliDependencies,
+  parseArgv,
+  runCli,
+} from "../../src/cli/index.js";
 import {
   CLI_SURFACE_FIXTURES,
   type CliSurfaceFixture,
@@ -28,22 +33,83 @@ const NEVER_REACH_CORE: Readonly<Record<string, string>> = {
   "auth logout": "clears the local credential store",
 };
 
+const TASK = "22222222-2222-4222-8222-222222222222";
+const PEER = "11111111-1111-4111-8111-111111111111";
+
 /**
- * Catalog commands that reach Core but have no manifest row, so no surface
- * fixture. They send through the same clients as the rest (`getCoreClient`,
- * `createCoworkerHttpClient`); this slice does not prove them one by one.
+ * Catalog commands with no manifest fixture that go through `runCli` and the
+ * user client. Each one is run, so a command that stops passing the Network
+ * on fails here and not only in a list of names.
  */
-const REACH_CORE_WITHOUT_FIXTURE: Readonly<Record<string, string>> = {
-  discover: "reads Core through getCoreClient",
-  "auth status": "reads the stored login, and Core when signed in",
-  "coworkers provision": "bespoke handler on the old Preprod host by default",
-  "runtime key-import": "Coworker runtime client",
-  "runtime start": "Coworker runtime client",
-  "runtime complete": "Coworker runtime client",
-  "runtime run": "Coworker runtime client",
-  "runtime receipt": "Coworker runtime client",
-  "tasks relink": "bespoke handler through getCoreClient",
-  "tasks subtasks": "bespoke handler through getCoreClient",
+interface DispatchCase {
+  argv: string[];
+  /** Sends at least one request to its host when the Network is valid. */
+  reachesCore: boolean;
+  /** Always runs on the old Preprod host, so the host is its Network. */
+  oldHost?: boolean;
+}
+const DISPATCH_CASES: Readonly<Record<string, DispatchCase>> = {
+  discover: { argv: ["discover", "--json"], reachesCore: true },
+  "auth status": { argv: ["auth", "status", "--json"], reachesCore: false },
+  "coworkers provision": {
+    argv: [
+      "coworkers",
+      "provision",
+      "--vendor-id",
+      "vendor-1",
+      "--name",
+      "Coworker",
+      "--json",
+    ],
+    reachesCore: true,
+    oldHost: true,
+  },
+  "tasks relink": {
+    argv: [
+      "tasks",
+      "relink",
+      TASK,
+      "--to",
+      PEER,
+      "--relation",
+      "blocks",
+      "--json",
+    ],
+    reachesCore: true,
+  },
+  "tasks subtasks": {
+    argv: ["tasks", "subtasks", TASK, "--json"],
+    reachesCore: true,
+  },
+};
+
+/** Coworker runtime commands: the Coworker client, never a Network. */
+const RUNTIME_CASES: Readonly<Record<string, string[]>> = {
+  "runtime key-import": ["runtime", "key-import", "--api-key-stdin"],
+  "runtime start": ["runtime", "start", "task-1", "--api-key-stdin"],
+  "runtime complete": [
+    "runtime",
+    "complete",
+    "task-1",
+    "--api-key-stdin",
+    "--result-file",
+    "RESULT_FILE",
+  ],
+  "runtime run": [
+    "runtime",
+    "run",
+    "task-1",
+    "--api-key-stdin",
+    "--provider",
+    "test",
+    "--model",
+    "test-model",
+    "--hermes-home",
+    "/test/hermes",
+    "--runtime-directory",
+    "/test/work",
+  ],
+  "runtime receipt": ["runtime", "receipt", "task-1", "--api-key-stdin"],
 };
 
 interface RecordedRequest {
@@ -156,15 +222,22 @@ describe("every command that reaches Core, with and without SOKOSUMI_NETWORK", (
       (command) =>
         !covered.has(command) &&
         !(command in NEVER_REACH_CORE) &&
-        !(command in REACH_CORE_WITHOUT_FIXTURE),
+        !(command in DISPATCH_CASES) &&
+        !(command in RUNTIME_CASES),
     );
     assert.deepEqual(unlisted, []);
     assert.deepEqual(
       [
         ...Object.keys(NEVER_REACH_CORE),
-        ...Object.keys(REACH_CORE_WITHOUT_FIXTURE),
+        ...Object.keys(DISPATCH_CASES),
+        ...Object.keys(RUNTIME_CASES),
       ].filter((command) => covered.has(command)),
       [],
+    );
+    assert.ok(
+      Object.keys(RUNTIME_CASES).every((command) =>
+        CLI_COMMAND_CATALOG.some((entry) => entry.command === command),
+      ),
     );
   });
 
@@ -416,6 +489,232 @@ describe("a Network refusal from Core reads as a sentence", () => {
   });
 });
 
+describe("the commands without a manifest fixture, run through dispatch", () => {
+  for (const [command, { argv, reachesCore, oldHost }] of Object.entries(
+    DISPATCH_CASES,
+  )) {
+    test(`${command}: the variable is read, named on the host, or refused`, async () => {
+      const unset = await run(argv);
+      assert.deepEqual(
+        unset.requests.filter((r) => header(r) !== undefined),
+        [],
+      );
+      if (reachesCore) assert.ok(unset.requests.length > 0);
+
+      const preprod = await run(argv, { env: { SOKOSUMI_NETWORK: "preprod" } });
+      if (reachesCore) assert.ok(preprod.requests.length > 0);
+      assert.deepEqual(
+        preprod.requests.map(header),
+        preprod.requests.map(() => (oldHost ? undefined : "preprod")),
+      );
+
+      const mainnet = await run(argv, { env: { SOKOSUMI_NETWORK: "mainnet" } });
+      if (oldHost) {
+        assert.deepEqual(mainnet.requests, []);
+        assert.equal(classifyError(mainnet.error).exitCode, 2);
+      } else {
+        if (reachesCore) assert.ok(mainnet.requests.length > 0);
+        assert.deepEqual(
+          mainnet.requests.map(header),
+          mainnet.requests.map(() => "mainnet"),
+        );
+      }
+
+      const bogus = await run(argv, { env: { SOKOSUMI_NETWORK: "bogus" } });
+      assert.deepEqual(bogus.requests, []);
+      assert.equal(
+        bogus.error?.message,
+        "SOKOSUMI_NETWORK must be mainnet or preprod.",
+      );
+      assert.equal(classifyError(bogus.error).exitCode, 2);
+    });
+  }
+});
+
+describe("the Coworker runtime commands, run through dispatch", () => {
+  const key = "coworker_runtime_test_secret";
+  const resultDirectory = mkdtempSync(join(tmpdir(), "soko-network-"));
+  const resultFile = join(resultDirectory, "result.txt");
+  writeFileSync(resultFile, "An answer.");
+
+  async function runRuntime(command: string, value: string | undefined) {
+    const argv = [
+      ...(RUNTIME_CASES[command] ?? []).map((part) =>
+        part === "RESULT_FILE" ? resultFile : part,
+      ),
+      "--coworker-id",
+      "cw-1",
+      ...(command === "runtime key-import" || command === "runtime receipt"
+        ? []
+        : ["--organization-id", "org-1"]),
+      "--json",
+    ];
+    const requests: RecordedRequest[] = [];
+    let status = command === "runtime complete" ? "RUNNING" : "READY";
+    let stdout = "";
+    const dependencies: CliDependencies = {
+      env: value === undefined ? {} : { SOKOSUMI_NETWORK: value },
+      stdout: {
+        write(chunk: string | Uint8Array) {
+          stdout += String(chunk);
+          return true;
+        },
+      },
+      readStdin: () => key,
+      runtime: {
+        preflight: async () => {},
+        execute: async () => "An answer.",
+        credentialStore: {
+          isSupported: true,
+          read: () => null,
+          write() {},
+          clear() {},
+        },
+        fetchImpl: async (input, init) => {
+          const url = new URL(String(input));
+          const method = init?.method ?? "GET";
+          requests.push({
+            method,
+            url: url.toString(),
+            headers: headerPairs(init?.headers),
+            body: init?.body ?? null,
+          });
+          if (url.pathname === "/v1/coworkers/me")
+            return Response.json({
+              data: { id: "cw-1", archivedAt: null, capabilities: ["tasks"] },
+            });
+          if (url.pathname.endsWith("/receipt"))
+            return Response.json({
+              data: {
+                blockchainIdentifier: "bc_1",
+                claimStatus: "PURCHASED",
+                onChainState: "FundsLocked",
+                settled: false,
+              },
+            });
+          if (method === "GET")
+            return Response.json({
+              data: {
+                id: "task-1",
+                name: "Research",
+                description: "Research the supplied topic.",
+                organizationId: "org-1",
+                assigneeId: "cw-1",
+                status,
+                workspace: { id: "ws-1", organizationId: "org-1" },
+                assignee: { id: "cw-1", type: "coworker" },
+              },
+            });
+          const body = JSON.parse(String(init?.body));
+          if (body.status) status = body.status;
+          return Response.json(
+            { data: { id: "event-1", taskId: "task-1", status: body.status } },
+            { status: 201 },
+          );
+        },
+      },
+    };
+    vi.stubEnv("SOKOSUMI_NETWORK", value ?? "");
+    try {
+      await runCli(argv, dependencies);
+      return { requests, stdout };
+    } catch (error) {
+      return { requests, stdout, error: String(error) };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+
+  for (const command of Object.keys(RUNTIME_CASES)) {
+    test(`${command} sends the same requests whatever SOKOSUMI_NETWORK holds, none naming a Network`, async () => {
+      const unset = await runRuntime(command, undefined);
+      assert.equal("error" in unset, false, JSON.stringify(unset));
+      assert.ok(unset.requests.length > 0);
+      for (const value of ["bogus", "preprod", "mainnet"]) {
+        assert.deepEqual(await runRuntime(command, value), unset, value);
+      }
+      assert.deepEqual(
+        unset.requests.filter((r) => header(r) !== undefined),
+        [],
+      );
+    });
+  }
+});
+
+describe("the three findings that touch the one dispatch path", () => {
+  const sample = ["agents", "list", "--json"];
+  const refusalBody = (body: string) => (url: URL) =>
+    url.pathname.startsWith("/v1/")
+      ? new Response(body, { status: 403 })
+      : undefined;
+
+  // `origin/main` prints "no response body" for an empty body and "null" for
+  // JSON null: PERMISSION_DENIED, status 403, exit code 4, in text and --json.
+  for (const [label, body, shown] of [
+    ["an empty body", "", "no response body"],
+    ["a JSON null body", "null", "null"],
+  ] as const) {
+    test(`with the variable unset, an error response with ${label} prints what it printed before`, async () => {
+      const message = `Core API request failed with status 403: ${shown}`;
+      const text = await run(sample.slice(0, 2), {
+        respond: refusalBody(body),
+      });
+      assert.equal(text.error?.message, message);
+      assert.deepEqual(classifyError(text.error), {
+        code: "PERMISSION_DENIED",
+        exitCode: 4,
+        status: 403,
+      });
+
+      const json = await run(sample, { respond: refusalBody(body) });
+      assert.deepEqual(
+        JSON.parse(json.stdout.trim().split("\n").at(-1) ?? ""),
+        {
+          error: message,
+          code: "PERMISSION_DENIED",
+          status: 403,
+        },
+      );
+      assert.equal(json.error?.message, message);
+    });
+  }
+
+  test("a spelling of the old Preprod origin is the old Preprod host", async () => {
+    for (const apiUrl of [
+      "https://API.Preprod.sokosumi.com",
+      "https://api.preprod.sokosumi.com:443",
+    ]) {
+      const preprod = await run([...sample, "--api-url", apiUrl], {
+        env: { SOKOSUMI_NETWORK: "preprod" },
+      });
+      assert.ok(preprod.requests.length > 0, apiUrl);
+      assert.deepEqual(
+        preprod.requests.map(header),
+        preprod.requests.map(() => undefined),
+        apiUrl,
+      );
+      const mainnet = await run([...sample, "--api-url", apiUrl], {
+        env: { SOKOSUMI_NETWORK: "mainnet" },
+      });
+      assert.deepEqual(mainnet.requests, [], apiUrl);
+      assert.equal(classifyError(mainnet.error).exitCode, 2, apiUrl);
+    }
+  });
+
+  test("the help of a command writes an invalid Network through the JSON error writer", async () => {
+    const { requests, error, stdout } = await run(
+      ["agents", "input-schema", "--help", "--json"],
+      { env: { SOKOSUMI_NETWORK: "bogus" } },
+    );
+    assert.deepEqual(requests, []);
+    assert.equal(classifyError(error).exitCode, 2);
+    assert.deepEqual(JSON.parse(stdout.trim().split("\n").at(-1) ?? ""), {
+      error: "SOKOSUMI_NETWORK must be mainnet or preprod.",
+      code: "VALIDATION",
+    });
+  });
+});
+
 // Dump mode: `CLI_REQUEST_DUMP_DIR=<dir> vitest run test/cli/network-header.test.ts -t "request dump"`
 // writes every request of every fixture, and the output of a few fixed
 // commands, as JSON. It uses only `runCli` and `CLI_SURFACE_FIXTURES`, so the
@@ -446,6 +745,29 @@ test.skipIf(!DUMP_DIR)("request dump", async () => {
       error: error?.message ?? null,
     });
   }
+  for (const status of [403, 500])
+    for (const [label, body] of [
+      ["empty", ""],
+      ["null", "null"],
+    ])
+      for (const argv of [
+        ["agents", "list"],
+        ["agents", "list", "--json"],
+      ]) {
+        const { requests, error, stdout } = await run(argv, {
+          respond: (url) =>
+            url.pathname.startsWith("/v1/")
+              ? new Response(body, { status })
+              : undefined,
+        });
+        write(`refusal-${status}-${label}-${argv.join("-")}`, {
+          argv,
+          requests,
+          stdout,
+          error: error?.message ?? null,
+          exitCode: error ? classifyError(error).exitCode : 0,
+        });
+      }
   for (const argv of DUMPED_COMMANDS) {
     const { requests, error, stdout } = await run(argv);
     write(`command-${argv.join("-")}`, {

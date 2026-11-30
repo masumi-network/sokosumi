@@ -168,7 +168,7 @@ export function bootstrapCliSession({
     authUrl,
     clientId,
   });
-  const network = resolveRequestNetwork(env.SOKOSUMI_NETWORK, config.target);
+  const network = resolveRequestNetwork(env.SOKOSUMI_NETWORK, config.apiUrl);
   return {
     env,
     config,

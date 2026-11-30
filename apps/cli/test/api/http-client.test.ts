@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { test, vi } from "vitest";
 import {
   createApiError,
@@ -744,4 +747,75 @@ test("Coworker client never sends the Network header", async () => {
     [...(headers?.keys() ?? [])],
     ["accept", "authorization", "content-type", "x-context-user-id"],
   );
+});
+
+// A real redirect between two origins on the loopback interface, through the
+// real `fetch`: only that shows whether the header leaves the first origin.
+async function withRedirect(
+  status: number,
+  run: (origins: {
+    from: string;
+    to: string;
+    seen: Headers[];
+  }) => Promise<void>,
+) {
+  const seen: Headers[] = [];
+  const target = createServer((request, response) => {
+    seen.push(new Headers(request.headers as Record<string, string>));
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ data: [] }));
+  });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+  const to = `http://127.0.0.1:${(target.address() as AddressInfo).port}`;
+  const source = createServer((_request, response) => {
+    response.writeHead(status, { location: `${to}/v1/elsewhere` });
+    response.end();
+  });
+  source.listen(0, "127.0.0.1");
+  await once(source, "listening");
+  const from = `http://127.0.0.1:${(source.address() as AddressInfo).port}`;
+  try {
+    await run({ from, to, seen });
+  } finally {
+    await Promise.all(
+      [source, target].map(
+        (server: Server) =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+    );
+  }
+}
+
+test("a request that names a Network does not follow a redirect to another origin", async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    await withRedirect(status, async ({ from, seen }) => {
+      const client = createCoreHttpClient({
+        apiUrl: from,
+        authManager: createManager(),
+        network: "preprod",
+      });
+      await assert.rejects(
+        client.get("/v1/agents"),
+        /redirect/i,
+        `status ${status}`,
+      );
+      assert.deepEqual(seen, [], `status ${status}`);
+    });
+  }
+});
+
+test("a request without a Network follows a redirect as it did before", async () => {
+  await withRedirect(302, async ({ from, seen }) => {
+    const client = createCoreHttpClient({
+      apiUrl: from,
+      authManager: createManager(),
+    });
+    assert.deepEqual(await client.get("/v1/agents"), { data: [] });
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.get("x-sokosumi-network"), null);
+  });
 });

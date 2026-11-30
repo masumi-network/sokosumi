@@ -10,7 +10,11 @@ import {
   resolveInitialAuth,
   selectBootRoute,
 } from "../../src/auth/bootstrap.js";
-import { MAINNET_API_URL, PREPROD_API_URL } from "../../src/auth/config.js";
+import {
+  MAINNET_API_URL,
+  PREPROD_API_URL,
+  resolveTargetScope,
+} from "../../src/auth/config.js";
 import { CliError } from "../../src/cli/errors.js";
 
 function memoryAuthManager(): AuthManager {
@@ -571,3 +575,43 @@ test("SOKOSUMI_NETWORK does not change the target, host or credential scope", ()
   assert.deepEqual(configs[0], configs[1]);
   assert.deepEqual(scopes, ["mainnet", "mainnet"]);
 });
+
+// The old Preprod host is told by the parsed origin of the destination. The
+// target label, the configured URL and the credential scope stay as they were.
+for (const spelling of [
+  "https://api.preprod.sokosumi.com:443",
+  "https://API.Preprod.Sokosumi.com",
+  "https://api.preprod.sokosumi.com/",
+]) {
+  test(`${spelling} is the old Preprod host for the Network, and nothing else changes`, () => {
+    const scopes: string[] = [];
+    const session = (environment: Record<string, string>) =>
+      bootstrapCliSession({
+        environment,
+        loadFiles: false,
+        apiUrl: spelling,
+        authManagerFactory: ({ targetScope }) => {
+          scopes.push(targetScope);
+          return memoryAuthManager();
+        },
+      });
+    const plain = session({});
+    const named = session({ SOKOSUMI_NETWORK: "preprod" });
+    assert.equal(named.network, undefined);
+    assert.deepEqual(named.config, plain.config);
+    assert.equal(scopes[0], scopes[1]);
+    const written = spelling.replace(/\/$/, "");
+    assert.equal(plain.config.apiUrl, written);
+    assert.equal(
+      scopes[0],
+      resolveTargetScope(plain.config.target, plain.config.apiUrl),
+    );
+    assert.throws(
+      () => session({ SOKOSUMI_NETWORK: "mainnet" }),
+      (error) =>
+        error instanceof CliError &&
+        error.message ===
+          "SOKOSUMI_NETWORK=mainnet contradicts the Preprod host. Remove --preprod or the variable.",
+    );
+  });
+}
