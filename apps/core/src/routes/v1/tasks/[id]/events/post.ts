@@ -22,6 +22,7 @@ import { requireMainnetMasumiPayment } from "@/helpers/mainnet-masumi-payment";
 import { isV2MasumiTaskPayment } from "@/helpers/masumi-task-payment";
 import { requireAssignedOrganizationSeat } from "@/helpers/organization-assigned-seat";
 import { requireOwnerSeat } from "@/helpers/owner-seat";
+import { networkStamp } from "@/helpers/preprod-control";
 import { isBlockchainIdentifierUniqueConstraintError } from "@/helpers/prisma";
 import { created, unprocessableWithData } from "@/helpers/response";
 import {
@@ -57,7 +58,7 @@ import {
   tryUseLiveLogger,
 } from "@/lib/evlog";
 import type { OpenAPIHonoWithAuth } from "@/lib/hono";
-import { NETWORK_BY_NAME } from "@/lib/network";
+import { isNetworkRoutingEnabled, NETWORK_BY_NAME } from "@/lib/network";
 import { messageSafeErrorFields } from "@/lib/safe-error-fields";
 import { prepareAuditSettlement } from "@/lib/seo/audit-settlement";
 import { formatUpstreamErrorForLog } from "@/lib/upstream-error-log";
@@ -248,6 +249,7 @@ function mountTaskEventRoute(
       let cents: bigint | undefined;
       let transactionId: string | null = null;
       let approvedAuditCompletion = false;
+      let seoAnalysisTask = false;
       const recordAuditCost = await prepareAuditSettlement(
         tx,
         task,
@@ -255,6 +257,9 @@ function mountTaskEventRoute(
         isAgent && mode === "seo-settlement",
         () => {
           approvedAuditCompletion = true;
+        },
+        () => {
+          seoAnalysisTask = true;
         },
       );
       let eventStatus: TaskStatus | null = status ?? null;
@@ -269,11 +274,21 @@ function mountTaskEventRoute(
           billed: { userId: task.ownerId, organizationId: task.organizationId },
           db: tx,
         });
-        // Every charge, credit-only included, is Mainnet's: 403 before any
-        // read or write of the charge. Reads nothing; never throws while
-        // routing is off.
-        // shortcut: no Preprod Task payment yet; 29-3c opens it.
-        requireMainnetMasumiPayment(scope);
+        // SEO audits are Mainnet's: their billing reads Mainnet's ledger
+        // only. `prepareAuditSettlement`'s read above tells (a settlement
+        // without an analysis never gets here), so this reads nothing; never
+        // throws while routing is off.
+        // shortcut: a Cardano payment is Mainnet's until its claim takes the
+        // Preprod fence (29-3c, second part).
+        if (masumiPayment || seoAnalysisTask)
+          requireMainnetMasumiPayment(scope);
+        // Preprod's admission, before the charge's first write: the pause row
+        // is locked FOR SHARE until this transaction commits, so an operator's
+        // pause or raise waits for it or makes it retry; paused or unreadable
+        // is the retryable 503. Mainnet reads nothing. While routing is off
+        // the scope is Mainnet's or the request's refused one, which the
+        // charge answers below as on `origin/main`.
+        if (isNetworkRoutingEnabled()) await networkStamp(scope.network, tx);
         const settled = await settleTaskEventCharge({
           task,
           credits,

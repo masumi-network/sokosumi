@@ -115836,6 +115836,21 @@ export type PostTasksByIdEventsErrors = {
             method: string;
         };
     };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type PostTasksByIdEventsError = PostTasksByIdEventsErrors[keyof PostTasksByIdEventsErrors];
@@ -115991,6 +116006,21 @@ export type PostTasksByIdEventsContextV1Errors = {
             method: string;
         };
     };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
 };
 
 export type PostTasksByIdEventsContextV1Error = PostTasksByIdEventsContextV1Errors[keyof PostTasksByIdEventsContextV1Errors];
@@ -116122,6 +116152,21 @@ export type PostTasksByIdEventsFailedAdmissionV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -116265,6 +116310,21 @@ export type PostTasksByIdEventsStartAdmissionV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
@@ -116433,6 +116493,21 @@ export type PostTasksByIdEventsSeoSettlementV1Errors = {
      * Internal Server Error
      */
     500: {
+        error: string;
+        message: string;
+        kind?: string;
+        retryAfterSeconds?: number;
+        meta: {
+            timestamp: Date;
+            requestId: string;
+            path: string;
+            method: string;
+        };
+    };
+    /**
+     * Service Unavailable - Preprod is paused or its state could not be read
+     */
+    503: {
         error: string;
         message: string;
         kind?: string;
