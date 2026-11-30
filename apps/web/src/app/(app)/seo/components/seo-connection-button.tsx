@@ -135,6 +135,8 @@ function SeoConnectionControl({
         {t("connections.unavailable")}
       </p>
     );
+  // Approval runs in a Google window, or waits for a retry. The button then starts over.
+  const pending = data?.status === "pending" || model.waiting;
   if (data?.status === "connected")
     return (
       <div className={STACK_CLASS}>
@@ -169,28 +171,29 @@ function SeoConnectionControl({
         size="sm"
         className={SEO_WRAP_CLASS}
         {...state("connect")}
+        // The page cannot see whether its Google window is still open: a new connection
+        // closes that window and opens a new one, so a closed window never blocks the user.
+        loading={model.busy === "connect" && !model.waiting}
         onClick={() => {
           void model.connect();
         }}
         // The short text is not unique in a list of sources: the name says which one.
         aria-label={
-          compact &&
-          data?.status !== "pending" &&
-          data?.status !== "needs_reconnect"
+          compact && !pending && data?.status !== "needs_reconnect"
             ? t("connections.connect", { provider: name })
             : undefined
         }
       >
         <Plug />
-        {data?.status === "pending"
+        {pending
           ? t("connections.restart", { provider: name })
           : data?.status === "needs_reconnect"
             ? t("connections.reconnect", { provider: name })
             : (connectLabel ?? t("connections.connect", { provider: name }))}
       </Button>
-      {data?.status === "pending" ? (
+      {pending ? (
         <p role="status" className="text-muted-foreground text-sm">
-          {t("connections.pending")}
+          {t(model.waiting ? "connections.waiting" : "connections.pending")}
         </p>
       ) : null}
       {data?.status === "needs_reconnect" ? (

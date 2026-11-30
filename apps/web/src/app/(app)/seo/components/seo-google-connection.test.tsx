@@ -207,15 +207,20 @@ describe("SEO Google connection", () => {
       search_console: "connected",
       ga4: "not_connected",
     };
-    let callback = (_: unknown) => {};
-    m.popup.mockImplementation(async (run) => ({
-      kind: "completed",
-      value: await run({
-        nonce: "n",
-        navigate: vi.fn(),
-        waitForCallback: () => new Promise((resolve) => (callback = resolve)),
-      }),
-    }));
+    const callbacks: ((result: unknown) => void)[] = [];
+    m.popup.mockImplementation(async (run) => {
+      // The real hook ends the window that waits before it opens the next one.
+      callbacks.at(-1)?.({ kind: "cancelled" });
+      return {
+        kind: "completed",
+        value: await run({
+          nonce: "n",
+          navigate: vi.fn(),
+          waitForCallback: () =>
+            new Promise((resolve) => callbacks.push(resolve)),
+        }),
+      };
+    });
     m.initiate.mockImplementation(async () => {
       // Core reads an open approval on the connected account as pending.
       statuses.search_console = "pending";
@@ -241,16 +246,21 @@ describe("SEO Google connection", () => {
       expect(screen.getByText(row("Search Console"))).toBeVisible(),
     );
     expect(screen.getByTestId("seo-google-accounts")).toBeVisible();
-    // The row's restart must wait: a second approval would end the first one.
+    // The page cannot see whether the approval window is still open. The row's
+    // restart replaces it, so a closed window does not block the user until the timeout.
     await userEvent.click(
       screen.getByRole("button", { name: /Search Console/ }),
     );
-    expect(m.initiate).toHaveBeenCalledTimes(1);
-    callback({
+    await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
+    expect(m.popup).toHaveBeenLastCalledWith(expect.any(Function), {
+      replace: true,
+    });
+    expect(m.finalize).not.toHaveBeenCalled();
+    callbacks.at(-1)?.({
       kind: "callback",
       payload: { status: "success", connectionId: "new" },
     });
-    await waitFor(() => expect(m.finalize).toHaveBeenCalled());
+    await waitFor(() => expect(m.finalize).toHaveBeenCalledTimes(1));
   });
 
   it("returns to the first-connection step when both sources are disconnected", async () => {
