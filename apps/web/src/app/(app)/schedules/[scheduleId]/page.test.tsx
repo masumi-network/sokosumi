@@ -221,6 +221,56 @@ describe("TaskScheduleDetailPage", () => {
     expect(ends).not.toHaveTextContent("Detail.endsAfter");
   });
 
+  describe("when the next run's time has passed before its Task exists", () => {
+    const dueAt = new Date(Date.now() - 60_000);
+    const dueRun = {
+      id: "run-due",
+      state: "PLANNED",
+      originalScheduledAt: null,
+      effectiveScheduledAt: dueAt,
+    };
+    const laterRun = {
+      ...dueRun,
+      id: "run-later",
+      effectiveScheduledAt: new Date(Date.now() + 86_400_000),
+    };
+
+    it("keeps the due run in Upcoming runs and says it is due now", async () => {
+      getScheduleMock.mockResolvedValue({ ...SCHEDULE, nextRunAt: dueAt });
+      listUpcomingRunsMock.mockResolvedValue([dueRun, laterRun]);
+
+      await renderPage();
+
+      expect(listUpcomingRunsMock).toHaveBeenCalledWith(SCHEDULE.id, {
+        from: dueAt,
+        limit: 100,
+      });
+      const runs = screen.getAllByRole("listitem");
+      expect(runs).toHaveLength(2);
+      expect(runs[0]).toHaveTextContent("Detail.dueNow");
+      expect(runs[1]).not.toHaveTextContent("Detail.dueNow");
+      const nextRun = screen.getByText("Detail.nextRun").nextElementSibling;
+      expect(nextRun).toHaveTextContent("Detail.dueNow");
+      expect(nextRun).toHaveTextContent("Detail.dueNowHint");
+      expect(screen.getByText("Detail.thenRun")).toBeInTheDocument();
+    });
+
+    it("keeps a paused schedule's next run as it is", async () => {
+      getScheduleMock.mockResolvedValue({
+        ...SCHEDULE,
+        state: "PAUSED",
+        nextRunAt: dueAt,
+      });
+      listUpcomingRunsMock.mockResolvedValue([laterRun]);
+
+      await renderPage();
+
+      expect(listUpcomingRunsMock.mock.calls[0]?.[1].from).not.toBe(dueAt);
+      expect(screen.queryByText(/Detail\.dueNow/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Detail.thenRun")).not.toBeInTheDocument();
+    });
+  });
+
   it.each([
     { schedule: SCHEDULE, title: "Weekly report" },
     { schedule: null, title: "title" },
