@@ -321,6 +321,41 @@ export async function waiterOn(watch: Client, holder: number) {
   throw new Error(`No session waited for backend ${holder}`);
 }
 
+/**
+ * The operator's real raise (`raisePreprodGeneration`), held between its
+ * fence and its commit: a session of its own locks the generation row, so the
+ * raise takes the pause row's update and then waits on that lock. `commit`
+ * lets the raise finish; it resolves to the raised generation.
+ */
+export async function heldRaise(raise: () => Promise<number>, watch: Client) {
+  const holder = await client();
+  const {
+    rows: [self],
+  } = await holder.query("SELECT pg_backend_pid() AS pid");
+  await holder.query("BEGIN");
+  await holder.query(
+    `SELECT 1 FROM "${sharedSchema()}"."sync_metadata" WHERE "key" = $1 FOR UPDATE`,
+    [PREPROD_GENERATION_KEY],
+  );
+  const raising = raise();
+  await waiterOn(watch, self.pid);
+  const {
+    rows: [raiser],
+  } = await watch.query(
+    `SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`,
+    [self.pid],
+  );
+  return {
+    /** The raise's backend, which holds the pause row's update. */
+    pid: (raiser as { pid: number }).pid,
+    commit: async () => {
+      await holder.query("ROLLBACK");
+      await holder.end();
+      return raising;
+    },
+  };
+}
+
 /** A promise and the function that settles it. */
 export function gate<T = void>() {
   let open!: (value: T) => void;

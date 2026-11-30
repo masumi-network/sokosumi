@@ -10,7 +10,10 @@
  * the pause row FOR SHARE (`networkStamp`) before its first write and holds
  * it to the commit. Against the operator's real pause, gated, in both orders:
  * the payment first commits and the pause waits for it; the pause first makes
- * the payment's transaction fail with 40001, retry and answer 503.
+ * the payment's transaction fail with 40001, retry and answer 503. Against
+ * the operator's real raise the same two orders: the payment first commits
+ * at the old generation and the raise waits; the raise first makes it retry
+ * and be admitted at the raised one.
  *
  * Opt-in (`RUN_HIRE_LOCK_HOLD=true`): with the pause row held 6.25 s, a
  * Preprod charge waits and a Mainnet charge does not, on both layouts.
@@ -163,7 +166,11 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 
 import { NotificationKind } from "@sokosumi/database";
 
-import { PREPROD_PAUSE_KEY, setPreprodPaused } from "@/helpers/preprod-control";
+import {
+  PREPROD_PAUSE_KEY,
+  raisePreprodGeneration,
+  setPreprodPaused,
+} from "@/helpers/preprod-control";
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import { expectCoreLog } from "@/test/core-log";
@@ -174,6 +181,7 @@ import {
   coworkerOf,
   credits,
   gate,
+  heldRaise,
   keepControl,
   made,
   owner,
@@ -403,6 +411,62 @@ describe.runIf(enabled && onSplitLayout)(
           // retry read the pause.
           expect(outside.stamps).toEqual(["conflict", "preprod_paused"]);
           expect(await world(payer.id, taskId)).toEqual(before);
+        } finally {
+          await watch.end();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+    it(
+      "commits a payment that holds the pause row before the operator's raise at the old generation; the raise waits for it",
+      async () => {
+        await setControl("open", "5");
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const watch = await client();
+        try {
+          const at = gate<number>();
+          const release = gate();
+          outside.charge = { reached: at.open, release: release.passed };
+          const paying = post(taskId, { credits: 1 }, "preprod");
+          const holder = await at.passed;
+          const raising = raisePreprodGeneration();
+          await waiterOn(watch, holder);
+          release.open();
+          expect((await paying).status).toBe(201);
+          expect(await raising).toBe(6);
+          expect(outside.stamps).toEqual(["open 5"]);
+          expect(
+            (await world(payer.id, taskId)).preprod.transactions.map(
+              (row) => row.amount,
+            ),
+          ).toEqual([-credits(1)]);
+        } finally {
+          await watch.end();
+        }
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "makes a payment that reaches the pause row after the operator's raise fail with 40001, retry and be admitted at the raised generation",
+      async () => {
+        await setControl("open", "5");
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const watch = await client();
+        try {
+          const raise = await heldRaise(raisePreprodGeneration, watch);
+          const paying = post(taskId, { credits: 1 }, "preprod");
+          await waiterOn(watch, raise.pid);
+          expect(await raise.commit()).toBe(6);
+          expect((await paying).status).toBe(201);
+          expect(outside.stamps).toEqual(["conflict", "open 6"]);
+          expect(
+            (await world(payer.id, taskId)).preprod.transactions.map(
+              (row) => row.amount,
+            ),
+          ).toEqual([-credits(1)]);
         } finally {
           await watch.end();
         }

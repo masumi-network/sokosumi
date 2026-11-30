@@ -39,10 +39,19 @@ describe("evalWebFetch", () => {
     expect(evalWebFetch({ url: "not a url" }).status).toBe(404);
   });
 
-  it("clips to maxChars", () => {
-    expect(
-      evalWebFetch({ url: "https://cal.com/pricing", maxChars: 10 }).text,
-    ).toHaveLength(10);
+  it("clips to maxChars and marks truncated only when text is cut", () => {
+    const clipped = evalWebFetch({
+      url: "https://cal.com/pricing",
+      maxChars: 10,
+    });
+    expect(clipped.text).toHaveLength(10);
+    expect(clipped.truncated).toBe(true);
+
+    const full = evalWebFetch({
+      url: "https://cal.com/pricing",
+      maxChars: 50_000,
+    });
+    expect(full.truncated).toBeUndefined();
   });
 });
 
