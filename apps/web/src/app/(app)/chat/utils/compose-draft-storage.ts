@@ -23,6 +23,10 @@ export const composeDraftKey = {
   thread(roomId: string, parentId: string): string {
     return `${DRAFT_KEY_PREFIX}thread:${roomId}:${parentId}`;
   },
+  /** A Feed row's inline reply; apart from the Thread panel draft of the same message. */
+  feedReply(roomId: string, messageId: string): string {
+    return `${DRAFT_KEY_PREFIX}feed-reply:${roomId}:${messageId}`;
+  },
   draftDm(): string {
     return `${DRAFT_KEY_PREFIX}draft-dm`;
   },

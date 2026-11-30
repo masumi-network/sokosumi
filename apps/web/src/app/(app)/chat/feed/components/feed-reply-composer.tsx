@@ -105,7 +105,7 @@ export function FeedReplyComposer({
   return (
     <RoomSessionComposer
       roomId={roomId}
-      draftKey={composeDraftKey.thread(roomId, item.message.id)}
+      draftKey={composeDraftKey.feedReply(roomId, item.message.id)}
       mentions={mentionIndex.mentionRecords}
       usersById={mentionIndex.usersById}
       usersBySlug={mentionIndex.usersBySlug}
