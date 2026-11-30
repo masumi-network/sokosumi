@@ -308,7 +308,8 @@ function SourceRow({
             {own ?? t(`statistics.measures.${provider}`)}
           </p>
         </div>
-        {connected ? null : (
+        {/* A switch of a connected account waits in a Google window: the row offers to start again. */}
+        {connected && model.busy !== "connect" ? null : (
           <SeoConnectionButton
             provider={provider}
             connectLabel={t("connections.connectShort")}

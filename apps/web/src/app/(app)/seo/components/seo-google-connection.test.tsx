@@ -263,6 +263,60 @@ describe("SEO Google connection", () => {
     await waitFor(() => expect(m.finalize).toHaveBeenCalledTimes(1));
   });
 
+  it("offers a restart for a switch that waits while the source still reads connected", async () => {
+    const callbacks: ((result: unknown) => void)[] = [];
+    m.popup.mockImplementation(async (run) => {
+      // The real hook ends the window that waits before it opens the next one.
+      callbacks.at(-1)?.({ kind: "cancelled" });
+      return {
+        kind: "completed",
+        value: await run({
+          nonce: "n",
+          navigate: vi.fn(),
+          waitForCallback: () =>
+            new Promise((resolve) => callbacks.push(resolve)),
+        }),
+      };
+    });
+    let second = (_: unknown) => {};
+    m.initiate
+      .mockResolvedValueOnce({
+        ok: true,
+        value: { connectionId: "first", redirectUrl: "https://x" },
+      })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => (second = resolve)),
+      );
+    // No status read during the approval: the opener can stay visible beside the window.
+    show({ search_console: "connected", ga4: "not_connected" });
+    await userEvent.click(
+      await screen.findByRole("button", { name: copy.options }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Switch account: Search Console",
+      }),
+    );
+    const restart = await screen.findByRole("button", {
+      name: "Start a new Search Console connection",
+    });
+    expect(screen.getByText(copy.waiting)).toBeVisible();
+    await userEvent.click(restart);
+    await waitFor(() => expect(m.initiate).toHaveBeenCalledTimes(2));
+    // The replaced run has ended. Its cleanup must not unlock a third approval
+    // while the second one still starts.
+    await userEvent.click(
+      screen.getByRole("button", { name: /Search Console/ }),
+    );
+    expect(m.initiate).toHaveBeenCalledTimes(2);
+    second({
+      ok: true,
+      value: { connectionId: "second", redirectUrl: "https://x" },
+    });
+    await waitFor(() => expect(callbacks).toHaveLength(2));
+    expect(m.finalize).not.toHaveBeenCalled();
+  });
+
   it("returns to the first-connection step when both sources are disconnected", async () => {
     const statuses: { search_console: Status; ga4: Status } = {
       search_console: "connected",

@@ -92,10 +92,12 @@ export function useSeoConnection(
     organizationId: session?.session.activeOrganizationId ?? null,
   };
   const { status, queryKey } = useSeoConnectionStatus(provider);
+  // No alive check: a page hidden by Activity keeps its state, and a cancelled
+  // approval must not read as one that waits when the page shows again.
   function setWaitingFor(run: number, value: boolean) {
     if (runRef.current !== run) return;
     waitingRef.current = value;
-    if (alive.current) setWaiting(value);
+    setWaiting(value);
   }
   async function connect() {
     if (busyRef.current && !waitingRef.current) return;
@@ -193,7 +195,7 @@ export function useSeoConnection(
       if (runRef.current === run) {
         busyRef.current = false;
         setWaitingFor(run, false);
-        if (alive.current) setBusy(null);
+        setBusy(null);
       }
     }
   }

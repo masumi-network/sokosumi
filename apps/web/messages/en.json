@@ -14814,6 +14814,7 @@
         "inFlight": "Finish the open connection window first.",
         "timeout": "The connection timed out. Try again.",
         "pending": "The approval did not reach this page. If you approved in Google, retry verification. If not, start a new connection.",
+        "pendingRestart": "The approval did not finish. Start a new connection.",
         "waiting": "Finish approval in the Google window. If you closed that window, start a new connection.",
         "changeAccount": "Switch account",
         "disconnectAccount": "Disconnect",

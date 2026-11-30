@@ -137,7 +137,11 @@ function SeoConnectionControl({
     );
   // Approval runs in a Google window, or waits for a retry. The button then starts over.
   const pending = data?.status === "pending" || model.waiting;
-  if (data?.status === "connected")
+  // A switch of the connected account that waits shows the restart below, not the account.
+  // In a view that owns the account (a shared model), the restart stays for the whole run.
+  const switching =
+    model.waiting || (shared !== undefined && model.busy === "connect");
+  if (data?.status === "connected" && !switching)
     return (
       <div className={STACK_CLASS}>
         <SeoConnectedAccount name={name} model={model} />
@@ -193,7 +197,13 @@ function SeoConnectionControl({
       </Button>
       {pending ? (
         <p role="status" className="text-muted-foreground text-sm">
-          {t(model.waiting ? "connections.waiting" : "connections.pending")}
+          {t(
+            model.waiting
+              ? "connections.waiting"
+              : data?.canResume && data.pendingConnectionId
+                ? "connections.pending"
+                : "connections.pendingRestart",
+          )}
         </p>
       ) : null}
       {data?.status === "needs_reconnect" ? (
