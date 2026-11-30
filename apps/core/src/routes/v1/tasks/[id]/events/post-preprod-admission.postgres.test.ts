@@ -167,6 +167,7 @@ vi.mock("@/helpers/task-notifications", async (importOriginal) => ({
 import { NotificationKind } from "@sokosumi/database";
 
 import {
+  PREPROD_GENERATION_KEY,
   PREPROD_PAUSE_KEY,
   raisePreprodGeneration,
   setPreprodPaused,
@@ -174,6 +175,7 @@ import {
 import prisma from "@/lib/db/prisma";
 import type { Network } from "@/lib/network";
 import { expectCoreLog } from "@/test/core-log";
+import { recordStatements } from "@/test/record-statements";
 import { createCoreApp } from "@/test-fixtures/core-session";
 import {
   type Answer,
@@ -291,6 +293,69 @@ describe.runIf(enabled && onSplitLayout)(
           422,
           "insufficient_balance",
         ]);
+      },
+      CASE_TIMEOUT,
+    );
+
+    it(
+      "reads Preprod's pause and generation once each, on the connection and inside the transaction that writes the charge",
+      async () => {
+        await setControl("open", "4");
+        const payer = await owner(record);
+        const taskId = await task(record, payer, coworker.id);
+        const recorded = recordStatements();
+        let answer: Answer;
+        try {
+          answer = await post(taskId, { credits: 1 }, "preprod");
+        } finally {
+          recorded.restore();
+        }
+        expect(answer.status).toBe(201);
+        const { statements, texts, clients } = recorded;
+        const keys = [PREPROD_PAUSE_KEY, PREPROD_GENERATION_KEY];
+        const control = statements.flatMap((values, at) =>
+          values.some((value) => keys.includes(value as string)) ? [at] : [],
+        );
+        // Each control row once in the whole request: no second read anywhere.
+        expect(
+          control.map((at) =>
+            statements[at]?.find((value) => keys.includes(value as string)),
+          ),
+        ).toEqual(keys);
+        const debitId = (await world(payer.id, taskId)).preprod.transactions[0]
+          ?.id;
+        const debit = statements.findIndex((values) =>
+          values.includes(debitId),
+        );
+        expect(debit).toBeGreaterThan(-1);
+        const writer = clients[debit];
+        // The writer's own statements, in order: BEGIN, …, both control
+        // reads, …, the debit, …, COMMIT, with no boundary in between.
+        const own = texts.flatMap((text, at) =>
+          clients[at] === writer ? [{ at, text: text.trim() }] : [],
+        );
+        const begin = own.findLast(
+          ({ at, text }) => at < (control[0] ?? 0) && text === "BEGIN",
+        );
+        const commit = own.find(
+          ({ at, text }) => at > debit && text === "COMMIT",
+        );
+        expect(begin).toBeDefined();
+        expect(commit).toBeDefined();
+        expect(
+          control.every(
+            (at) =>
+              clients[at] === writer && at > (begin?.at ?? 0) && at < debit,
+          ),
+        ).toBe(true);
+        expect(
+          own.filter(
+            ({ at, text }) =>
+              at > (begin?.at ?? 0) &&
+              at < (commit?.at ?? 0) &&
+              ["BEGIN", "COMMIT", "ROLLBACK"].includes(text),
+          ),
+        ).toEqual([]);
       },
       CASE_TIMEOUT,
     );
