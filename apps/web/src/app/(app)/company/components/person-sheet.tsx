@@ -103,10 +103,11 @@ export function PersonSheet({
     enabled: organizationId !== null && person !== null && person.id !== null,
   });
   const { manage, compensation: canSeePay } = company.access;
-  // Nothing written for this member yet: every field empty, until the first save.
+  // Nothing written for this member yet, or the detail still on its way after
+  // the first save: every field empty rather than a sheet that loses its sections.
   const row: CompanyPersonDetail | null =
     detail.data ??
-    (person && person.id === null
+    (person
       ? {
           ...person,
           email: null,
