@@ -8863,6 +8863,7 @@ export type BrandBrain = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     } | null;
     /**
      * When the essentials were last saved.
@@ -9275,6 +9276,7 @@ export type BrandBrainRequest = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     };
 };
 
@@ -15953,6 +15955,7 @@ export type CmoOverview = {
             corrected?: boolean;
         }>;
         promiseByOwner?: boolean;
+        supersededQuestionIds?: Array<string>;
     } | null;
     brandBrainUpdatedAt: Date | null;
     brandBrainConfirmedAt: Date | null;

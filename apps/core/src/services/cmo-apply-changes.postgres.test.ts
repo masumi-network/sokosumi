@@ -10018,7 +10018,11 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     const planReview = await import("@/services/cmo-plan-review.service");
     const draftProblemsSpy = vi
       .spyOn(planReview, "cmoDraftProblems")
-      .mockResolvedValue({ problems: [], costUsd: 0 });
+      .mockResolvedValue({
+        problems: [],
+        problemById: new Map(),
+        costUsd: 0,
+      });
     const callDirectSave = async (
       turnId: string,
       calendarEntry: CmoCalendarEntry,
@@ -10230,7 +10234,11 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     const planReview = await import("@/services/cmo-plan-review.service");
     const draftProblemsSpy = vi
       .spyOn(planReview, "cmoDraftProblems")
-      .mockResolvedValue({ problems: [], costUsd: 0 });
+      .mockResolvedValue({
+        problems: [],
+        problemById: new Map(),
+        costUsd: 0,
+      });
     const callDirectSave = async (calendarEntry: CmoCalendarEntry) => {
       const toolCallId = `direct-save-${randomUUID().slice(0, 8)}`;
       await prisma.sokoBotToolCall.create({
@@ -11092,7 +11100,11 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     const planReview = await import("@/services/cmo-plan-review.service");
     const draftProblemsSpy = vi
       .spyOn(planReview, "cmoDraftProblems")
-      .mockResolvedValue({ problems: [], costUsd: 0 });
+      .mockResolvedValue({
+        problems: [],
+        problemById: new Map(),
+        costUsd: 0,
+      });
     try {
       const savePieces = async (
         toolCallId: string,
@@ -11493,7 +11505,11 @@ describe.runIf(enabled)("an owner's chat change on the running month", () => {
     const socialPostsSvc = await import("@/services/social-posts.service");
     const draftProblemsSpy = vi
       .spyOn(planReview, "cmoDraftProblems")
-      .mockResolvedValue({ problems: [], costUsd: 0 });
+      .mockResolvedValue({
+        problems: [],
+        problemById: new Map(),
+        costUsd: 0,
+      });
     const ownMessageSpy = vi
       .spyOn(socialPostsSvc, "ownMessageProblem")
       .mockResolvedValue({ problem: null, costUsd: 0 });
