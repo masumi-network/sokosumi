@@ -453,4 +453,35 @@ describe("MessageSignalBar after a correction", () => {
     expect(screen.queryByText("Needs you")).toBeNull();
     expect(screen.getByText("Done")).toBeInTheDocument();
   });
+
+  // The message here is the one the correction answered: a reopen since
+  // comes back in the correction's answer and must win.
+  it("shows the loop as the correction answered it", async () => {
+    const user = userEvent.setup();
+    const open = tagged(["commitment", "urgent"]);
+    const closed: ChatRoomMessage = {
+      ...open,
+      signal: open.signal && {
+        ...open.signal,
+        loopClosedAt: new Date("2026-11-09T09:00:00.000Z"),
+      },
+    };
+    correctMock.mockResolvedValue({
+      ok: true,
+      value: {
+        ...open,
+        signal: open.signal && { ...open.signal, tags: ["commitment"] },
+      },
+    });
+    render(bar(closed));
+    expect(screen.getByText("Done")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Remove tag: Urgent" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText("Done")).toBeNull();
+    });
+  });
 });

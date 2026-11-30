@@ -145,8 +145,12 @@ export function MessageSignalBar({
 }: MessageSignalBarProps) {
   const t = useTranslations("App.Channels.Signals");
   const format = useFormatter();
-  // The answer to a correction, until the room's next read brings it.
-  const [override, setOverride] = useState<ChatMessageSignal | null>(null);
+  // The answer to a correction, until the room's next read brings it, and
+  // the message's signal it answered.
+  const [override, setOverride] = useState<{
+    signal: ChatMessageSignal | null;
+    from: ChatMessageSignal | null;
+  } | null>(null);
   const [isSaving, startSaving] = useTransition();
   const wizard = useOptionalNewTaskWizard();
   const touch = useMediaQuery("(hover: none)");
@@ -170,16 +174,16 @@ export function MessageSignalBar({
   // which goes with its last chip.
   const restoreRef = useRef<HTMLElement | null>(null);
   const base = message.signal ?? null;
-  // A correction answers for the tags only: a loop closed on the message
-  // since (the Feed's Done) still shows as closed.
+  // A correction answers for the tags. The loop comes from the message once
+  // the message changed since (a newer read, or the Feed's Done).
   const signal =
-    override && base?.loopClosedAt && !override.loopClosedAt
+    override?.signal && base && override.from !== base
       ? {
-          ...override,
+          ...override.signal,
           loopClosedAt: base.loopClosedAt,
           loopTaskId: base.loopTaskId,
         }
-      : (override ?? base);
+      : (override?.signal ?? base);
   if (!signal) return null;
   const chips = signalChips(signal, currentUserId);
   const loopClosed = signal.loopClosedAt != null;
@@ -194,7 +198,7 @@ export function MessageSignalBar({
       toast.error(t("error"));
       return;
     }
-    setOverride(result.value.signal ?? null);
+    setOverride({ signal: result.value.signal ?? null, from: base });
   }
 
   function correct(tags: readonly ChatSignalTag[], applies: boolean) {
