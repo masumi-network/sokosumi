@@ -72,9 +72,7 @@ export function ProfilePanel({ company }: { company: Company }) {
     >
       <p className="text-muted-foreground text-sm">{t("intro")}</p>
       {source === "room" ? (
-        <Alert>
-          <AlertDescription>{t("draftFromRoom")}</AlertDescription>
-        </Alert>
+        <p className="text-muted-foreground text-sm">{t("draftFromRoom")}</p>
       ) : null}
       {error ? (
         <Alert variant="destructive">

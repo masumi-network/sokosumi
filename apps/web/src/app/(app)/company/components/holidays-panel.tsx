@@ -44,6 +44,7 @@ const CELL = "px-3 py-2";
 /** Days away per person, with the year's allowance; each shows in the Calendar. */
 export function HolidaysPanel({ company }: { company: Company }) {
   const t = useTranslations("App.Company.holidays");
+  const tc = useTranslations("App.Company");
   const format = useFormatter();
   const { run, busy } = useCompanyWrite();
   const [adding, setAdding] = useState(false);
@@ -166,7 +167,7 @@ export function HolidaysPanel({ company }: { company: Company }) {
                     <Button
                       size="icon"
                       variant="ghost"
-                      aria-label={t("remove")}
+                      aria-label={tc("remove")}
                       disabled={busy}
                       onClick={() =>
                         void run(() => companyService.removeLeave(row.id))
