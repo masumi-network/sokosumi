@@ -35,6 +35,10 @@ describe("Task Search Console strategy import", () => {
     expect(readTaskSearchPlan(raw, payload, property)?.steps[0]?.action).toBe(
       plan.action,
     );
+    const wrapped = { ...raw, pages: raw.pages.map((report) => ({ report })) };
+    expect(
+      readTaskSearchPlan(wrapped, payload, property)?.steps[0]?.action,
+    ).toBe(plan.action);
     expect(readTaskSearchPlan(raw, payload, undefined)).toBeUndefined();
     for (const changed of [
       { property: "sc-domain:other.test" },

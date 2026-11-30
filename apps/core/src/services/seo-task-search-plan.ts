@@ -41,7 +41,9 @@ export function readTaskSearchPlan(
 ) {
   const site = reportObject(raw);
   if (!property || site?.kind !== "site" || !Array.isArray(site.pages)) return;
-  const first = reportObject(site.pages[0]);
+  const first = reportObject(
+    reportObject(site.pages[0])?.report ?? site.pages[0],
+  );
   const field = reportObject(first?.searchConsolePlan);
   if (!field) return;
   const rows = evidence.safeParse(field.evidence);
