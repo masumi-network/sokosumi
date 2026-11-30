@@ -2,7 +2,7 @@
 import type { Company } from "@sokosumi/core-client";
 import { ChevronRight, UserPlus } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -35,9 +35,12 @@ import { PersonSheet } from "./person-sheet";
 export function TeamPanel({
   company: initialData,
   viewerUserId,
+  members: accounts,
 }: {
   company: Company;
   viewerUserId: string;
+  /** The organization's accounts and invitations, rendered by the page. */
+  members?: ReactNode;
 }) {
   // The page hands over the first read; every write after it reloads the query.
   const company = useCompany(initialData).data ?? initialData;
@@ -141,6 +144,7 @@ export function TeamPanel({
           ))}
         </ul>
       </div>
+      {accounts}
       {adding ? <AddPersonDialog onClose={() => setAdding(false)} /> : null}
       <PersonSheet
         person={open}

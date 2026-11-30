@@ -176,8 +176,7 @@
       "creditsExpiresInDays": "Credits reset in {days, plural, =1 {1 day} other {# days}}",
       "creditsExpiresToday": "Credits reset today",
       "creditsExpired": "Credits period ended",
-      "organizations": "Organizations",
-      "organization": "Organization"
+      "organizations": "Organizations"
     },
     "OrganizationSwitcher": {
       "switchWorkspace": "Switch workspace",
@@ -189,7 +188,7 @@
       "userAvatarAlt": "User avatar",
       "inviteMembers": "Invite members",
       "organizationSettings": "Settings",
-      "membersAndSettings": "Members & settings",
+      "membersAndSettings": "Members",
       "roleAndMemberCount": "{role, select, owner {Owner} admin {Admin} other {Member}} · {count, plural, =1 {1 member} other {# members}}",
       "justYou": "Just you"
     },
@@ -9586,6 +9585,10 @@
             "cancel": "Cancel",
             "confirm": "Revoke link"
           }
+        },
+        "Deletion": {
+          "title": "Delete organization",
+          "description": "Removes this workspace for everyone in it. Other members, a running subscription and open work block it until they are gone."
         }
       }
     },
