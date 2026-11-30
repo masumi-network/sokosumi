@@ -209,6 +209,44 @@ it("opens a shared link to sorted ideas on Ideas, though checked keywords exist"
   );
 });
 
+it("stays on Ideas when tracking the first idea of an ideas-only audit", async () => {
+  const user = userEvent.setup();
+  const workspace = seoTestWorkspace();
+  const idea = (keyword: string) =>
+    seoTestKeyword({
+      id: keyword,
+      keyword,
+      saved: false,
+      source: "opportunity",
+      position: null,
+      positionStatus: "unavailable",
+    });
+  workspace.keywords = [idea("stablecoin payments"), idea("usdc wallet")];
+  let current = workspace;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(current)),
+  );
+  mutate.mockImplementation(async () => {
+    current = {
+      ...workspace,
+      keywords: workspace.keywords.map((row, index) =>
+        index === 0 ? { ...row, saved: true, version: 1 } : row,
+      ),
+    };
+    return { ok: true, value: null };
+  });
+  renderWorkspace(workspace);
+  const ideas = screen.getByRole("button", { name: "Ideas" });
+  expect(ideas).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getAllByRole("button", { name: "Track" })[0]);
+  await waitFor(() => expect(mutate).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(screen.getAllByRole("button", { name: "Track" })).toHaveLength(1),
+  );
+  expect(ideas).toHaveAttribute("aria-pressed", "true");
+});
+
 it("leads from a difficult keyword topic to the audit's article ideas, open under the Keywords list", async () => {
   const user = userEvent.setup();
   const workspace = seoTestWorkspace();

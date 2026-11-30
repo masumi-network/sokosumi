@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { parseAsStringLiteral, useQueryState } from "nuqs";
+import { useState } from "react";
 import { flushSync } from "react-dom";
 import {
   SEGMENTED_CONTROL_CLASS_NAME,
@@ -32,14 +33,17 @@ export function SeoRankings({ model }: { model: SeoWorkspaceModel }) {
   const groups = workspaceKeywordGroups(model.data);
   const filtered = workspaceKeywordGroups(model.data, model.filteredKeywords);
   const ideas = groups.ideas.length + (model.data.seasonalIdeas?.length ?? 0);
-  // The section lives in the URL, so a shared link to sorted ideas opens on the ideas. Without one, a list of
-  // ideas and no checked keyword opens on the ideas: the Keywords list is empty.
+  // The section lives in the URL, so a shared link to sorted ideas opens on the ideas.
   const [linked, setSection] = useQueryState(
     "rankings",
     parseAsStringLiteral(SEO_RANKINGS_SECTIONS),
   );
-  const chosen: SeoRankingsSection =
-    linked ?? (ideas && !groups.checked.length ? "ideas" : "keywords");
+  // Without a link, a list of ideas and no checked keyword opens on the ideas: the Keywords list is empty. The
+  // choice is made once, so tracking the first idea does not move the reader to Keywords.
+  const [opening] = useState<SeoRankingsSection>(() =>
+    ideas && !groups.checked.length ? "ideas" : "keywords",
+  );
+  const chosen = linked ?? opening;
   const sections: { id: SeoRankingsSection; label: string }[] = [
     { id: "keywords", label: t("keywords.title") },
     ...(ideas
